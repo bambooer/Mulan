@@ -331,3 +331,15 @@ Add the target/build comptime constants to directive conditions.
 - 1 new unit test (177 total).
 - Not yet: the `use std.comptime` visibility requirement, user defines
   (`is_defined`/`get_define_*`), and `--dump-config`.
+
+#### build 332 — 2026-11-29
+
+Add user defines and `--dump-config`.
+
+- `--define NAME[=VALUE]` is accepted before the command, validates names, rejects reserved
+  target/build names and duplicates, and feeds directive conditions.
+- `#if` supports `is_defined("X")`, `get_define_int("X")` (missing → 0, invalid → error), and
+  `get_define_string("X")` (missing → `""`), including string comparison.
+- `--dump-config` prints the target/build constants and `define.NAME = "value"` lines.
+- 1 new unit test (178 total) and two CLI tests (32 total).
+- Not yet: the `use std.comptime` visibility requirement.

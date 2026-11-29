@@ -24,6 +24,12 @@ enum class Endianness { Little, Big };
 enum class EhAbi { Itanium, MsvcSeh, None };
 enum class CrtKind { Msvcrt, Ucrt, Glibc, Musl, DarwinLibc, None };
 
+// Comptime member spellings (S18.5.R07): TargetOS.Windows, TargetArch.X86_64, ...
+[[nodiscard]] std::string_view target_os_member(Os os) noexcept;
+[[nodiscard]] std::string_view target_arch_member(Arch arch) noexcept;
+[[nodiscard]] std::string_view target_abi_member(Abi abi) noexcept;
+[[nodiscard]] std::string_view endianness_member(Endianness endianness) noexcept;
+
 [[nodiscard]] std::string_view os_name(Os os) noexcept;
 [[nodiscard]] std::string_view arch_name(Arch arch) noexcept;
 [[nodiscard]] std::string_view abi_name(Abi abi) noexcept;

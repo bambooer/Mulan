@@ -27,11 +27,13 @@ struct Value {
 class Evaluator {
  public:
   Evaluator(const TokenStream& tokens, const SourceManager& sources, const TargetInfo& target,
-            const BuildConfig& build, std::size_t begin, std::size_t end, DiagnosticSink& diag)
+            const BuildConfig& build, const std::map<std::string, std::string>& defines,
+            std::size_t begin, std::size_t end, DiagnosticSink& diag)
       : tokens_(tokens),
         sources_(sources),
         target_(target),
         build_(build),
+        defines_(defines),
         end_(end),
         diag_(diag),
         begin_(begin),
@@ -265,6 +267,47 @@ class Evaluator {
         }
         return value;
       }
+      if (at(TokenKind::LParen) &&
+          (name == "is_defined" || name == "get_define_int" || name == "get_define_string")) {
+        advance();  // '('
+        if (!at(TokenKind::StringLiteral)) {
+          fail(token.span, "'" + std::string(name) + "' expects a string literal");
+          return Value{};
+        }
+        std::string_view argument = sources_.text(advance().span);
+        if (argument.size() >= 2 && argument.front() == '"' && argument.back() == '"') {
+          argument = argument.substr(1, argument.size() - 2);
+        }
+        if (!match(TokenKind::RParen)) {
+          fail(token.span, "expected ')' after the define name");
+          return Value{};
+        }
+        const auto found = defines_.find(std::string(argument));
+        if (name == "is_defined") {
+          Value value;
+          value.kind = Value::Kind::Bool;
+          value.boolean = found != defines_.end();
+          return value;
+        }
+        if (name == "get_define_string") {
+          Value value;
+          value.kind = Value::Kind::String;
+          if (found != defines_.end()) value.text = found->second;
+          return value;
+        }
+        Value value;
+        value.kind = Value::Kind::Int;
+        if (found != defines_.end()) {
+          const auto parsed = parse_define_long(found->second);
+          if (!parsed.has_value()) {
+            fail(token.span, "define '" + std::string(argument) +
+                                 "' is not a valid 'long' literal");
+          } else {
+            value.integer = *parsed;
+          }
+        }
+        return value;
+      }
       fail(token.span, "unknown identifier '" + std::string(name) + "' in directive condition");
       return Value{};
     }
@@ -285,6 +328,55 @@ class Evaluator {
     }
     fail(token.span, "expected a literal, 'true', 'false', or '(' in directive condition");
     return Value{};
+  }
+
+  // S18.5.R08: a define parsed as a `long` must be a complete integer literal
+  // (optional sign, decimal/0x/0b, in long range); anything else is an error.
+  [[nodiscard]] static std::optional<std::int64_t> parse_define_long(std::string_view text) {
+    std::size_t i = 0;
+    bool negative = false;
+    if (i < text.size() && (text[i] == '+' || text[i] == '-')) {
+      negative = text[i] == '-';
+      ++i;
+    }
+    unsigned base = 10;
+    if (i + 1 < text.size() && text[i] == '0' && (text[i + 1] == 'x' || text[i + 1] == 'X')) {
+      base = 16;
+      i += 2;
+    } else if (i + 1 < text.size() && text[i] == '0' &&
+               (text[i + 1] == 'b' || text[i + 1] == 'B')) {
+      base = 2;
+      i += 2;
+    }
+    if (i >= text.size()) return std::nullopt;
+    std::uint64_t magnitude = 0;
+    for (; i < text.size(); ++i) {
+      const char ch = text[i];
+      unsigned digit = 0;
+      if (ch >= '0' && ch <= '9') {
+        digit = static_cast<unsigned>(ch - '0');
+      } else if (ch >= 'a' && ch <= 'f') {
+        digit = static_cast<unsigned>(ch - 'a' + 10);
+      } else if (ch >= 'A' && ch <= 'F') {
+        digit = static_cast<unsigned>(ch - 'A' + 10);
+      } else {
+        return std::nullopt;
+      }
+      if (digit >= base) return std::nullopt;
+      if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / base) {
+        return std::nullopt;
+      }
+      magnitude = magnitude * base + digit;
+    }
+    const std::uint64_t limit = negative
+                                    ? static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1
+                                    : static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    if (magnitude > limit) return std::nullopt;
+    if (negative) {
+      return magnitude == limit ? std::numeric_limits<std::int64_t>::min()
+                                : -static_cast<std::int64_t>(magnitude);
+    }
+    return static_cast<std::int64_t>(magnitude);
   }
 
   [[nodiscard]] static bool known_comptime_enum(std::string_view type,
@@ -358,6 +450,7 @@ class Evaluator {
   const SourceManager& sources_;
   const TargetInfo& target_;
   const BuildConfig& build_;
+  const std::map<std::string, std::string>& defines_;
   std::size_t end_ = 0;
   DiagnosticSink& diag_;
   std::size_t begin_ = 0;
@@ -401,6 +494,7 @@ std::string directive_message(const TokenStream& tokens, const SourceManager& so
 
 TokenStream splice_directives(const TokenStream& tokens, const SourceManager& sources,
                               const TargetInfo& target, const BuildConfig& build,
+                              const std::map<std::string, std::string>& defines,
                               DiagnosticSink& diag) {
   TokenStream out;
   out.file = tokens.file;
@@ -449,7 +543,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       const bool parent = active;
       bool condition = false;
       if (parent) {
-        Evaluator evaluator(tokens, sources, target, build, body, end, diag);
+        Evaluator evaluator(tokens, sources, target, build, defines, body, end, diag);
         Value value;
         if (evaluator.evaluate(value)) {
           if (value.kind != Value::Kind::Bool) {
@@ -479,7 +573,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         }
         bool condition = false;
         if (frame.parent_active && !frame.taken) {
-          Evaluator evaluator(tokens, sources, target, build, body, end, diag);
+          Evaluator evaluator(tokens, sources, target, build, defines, body, end, diag);
           Value value;
           if (evaluator.evaluate(value)) {
             if (value.kind != Value::Kind::Bool) {
@@ -548,7 +642,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
             break;
           }
         }
-        Evaluator evaluator(tokens, sources, target, build, body, colon, diag);
+        Evaluator evaluator(tokens, sources, target, build, defines, body, colon, diag);
         Value value;
         if (evaluator.evaluate(value)) {
           bool truth = false;

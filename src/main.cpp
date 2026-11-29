@@ -10,8 +10,10 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/string_interner.hpp"
 #include "codegen/llvm_codegen.hpp"
@@ -56,6 +58,8 @@ constexpr char kUsage[] =
     "  --dump-mir FILE        print the MIR of FILE\n"
     "  --verify-mir FILE      lower FILE to MIR and verify it\n"
     "  --dump-llvm FILE       print the LLVM IR of FILE\n"
+    "  --dump-config          print target/build constants and user defines\n"
+    "  --define NAME[=VALUE]  set a user define (repeatable)\n"
     "  build FILE [-o OUT] [--run] [--cc C]\n"
     "                         compile and link FILE into an executable\n"
     "  --help                  print this help\n";
@@ -140,6 +144,7 @@ struct FrontEnd {
   muc::TargetInfo target;
   muc::TypeTable types;
   muc::BuildConfig build;
+  std::map<std::string, std::string> defines;
   muc::TokenStream tokens;
   muc::ast::Program program;
   muc::hir::HirUnit hir_unit;
@@ -156,7 +161,7 @@ struct FrontEnd {
     if (!load_source(path, sources, diag, file)) return false;
 
     tokens = muc::Lexer(sources, file, diag).tokenize();
-    tokens = muc::splice_directives(tokens, sources, target, build, diag);
+    tokens = muc::splice_directives(tokens, sources, target, build, defines, diag);
     if (report_user_errors()) return false;
     muc::Parser parser(tokens, sources, interner, diag);
     program = parser.parse_program();
@@ -193,8 +198,10 @@ struct FrontEnd {
 
 enum class OutputMode { Check, DumpHir, VerifyHir, DumpMir, VerifyMir, DumpLlvm };
 
-int run_front_end(const char* path, OutputMode mode) {
+int run_front_end(const char* path, OutputMode mode,
+                  const std::map<std::string, std::string>& defines) {
   FrontEnd front_end;
+  front_end.defines = defines;
   if (!front_end.run(path)) return kExitFailure;
 
   switch (mode) {
@@ -255,8 +262,10 @@ std::string default_output() {
 #endif
 }
 
-int build_file(const char* path, const std::string& output, const std::string& cc, bool run) {
+int build_file(const char* path, const std::string& output, const std::string& cc, bool run,
+               const std::map<std::string, std::string>& defines) {
   FrontEnd front_end;
+  front_end.defines = defines;
   if (!front_end.run(path)) return kExitFailure;
 
   const std::string object_path = output + ".o";
@@ -285,22 +294,23 @@ int build_file(const char* path, const std::string& output, const std::string& c
   return status > 0 && status < 256 ? status : kExitFailure;
 }
 
-int run_build(int argc, char** argv) {
+int run_build(const std::vector<std::string>& args,
+              const std::map<std::string, std::string>& defines) {
   std::string path;
   std::string output;
   std::string cc;
   bool run = false;
-  for (int i = 2; i < argc; ++i) {
-    const std::string_view argument = argv[i];
+  for (std::size_t i = 2; i < args.size(); ++i) {
+    const std::string_view argument = args[i];
     if (argument == "-o" || argument == "--cc") {
-      if (i + 1 >= argc) {
+      if (i + 1 >= args.size()) {
         std::cerr << "muc: " << argument << " requires a value\n";
         return kExitUsage;
       }
       if (argument == "-o") {
-        output = argv[++i];
+        output = args[++i];
       } else {
-        cc = argv[++i];
+        cc = args[++i];
       }
     } else if (argument == "--run") {
       run = true;
@@ -308,7 +318,7 @@ int run_build(int argc, char** argv) {
       std::cerr << "muc: unknown build option '" << argument << "'\n";
       return kExitUsage;
     } else if (path.empty()) {
-      path = argv[i];
+      path = args[i];
     } else {
       std::cerr << "muc: build accepts one source file\n";
       return kExitUsage;
@@ -320,16 +330,99 @@ int run_build(int argc, char** argv) {
   }
   if (output.empty()) output = default_output();
   if (cc.empty()) cc = host_linker();
-  return build_file(path.c_str(), output, cc, run);
+  return build_file(path.c_str(), output, cc, run, defines);
+}
+
+bool valid_define_name(std::string_view name) {
+  if (name.empty()) return false;
+  const auto first = static_cast<unsigned char>(name[0]);
+  if (!(first == '_' || (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))) {
+    return false;
+  }
+  for (char ch : name.substr(1)) {
+    const auto byte = static_cast<unsigned char>(ch);
+    if (!(byte == '_' || byte == '.' || byte == '-' || (byte >= 'a' && byte <= 'z') ||
+          (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9'))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool reserved_define_name(std::string_view name) {
+  static constexpr std::string_view kReserved[] = {
+      "target_os", "target_arch", "target_abi",   "target_pointer_bits",
+      "target_endianness", "is_debug_build", "is_single_threaded"};
+  for (std::string_view reserved : kReserved) {
+    if (name == reserved) return true;
+  }
+  return false;
+}
+
+int dump_config(const std::map<std::string, std::string>& defines) {
+  const TargetInfo target = muc::host_target();
+  const muc::BuildConfig build;
+  std::cout << "target_os = TargetOS." << muc::target_os_member(target.os) << '\n'
+            << "target_arch = TargetArch." << muc::target_arch_member(target.arch) << '\n'
+            << "target_abi = TargetABI." << muc::target_abi_member(target.abi) << '\n'
+            << "target_pointer_bits = " << target.pointer_bits << '\n'
+            << "target_endianness = Endianness." << muc::endianness_member(target.endianness)
+            << '\n'
+            << "is_debug_build = " << (build.mode == muc::BuildMode::Debug ? "true" : "false")
+            << '\n'
+            << "is_single_threaded = " << (build.single_thread ? "true" : "false") << '\n';
+  for (const auto& [name, value] : defines) {
+    std::cout << "define." << name << " = \"" << escape_for_dump(value) << "\"\n";
+  }
+  return kExitOk;
 }
 
 int run(int argc, char** argv) {
-  if (argc < 2) {
+  std::map<std::string, std::string> defines;
+  std::vector<std::string> args;
+  args.push_back(argc > 0 ? argv[0] : "muc");
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view argument = argv[i];
+    if (argument == "--define") {
+      if (i + 1 >= argc) {
+        std::cerr << "muc: --define requires NAME[=VALUE]\n";
+        return kExitUsage;
+      }
+      const std::string spec = argv[++i];
+      std::string name = spec;
+      std::string value = "1";
+      if (const auto equals = spec.find('='); equals != std::string::npos) {
+        name = spec.substr(0, equals);
+        value = spec.substr(equals + 1);
+      }
+      if (!valid_define_name(name)) {
+        std::cerr << "muc: invalid define name '" << name << "'\n";
+        return kExitUsage;
+      }
+      if (reserved_define_name(name)) {
+        std::cerr << "muc: cannot redefine reserved constant '" << name << "'\n";
+        return kExitUsage;
+      }
+      if (defines.contains(name)) {
+        std::cerr << "muc: duplicate define '" << name << "'\n";
+        return kExitUsage;
+      }
+      if (value.find('\n') != std::string::npos) {
+        std::cerr << "muc: define values may not contain newlines\n";
+        return kExitUsage;
+      }
+      defines.emplace(name, value);
+      continue;
+    }
+    args.push_back(argv[i]);
+  }
+
+  if (args.size() < 2) {
     std::cerr << kUsage;
     return kExitUsage;
   }
 
-  const std::string_view command = argv[1];
+  const std::string_view command = args[1];
   if (command == "--version") {
     std::cout << "muc " << muc::kVersion << " (build " << muc::kBuild << ")\n";
     return kExitOk;
@@ -344,11 +437,12 @@ int run(int argc, char** argv) {
     }
     return kExitOk;
   }
+  if (command == "--dump-config") return dump_config(defines);
   if (command == "--dump-target") {
     muc::SourceManager sources;
     muc::DiagnosticSink diag;
-    if (argc > 2) {
-      Result<TargetInfo, TargetErrorInfo> parsed = muc::parse_target(argv[2]);
+    if (args.size() > 2) {
+      Result<TargetInfo, TargetErrorInfo> parsed = muc::parse_target(args[2]);
       if (!parsed) {
         report_target_error(diag, parsed.error());
         std::cerr << diag.render_text(sources);
@@ -362,17 +456,17 @@ int run(int argc, char** argv) {
   }
 
   if (command == "--dump-tokens") {
-    if (argc < 3) {
+    if (args.size() < 3) {
       std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
       return kExitUsage;
     }
-    return dump_tokens(argv[2]);
+    return dump_tokens(args[2].c_str());
   }
-  if (command == "build") return run_build(argc, argv);
+  if (command == "build") return run_build(args, defines);
 
   if (command == "--check" || command == "--dump-hir" || command == "--verify-hir" ||
       command == "--dump-mir" || command == "--verify-mir" || command == "--dump-llvm") {
-    if (argc < 3) {
+    if (args.size() < 3) {
       std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
       return kExitUsage;
     }
@@ -388,7 +482,7 @@ int run(int argc, char** argv) {
     } else if (command == "--dump-llvm") {
       mode = OutputMode::DumpLlvm;
     }
-    return run_front_end(argv[2], mode);
+    return run_front_end(args[2].c_str(), mode, defines);
   }
 
   std::cerr << "muc: unknown command '" << command << "'\n" << kUsage;

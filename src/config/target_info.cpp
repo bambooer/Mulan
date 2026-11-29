@@ -188,6 +188,36 @@ Result<TargetInfo, TargetErrorInfo> make_target(Os os, Arch arch, Abi abi) {
 
 }  // namespace
 
+std::string_view target_os_member(Os os) noexcept {
+  switch (os) {
+    case Os::Windows: return "Windows";
+    case Os::Linux: return "Linux";
+    case Os::MacOS: return "MacOS";
+    case Os::Freestanding: return "None";
+  }
+  return "None";
+}
+
+std::string_view target_arch_member(Arch arch) noexcept {
+  return arch == Arch::X86_64 ? "X86_64" : "AArch64";
+}
+
+std::string_view target_abi_member(Abi abi) noexcept {
+  switch (abi) {
+    case Abi::Msvc: return "MSVC";
+    case Abi::Ucrt: return "UCRT";
+    case Abi::Gnu: return "GNU";
+    case Abi::Musl: return "Musl";
+    case Abi::Darwin:
+    case Abi::None: return "None";
+  }
+  return "None";
+}
+
+std::string_view endianness_member(Endianness endianness) noexcept {
+  return endianness == Endianness::Little ? "Little" : "Big";
+}
+
 std::string_view os_name(Os os) noexcept {
   switch (os) {
     case Os::Windows: return "windows";

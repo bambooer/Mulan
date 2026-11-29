@@ -258,4 +258,14 @@ if(MUC_BUILD_TESTS)
   set(MUC_DIRECTIVES_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/directives${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_directives
     COMMAND muc build "${MUC_DIRECTIVES}" -o "${MUC_DIRECTIVES_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_DEFINE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/define.mu")
+  set(MUC_DEFINE_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/define${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_define
+    COMMAND muc --define FEATURE build "${MUC_DEFINE}" -o "${MUC_DEFINE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_dump_config COMMAND muc --define LEVEL=3 --dump-config)
+  set_tests_properties(cli_dump_config PROPERTIES
+    PASS_REGULAR_EXPRESSION "define.LEVEL = \"3\"")
 endif()

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <map>
+#include <string>
+
 #include "config/build_config.hpp"
 #include "config/target_info.hpp"
 #include "diag/diagnostic_sink.hpp"
@@ -22,6 +25,7 @@ namespace muc {
 [[nodiscard]] TokenStream splice_directives(const TokenStream& tokens,
                                             const SourceManager& sources,
                                             const TargetInfo& target, const BuildConfig& build,
+                                            const std::map<std::string, std::string>& defines,
                                             DiagnosticSink& diag);
 
 }  // namespace muc

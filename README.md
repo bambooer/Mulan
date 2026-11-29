@@ -38,8 +38,8 @@ fields, aggregate initializers, `offsetof`, struct methods/constructors with `co
 `private`/`public` enforcement, payload-free `enum`
 types, `match` statements over integer/bool/enum constants, and by-value `for-in` over static
 arrays, plus `->` member access, pointer indexing, pointer arithmetic, and deref assignment
-inside `unsafe`, and comptime `#if`/`#error`/`#warning`/`#hint`/`#assert` directives. Not yet
-supported:
+inside `unsafe`, comptime `#if`/`#error`/`#warning`/`#hint`/`#assert` directives with
+target/build constants and user defines, and `--dump-config`. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 
