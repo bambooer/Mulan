@@ -42,10 +42,10 @@ conformance, reference-counted heap classes with constructors/destructors, class
 `IndexError`/`NullReferenceError`/`TypeCastError`, `noexcept`, builtin `Option<T>`/`Result<T, E>`
 with postfix `?`, user-defined generic structs/functions, builtin `String` literals,
 multi-file unit graphs via `use` with visibility, comptime directives, `extern` C
-functions/globals, and methods on generic structs.
+functions/globals, methods on generic structs, and generic interfaces.
 
 Not yet supported: `Self`-typed dynamic dispatch, compound/`Self` generic constraints,
-generic interfaces, scoped struct drop elaboration and copy/move
+scoped struct drop elaboration and copy/move
 hooks, parallel
 `para` execution (sections currently run sequentially), general global initializer
 expressions, delegates and lambdas, f-string format specifiers, and borrow checking.

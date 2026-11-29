@@ -837,6 +837,22 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
   }
   const InternedString name = intern(advance());
 
+  std::vector<InternedString> type_params;
+  if (match(TokenKind::Less)) {
+    do {
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a type parameter name");
+        break;
+      }
+      type_params.push_back(intern(advance()));
+    } while (match(TokenKind::Comma));
+    if (!consume_greater()) {
+      error_expected("'>'");
+      skip_top_item();
+      return nullptr;
+    }
+  }
+
   std::vector<ast::TypeExpr*> supers;
   if (match(TokenKind::Colon)) {
     do {
@@ -902,8 +918,10 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
   match(TokenKind::Semicolon);
 
   auto* declaration = program_.make<ast::InterfaceDecl>(
-      finish(start), visibility, name, std::move(methods), std::move(supers));
+      finish(start), visibility, name, std::move(methods), std::move(supers),
+      std::move(type_params));
   program_.interfaces.push_back(declaration);
+  declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }
 

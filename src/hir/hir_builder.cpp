@@ -414,6 +414,20 @@ void HirBuilder::declare_interfaces() {
     for (const ast::InterfaceDecl* declaration : programs_[unit]->interfaces) {
     const std::string name(interner_.view(declaration->name));
     const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    if (!declaration->type_params.empty()) {
+      if (generic_interfaces_.contains(name)) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate generic interface '" + name + "'");
+        continue;
+      }
+      if (!declaration->supers.empty()) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "generic interface inheritance is not implemented yet");
+      }
+      generic_interfaces_.emplace(name, std::pair<const ast::InterfaceDecl*, std::uint32_t>{
+                                             declaration, current_unit_});
+      continue;
+    }
     bool duplicate = false;
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
@@ -630,11 +644,22 @@ void HirBuilder::check_conformance() {
                                   interface_type == types_.exception_interface_type();
         if (builtin_root) continue;
         const ast::InterfaceDecl* interface_decl = nullptr;
+        std::pair<const ast::InterfaceDecl*, std::uint32_t> found_decl;
+        bool has_decl = false;
         if (const auto found =
                 interface_decls_.find(std::string(types_.name(interface_type)));
             found != interface_decls_.end()) {
-          interface_decl = found->second.first;
-          if (!can_see(found->second.second,
+          found_decl = found->second;
+          has_decl = true;
+        } else if (const auto found =
+                       interface_instance_decls_.find(interface_type.value());
+                   found != interface_instance_decls_.end()) {
+          found_decl = found->second;
+          has_decl = true;
+        }
+        if (has_decl) {
+          interface_decl = found_decl.first;
+          if (!can_see(found_decl.second,
                        effective_visibility(interface_decl->visibility))) {
             error(interface_expr->span, DiagId::SemaPrivateAccess,
                   "interface '" + type_name(interface_type) + "' is not visible here");
@@ -1566,6 +1591,103 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
   }
 }
 
+TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
+                                         std::uint32_t unit,
+                                         const std::vector<TypeId>& arguments,
+                                         Span span) {
+  if (arguments.size() != declaration->type_params.size()) {
+    error(span, DiagId::SemaArgumentCount,
+          "generic interface expects " +
+              std::to_string(declaration->type_params.size()) + " argument(s), got " +
+              std::to_string(arguments.size()));
+    return types_.error_type();
+  }
+  std::string instance_key = "gi" + std::to_string(unit) + "$" +
+                             std::string(interner_.view(declaration->name)) + "<";
+  for (TypeId argument : arguments) {
+    instance_key += std::to_string(argument.value()) + ",";
+  }
+  instance_key += ">";
+  if (const auto cached = interface_instances_.find(instance_key);
+      cached != interface_instances_.end()) {
+    return cached->second;
+  }
+  if (!interface_instances_in_progress_.insert(instance_key).second) {
+    error(span, DiagId::SemaUnsupported,
+          "recursive generic interface instantiation is not allowed");
+    return types_.error_type();
+  }
+  std::string display = std::string(interner_.view(declaration->name)) + "<";
+  for (std::size_t i = 0; i < arguments.size(); ++i) {
+    if (i != 0) display += ", ";
+    display += type_name(arguments[i]);
+  }
+  display += ">";
+
+  const std::uint32_t saved_unit = current_unit_;
+  current_unit_ = unit;
+  const auto saved_bindings = type_bindings_;
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    type_bindings_[declaration->type_params[i]] = arguments[i];
+  }
+  const TypeId interface_type = types_.interface_type(instance_key, display);
+  interface_instances_[instance_key] = interface_type;
+
+  std::vector<InterfaceSig> signatures;
+  std::vector<TypeId> supers;
+  for (const ast::TypeExpr* super : declaration->supers) {
+    const TypeId lowered = super != nullptr ? lower_type(*super) : types_.error_type();
+    if (types_.is_interface(lowered)) {
+      supers.push_back(lowered);
+      if (const std::vector<InterfaceSig>* inherited = interface_signatures(lowered);
+          inherited != nullptr) {
+        for (const InterfaceSig& signature : *inherited) {
+          if (std::none_of(signatures.begin(), signatures.end(),
+                           [&](const InterfaceSig& existing) {
+                             return existing.name == signature.name;
+                           })) {
+            signatures.push_back(signature);
+          }
+        }
+      }
+    }
+  }
+  interface_supers_[interface_type.value()] = supers;
+
+  const bool saved_allow_self = allow_self_in_types_;
+  allow_self_in_types_ = true;
+  for (const ast::InterfaceMethodDecl& method : declaration->methods) {
+    InterfaceSig signature;
+    signature.name = method.name;
+    signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
+                                                          : types_.void_type();
+    for (const ast::Param& param : method.params) {
+      signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
+                                                       : types_.error_type());
+      signature.param_names.push_back(param.name);
+    }
+    signature.is_const = method.is_const;
+    signature.is_virtual = method.is_virtual || method.body == nullptr;
+    signature.is_final = method.is_final;
+    signature.declaration = &method;
+    if (const auto existing = std::find_if(
+            signatures.begin(), signatures.end(),
+            [&](const InterfaceSig& candidate) { return candidate.name == method.name; });
+        existing != signatures.end()) {
+      *existing = std::move(signature);
+    } else {
+      signatures.push_back(std::move(signature));
+    }
+  }
+  allow_self_in_types_ = saved_allow_self;
+  interface_sigs_[interface_type.value()] = std::move(signatures);
+  interface_instance_decls_[interface_type.value()] = {declaration, unit};
+  type_bindings_ = saved_bindings;
+  current_unit_ = saved_unit;
+  interface_instances_in_progress_.erase(instance_key);
+  return interface_type;
+}
+
 TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
                                                const std::vector<TypeId>& arguments,
                                                Span span) {
@@ -1765,6 +1887,20 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
               std::to_string(arguments[1].value()) + ">";
         display = "Result<" + type_name(arguments[0]) + ", " +
                   type_name(arguments[1]) + ">";
+      } else if (const auto generic_interface =
+                     generic_interfaces_.find(std::string(name));
+                 generic_interface != generic_interfaces_.end()) {
+        const TypeId base = instantiate_interface(generic_interface->second.first,
+                                                  generic_interface->second.second,
+                                                  arguments, type.span);
+        if (!type.is_dynamic) return base;
+        if (types_.is_error(base)) return base;
+        if (!types_.is_interface(base)) {
+          error(type.span, DiagId::SemaTypeMismatch,
+                "'dynamic' applies only to interface types");
+          return types_.error_type();
+        }
+        return types_.dynamic_interface_type(base);
       } else if (const auto generic_decl = generic_decls_.find(std::string(name));
                  generic_decl != generic_decls_.end()) {
         const ast::StructDecl* declaration = generic_decl->second.declaration;

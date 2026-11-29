@@ -908,6 +908,18 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_generic_interfaces) {
+  Lowered lowered(
+      "interface Getter<T> { T get(); }\n"
+      "class IntBox : Getter<int> { int value; "
+      "IntBox(int v) { this.value = v; } int get() { return this.value; } }\n"
+      "int read(dynamic Getter<int> g) { return g.get(); }\n"
+      "int main() { IntBox b = IntBox(9); dynamic Getter<int> g = b; "
+      "return read(g) - 9; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_generic_struct_methods) {
   Lowered lowered(
       "struct Box<T> { T value; T get() const { return this->value; } }\n"

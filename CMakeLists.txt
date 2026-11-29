@@ -560,6 +560,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_EXPORT_INIT}" -o "${MUC_EXPORT_INIT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_GENERIC_INTERFACE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_interface.mu")
+  set(MUC_GENERIC_INTERFACE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic_interface${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic_interface
+    COMMAND muc build "${MUC_GENERIC_INTERFACE}" -o "${MUC_GENERIC_INTERFACE_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

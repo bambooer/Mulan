@@ -587,16 +587,19 @@ struct InterfaceMethodDecl {
 struct InterfaceDecl final : Node {
   InterfaceDecl(Span span, Visibility visibility, InternedString name,
                 std::vector<InterfaceMethodDecl> methods,
-                std::vector<TypeExpr*> supers = {})
+                std::vector<TypeExpr*> supers = {},
+                std::vector<InternedString> type_params = {})
       : Node(NodeKind::InterfaceDecl, span),
         visibility(visibility),
         name(name),
         methods(std::move(methods)),
-        supers(std::move(supers)) {}
+        supers(std::move(supers)),
+        type_params(std::move(type_params)) {}
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<InterfaceMethodDecl> methods;
   std::vector<TypeExpr*> supers;
+  std::vector<InternedString> type_params;
 };
 
 struct VariantAltDecl {

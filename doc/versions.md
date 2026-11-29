@@ -968,3 +968,14 @@ Allow literal initializers on exported globals.
 - 2 new unit tests (303 total) and an export_init fixture (84 CLI tests).
 - Not yet: general constant expressions, aggregate/array initializers, and initializers for
   non-export globals.
+
+#### build 388 — 2026-11-30
+
+Add generic interfaces.
+
+- `interface Getter<T>` instantiates per argument list; method signatures substitute the bound
+  parameters; classes conform to `Getter<int>` and dynamic `Getter<int>` dispatch works.
+- Generic interface inheritance is rejected for now; static (non-dynamic) interface values still
+  do not dispatch.
+- 1 new unit test (304 total) and a generic_interface fixture (85 CLI tests).
+- Not yet: generic interface inheritance and static interface dispatch.
