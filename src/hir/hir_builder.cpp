@@ -399,34 +399,88 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
   }
 }
 
+TypeId HirBuilder::place_type(const hir::HirPlace& place) {
+  if (!place.local.valid() || place.local.value() >= current_->locals.size()) {
+    return types_.error_type();
+  }
+  TypeId type = current_->locals[place.local.value()].type;
+  for (const hir::HirProjection& projection : place.projections) {
+    (void)projection;
+    if (types_.kind(type) != TypeKind::Array) return types_.error_type();
+    type = types_.info(type).element;
+  }
+  return type;
+}
+
+HirExprId HirBuilder::build_index(const ast::Expr& index, Span span) {
+  HirExprId value = build_expr(index, TypeId{});
+  const TypeId type = unit_.expr(value).type;
+  const TypeId isize = types_.isize_type();
+  if (type == isize || types_.is_error(type)) return value;
+  // S02.2.R04.2: a signed integer narrower than isize may be used as an index. HIR records
+  // it as an explicit cast so the verifier does not have to special-case index contexts.
+  if (types_.is_signed_integer(type) && types_.info(type).bits < types_.info(isize).bits) {
+    return unit_.add_expr(isize, unit_.expr(value).span, hir::HirCast{value});
+  }
+  error(span, DiagId::SemaTypeMismatch,
+        "array index must be isize or a narrower signed integer; use 'as isize'");
+  return value;
+}
+
+std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) {
+  if (target.kind == ast::NodeKind::Identifier) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
+    const auto local = find_local(identifier.name);
+    if (!local) {
+      error(target.span, DiagId::SemaUnknownName,
+            "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
+      return std::nullopt;
+    }
+    return hir::HirPlace{*local, {}};
+  }
+  if (target.kind == ast::NodeKind::Index) {
+    const auto& index = static_cast<const ast::IndexExpr&>(target);
+    std::optional<hir::HirPlace> base = resolve_place(*index.base);
+    if (!base) return std::nullopt;
+    const TypeId base_type = place_type(*base);
+    if (types_.kind(base_type) != TypeKind::Array) {
+      error(target.span, DiagId::SemaTypeMismatch, "indexing a value that is not an array");
+      return std::nullopt;
+    }
+    base->projections.push_back(hir::HirProjection{build_index(*index.index, target.span)});
+    return base;
+  }
+  error(target.span, DiagId::SemaUnsupported, "this place expression is not implemented yet");
+  return std::nullopt;
+}
+
 HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
-  if (assign.target == nullptr || assign.target->kind != ast::NodeKind::Identifier) {
-    error(assign.span, DiagId::SemaUnsupported, "only assignment to a local is implemented yet");
-    return {};
-  }
-  const auto& target = static_cast<const ast::IdentifierExpr&>(*assign.target);
-  const auto local = find_local(target.name);
-  if (!local) {
-    error(target.span, DiagId::SemaUnknownName,
-          "unknown name '" + std::string(interner_.view(target.name)) + "'");
-    return {};
-  }
-  const hir::HirLocal& local_info = current_->locals[local->value()];
+  if (assign.target == nullptr) return {};
+  std::optional<hir::HirPlace> place = resolve_place(*assign.target);
+  if (!place) return {};
+  const TypeId target_type = place_type(*place);
+  const hir::HirLocal& local_info = current_->locals[place->local.value()];
   if (local_info.is_const) {
     error(assign.span, DiagId::SemaConstAssignment,
-          "cannot assign to const local '" + std::string(interner_.view(target.name)) + "'");
+          "cannot assign to const local '" +
+              std::string(interner_.view(local_info.name)) + "'");
   }
-  const TypeId local_type = local_info.type;
 
   if (assign.op == ast::AssignOp::Assign) {
-    const HirExprId value = build_expr(*assign.value, local_type);
-    return unit_.add_stmt(assign.span, hir::HirAssign{*local, value});
+    const HirExprId value = build_expr(*assign.value, target_type);
+    return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
+  }
+
+  if (!place->projections.empty()) {
+    error(assign.span, DiagId::SemaUnsupported,
+          "compound assignment to an array element is not implemented yet");
+    return {};
   }
 
   const BinaryOp op = *compound_op(assign.op);
-  HirExprId lhs = unit_.add_expr(local_type, target.span, hir::HirLocalRef{*local});
+  HirExprId lhs = unit_.add_expr(target_type, assign.target->span, hir::HirPlaceRead{*place});
   HirExprId rhs = build_expr(*assign.value, TypeId{});
-  TypeId lhs_type = local_type;
+  TypeId lhs_type = target_type;
   const TypeId rhs_type = unit_.expr(rhs).type;
   if (lhs_type != rhs_type) {
     if (convert_to(rhs, lhs_type)) {
@@ -451,8 +505,8 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   const HirExprId combined = unit_.add_expr(
       types_.is_error(lhs_type) ? types_.error_type() : lhs_type, assign.span,
       hir::HirBinary{op, lhs, rhs});
-  const HirExprId value = coerce(combined, local_type, assign.span);
-  return unit_.add_stmt(assign.span, hir::HirAssign{*local, value});
+  const HirExprId value = coerce(combined, target_type, assign.span);
+  return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
 }
 
 HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
@@ -532,7 +586,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
               "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
         return make_error(expr.span);
       }
-      return finish(add(current_->locals[local->value()].type, hir::HirLocalRef{*local}));
+      return finish(add(current_->locals[local->value()].type,
+                        hir::HirPlaceRead{hir::HirPlace{*local, {}}}));
     }
     case ast::NodeKind::Paren:
       return build_expr(*static_cast<const ast::ParenExpr&>(expr).inner, expected);
@@ -689,9 +744,36 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     case ast::NodeKind::Field:
       error(expr.span, DiagId::SemaUnsupported, "field access is not implemented yet");
       return make_error(expr.span);
-    case ast::NodeKind::Index:
-      error(expr.span, DiagId::SemaUnsupported, "indexing is not implemented yet");
-      return make_error(expr.span);
+    case ast::NodeKind::Index: {
+      std::optional<hir::HirPlace> place = resolve_place(expr);
+      if (!place) return make_error(expr.span);
+      const TypeId type = place_type(*place);
+      return finish(add(type, hir::HirPlaceRead{*place}));
+    }
+    case ast::NodeKind::ArrayLiteral: {
+      const auto& literal = static_cast<const ast::ArrayLiteralExpr&>(expr);
+      if (!types_.valid(expected) || types_.kind(expected) != TypeKind::Array) {
+        error(expr.span, DiagId::SemaUnsupported,
+              "array literals are only supported as array initializers");
+        return make_error(expr.span);
+      }
+      const TypeInfo& array = types_.info(expected);
+      if (literal.elements.size() != array.length) {
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "array literal has " + std::to_string(literal.elements.size()) +
+                  " element(s), expected " + std::to_string(array.length));
+      }
+      std::vector<HirExprId> elements;
+      elements.reserve(literal.elements.size());
+      if (types_.kind(array.element) == TypeKind::Array) {
+        error(expr.span, DiagId::SemaUnsupported, "nested array literals are not implemented yet");
+      } else {
+        for (const ast::Expr* element : literal.elements) {
+          elements.push_back(build_expr(*element, array.element));
+        }
+      }
+      return add(expected, hir::HirArrayLiteral{std::move(elements)});
+    }
     case ast::NodeKind::Cast: {
       const auto& cast = static_cast<const ast::CastExpr&>(expr);
       const TypeId target = cast.type != nullptr ? lower_type(*cast.type) : types_.error_type();

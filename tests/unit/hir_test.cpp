@@ -273,6 +273,24 @@ MU_TEST(hir, rejects_loop_control_outside_a_loop) {
   CHECK(Lowered("int f() { continue; return 0; }\n").reports(muc::DiagId::SemaLoopControl));
 }
 
+MU_TEST(hir, lowers_array_literals_and_indexing) {
+  Lowered lowered("int f() { int[3] a = {1, 2, 3}; return a[1]; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("(array") != std::string::npos);
+  CHECK(dump.find("a[") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_bad_array_access) {
+  CHECK(Lowered("int f() { int[2] a = {1, 2, 3}; return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("int f() { int x = 1; return x[0]; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("int f() { int[2] a = {1, 2}; uint i = 0; return a[i]; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

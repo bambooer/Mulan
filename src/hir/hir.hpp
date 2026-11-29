@@ -42,8 +42,23 @@ struct HirBoolLiteral {
 
 struct HirNullLiteral {};
 
-struct HirLocalRef {
+// A place is a local plus projections. Only array indexing exists today; deref/fields join
+// when pointers and aggregates land.
+struct HirProjection {
+  HirExprId index;  // already typed as isize
+};
+
+struct HirPlace {
   LocalId local;
+  std::vector<HirProjection> projections;
+};
+
+struct HirPlaceRead {
+  HirPlace place;
+};
+
+struct HirArrayLiteral {
+  std::vector<HirExprId> elements;
 };
 
 struct HirUnary {
@@ -80,8 +95,8 @@ struct HirCast {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirLocalRef, HirUnary, HirBinary, HirConditional, HirCall,
-                 HirConvert, HirCast>;
+                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirUnary, HirBinary,
+                 HirConditional, HirCall, HirConvert, HirCast>;
 
 struct HirExpr {
   HirId id;
@@ -108,8 +123,8 @@ struct HirLocalDecl {
 };
 
 struct HirAssign {
-  LocalId local;
-  HirExprId value;  // already typed to the local (conversions are explicit)
+  HirPlace place;
+  HirExprId value;  // already typed to the place (conversions are explicit)
 };
 
 struct HirIf {

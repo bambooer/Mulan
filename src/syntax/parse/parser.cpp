@@ -801,6 +801,20 @@ ast::Expr* Parser::parse_primary() {
       if (inner == nullptr) return nullptr;
       return program_.make<ast::ParenExpr>(finish(start), inner);
     }
+    case TokenKind::LBrace: {
+      const Span start = token.span;
+      advance();
+      std::vector<ast::Expr*> elements;
+      if (!at(TokenKind::RBrace)) {
+        do {
+          ast::Expr* element = parse_expression();
+          if (element == nullptr) break;
+          elements.push_back(element);
+        } while (match(TokenKind::Comma) && !at(TokenKind::RBrace));
+      }
+      if (!expect(TokenKind::RBrace, "'}'")) return nullptr;
+      return program_.make<ast::ArrayLiteralExpr>(finish(start), std::move(elements));
+    }
     default:
       error(token, DiagId::ParseUnexpectedToken,
             "expected an expression, found " + std::string(token_kind_name(token.kind)));

@@ -245,6 +245,20 @@ MU_TEST(parser, parses_while_and_assignment) {
   CHECK(assign->op == muc::ast::AssignOp::Assign);
 }
 
+MU_TEST(parser, parses_array_literals_and_indexing) {
+  Parsed parsed("int f() { int[3] a = {1, 2, 3}; return a[0]; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::BlockStmt* body = parsed.program.functions[0]->body;
+  const auto* decl = static_cast<const muc::ast::DeclStmt*>(body->stmts[0]);
+  CHECK(decl->init != nullptr);
+  CHECK(decl->init->kind == muc::ast::NodeKind::ArrayLiteral);
+  const auto* literal = static_cast<const muc::ast::ArrayLiteralExpr*>(decl->init);
+  CHECK_EQ(literal->elements.size(), 3u);
+
+  const auto* ret = static_cast<const muc::ast::ReturnStmt*>(body->stmts[1]);
+  CHECK(ret->value->kind == muc::ast::NodeKind::Index);
+}
+
 MU_TEST(parser, parses_compound_assignment) {
   Parsed parsed("int f() { int x = 0; x += 2; x <<= 1; return x; }\n");
   CHECK(!parsed.diag.has_errors());

@@ -9,6 +9,7 @@
 #include "mir/mir_verify.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -42,11 +43,30 @@ class Verifier {
     return function.locals[id.value()].type;
   }
 
-  bool check_place(const mir::MirFunction& function, const mir::Place& place, const char* where) {
-    if (!local_type(function, place.local).has_value()) {
-      return fail(std::string(where) + ": place local out of range");
+  [[nodiscard]] std::optional<TypeId> place_type(const mir::MirFunction& function,
+                                                 const mir::Place& place, const char* where) {
+    std::optional<TypeId> type = local_type(function, place.local);
+    if (!type) {
+      fail(std::string(where) + ": place local out of range");
+      return std::nullopt;
     }
-    return true;
+    for (const mir::Projection& projection : place.projections) {
+      if (projection.kind != mir::Projection::Kind::Index) {
+        fail(std::string(where) + ": unsupported projection kind");
+        return std::nullopt;
+      }
+      if (!types_.valid(*type) || types_.kind(*type) != TypeKind::Array) {
+        fail(std::string(where) + ": index projection on a non-array");
+        return std::nullopt;
+      }
+      const std::optional<TypeId> index_type = local_type(function, projection.index);
+      if (!index_type || *index_type != types_.isize_type()) {
+        fail(std::string(where) + ": index local is not isize");
+        return std::nullopt;
+      }
+      type = types_.info(*type).element;
+    }
+    return type;
   }
 
   bool check_operand(const mir::MirFunction& function, const mir::Operand& operand,
@@ -56,10 +76,10 @@ class Verifier {
         [&](const auto& value) -> bool {
           using T = std::decay_t<decltype(value)>;
           if constexpr (std::is_same_v<T, mir::Place>) {
-            const auto type = local_type(function, value.local);
-            if (!type) return fail(std::string(where) + ": operand local out of range");
+            const auto type = place_type(function, value, where);
+            if (!type) return false;
             if (*type != operand.type) {
-              return fail(std::string(where) + ": operand type does not match its local");
+              return fail(std::string(where) + ": operand type does not match its place");
             }
             return true;
           } else if constexpr (std::is_same_v<T, mir::IntConstant>) {
@@ -263,15 +283,14 @@ class Verifier {
           [&](const auto& data) {
             using T = std::decay_t<decltype(data)>;
             if constexpr (std::is_same_v<T, mir::AssignStmt>) {
-              if (!check_place(function, data.place, "assign")) return;
-              const auto destination = local_type(function, data.place.local);
+              const auto destination = place_type(function, data.place, "assign");
               if (!destination) return;
               TypeId value = types_.error_type();
               if (!rvalue_type(function, data.rvalue, &value, "assign")) return;
               if (!types_.implicitly_convertible(value, *destination)) {
                 fail("assign: rvalue type does not match the destination");
               }
-            } else {
+            } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
               if (!data.callee.valid() || data.callee.value() >= unit_.functions.size()) {
                 fail("call: callee index out of range");
                 return;
@@ -295,13 +314,19 @@ class Verifier {
                 return;
               }
               if (data.has_destination) {
-                if (!check_place(function, data.destination, "call destination")) return;
-                const auto destination = local_type(function, data.destination.local);
+                const auto destination = place_type(function, data.destination, "call destination");
                 if (!destination) return;
                 if (*destination != callee.return_type) {
                   fail("call: destination type is not the return type");
                 }
               }
+            } else {
+              if (!check_operand(function, data.index, "bounds check")) return;
+              if (data.index.type != types_.isize_type()) {
+                fail("bounds check: index is not isize");
+                return;
+              }
+              if (data.length == 0) fail("bounds check: zero length");
             }
           },
           statement.data);
@@ -428,6 +453,8 @@ class Verifier {
               if constexpr (std::is_same_v<T, mir::AssignStmt>) {
                 check_rvalue_initialized(function, function_index, b, data.rvalue, initialized);
                 if (data.place.local.valid()) initialized[data.place.local.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
+                check_operand_initialized(function, function_index, b, data.index, initialized);
               } else {
                 for (const mir::Operand& arg : data.args) {
                   check_operand_initialized(function, function_index, b, arg, initialized);

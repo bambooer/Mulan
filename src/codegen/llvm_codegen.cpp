@@ -200,6 +200,7 @@ class Generator {
     }
 
     current_function_ = &function;
+    current_llvm_function_ = llvm_function;
     current_slots_ = &slots;
     current_blocks_ = &blocks;
     for (std::size_t b = 0; b < function.blocks.size(); ++b) {
@@ -209,6 +210,7 @@ class Generator {
       lower_terminator(builder, *block.terminator);
     }
     current_function_ = nullptr;
+    current_llvm_function_ = nullptr;
     current_slots_ = nullptr;
     current_blocks_ = nullptr;
   }
@@ -217,12 +219,30 @@ class Generator {
     return current_slots_->at(id.value());
   }
 
+  llvm::Value* place_address(llvm::IRBuilder<>& builder, const mir::Place& place) {
+    llvm::Value* address = slot(place.local);
+    TypeId current = current_function_->locals.at(place.local.value()).type;
+    llvm::Type* index_type = type(types_.isize_type());
+    for (const mir::Projection& projection : place.projections) {
+      if (projection.kind != mir::Projection::Kind::Index) {
+        fail("internal: unsupported place projection in codegen");
+        return address;
+      }
+      llvm::Type* array_type = type(current);
+      llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
+      address = builder.CreateInBoundsGEP(array_type, address,
+                                          {llvm::ConstantInt::get(index_type, 0), index});
+      current = types_.info(current).element;
+    }
+    return address;
+  }
+
   llvm::Value* operand(llvm::IRBuilder<>& builder, const mir::Operand& value) {
     return std::visit(
         [&](const auto& data) -> llvm::Value* {
           using T = std::decay_t<decltype(data)>;
           if constexpr (std::is_same_v<T, mir::Place>) {
-            return builder.CreateLoad(type(value.type), slot(data.local));
+            return builder.CreateLoad(type(value.type), place_address(builder, data));
           } else if constexpr (std::is_same_v<T, mir::IntConstant>) {
             return llvm::ConstantInt::get(type(value.type), data.value);
           } else if constexpr (std::is_same_v<T, mir::FloatConstant>) {
@@ -410,7 +430,30 @@ class Generator {
           using T = std::decay_t<decltype(data)>;
           if constexpr (std::is_same_v<T, mir::AssignStmt>) {
             llvm::Value* value = rvalue(builder, data.rvalue);
-            if (value != nullptr) builder.CreateStore(value, slot(data.place.local));
+            if (value != nullptr) {
+              llvm::Value* address = place_address(builder, data.place);
+              builder.CreateStore(value, address);
+            }
+          } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
+            llvm::Value* index = operand(builder, data.index);
+            llvm::Type* index_type = type(types_.isize_type());
+            llvm::Value* negative =
+                builder.CreateICmpSLT(index, llvm::ConstantInt::get(index_type, 0));
+            llvm::Value* too_large = builder.CreateICmpSGE(
+                index, llvm::ConstantInt::get(index_type, data.length));
+            llvm::Value* failed = builder.CreateOr(negative, too_large);
+            llvm::BasicBlock* ok =
+                llvm::BasicBlock::Create(context_, "bounds.ok", current_llvm_function_);
+            llvm::BasicBlock* fail_block =
+                llvm::BasicBlock::Create(context_, "bounds.fail", current_llvm_function_);
+            builder.CreateCondBr(failed, fail_block, ok);
+            builder.SetInsertPoint(fail_block);
+            // Placeholder until the Error runtime exists: a failed bounds check aborts.
+            llvm::FunctionCallee abort_function = module_->getOrInsertFunction(
+                "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false));
+            builder.CreateCall(abort_function);
+            builder.CreateUnreachable();
+            builder.SetInsertPoint(ok);
           } else {
             std::vector<llvm::Value*> args;
             args.reserve(data.args.size());
@@ -462,6 +505,7 @@ class Generator {
   std::string error_;
   std::vector<llvm::Function*> llvm_functions_;
   const mir::MirFunction* current_function_ = nullptr;
+  llvm::Function* current_llvm_function_ = nullptr;
   const std::vector<llvm::AllocaInst*>* current_slots_ = nullptr;
   const std::vector<llvm::BasicBlock*>* current_blocks_ = nullptr;
 };

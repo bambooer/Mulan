@@ -80,6 +80,14 @@ class Printer {
     return types_.valid(id) ? std::string(types_.name(id)) : std::string("<invalid>");
   }
 
+  std::string place(const hir::HirFunction& function, const hir::HirPlace& place) const {
+    std::string text = name(function.locals[place.local.value()].name);
+    for (const hir::HirProjection& projection : place.projections) {
+      text += "[" + expr(projection.index) + "]";
+    }
+    return text;
+  }
+
   void print_function(const hir::HirFunction& function) {
     current_function_ = &function;
     std::string header = "fn " + name(function.name) + "(";
@@ -125,8 +133,7 @@ class Printer {
       return;
     }
     if (const auto* assign = std::get_if<hir::HirAssign>(&statement.data)) {
-      const hir::HirLocal& local = function.locals[assign->local.value()];
-      line(indent, name(local.name) + " = " + expr(assign->value));
+      line(indent, place(function, assign->place) + " = " + expr(assign->value));
       return;
     }
     if (const auto* if_statement = std::get_if<hir::HirIf>(&statement.data)) {
@@ -186,8 +193,15 @@ class Printer {
             return std::string("(bool ") + (data.value ? "true" : "false") + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
             return "(null" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirLocalRef>) {
-            return "(local " + local_name(data.local) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
+            return "(read " + place(*current_function_, data.place) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
+            std::string text = "(array [";
+            for (std::size_t i = 0; i < data.elements.size(); ++i) {
+              if (i != 0) text += ", ";
+              text += expr(data.elements[i]);
+            }
+            return text + "]" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
             return "(" + std::string(unary_op_name(data.op)) + " " + expr(data.operand) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirBinary>) {

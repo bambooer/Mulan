@@ -86,7 +86,11 @@ class Printer {
   }
 
   std::string place(const mir::MirFunction& function, const mir::Place& place) const {
-    return local_name(function, place.local);
+    std::string text = local_name(function, place.local);
+    for (const mir::Projection& projection : place.projections) {
+      text += "[" + local_name(function, projection.index) + "]";
+    }
+    return text;
   }
 
   std::string operand(const mir::MirFunction& function, const mir::Operand& operand) const {
@@ -160,6 +164,9 @@ class Printer {
           using T = std::decay_t<decltype(data)>;
           if constexpr (std::is_same_v<T, mir::AssignStmt>) {
             line(3, place(function, data.place) + " = " + rvalue(function, data.rvalue));
+          } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
+            line(3, "check_bounds " + operand(function, data.index) + " < " +
+                        std::to_string(data.length));
           } else {
             std::string text = data.has_destination
                                    ? place(function, data.destination) + " = call "

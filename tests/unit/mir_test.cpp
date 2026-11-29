@@ -243,6 +243,34 @@ MU_TEST(mir, lowers_for_with_break_and_continue) {
   CHECK(gotos >= 4u);
 }
 
+MU_TEST(mir, lowers_array_access_with_bounds_checks) {
+  LoweredMir lowered("int f() { int[3] a = {1, 2, 3}; return a[1]; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t checks = 0;
+  std::size_t projected = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    for (const muc::mir::Stmt& statement : block.stmts) {
+      if (std::holds_alternative<muc::mir::CheckBoundsStmt>(statement.data)) ++checks;
+      if (const auto* assign = std::get_if<muc::mir::AssignStmt>(&statement.data)) {
+        if (!assign->place.projections.empty()) ++projected;
+      }
+    }
+  }
+  CHECK_EQ(checks, 1u);
+  CHECK_EQ(projected, 3u);  // the three literal stores; the read is a return operand
+
+  const auto* ret = std::get_if<muc::mir::ReturnTerminator>(
+      &*lowered.function().blocks[0].terminator);
+  CHECK(ret != nullptr);
+  if (ret != nullptr) {
+    const auto* place = std::get_if<muc::mir::Place>(&ret->value.value);
+    CHECK(place != nullptr);
+    if (place != nullptr) CHECK_EQ(place->projections.size(), 1u);
+  }
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());

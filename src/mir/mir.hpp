@@ -27,10 +27,15 @@ struct MirLocal {
   bool is_temp = false;
 };
 
+// Index is the only projection today; field/deref join with aggregates and pointers.
+struct Projection {
+  enum class Kind : std::uint8_t { Index } kind = Kind::Index;
+  MirLocalId index;  // an isize-typed local holding the index
+};
+
 struct Place {
   MirLocalId local;
-  // Projections (field/index/deref) land with aggregates and pointers. A place with no
-  // projection names a whole local.
+  std::vector<Projection> projections;
 };
 
 struct IntConstant {
@@ -93,7 +98,13 @@ struct CallStmt {
   Place destination;
 };
 
-using StmtData = std::variant<AssignStmt, CallStmt>;
+// `0 <= index < length`, checked before a place with an index projection is used.
+struct CheckBoundsStmt {
+  Operand index;
+  std::uint64_t length = 0;
+};
+
+using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt>;
 
 struct Stmt {
   Span span;

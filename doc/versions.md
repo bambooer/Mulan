@@ -135,3 +135,16 @@ Add C-style `for` loops and `break`/`continue`.
 - MIR lowers `for` to header/body/step/exit blocks and threads break/continue targets through a
   loop stack.
 - 5 new unit tests (111 total) and a for/break/continue build-run fixture (15 CLI tests).
+
+#### build 316 — 2026-11-29
+
+Add static arrays, indexing, and always-on bounds checks (the first safety slice).
+
+- Array literals as initializers; HIR places (a local plus index projections); element reads
+  and writes. Index context accepts isize and narrower signed integers (S02.2.R04.2).
+- MIR emits `CheckBounds` before every projected place use. Codegen lowers it to a signed
+  range check that calls `abort()` on failure — a placeholder until the Error runtime lands.
+- Codegen addresses places with GEP; array locals are LLVM arrays.
+- 5 new unit tests (116 total) and an arrays build-run fixture (16 CLI tests).
+- Not yet: array parameters/returns across the ABI, nested array literals, compound assignment
+  to elements, for-in, and const arrays.

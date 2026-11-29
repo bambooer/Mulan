@@ -87,6 +87,16 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_array_access_and_bounds) {
+  Emitted emitted("int f() { int[3] a = {1, 2, 3}; return a[1]; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("[3 x i32]") != std::string::npos);
+  CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
+  CHECK(emitted.result.ir.find("bounds.ok") != std::string::npos);
+  CHECK(emitted.result.ir.find("@abort") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_loops) {
   Emitted emitted(
       "int sum(int n) {\n"

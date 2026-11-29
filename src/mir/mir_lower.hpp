@@ -29,6 +29,7 @@ class MirLowering {
                                                 std::size_t index);
   void lower_stmt(const hir::HirStmt& statement);
   [[nodiscard]] mir::Operand lower_expr(HirExprId id);
+  [[nodiscard]] mir::Place lower_place(const hir::HirPlace& place, TypeId* out_type, Span span);
 
   [[nodiscard]] BlockId new_block();
   [[nodiscard]] MirLocalId new_temp(TypeId type);

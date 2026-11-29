@@ -87,21 +87,44 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
         } else if constexpr (std::is_same_v<T, hir::HirExprStmt>) {
           (void)lower_expr(data.expr);
         } else if constexpr (std::is_same_v<T, hir::HirLocalDecl>) {
+          const hir::HirExpr& init_expr = hir_.expr(data.init);
+          if (const auto* literal = std::get_if<hir::HirArrayLiteral>(&init_expr.data)) {
+            // Array literals are only allowed as initializers; store element by element so the
+            // index projection stays the single representation of element access.
+            for (std::size_t i = 0; i < literal->elements.size(); ++i) {
+              const MirLocalId index = new_temp(types_.isize_type());
+              mir::AssignStmt store_index;
+              store_index.place = mir::Place{index, {}};
+              store_index.rvalue = mir::Operand{types_.isize_type(), mir::IntConstant{i}};
+              emit(mir::Stmt{statement.span, std::move(store_index)});
+
+              mir::Place place{MirLocalId{data.local.value()},
+                               {mir::Projection{mir::Projection::Kind::Index, index}}};
+              mir::AssignStmt store;
+              store.place = std::move(place);
+              store.rvalue = lower_expr(literal->elements[i]);
+              emit(mir::Stmt{statement.span, std::move(store)});
+            }
+            return;
+          }
+
           mir::Operand init = lower_expr(data.init);
           if (std::holds_alternative<mir::VoidValue>(init.value)) {
             internal("local variable initialized with a void value");
           }
           mir::AssignStmt assign;
-          assign.place = mir::Place{MirLocalId{data.local.value()}};
+          assign.place = mir::Place{MirLocalId{data.local.value()}, {}};
           assign.rvalue = std::move(init);
           emit(mir::Stmt{statement.span, std::move(assign)});
         } else if constexpr (std::is_same_v<T, hir::HirAssign>) {
+          TypeId place_type = types_.error_type();
+          mir::Place place = lower_place(data.place, &place_type, statement.span);
           mir::Operand value = lower_expr(data.value);
           if (std::holds_alternative<mir::VoidValue>(value.value)) {
             internal("assignment of a void value");
           }
           mir::AssignStmt assign;
-          assign.place = mir::Place{MirLocalId{data.local.value()}};
+          assign.place = std::move(place);
           assign.rvalue = std::move(value);
           emit(mir::Stmt{statement.span, std::move(assign)});
         } else if constexpr (std::is_same_v<T, hir::HirIf>) {
@@ -216,13 +239,17 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return mir::Operand{expr.type, mir::BoolConstant{data.value}};
         } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
           return mir::Operand{expr.type, mir::NullConstant{}};
-        } else if constexpr (std::is_same_v<T, hir::HirLocalRef>) {
-          return copy_of(MirLocalId{data.local.value()}, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
+          TypeId place_type = types_.error_type();
+          mir::Place place = lower_place(data.place, &place_type, expr.span);
+          return mir::Operand{expr.type, std::move(place)};
+        } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
+          internal("array literal reached MIR lowering outside a local initializer");
         } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
           mir::Operand operand = lower_expr(data.operand);
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
-          assign.place = mir::Place{destination};
+          assign.place = mir::Place{destination, {}};
           assign.rvalue = mir::UnaryRvalue{data.op, std::move(operand)};
           emit(mir::Stmt{expr.span, std::move(assign)});
           return copy_of(destination, expr.type);
@@ -242,7 +269,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
 
             current_block_ = short_block;
             emit(mir::Stmt{expr.span,
-                           mir::AssignStmt{mir::Place{destination},
+                           mir::AssignStmt{mir::Place{destination, {}},
                                            mir::Operand{expr.type,
                                                         mir::BoolConstant{data.op ==
                                                                           BinaryOp::LogicalOr}}}});
@@ -251,7 +278,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             current_block_ = rhs_block;
             mir::Operand rhs = lower_expr(data.rhs);
             emit(mir::Stmt{expr.span,
-                           mir::AssignStmt{mir::Place{destination}, std::move(rhs)}});
+                           mir::AssignStmt{mir::Place{destination, {}}, std::move(rhs)}});
             set_terminator(mir::GotoTerminator{join_block});
 
             current_block_ = join_block;
@@ -262,7 +289,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::Operand rhs = lower_expr(data.rhs);
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
-          assign.place = mir::Place{destination};
+          assign.place = mir::Place{destination, {}};
           assign.rvalue = mir::BinaryRvalue{data.op, std::move(lhs), std::move(rhs)};
           emit(mir::Stmt{expr.span, std::move(assign)});
           return copy_of(destination, expr.type);
@@ -282,13 +309,13 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           current_block_ = then_block;
           mir::Operand then_value = lower_expr(data.then_expr);
           emit(mir::Stmt{expr.span,
-                         mir::AssignStmt{mir::Place{destination}, std::move(then_value)}});
+                         mir::AssignStmt{mir::Place{destination, {}}, std::move(then_value)}});
           set_terminator(mir::GotoTerminator{join_block});
 
           current_block_ = else_block;
           mir::Operand else_value = lower_expr(data.else_expr);
           emit(mir::Stmt{expr.span,
-                         mir::AssignStmt{mir::Place{destination}, std::move(else_value)}});
+                         mir::AssignStmt{mir::Place{destination, {}}, std::move(else_value)}});
           set_terminator(mir::GotoTerminator{join_block});
 
           current_block_ = join_block;
@@ -307,14 +334,14 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           }
           const MirLocalId destination = new_temp(expr.type);
           call.has_destination = true;
-          call.destination = mir::Place{destination};
+          call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
           mir::Operand operand = lower_expr(data.value);
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
-          assign.place = mir::Place{destination};
+          assign.place = mir::Place{destination, {}};
           assign.rvalue = mir::CastRvalue{std::move(operand), expr.type, false};
           emit(mir::Stmt{expr.span, std::move(assign)});
           return copy_of(destination, expr.type);
@@ -322,7 +349,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::Operand operand = lower_expr(data.value);
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
-          assign.place = mir::Place{destination};
+          assign.place = mir::Place{destination, {}};
           assign.rvalue = mir::CastRvalue{std::move(operand), expr.type, true};
           emit(mir::Stmt{expr.span, std::move(assign)});
           return copy_of(destination, expr.type);
@@ -331,6 +358,32 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         }
       },
       expr.data);
+}
+
+mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type, Span span) {
+  mir::Place lowered;
+  lowered.local = MirLocalId{place.local.value()};
+  TypeId type = function_->locals.at(place.local.value()).type;
+  for (const hir::HirProjection& projection : place.projections) {
+    if (types_.kind(type) != TypeKind::Array) internal("index projection on a non-array");
+    const std::uint64_t length = types_.info(type).length;
+
+    const MirLocalId index = new_temp(types_.isize_type());
+    mir::AssignStmt store_index;
+    store_index.place = mir::Place{index, {}};
+    store_index.rvalue = lower_expr(projection.index);
+    emit(mir::Stmt{span, std::move(store_index)});
+
+    mir::CheckBoundsStmt check;
+    check.index = copy_of(index, types_.isize_type());
+    check.length = length;
+    emit(mir::Stmt{span, std::move(check)});
+
+    lowered.projections.push_back(mir::Projection{mir::Projection::Kind::Index, index});
+    type = types_.info(type).element;
+  }
+  *out_type = type;
+  return lowered;
 }
 
 BlockId MirLowering::new_block() {
@@ -351,7 +404,7 @@ MirLocalId MirLowering::new_temp(TypeId type) {
 mir::BasicBlock& MirLowering::block(BlockId id) { return function_->blocks.at(id.value()); }
 
 mir::Operand MirLowering::copy_of(MirLocalId local, TypeId type) const {
-  return mir::Operand{type, mir::Place{local}};
+  return mir::Operand{type, mir::Place{local, {}}};
 }
 
 void MirLowering::emit(mir::Stmt statement) {

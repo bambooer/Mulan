@@ -46,6 +46,7 @@ enum class NodeKind : std::uint8_t {
   Index,
   Cast,
   Question,
+  ArrayLiteral,
 
   Block,
   Return,
@@ -244,6 +245,12 @@ struct CastExpr final : Expr {
 struct QuestionExpr final : Expr {
   QuestionExpr(Span span, Expr* value) : Expr(NodeKind::Question, span), value(value) {}
   Expr* value = nullptr;
+};
+
+struct ArrayLiteralExpr final : Expr {
+  ArrayLiteralExpr(Span span, std::vector<Expr*> elements)
+      : Expr(NodeKind::ArrayLiteral, span), elements(std::move(elements)) {}
+  std::vector<Expr*> elements;
 };
 
 // ---------------------------------------------------------------------------- statements
