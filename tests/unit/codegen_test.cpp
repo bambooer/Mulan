@@ -87,6 +87,15 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_enums) {
+  Emitted emitted(
+      "enum Color { Red, Green = 3 }\n"
+      "int f() { Color c = Color.Green; return c == Color.Green ? 0 : 1; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp eq i32") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_structs_and_fields) {
   Emitted emitted(
       "struct Point { int x, y; }\n"

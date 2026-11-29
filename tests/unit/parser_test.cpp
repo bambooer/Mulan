@@ -259,6 +259,18 @@ MU_TEST(parser, parses_array_literals_and_indexing) {
   CHECK(ret->value->kind == muc::ast::NodeKind::Index);
 }
 
+MU_TEST(parser, parses_enum_declarations) {
+  Parsed parsed("enum Color { Red, Green = 3, Blue }\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.enums.size(), 1u);
+  const muc::ast::EnumDecl* decl = parsed.program.enums[0];
+  CHECK_EQ(parsed.name(decl->name), std::string_view("Color"));
+  CHECK_EQ(decl->variants.size(), 3u);
+  CHECK(!decl->variants[0].has_value);
+  CHECK(decl->variants[1].has_value);
+  CHECK_EQ(decl->variants[1].value, 3);
+}
+
 MU_TEST(parser, parses_struct_declarations) {
   Parsed parsed("struct Point { int x, y; byte z; }\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

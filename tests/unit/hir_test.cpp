@@ -349,6 +349,27 @@ MU_TEST(hir, rejects_bad_struct_declarations) {
             .reports(muc::DiagId::SemaUnknownName));
 }
 
+MU_TEST(hir, lowers_enum_constants_and_casts) {
+  Lowered lowered(
+      "enum Color { Red, Green = 3, Blue }\n"
+      "int f() { Color c = Color.Green; Color e = 3 as Color; return "
+      "(c == e ? (c as int) : 0) + (Color.Blue as int) - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("(int 3 : Color)") != std::string::npos);
+  CHECK(dump.find("(cast") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_bad_enums) {
+  CHECK(Lowered("enum E { A, A }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("enum E { A }\nint f() { return E.B; }\n")
+            .reports(muc::DiagId::SemaUnknownName));
+  CHECK(Lowered("enum E { A = 2147483648 }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaLiteralRange));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

@@ -76,6 +76,7 @@ HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources
     : program_(program), sources_(sources), interner_(interner), types_(types), diag_(diag) {}
 
 hir::HirUnit HirBuilder::build() {
+  declare_enums();
   declare_structs();
   declare_functions();
   for (const auto& [id, function] : bodies_) build_function_body(id, *function);
@@ -90,6 +91,36 @@ void HirBuilder::error(Span span, DiagId id, std::string message) {
 
 std::string HirBuilder::type_name(TypeId type) const {
   return types_.valid(type) ? std::string(types_.name(type)) : std::string("<invalid>");
+}
+
+void HirBuilder::declare_enums() {
+  for (const ast::EnumDecl* declaration : program_.enums) {
+    const std::string name(interner_.view(declaration->name));
+    if (types_.named_type(name)) {
+      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
+      continue;
+    }
+    std::vector<std::pair<std::string, std::int64_t>> variants;
+    std::unordered_map<std::string, bool> seen;
+    std::int64_t next = 0;
+    for (const ast::EnumVariantDecl& variant : declaration->variants) {
+      const std::string variant_name(interner_.view(variant.name));
+      if (!seen.emplace(variant_name, true).second) {
+        error(variant.span, DiagId::SemaDuplicateName,
+              "duplicate enum variant '" + variant_name + "' in '" + name + "'");
+        continue;
+      }
+      const std::int64_t value = variant.has_value ? variant.value : next;
+      if (value < std::numeric_limits<std::int32_t>::min() ||
+          value > std::numeric_limits<std::int32_t>::max()) {
+        error(variant.span, DiagId::SemaLiteralRange,
+              "enum value is outside the 'int' range");
+      }
+      variants.emplace_back(variant_name, value);
+      next = value + 1;
+    }
+    types_.enum_type(name, variants);
+  }
 }
 
 void HirBuilder::declare_structs() {
@@ -813,7 +844,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       TypeId type = types_.error_type();
       if (is_comparison(binary.op)) {
         if (types_.is_numeric(operand_type) || types_.is_pointer(operand_type) ||
-            types_.is_bool(operand_type) || types_.is_error(operand_type)) {
+            types_.is_bool(operand_type) || types_.is_enum(operand_type) ||
+            types_.is_error(operand_type)) {
           type = types_.bool_type();
         } else {
           error(expr.span, DiagId::SemaInvalidOperand, "values of this type cannot be compared");
@@ -892,6 +924,24 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       return finish(add(function.return_type, hir::HirCall{*callee, std::move(args)}));
     }
     case ast::NodeKind::Field: {
+      const auto& field_expr = static_cast<const ast::FieldExpr&>(expr);
+      if (!field_expr.arrow && field_expr.base->kind == ast::NodeKind::Identifier) {
+        const auto& base = static_cast<const ast::IdentifierExpr&>(*field_expr.base);
+        if (const auto enum_type = types_.named_type(interner_.view(base.name));
+            enum_type.has_value() && types_.is_enum(*enum_type)) {
+          const TypeInfo& info = types_.info(*enum_type);
+          for (const EnumVariant& variant : info.variants) {
+            if (variant.name == interner_.view(field_expr.field)) {
+              return finish(add(*enum_type,
+                                hir::HirIntLiteral{static_cast<std::uint64_t>(variant.value)}));
+            }
+          }
+          error(expr.span, DiagId::SemaUnknownName,
+                "enum '" + std::string(info.name) + "' has no variant '" +
+                    std::string(interner_.view(field_expr.field)) + "'");
+          return make_error(expr.span);
+        }
+      }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
       const TypeId type = place_type(*place);

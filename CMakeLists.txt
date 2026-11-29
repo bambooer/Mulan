@@ -206,4 +206,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_STRUCT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/struct${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_struct
     COMMAND muc build "${MUC_STRUCT}" -o "${MUC_STRUCT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_ENUM "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/enum.mu")
+  set(MUC_ENUM_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/enum${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_enum
+    COMMAND muc build "${MUC_ENUM}" -o "${MUC_ENUM_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

@@ -98,7 +98,7 @@ class Verifier {
             }
             return true;
           } else if constexpr (std::is_same_v<T, mir::IntConstant>) {
-            if (!types_.is_integer(operand.type)) {
+            if (!types_.is_integer(operand.type) && !types_.is_enum(operand.type)) {
               return fail(std::string(where) + ": int constant with a non-integer type");
             }
             return true;

@@ -65,6 +65,7 @@ enum class NodeKind : std::uint8_t {
 
   FuncDecl,
   StructDecl,
+  EnumDecl,
 };
 
 // Nodes are owned by Program and never copied; passes use the stable addresses the arena hands
@@ -392,6 +393,20 @@ struct StructDecl final : Node {
   std::vector<FieldDecl> fields;
 };
 
+struct EnumVariantDecl {
+  Span span;
+  InternedString name;
+  bool has_value = false;
+  std::int64_t value = 0;
+};
+
+struct EnumDecl final : Node {
+  EnumDecl(Span span, InternedString name, std::vector<EnumVariantDecl> variants)
+      : Node(NodeKind::EnumDecl, span), name(name), variants(std::move(variants)) {}
+  InternedString name;
+  std::vector<EnumVariantDecl> variants;
+};
+
 struct FuncDecl final : Node {
   FuncDecl(Span span, Visibility visibility, bool is_unsafe, bool returns_ref,
            TypeExpr* return_type, InternedString name, std::vector<Param> params,
@@ -433,6 +448,7 @@ class Program {
 
   FileId file;
   std::vector<StructDecl*> structs;
+  std::vector<EnumDecl*> enums;
   std::vector<FuncDecl*> functions;
 
  private:

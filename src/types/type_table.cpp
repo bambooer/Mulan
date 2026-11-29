@@ -26,22 +26,22 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
-  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}});
-  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}});
-  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}});
-  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}});
-  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}});
-  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}});
-  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}});
-  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}});
-  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}});
-  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}});
-  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}});
-  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}});
-  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}});
-  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}});
-  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}});
-  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}});
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
@@ -106,6 +106,27 @@ TypeId TypeTable::struct_type(
   offset = (offset + align - 1) / align * align;
   info.bits = offset * 8;
   info.align = align;
+
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(name), id);
+  return id;
+}
+
+TypeId TypeTable::enum_type(
+    std::string name, const std::vector<std::pair<std::string, std::int64_t>>& variants) const {
+  const auto found = named_types_.find(name);
+  if (found != named_types_.end()) return found->second;
+
+  TypeInfo info;
+  info.kind = TypeKind::Enum;
+  info.name = name;
+  info.bits = 32;  // underlying `int`
+  info.align = 4;
+  info.variants.reserve(variants.size());
+  for (const auto& [variant_name, value] : variants) {
+    info.variants.push_back({variant_name, value});
+  }
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
@@ -187,8 +208,9 @@ bool TypeTable::explicitly_convertible(TypeId from, TypeId to) const {
   if (is_error(from) || is_error(to)) return true;
   if (is_null(from)) return is_pointer(to);
   if (is_pointer(from)) return is_pointer(to) || is_integer(to);
-  if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to);
+  if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to) || is_enum(to);
   if (is_float(from)) return is_float(to) || is_integer(to);
+  if (is_enum(from)) return is_integer(to);  // `E.V as int`; int→enum is checked at runtime
   return false;  // bool and aggregates have no `as` conversions in 0.1
 }
 

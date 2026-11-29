@@ -301,7 +301,9 @@ class Verifier {
           if constexpr (std::is_same_v<T, hir::HirError>) {
             if (!types_.is_error(expr.type)) fail("error expression: type is not <error>");
           } else if constexpr (std::is_same_v<T, hir::HirIntLiteral>) {
-            if (!types_.is_integer(expr.type)) fail("int literal: type is not an integer");
+            if (!types_.is_integer(expr.type) && !types_.is_enum(expr.type)) {
+              fail("int literal: type is not an integer or enum");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirFloatLiteral>) {
             if (!types_.is_float(expr.type)) fail("float literal: type is not a float");
           } else if constexpr (std::is_same_v<T, hir::HirCharLiteral>) {

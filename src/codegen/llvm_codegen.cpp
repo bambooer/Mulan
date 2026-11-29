@@ -156,6 +156,7 @@ class Generator {
         for (const StructField& field : info.fields) fields.push_back(type(field.type));
         return llvm::StructType::get(context_, fields);
       }
+      case TypeKind::Enum: return llvm::Type::getInt32Ty(context_);
       case TypeKind::Error: break;
     }
     fail("internal: cannot lower type '" + std::string(types_.name(id)) + "' to LLVM");
@@ -438,14 +439,17 @@ class Generator {
       return types_.is_signed_integer(to) ? builder.CreateFPToSI(value, target_type)
                                           : builder.CreateFPToUI(value, target_type);
     }
-    if (types_.is_integer(from) && types_.is_float(to)) {
-      return is_signed(from) ? builder.CreateSIToFP(value, target_type)
-                             : builder.CreateUIToFP(value, target_type);
+    const bool from_integer = types_.is_integer(from) || types_.is_enum(from);
+    const bool to_integer = types_.is_integer(to) || types_.is_enum(to);
+    const bool from_signed = is_signed(from) || types_.is_enum(from);
+    if (from_integer && types_.is_float(to)) {
+      return from_signed ? builder.CreateSIToFP(value, target_type)
+                         : builder.CreateUIToFP(value, target_type);
     }
-    if (types_.is_integer(from) && types_.is_integer(to)) {
+    if (from_integer && to_integer) {
       if (destination.bits > source.bits) {
-        return is_signed(from) ? builder.CreateSExt(value, target_type)
-                               : builder.CreateZExt(value, target_type);
+        return from_signed ? builder.CreateSExt(value, target_type)
+                           : builder.CreateZExt(value, target_type);
       }
       if (destination.bits == source.bits) return value;
       return builder.CreateTrunc(value, target_type);

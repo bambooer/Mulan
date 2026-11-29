@@ -130,6 +130,24 @@ MU_TEST(types, struct_layout_uses_natural_alignment) {
   CHECK_EQ(t.info(mixed).bits, 64u);  // padded to the 4-byte alignment
 }
 
+MU_TEST(types, enum_layout_and_conversions) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  const muc::TypeId color =
+      t.enum_type("Color", {{"Red", 0}, {"Green", 3}, {"Blue", 4}});
+  CHECK(t.is_enum(color));
+  CHECK_EQ(t.info(color).bits, 32u);
+  CHECK_EQ(t.info(color).align, 4u);
+  CHECK_EQ(t.info(color).variants.size(), 3u);
+  CHECK_EQ(t.info(color).variants[1].value, 3);
+  CHECK(t.named_type("Color") == color);
+
+  CHECK(t.explicitly_convertible(color, t.int_type()));
+  CHECK(t.explicitly_convertible(t.int_type(), color));
+  CHECK(!t.implicitly_convertible(color, t.int_type()));
+  CHECK(!t.explicitly_convertible(color, t.bool_type()));
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

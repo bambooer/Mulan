@@ -189,3 +189,16 @@ Add struct value types: declarations, fields, aggregate literals, field access, 
 - 6 new unit tests (131 total) and a struct build-run fixture (20 CLI tests).
 - Not yet: struct methods/constructors/destructors, copy/drop hooks, `packed`/`align(N)`,
   generic structs, struct ABI across C, and `->` member access.
+
+#### build 320 — 2026-11-29
+
+Add payload-free `enum` types (S03.3).
+
+- `enum E { A, B = 3, C }`: underlying `int`, implicit increments, explicit values, duplicate
+  detection, and int32 range checking.
+- `E.V` constants are typed enum literals; enums compare with their own type, participate in
+  `as int`, and reject arithmetic with integers.
+- `int as E` is accepted but not range-checked yet (the spec requires `TypeCastError`); it is
+  recorded in the uncertainty log.
+- `match` is not implemented yet.
+- 5 new unit tests (136 total) and an enum build-run fixture (21 CLI tests).

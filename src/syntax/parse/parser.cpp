@@ -152,6 +152,10 @@ void Parser::parse_top_item() {
     parse_struct_decl();
     return;
   }
+  if (at(TokenKind::KwEnum)) {
+    parse_enum_decl();
+    return;
+  }
 
   if (at_function_start()) {
     parse_function(visibility, is_unsafe);
@@ -278,6 +282,65 @@ ast::StructDecl* Parser::parse_struct_decl() {
 
   auto* declaration = program_.make<ast::StructDecl>(finish(start), name, std::move(fields));
   program_.structs.push_back(declaration);
+  return declaration;
+}
+
+ast::EnumDecl* Parser::parse_enum_decl() {
+  const Span start = peek().span;
+  advance();  // 'enum'
+
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken, "expected an enum name");
+    skip_top_item();
+    return nullptr;
+  }
+  const InternedString name = intern(advance());
+  if (!expect(TokenKind::LBrace, "'{'")) {
+    skip_top_item();
+    return nullptr;
+  }
+
+  std::vector<ast::EnumVariantDecl> variants;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected an enum variant name");
+      skip_statement();
+      continue;
+    }
+    const Token& variant_token = advance();
+    ast::EnumVariantDecl variant;
+    variant.span = variant_token.span;
+    variant.name = intern(variant_token);
+    if (match(TokenKind::Equal)) {
+      bool negative = false;
+      if (at(TokenKind::Minus)) {
+        negative = true;
+        advance();
+      } else {
+        match(TokenKind::Plus);
+      }
+      if (!at(TokenKind::IntegerLiteral)) {
+        error(peek(), DiagId::ParseExpectedToken,
+              "enum value must be an integer literal");
+        skip_statement();
+        continue;
+      }
+      const Token& value = advance();
+      variant.has_value = true;
+      variant.value = negative ? -static_cast<std::int64_t>(value.int_value)
+                               : static_cast<std::int64_t>(value.int_value);
+    }
+    variants.push_back(variant);
+    if (!match(TokenKind::Comma)) break;
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_top_item();
+    return nullptr;
+  }
+  match(TokenKind::Semicolon);
+
+  auto* declaration = program_.make<ast::EnumDecl>(finish(start), name, std::move(variants));
+  program_.enums.push_back(declaration);
   return declaration;
 }
 

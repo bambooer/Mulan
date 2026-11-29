@@ -40,12 +40,18 @@ enum class TypeKind : std::uint8_t {
   Pointer,
   Array,
   Struct,
+  Enum,
 };
 
 struct StructField {
   std::string name;
   TypeId type;
   std::uint32_t offset = 0;  // bytes from the start of the struct
+};
+
+struct EnumVariant {
+  std::string name;
+  std::int64_t value = 0;
 };
 
 struct TypeInfo {
@@ -55,7 +61,8 @@ struct TypeInfo {
   TypeId element;           // pointer/array element
   std::uint64_t length = 0; // array length
   std::string name;
-  std::vector<StructField> fields;  // Struct only
+  std::vector<StructField> fields;    // Struct only
+  std::vector<EnumVariant> variants;  // Enum only
 };
 
 class TypeTable {
@@ -91,6 +98,9 @@ class TypeTable {
   // Re-declaring the same name returns the existing type.
   TypeId struct_type(std::string name,
                      const std::vector<std::pair<std::string, TypeId>>& fields) const;
+  // Underlying type is `int` (S03.3.R01); values must fit in int32.
+  TypeId enum_type(std::string name,
+                   const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
   [[nodiscard]] std::optional<TypeId> named_type(std::string_view name) const;
 
   [[nodiscard]] bool valid(TypeId id) const {
@@ -109,6 +119,7 @@ class TypeTable {
   [[nodiscard]] bool is_numeric(TypeId id) const { return is_integer(id) || is_float(id); }
   [[nodiscard]] bool is_pointer(TypeId id) const { return kind(id) == TypeKind::Pointer; }
   [[nodiscard]] bool is_struct(TypeId id) const { return kind(id) == TypeKind::Struct; }
+  [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
 
   // S02.3.R07: strict, lossless widening only; `null` converts to any pointer.

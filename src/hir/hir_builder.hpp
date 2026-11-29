@@ -33,6 +33,7 @@ class HirBuilder {
   hir::HirUnit build();
 
  private:
+  void declare_enums();
   void declare_structs();
   void declare_functions();
   void build_function_body(FuncId id, const ast::FuncDecl& function);
