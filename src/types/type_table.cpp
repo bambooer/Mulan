@@ -216,6 +216,32 @@ TypeId TypeTable::enum_type(
   return id;
 }
 
+TypeId TypeTable::function_pointer_type(const std::vector<TypeId>& params,
+                                           TypeId return_type) const {
+  std::uint64_t key = 1469598103934665603ull;
+  auto mix = [&](std::uint32_t value) {
+    key = (key ^ value) * 1099511628211ull;
+  };
+  mix(return_type.value());
+  for (TypeId param : params) mix(param.value());
+  if (const auto found = composites_.find(key); found != composites_.end()) {
+    return found->second;
+  }
+  TypeInfo info;
+  info.kind = TypeKind::FunctionPointer;
+  info.name = "fn pointer";
+  info.bits = pointer_bits_;
+  info.align = pointer_align_;
+  info.element = return_type;
+  for (TypeId param : params) {
+    info.fields.push_back({std::string(), param, 0, false});
+  }
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  composites_.emplace(key, id);
+  return id;
+}
+
 TypeId TypeTable::dynamic_interface_type(TypeId interface_type) const {
   const auto found = dynamic_types_.find(interface_type.value());
   if (found != dynamic_types_.end()) return found->second;
@@ -372,7 +398,7 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   if (from == to) return true;
   // An error type silences follow-up diagnostics instead of producing cascades.
   if (is_error(from) || is_error(to)) return true;
-  if (is_null(from) && is_pointer(to)) return true;
+  if (is_null(from) && (is_pointer(to) || is_function_pointer(to))) return true;
 
   const TypeKind target = kind(to);
   switch (kind(from)) {

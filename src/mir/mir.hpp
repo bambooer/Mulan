@@ -106,6 +106,16 @@ struct ExternGlobalRvalue {
   InternedString name;
   TypeId type;
 };
+struct FunctionAddressRvalue {
+  FuncId function;
+  TypeId type;
+};
+struct IndirectCallStmt {
+  Operand callee;
+  std::vector<Operand> args;
+  bool has_destination = false;
+  MirLocalId destination;
+};
 struct ExternStoreStmt {
   InternedString name;
   TypeId type;
@@ -113,7 +123,7 @@ struct ExternStoreStmt {
 };
 
 using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue, AddressRvalue,
-                            ZeroRvalue, ExternGlobalRvalue>;
+                            ZeroRvalue, ExternGlobalRvalue, FunctionAddressRvalue>;
 
 struct AssignStmt {
   Place place;
@@ -234,7 +244,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, RetainStmt,
+                              DynamicCallStmt, ExternStoreStmt, IndirectCallStmt,
+                              RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
                               RaiseExceptionStmt>;

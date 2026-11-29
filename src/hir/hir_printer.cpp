@@ -264,6 +264,13 @@ class Printer {
               text += expr(data.fields[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
+            return "(fn " + std::string(interner_.view(unit_.function(data.function).name)) +
+                   ")" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirIndirectCall>) {
+            std::string text = "(call " + expr(data.callee);
+            for (HirExprId arg : data.args) text += " " + expr(arg);
+            return text + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
             return "(extern " + std::string(interner_.view(data.name)) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {

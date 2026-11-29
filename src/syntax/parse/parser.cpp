@@ -983,6 +983,22 @@ ast::TypeExpr* Parser::parse_type() {
 }
 
 ast::TypeExpr* Parser::parse_type_core() {
+  if (match(TokenKind::LParen)) {
+    std::vector<ast::TypeExpr*> params;
+    if (!at(TokenKind::RParen)) {
+      do {
+        ast::TypeExpr* param = parse_type();
+        if (param == nullptr) break;
+        params.push_back(param);
+      } while (match(TokenKind::Comma));
+    }
+    if (!expect(TokenKind::RParen, "')'")) return nullptr;
+    if (!expect(TokenKind::FatArrow, "'=>' in a function type")) return nullptr;
+    ast::TypeExpr* return_type = parse_type();
+    if (return_type == nullptr) return nullptr;
+    return program_.make<ast::FunctionType>(finish(peek().span), std::move(params),
+                                            return_type);
+  }
   if (at_primitive_type() || at(TokenKind::KwSelf)) {
     const Token& token = peek();
     const InternedString name = intern(token);

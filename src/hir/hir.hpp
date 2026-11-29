@@ -81,6 +81,17 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// Address of a named function used as a function value.
+struct HirFunctionValue {
+  FuncId function;
+};
+
+// Call through a function-pointer value.
+struct HirIndirectCall {
+  HirExprId callee;
+  std::vector<HirExprId> args;
+};
+
 // Unsafe read/write of an extern global variable.
 struct HirExternRead {
   InternedString name;
@@ -189,7 +200,8 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirExternRead, HirQuestion, HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
+                 HirFunctionValue, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,
                  HirBinary,

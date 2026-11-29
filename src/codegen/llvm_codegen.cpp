@@ -180,6 +180,7 @@ class Generator {
       case TypeKind::Variant:
         return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
                                     (info.bits + 7) / 8);
+      case TypeKind::FunctionPointer: return llvm::PointerType::getUnqual(context_);
       case TypeKind::Interface:
       case TypeKind::Self:
       case TypeKind::Error: break;
@@ -630,6 +631,8 @@ class Generator {
             return lower_binary(builder, data.op, lhs, rhs, data.lhs.type, data.rhs.type);
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return place_address(builder, data.place);
+          } else if constexpr (std::is_same_v<T, mir::FunctionAddressRvalue>) {
+            return llvm_functions_.at(data.function.value());
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
             return builder.CreateLoad(type(data.type),
                                       extern_global(data.name, data.type));
@@ -1112,6 +1115,19 @@ class Generator {
             } else {
               builder.CreateStore(value, slot(data.destination));
             }
+          } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
+            llvm::Value* callee = operand(builder, data.callee);
+            const TypeInfo& signature = types_.info(data.callee.type);
+            std::vector<llvm::Type*> params;
+            std::vector<llvm::Value*> args;
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              params.push_back(type(signature.fields[i].type));
+              args.push_back(operand(builder, data.args[i]));
+            }
+            llvm::Type* return_type = type(signature.element);
+            llvm::Value* result = builder.CreateCall(
+                llvm::FunctionType::get(return_type, params, false), callee, args);
+            if (data.has_destination) builder.CreateStore(result, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
             builder.CreateStore(
                 operand(builder, data.value),

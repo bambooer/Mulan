@@ -438,6 +438,15 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_function_pointer_types) {
+  Parsed parsed(
+      "int add(int a, int b) { return a + b; }\n"
+      "int apply((int, int) => int f, int x, int y) { return f(x, y); }\n"
+      "int main() { return apply(add, 4, 5); }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.functions[1]->params.size(), 3u);
+}
+
 MU_TEST(parser, parses_generic_constraints) {
   Parsed parsed(
       "interface I { int f() const; }\n"

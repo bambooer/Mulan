@@ -248,6 +248,16 @@ class Verifier {
             if (!type) return false;
             *out = types_.pointer_to(*type);
             return true;
+          } else if constexpr (std::is_same_v<T, mir::FunctionAddressRvalue>) {
+            if (!value.function.valid() ||
+                value.function.value() >= unit_.functions.size()) {
+              return fail(std::string(where) + ": function out of range");
+            }
+            if (!types_.is_function_pointer(value.type)) {
+              return fail(std::string(where) + ": invalid function pointer type");
+            }
+            *out = value.type;
+            return true;
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
             if (!types_.valid(value.type) || types_.is_void(value.type)) {
               return fail(std::string(where) + ": invalid extern type");
@@ -413,7 +423,8 @@ class Verifier {
             } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
               if (!check_operand(function, data.pointer, "null check")) return;
               if (!types_.is_pointer(data.pointer.type) &&
-                  !types_.is_class(data.pointer.type)) {
+                  !types_.is_class(data.pointer.type) &&
+                  !types_.is_function_pointer(data.pointer.type)) {
                 fail("null check: operand is not a pointer or class handle");
               }
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
@@ -648,6 +659,38 @@ class Verifier {
                 }
               } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
+              }
+            } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
+              if (!check_operand(function, data.callee, "indirect call")) return;
+              if (!types_.is_function_pointer(data.callee.type)) {
+                fail("indirect call: callee is not a function pointer");
+                return;
+              }
+              const TypeInfo& signature = types_.info(data.callee.type);
+              if (data.args.size() != signature.fields.size()) {
+                fail("indirect call: argument count mismatch");
+                return;
+              }
+              for (std::size_t i = 0; i < data.args.size(); ++i) {
+                if (!check_operand(function, data.args[i], "indirect call argument")) return;
+                if (!types_.implicitly_convertible(data.args[i].type,
+                                                   signature.fields[i].type)) {
+                  fail("indirect call: argument type mismatch");
+                  return;
+                }
+              }
+              const bool returns_void = types_.is_void(signature.element);
+              if (returns_void == data.has_destination) {
+                fail("indirect call: destination presence does not match the return type");
+                return;
+              }
+              if (data.has_destination) {
+                const auto destination = place_type(
+                    function, mir::Place{data.destination, {}}, "indirect call");
+                if (!destination) return;
+                if (*destination != signature.element) {
+                  fail("indirect call: destination type mismatch");
+                }
               }
             } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
               if (!check_operand(function, data.value, "extern store")) return;
@@ -900,6 +943,15 @@ class Verifier {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
+              } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
+                check_operand_initialized(function, function_index, b, data.callee,
+                                          initialized);
+                for (const mir::Operand& arg : data.args) {
+                  check_operand_initialized(function, function_index, b, arg, initialized);
+                }
+                if (data.has_destination && data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
               } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
@@ -975,6 +1027,7 @@ class Verifier {
                    std::to_string(value.place.local.value()));
             }
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue> ||
+                               std::is_same_v<T, mir::FunctionAddressRvalue> ||
                                std::is_same_v<T, mir::ZeroRvalue>) {
             // No operands to check.
           } else {

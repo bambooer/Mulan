@@ -776,6 +776,42 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt assign;
+          assign.place = mir::Place{destination, {}};
+          assign.rvalue = mir::FunctionAddressRvalue{data.function, expr.type};
+          emit(mir::Stmt{expr.span, std::move(assign)});
+          return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirIndirectCall>) {
+          mir::Operand callee_value = lower_expr(data.callee);
+          const TypeId callee_type = callee_value.type;
+          const MirLocalId callee = new_temp(callee_type);
+          mir::AssignStmt store_callee;
+          store_callee.place = mir::Place{callee, {}};
+          store_callee.rvalue = std::move(callee_value);
+          emit(mir::Stmt{expr.span, std::move(store_callee)});
+
+          mir::CheckNullStmt check;
+          check.pointer = mir::Operand{callee_type, mir::Place{callee, {}}};
+          check.fail = emit_raise(types_.null_reference_error_type(), expr.span);
+          emit(mir::Stmt{expr.span, std::move(check)});
+
+          std::vector<mir::Operand> args;
+          for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+
+          mir::IndirectCallStmt call;
+          call.callee = mir::Operand{callee_type, mir::Place{callee, {}}};
+          call.args = std::move(args);
+          if (types_.is_void(expr.type)) {
+            emit(mir::Stmt{expr.span, std::move(call)});
+            return void_operand(expr.type);
+          }
+          const MirLocalId destination = new_temp(expr.type);
+          call.has_destination = true;
+          call.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(call)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;

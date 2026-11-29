@@ -793,6 +793,7 @@ void HirBuilder::declare_extern_vars() {
       case TypeKind::USize:
       case TypeKind::ISize:
       case TypeKind::Pointer:
+      case TypeKind::FunctionPointer:
       case TypeKind::Enum: return true;
       default: return false;
     }
@@ -1718,6 +1719,23 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         return types_.error_type();
       }
       return types_.variant_type(std::move(key), std::move(display), alternatives);
+    }
+    case ast::NodeKind::FunctionType: {
+      const auto& function = static_cast<const ast::FunctionType&>(type);
+      std::vector<TypeId> params;
+      for (const ast::TypeExpr* param : function.params) {
+        TypeId lowered_param = param != nullptr ? lower_type(*param) : types_.error_type();
+        if (types_.is_void(lowered_param)) {
+          error(type.span, DiagId::SemaVoidValue,
+                "function pointer parameter cannot be 'void'");
+          lowered_param = types_.error_type();
+        }
+        params.push_back(lowered_param);
+      }
+      const TypeId return_type = function.return_type != nullptr
+                                     ? lower_type(*function.return_type)
+                                     : types_.error_type();
+      return types_.function_pointer_type(params, return_type);
     }
     case ast::NodeKind::PointerType: {
       const auto& pointer = static_cast<const ast::PointerType&>(type);
@@ -2897,6 +2915,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
             return finish(add(*external, hir::HirExternRead{identifier.name}));
           }
+          if (const auto function = find_function(identifier.name, expr.span);
+              function.has_value()) {
+            const hir::HirFunction& lowered = unit_.function(*function);
+            std::vector<TypeId> params;
+            for (LocalId param : lowered.params) {
+              params.push_back(lowered.locals[param.value()].type);
+            }
+            return finish(add(types_.function_pointer_type(params, lowered.return_type),
+                              hir::HirFunctionValue{*function}));
+          }
         }
       }
       std::optional<hir::HirPlace> place = resolve_place(expr);
@@ -3347,6 +3375,32 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
       }
 
+      if (call.type_args.empty()) {
+        const auto local = find_local(callee_name);
+        if (local.has_value() &&
+            types_.is_function_pointer(current_->locals[local->value()].type)) {
+          const TypeInfo& signature =
+              types_.info(current_->locals[local->value()].type);
+          if (call.args.size() != signature.fields.size()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "function value expects " +
+                      std::to_string(signature.fields.size()) + " argument(s), got " +
+                      std::to_string(call.args.size()));
+          }
+          std::vector<HirExprId> args;
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const TypeId expected = i < signature.fields.size()
+                                        ? signature.fields[i].type
+                                        : types_.error_type();
+            args.push_back(build_expr(*call.args[i], expected));
+          }
+          const HirExprId callee_value = unit_.add_expr(
+              current_->locals[local->value()].type, expr.span,
+              hir::HirPlaceRead{hir::HirPlace{*local, {}}});
+          return finish(add(signature.element,
+                            hir::HirIndirectCall{callee_value, std::move(args)}));
+        }
+      }
       if (!call.type_args.empty()) {
         std::vector<TypeId> explicit_types;
         explicit_types.reserve(call.type_args.size());

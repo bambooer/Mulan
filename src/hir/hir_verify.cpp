@@ -457,6 +457,23 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
+            if (!data.function.valid() || data.function.value() >= unit_.function_count()) {
+              fail("function value: function out of range");
+            }
+            if (!types_.is_function_pointer(expr.type)) {
+              fail("function value: type is not a function pointer");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirIndirectCall>) {
+            verify_expr(function, data.callee);
+            if (!error_.empty()) return;
+            if (!types_.is_function_pointer(unit_.expr(data.callee).type)) {
+              fail("indirect call: callee is not a function pointer");
+            }
+            for (HirExprId arg : data.args) {
+              verify_expr(function, arg);
+              if (!error_.empty()) return;
+            }
           } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
             if (!types_.valid(expr.type)) fail("extern read: invalid type");
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {

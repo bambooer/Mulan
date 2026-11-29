@@ -908,6 +908,16 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_function_pointer_values_and_calls) {
+  Lowered lowered(
+      "int add(int a, int b) { return a + b; }\n"
+      "int apply((int, int) => int f, int x, int y) { return f(x, y); }\n"
+      "int main() { return apply(add, 4, 5) - 9; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(fn add)") != std::string::npos);
+}
+
 MU_TEST(hir, lowers_variadic_extern_calls) {
   Lowered lowered(
       "extern int _snprintf(byte* buffer, isize count, byte* format, ...);\n"

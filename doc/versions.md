@@ -862,3 +862,14 @@ Add C variadic extern calls.
 - Variadic parameters on non-extern functions are rejected.
 - 3 new unit tests (287 total) and a varargs fixture (73 CLI tests).
 - Not yet: `va_list` access from Mulan, function pointers, and exported variables.
+
+#### build 377 — 2026-11-30
+
+Add C-compatible function pointers.
+
+- `(T1, T2) => R` types are pointer-sized; named functions used in value position produce
+  function values; calling a function-pointer local performs a null-checked indirect call.
+- Function pointers are accepted in extern signatures; mismatched signatures do not convert.
+- 3 new unit tests (289 total) and a fnptr fixture (74 CLI tests).
+- Not yet: `unsafe`/`noexcept` function types, function values in fields/returns, and
+  delegate/lambdas.

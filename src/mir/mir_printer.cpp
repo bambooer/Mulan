@@ -158,6 +158,9 @@ class Printer {
                    operand(function, value.rhs) + ")";
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return "&" + place(function, value.place);
+          } else if constexpr (std::is_same_v<T, mir::FunctionAddressRvalue>) {
+            return "&" + std::string(interner_.view(
+                             unit_.functions.at(value.function.value()).name));
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
             return "extern " + std::string(interner_.view(value.name));
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
@@ -249,6 +252,17 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = exception " +
                         type(data.type));
+          } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
+            std::string text = data.has_destination
+                                   ? place(function, mir::Place{data.destination, {}}) +
+                                         " = call "
+                                   : "call ";
+            text += operand(function, data.callee) + "(";
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              if (i != 0) text += ", ";
+              text += operand(function, data.args[i]);
+            }
+            line(3, text + ")");
           } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
             line(3, "extern " + std::string(interner_.view(data.name)) + " = " +
                         operand(function, data.value));
