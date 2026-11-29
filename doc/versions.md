@@ -453,3 +453,18 @@ Match variants with tag dispatch and payload bindings.
 - 4 new unit tests (206 total) and a variant-match build-run fixture (39 CLI tests).
 - Not yet: `move`/`ref` payload bindings, guards, nested payload patterns, drop of non-POD
   payloads, and generic variants.
+
+#### build 342 — 2026-11-29
+
+Add heap-allocated classes with methods and constructors.
+
+- `class C { fields; C(...) {...} methods... }`: the `TypeId` is a pointer-sized handle; the
+  heap object starts with an i64 reference-count header, fields follow at natural alignment.
+  `sizeof(C)` is the handle size.
+- Construction allocates with `malloc`, initializes the refcount to one, then calls the
+  constructor with the handle as `this`. Missing constructors are rejected.
+- Field access on a handle inserts an implicit, null-checked deref; method calls pass the
+  handle as `this`; implicit fields resolve in constructors and methods.
+- 6 new unit tests (212 total) and a class build-run fixture (40 CLI tests).
+- Not yet: automatic retain/release (objects currently leak until process exit), destructors,
+  interfaces/`dynamic`, inheritance, and move semantics.

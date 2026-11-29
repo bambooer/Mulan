@@ -432,18 +432,20 @@ struct LayoutSpec {
 struct StructDecl final : Node {
   StructDecl(Span span, Visibility visibility, InternedString name,
              std::vector<FieldDecl> fields, std::vector<FuncDecl*> methods,
-             LayoutSpec layout)
+             LayoutSpec layout, bool is_class = false)
       : Node(NodeKind::StructDecl, span),
         visibility(visibility),
         name(name),
         fields(std::move(fields)),
         methods(std::move(methods)),
-        layout(layout) {}
+        layout(layout),
+        is_class(is_class) {}
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<FieldDecl> fields;
   std::vector<FuncDecl*> methods;
   LayoutSpec layout;
+  bool is_class = false;
 };
 
 struct UnionDecl final : Node {

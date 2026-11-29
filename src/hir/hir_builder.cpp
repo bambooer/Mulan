@@ -248,7 +248,7 @@ void HirBuilder::check_union_field_read(const hir::HirPlace& place, Span span) {
         projection.kind == hir::HirProjection::Kind::PtrIndex) {
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::Deref) {
-      type = types_.info(type).element;
+      if (!types_.is_class(type)) type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::VariantTag) {
       type = types_.int_type();
     } else if (projection.kind == hir::HirProjection::Kind::VariantPayload) {
@@ -414,8 +414,10 @@ void HirBuilder::declare_structs() {
     }
     validate_layout(fields, declaration->layout, declaration->span);
     const TypeId type =
-        types_.struct_type(type_key(current_unit_, name, visibility), name, fields,
-                           declaration->layout.packed, declaration->layout.align);
+        declaration->is_class
+            ? types_.class_type(type_key(current_unit_, name, visibility), name, fields)
+            : types_.struct_type(type_key(current_unit_, name, visibility), name, fields,
+                                 declaration->layout.packed, declaration->layout.align);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -487,7 +489,8 @@ void HirBuilder::declare_functions() {
     }
     if (!owner.has_value()) continue;
     const TypeId owner_type = *owner;
-    const TypeId this_type = types_.pointer_to(owner_type);
+    const TypeId this_type =
+        types_.is_class(owner_type) ? owner_type : types_.pointer_to(owner_type);
 
     for (const ast::FuncDecl* method : declaration->methods) {
       const std::string owner_name(interner_.view(declaration->name));
@@ -880,6 +883,9 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::Deref ||
                projection.kind == hir::HirProjection::Kind::PtrIndex) {
+      if (types_.is_class(type) && projection.kind == hir::HirProjection::Kind::Deref) {
+        continue;
+      }
       if (!types_.is_pointer(type)) return types_.error_type();
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::VariantTag) {
@@ -895,7 +901,9 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
       type = info.alternatives[projection.field].payload[projection.payload_index];
     } else {
       const TypeKind kind = types_.kind(type);
-      if (kind != TypeKind::Struct && kind != TypeKind::Union) return types_.error_type();
+      if (kind != TypeKind::Struct && kind != TypeKind::Union && kind != TypeKind::Class) {
+        return types_.error_type();
+      }
       const TypeInfo& info = types_.info(type);
       if (projection.field >= info.fields.size()) return types_.error_type();
       type = info.fields[projection.field].type;
@@ -924,8 +932,9 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
     const auto local = find_local(identifier.name);
     if (local) return hir::HirPlace{*local, {}};
-    // Implicit `this.field` inside a struct method.
-    if (current_this_.valid() && types_.is_struct(current_method_owner_)) {
+    // Implicit `this.field` inside a struct or class method.
+    if (current_this_.valid() && (types_.is_struct(current_method_owner_) ||
+                                  types_.is_class(current_method_owner_))) {
       const TypeInfo& info = types_.info(current_method_owner_);
       for (std::size_t i = 0; i < info.fields.size(); ++i) {
         if (info.fields[i].name == interner_.view(identifier.name)) {
@@ -945,6 +954,9 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     if (!current_this_.valid()) {
       error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
       return std::nullopt;
+    }
+    if (types_.is_class(current_method_owner_)) {
+      return hir::HirPlace{current_this_, {}};
     }
     return hir::HirPlace{current_this_,
                          {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
@@ -1035,9 +1047,13 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       if (!base) return std::nullopt;
       struct_type = place_type(*base);
       const TypeKind base_kind = types_.kind(struct_type);
-      if (base_kind != TypeKind::Struct && base_kind != TypeKind::Union) {
+      if (base_kind == TypeKind::Class) {
+        // Class handles access their heap object through an implicit, checked deref.
+        base->projections.push_back(
+            hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
+      } else if (base_kind != TypeKind::Struct && base_kind != TypeKind::Union) {
         error(target.span, DiagId::SemaTypeMismatch,
-              "field access on a value that is not a struct or union");
+              "field access on a value that is not a struct, union, or class");
         return std::nullopt;
       }
     }
@@ -1813,9 +1829,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           if (!receiver) return make_error(expr.span);
           receiver_type = place_type(*receiver);
         }
-        if (!types_.is_struct(receiver_type)) {
+        if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,
-                "method call on a value that is not a struct");
+                "method call on a value that is not a struct or class");
           return make_error(expr.span);
         }
         const auto found = method_ids_.find(method_key(receiver_type, member.field));
@@ -1847,7 +1863,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
 
         std::vector<HirExprId> args;
         args.reserve(call.args.size() + 1);
-        if (via_pointer) {
+        if (types_.is_class(receiver_type)) {
+          // Class methods take the handle itself as `this`.
+          args.push_back(unit_.add_expr(receiver_type, member.base->span,
+                                        hir::HirPlaceRead{*receiver}));
+        } else if (via_pointer) {
           args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), member.base->span,
                                         hir::HirPlaceRead{*receiver}));
         } else {
@@ -1869,10 +1889,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       const auto& callee_name = static_cast<const ast::IdentifierExpr&>(*call.callee).name;
       if (const auto named = peek_type(interner_.view(callee_name));
-          named.has_value() && types_.is_struct(*named)) {
+          named.has_value() &&
+          (types_.is_struct(*named) || types_.is_class(*named))) {
         const TypeId struct_type = *named;
         const TypeInfo& info = types_.info(struct_type);
         const auto ctor = ctor_ids_.find(struct_type.value());
+        if (ctor == ctor_ids_.end() && types_.is_class(struct_type)) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "class '" + std::string(info.name) +
+                    "' must declare a constructor before construction");
+          return make_error(expr.span);
+        }
         if (ctor != ctor_ids_.end()) {
           if (ctor_private_[struct_type.value()] && current_method_owner_ != struct_type) {
             error(expr.span, DiagId::SemaPrivateAccess,

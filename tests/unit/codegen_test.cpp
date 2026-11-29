@@ -146,6 +146,16 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_classes) {
+  Emitted emitted(
+      "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"
+      "int f() { C c = C(5); return c.get(); }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("call ptr @malloc") != std::string::npos);
+  CHECK(emitted.result.ir.find("{ i64, i32") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_variant_match) {
   Emitted emitted(
       "variant V { A; B int; }\n"

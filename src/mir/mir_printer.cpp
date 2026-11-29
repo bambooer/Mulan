@@ -91,7 +91,7 @@ class Printer {
     for (const mir::Projection& projection : place.projections) {
       if (projection.kind == mir::Projection::Kind::Deref) {
         text += ".*";
-        type = types_.info(type).element;
+        if (!types_.is_class(type)) type = types_.info(type).element;
       } else if (projection.kind == mir::Projection::Kind::VariantTag) {
         text += "#tag";
         type = types_.int_type();
@@ -198,6 +198,9 @@ class Printer {
                         std::to_string(data.length));
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             line(3, "check_null " + operand(function, data.pointer));
+          } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = alloc " +
+                        std::to_string(data.bytes));
           } else {
             std::string text = data.has_destination
                                    ? place(function, data.destination) + " = call "

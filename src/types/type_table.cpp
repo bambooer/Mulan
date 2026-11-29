@@ -27,22 +27,22 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
-  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0});
-  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
@@ -199,6 +199,43 @@ TypeId TypeTable::enum_type(
   for (const auto& [variant_name, value] : variants) {
     info.variants.push_back({variant_name, value});
   }
+
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
+TypeId TypeTable::class_type(std::string name,
+                             const std::vector<StructFieldSpec>& fields) const {
+  return class_type(name, name, fields);
+}
+
+TypeId TypeTable::class_type(std::string key, std::string display_name,
+                              const std::vector<StructFieldSpec>& fields) const {
+  const auto found = named_types_.find(key);
+  if (found != named_types_.end()) return found->second;
+
+  TypeInfo info;
+  info.kind = TypeKind::Class;
+  info.name = display_name;
+  // Heap object: { refcount: i64, fields... }; the TypeId itself is the pointer handle.
+  std::uint64_t offset = 8;
+  std::uint32_t object_align = pointer_align_;
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types_[spec.type.value()];
+    const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
+    offset = (offset + field_align - 1) / field_align * field_align;
+    info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
+                           spec.is_private});
+    offset += (field.bits + 7) / 8;
+    object_align = std::max(object_align, field_align);
+  }
+  offset = (offset + object_align - 1) / object_align * object_align;
+  info.object_bits = static_cast<std::uint32_t>(offset * 8);
+  info.object_align = object_align;
+  info.bits = pointer_bits_;
+  info.align = pointer_align_;
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));

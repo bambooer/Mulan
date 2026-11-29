@@ -183,7 +183,7 @@ MU_TEST(parser, reports_missing_semicolon) {
 }
 
 MU_TEST(parser, reports_unsupported_top_level_declarations) {
-  Parsed parsed("class Point { int x; };\n");
+  Parsed parsed("interface I { int x; };\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
 }
 
@@ -328,6 +328,17 @@ MU_TEST(parser, parses_member_visibility_sections) {
   CHECK(decl->fields[0].is_private);
   CHECK(decl->methods[0]->is_private);
   CHECK(!decl->methods[1]->is_private);
+}
+
+MU_TEST(parser, parses_class_declarations) {
+  Parsed parsed(
+      "class Point { int x, y; Point(int a, int b) { x = a; y = b; } "
+      "int sum() const { return x + y; } }\n"
+      "int main() { Point p = Point(1, 2); return p.sum(); }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.structs.size(), 1u);
+  CHECK(parsed.program.structs[0]->is_class);
+  CHECK_EQ(parsed.program.structs[0]->methods.size(), 2u);
 }
 
 MU_TEST(parser, parses_python_style_conditionals) {

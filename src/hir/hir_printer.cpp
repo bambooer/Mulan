@@ -90,7 +90,7 @@ class Printer {
         type = types_.info(type).element;
       } else if (projection.kind == hir::HirProjection::Kind::Deref) {
         text += ".*";
-        type = types_.info(type).element;
+        if (!types_.is_class(type)) type = types_.info(type).element;
       } else if (projection.kind == hir::HirProjection::Kind::VariantTag) {
         text += "#tag";
         type = types_.int_type();

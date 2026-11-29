@@ -187,6 +187,20 @@ MU_TEST(types, packed_and_aligned_layouts) {
   CHECK_EQ(t.info(packed_union).bits, 32u);
 }
 
+MU_TEST(types, class_layout_uses_a_pointer_handle_and_heap_object) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  const muc::TypeId id =
+      t.class_type("C", {{"x", t.int_type()}, {"y", t.int_type()}});
+  CHECK(t.is_class(id));
+  CHECK_EQ(t.info(id).bits, 64u);   // handle
+  CHECK_EQ(t.info(id).align, 8u);
+  CHECK_EQ(t.info(id).object_bits, 128u);  // i64 refcount + two ints, padded
+  CHECK_EQ(t.info(id).object_align, 8u);
+  CHECK_EQ(t.info(id).fields[0].offset, 8u);
+  CHECK_EQ(t.info(id).fields[1].offset, 12u);
+}
+
 MU_TEST(types, variant_layout_has_tag_and_payload_area) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

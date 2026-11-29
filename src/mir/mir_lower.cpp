@@ -316,6 +316,24 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
           internal("array literal reached MIR lowering outside a local initializer");
         } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
+          if (types_.is_class(expr.type)) {
+            const MirLocalId destination = new_temp(expr.type);
+            mir::AllocateStmt allocate;
+            allocate.destination = destination;
+            allocate.bytes = (types_.info(expr.type).object_bits + 7) / 8;
+            emit(mir::Stmt{expr.span, std::move(allocate)});
+
+            std::vector<mir::Operand> args;
+            args.reserve(data.args.size() + 1);
+            args.push_back(copy_of(destination, expr.type));
+            for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+
+            mir::CallStmt call;
+            call.callee = data.ctor;
+            call.args = std::move(args);
+            emit(mir::Stmt{expr.span, std::move(call)});
+            return copy_of(destination, expr.type);
+          }
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt zero;
           zero.place = mir::Place{destination, {}};
@@ -513,7 +531,10 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::Deref ||
                projection.kind == hir::HirProjection::Kind::PtrIndex) {
-      if (!types_.is_pointer(type)) internal("deref projection on a non-pointer");
+      const bool is_class_deref = types_.is_class(type);
+      if (!types_.is_pointer(type) && !is_class_deref) {
+        internal("deref projection on a non-pointer");
+      }
       mir::CheckNullStmt null_check;
       null_check.pointer = mir::Operand{type, lowered};
       emit(mir::Stmt{span, std::move(null_check)});
@@ -530,7 +551,7 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
         lowered.projections.push_back(
             mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
       }
-      type = types_.info(type).element;
+      if (!is_class_deref) type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::VariantTag) {
       if (types_.kind(type) != TypeKind::Variant) internal("tag projection on a non-variant");
       lowered.projections.push_back(
@@ -550,7 +571,8 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
                                                     projection.payload_index});
       type = info.alternatives[projection.field].payload[projection.payload_index];
     } else {
-      if (types_.kind(type) != TypeKind::Struct && types_.kind(type) != TypeKind::Union) {
+      if (types_.kind(type) != TypeKind::Struct && types_.kind(type) != TypeKind::Union &&
+          types_.kind(type) != TypeKind::Class) {
         internal("field projection on a non-aggregate");
       }
       const TypeInfo& info = types_.info(type);

@@ -347,6 +347,23 @@ MU_TEST(mir, lowers_variant_match_to_tag_branches) {
   CHECK(dump.find("#payload[1,0]") != std::string::npos);
 }
 
+MU_TEST(mir, lowers_class_construction_to_allocation) {
+  LoweredMir lowered(
+      "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"
+      "int f() { C c = C(5); return c.get(); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t allocations = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    for (const muc::mir::Stmt& statement : block.stmts) {
+      if (std::holds_alternative<muc::mir::AllocateStmt>(statement.data)) ++allocations;
+    }
+  }
+  CHECK_EQ(allocations, 1u);
+  CHECK(lowered.dump().find("alloc") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_method_calls_with_a_receiver_address) {
   LoweredMir lowered(
       "struct Point { int x, y; int sum() const { return x + y; } }\n"

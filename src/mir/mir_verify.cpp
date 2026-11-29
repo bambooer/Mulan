@@ -82,6 +82,10 @@ class Verifier {
         type = info.alternatives[projection.field].payload[projection.payload_index];
       } else if (projection.kind == mir::Projection::Kind::Deref ||
                  projection.kind == mir::Projection::Kind::PtrIndex) {
+        if (types_.valid(*type) && types_.is_class(*type)) {
+          // Dereferencing a class handle yields the same class object type.
+          continue;
+        }
         if (!types_.valid(*type) || !types_.is_pointer(*type)) {
           fail(std::string(where) + ": deref projection on a non-pointer");
           return std::nullopt;
@@ -95,9 +99,11 @@ class Verifier {
         }
         type = types_.info(*type).element;
       } else {
-        const bool is_aggregate = types_.valid(*type) &&
-                                  (types_.kind(*type) == TypeKind::Struct ||
-                                   types_.kind(*type) == TypeKind::Union);
+        const bool is_aggregate =
+            types_.valid(*type) &&
+            (types_.kind(*type) == TypeKind::Struct ||
+             types_.kind(*type) == TypeKind::Union ||
+             types_.kind(*type) == TypeKind::Class);
         if (!is_aggregate) {
           fail(std::string(where) + ": field projection on a non-aggregate");
           return std::nullopt;
@@ -393,10 +399,25 @@ class Verifier {
                 return;
               }
               if (data.length == 0) fail("bounds check: zero length");
-            } else {
+            } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
               if (!check_operand(function, data.pointer, "null check")) return;
-              if (!types_.is_pointer(data.pointer.type)) {
-                fail("null check: operand is not a pointer");
+              if (!types_.is_pointer(data.pointer.type) &&
+                  !types_.is_class(data.pointer.type)) {
+                fail("null check: operand is not a pointer or class handle");
+              }
+            } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("allocate: destination out of range");
+                return;
+              }
+              const TypeId type = function.locals[data.destination.value()].type;
+              if (!types_.is_class(type)) {
+                fail("allocate: destination is not a class handle");
+                return;
+              }
+              if (data.bytes < (types_.info(type).object_bits + 7) / 8) {
+                fail("allocate: size is smaller than the object layout");
               }
             }
           },
@@ -528,6 +549,10 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.index, initialized);
               } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
                 check_operand_initialized(function, function_index, b, data.pointer, initialized);
+              } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
               } else {
                 for (const mir::Operand& arg : data.args) {
                   check_operand_initialized(function, function_index, b, arg, initialized);

@@ -129,7 +129,15 @@ struct CheckNullStmt {
   Operand pointer;
 };
 
-using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt>;
+// Allocates a class object: refcount header is initialized to one; the handle is stored in
+// `destination`.
+struct AllocateStmt {
+  MirLocalId destination;
+  std::uint32_t bytes = 0;
+};
+
+using StmtData =
+    std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt, AllocateStmt>;
 
 struct Stmt {
   Span span;

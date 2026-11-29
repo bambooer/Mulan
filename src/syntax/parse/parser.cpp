@@ -217,6 +217,14 @@ void Parser::parse_top_item() {
     parse_struct_decl(visibility, layout);
     return;
   }
+  if (at(TokenKind::KwClass)) {
+    if (layout.packed || layout.align != 0) {
+      error(peek(), DiagId::SemaUnsupported,
+            "layout modifiers are not allowed on classes");
+    }
+    parse_struct_decl(visibility, ast::LayoutSpec{}, true);
+    return;
+  }
   if (at(TokenKind::KwEnum)) {
     if (layout.packed || layout.align != 0) {
       error(peek(), DiagId::SemaUnsupported,
@@ -304,9 +312,9 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
 }
 
 ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
-                                           ast::LayoutSpec layout) {
+                                           ast::LayoutSpec layout, bool is_class) {
   const Span start = peek().span;
-  advance();  // 'struct'
+  advance();  // 'struct' or 'class'
 
   if (!at(TokenKind::Identifier)) {
     error(peek(), DiagId::ParseExpectedToken,
@@ -429,7 +437,8 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   match(TokenKind::Semicolon);  // tolerate an optional trailing semicolon
 
   auto* declaration = program_.make<ast::StructDecl>(
-      finish(start), visibility, name, std::move(fields), std::move(methods), layout);
+      finish(start), visibility, name, std::move(fields), std::move(methods), layout,
+      is_class);
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;

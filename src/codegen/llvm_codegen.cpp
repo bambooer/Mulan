@@ -153,6 +153,7 @@ class Generator {
       case TypeKind::Pointer: return llvm::PointerType::getUnqual(context_);
       case TypeKind::Array:
         return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
+      case TypeKind::Class: return llvm::PointerType::getUnqual(context_);
       case TypeKind::Struct: {
         std::vector<llvm::Type*> fields;
         fields.reserve(info.fields.size());
@@ -259,6 +260,10 @@ class Generator {
       } else if (projection.kind == mir::Projection::Kind::Field) {
         if (types_.kind(current) == TypeKind::Struct) {
           address = builder.CreateStructGEP(type(current), address, projection.field);
+        } else if (types_.kind(current) == TypeKind::Class) {
+          // Object layout starts with the refcount header, hence field + 1.
+          address =
+              builder.CreateStructGEP(object_type(current), address, projection.field + 1);
         }
         // Union members all start at offset 0, so the address is unchanged.
         current = types_.info(current).fields.at(projection.field).type;
@@ -283,10 +288,26 @@ class Generator {
       } else {
         // The address points at the pointer value; load it and use it as the new address.
         address = builder.CreateLoad(type(current), address);
-        current = types_.info(current).element;
+        if (!types_.is_class(current)) current = types_.info(current).element;
       }
     }
     return address;
+  }
+
+  llvm::Type* object_type(TypeId id) {
+    const TypeInfo& info = types_.info(id);
+    std::vector<llvm::Type*> fields;
+    fields.reserve(info.fields.size() + 1);
+    fields.push_back(llvm::Type::getInt64Ty(context_));  // refcount
+    for (const StructField& field : info.fields) fields.push_back(type(field.type));
+    llvm::StructType* struct_type = llvm::StructType::get(context_, fields);
+    const std::uint64_t want = (info.object_bits + 7) / 8;
+    const std::uint64_t have = module_->getDataLayout().getTypeAllocSize(struct_type);
+    if (want > have) {
+      fields.push_back(llvm::ArrayType::get(llvm::Type::getInt8Ty(context_), want - have));
+      struct_type = llvm::StructType::get(context_, fields);
+    }
+    return struct_type;
   }
 
   llvm::Value* string_literal(std::string_view text) {
@@ -308,6 +329,9 @@ class Generator {
     printf_ = module_->getOrInsertFunction("printf", printf_type);
     abort_ = module_->getOrInsertFunction(
         "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false));
+    malloc_ = module_->getOrInsertFunction(
+        "malloc", llvm::FunctionType::get(llvm::PointerType::getUnqual(context_),
+                                          {llvm::Type::getInt64Ty(context_)}, false));
 
     llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
     llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
@@ -599,6 +623,15 @@ class Generator {
             emit_guard(builder, failed, null_hook_,
                        {string_literal(path),
                         llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
+          } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
+            llvm::Value* raw = builder.CreateCall(
+                malloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                                 data.bytes)});
+            // The object header stores the reference count; automatic retain/release is not
+            // implemented yet, so objects currently live until process exit.
+            builder.CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
+                                raw);
+            builder.CreateStore(raw, slot(data.destination));
           } else {
             std::vector<llvm::Value*> args;
             args.reserve(data.args.size());
@@ -653,6 +686,7 @@ class Generator {
   const mir::MirFunction* current_function_ = nullptr;
   llvm::FunctionCallee printf_;
   llvm::FunctionCallee abort_;
+  llvm::FunctionCallee malloc_;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;

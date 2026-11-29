@@ -262,6 +262,10 @@ class Verifier {
         type = types_.info(type).element;
       } else if (projection.kind == hir::HirProjection::Kind::Deref ||
                  projection.kind == hir::HirProjection::Kind::PtrIndex) {
+        if (types_.valid(type) && types_.is_class(type) &&
+            projection.kind == hir::HirProjection::Kind::Deref) {
+          continue;
+        }
         if (!types_.valid(type) || !types_.is_pointer(type)) {
           fail(std::string(where) + ": deref projection on a non-pointer");
           return std::nullopt;
@@ -294,9 +298,11 @@ class Verifier {
         }
         type = info.alternatives[projection.field].payload[projection.payload_index];
       } else {
-        const bool is_aggregate = types_.valid(type) &&
-                                  (types_.kind(type) == TypeKind::Struct ||
-                                   types_.kind(type) == TypeKind::Union);
+        const bool is_aggregate =
+            types_.valid(type) &&
+            (types_.kind(type) == TypeKind::Struct ||
+             types_.kind(type) == TypeKind::Union ||
+             types_.kind(type) == TypeKind::Class);
         if (!is_aggregate) {
           fail(std::string(where) + ": field projection on a non-aggregate");
           return std::nullopt;
@@ -354,7 +360,11 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
             const std::optional<TypeId> type = verify_place(function, data.place, "place read");
             if (!type) return;
-            if (expr.type != *type) fail("place read: type does not match the place");
+            if (expr.type != *type) {
+              fail("place read: type does not match the place (" +
+                   std::string(types_.name(expr.type)) + " vs " +
+                   std::string(types_.name(*type)) + ")");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
             if (types_.kind(expr.type) != TypeKind::Struct) {
               fail("struct literal: type is not a struct");
@@ -384,7 +394,9 @@ class Verifier {
               fail("construct: argument count mismatch");
               return;
             }
-            if (!types_.is_struct(expr.type)) fail("construct: result is not a struct");
+            if (!types_.is_struct(expr.type) && !types_.is_class(expr.type)) {
+              fail("construct: result is not a struct or class");
+            }
             for (std::size_t i = 0; i < data.args.size(); ++i) {
               verify_expr(function, data.args[i]);
               if (!error_.empty()) return;
