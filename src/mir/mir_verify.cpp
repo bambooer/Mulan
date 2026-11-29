@@ -435,6 +435,10 @@ class Verifier {
                 fail("make-dynamic: value is not a class or struct");
                 return;
               }
+              if (!types_.is_class(data.concrete)) {
+                fail("make-dynamic: concrete type is not a class");
+                return;
+              }
               if (data.methods.empty()) fail("make-dynamic: empty itable");
             } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
               if (!data.receiver.valid() ||
@@ -458,8 +462,9 @@ class Verifier {
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
-              if (!types_.is_class(data.value.type)) {
-                fail("reference count: operand is not a class handle");
+              if (!types_.is_class(data.value.type) &&
+                  !types_.is_dynamic_interface(data.value.type)) {
+                fail("reference count: operand is not a class handle or dynamic value");
               }
             }
           },

@@ -912,7 +912,10 @@ ast::BlockStmt* Parser::parse_block() {
 
 bool Parser::at_decl_statement() const {
   const TokenKind kind = peek().kind;
-  if (kind == TokenKind::KwConst || kind == TokenKind::KwAuto) return true;
+  if (kind == TokenKind::KwConst || kind == TokenKind::KwAuto ||
+      kind == TokenKind::KwDynamic) {
+    return true;
+  }
   if (is_primitive_kind(kind) || kind == TokenKind::KwSelf) return true;
   if (kind != TokenKind::Identifier) return false;
   // A known user type starts a declaration, including pointer/array declarators (`P* q`).

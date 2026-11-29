@@ -158,6 +158,18 @@ MU_TEST(codegen, lowers_dynamic_interface_dispatch) {
   CHECK(emitted.result.ir.find("load ptr, ptr") != std::string::npos);
 }
 
+MU_TEST(codegen, releases_dynamic_interface_values) {
+  Emitted emitted(
+      "interface I { int get() const; }\n"
+      "class C : I { int v; C(int x) { v = x; } int get() const { return v; } }\n"
+      "int helper() { C c = C(1); dynamic I d = c; return d.get(); }\n"
+      "int main() { return helper(); }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("dyn.release") != std::string::npos);
+  CHECK(emitted.result.ir.find("extractvalue") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_classes) {
   Emitted emitted(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"

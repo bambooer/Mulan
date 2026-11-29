@@ -702,6 +702,19 @@ MU_TEST(hir, lowers_dynamic_interface_dispatch) {
   CHECK(dump.find("dcall") != std::string::npos);
 }
 
+MU_TEST(hir, lowers_dynamic_local_and_rc) {
+  Lowered lowered(
+      "interface I { int get() const; }\n"
+      "class Flag { int v; Flag() { v = 0; } void bump() { v = v + 1; } "
+      "int get() const { return v; } }\n"
+      "class C : I { Flag f; C(Flag p) { f = p; } ~C() { f.bump(); } "
+      "int get() const { return f.get(); } }\n"
+      "int helper(Flag f) { C c = C(f); dynamic I d = c; return d.get(); }\n"
+      "int main() { Flag f = Flag(); int a = helper(f); return f.get() - 1 + a; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, rejects_dynamic_interface_misuse) {
   CHECK(Lowered("interface Shape { int area() const; }\n"
                 "class Plain { int x; Plain() { x = 0; } }\n"

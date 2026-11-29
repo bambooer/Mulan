@@ -360,6 +360,19 @@ MU_TEST(mir, lowers_dynamic_interface_dispatch) {
   CHECK(dump.find("dcall") != std::string::npos);
 }
 
+MU_TEST(mir, reference_counts_dynamic_interface_values) {
+  LoweredMir lowered(
+      "interface I { int get() const; }\n"
+      "class C : I { int v; C(int x) { v = x; } int get() const { return v; } }\n"
+      "int helper() { C c = C(1); dynamic I d = c; return d.get(); }\n"
+      "int main() { return helper(); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("retain") != std::string::npos);
+  CHECK(dump.find("release") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_class_construction_to_allocation) {
   LoweredMir lowered(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"

@@ -141,6 +141,7 @@ struct MakeDynamicStmt {
   MirLocalId destination;
   Operand value;
   TypeId interface_type;
+  TypeId concrete;  // class type of `value`
   std::vector<FuncId> methods;
 };
 

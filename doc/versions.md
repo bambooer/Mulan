@@ -533,3 +533,16 @@ Add `dynamic I` values and virtual dispatch.
 - 5 new unit tests (227 total) and a dynamic build-run fixture (45 CLI tests).
 - Not yet: interface inheritance, default methods, `is`/`as` downcasts, dynamic-value RC, and
   cross-unit conformance.
+
+#### build 348 — 2026-11-29
+
+Reference-count dynamic interface values.
+
+- Dynamic values retain their data object on construction/copy and release it at scope exit.
+  The itable now starts with the concrete class drop function in slot 0 (method slots shift
+  by one).
+- Release checks for null and dispatches through the itable drop slot, so the correct
+  destructor and field drops run.
+- 3 new unit tests (230 total) and a dynamic_rc fixture (46 CLI tests).
+- Not yet: interface inheritance/default methods, `is`/`as` downcasts, cross-unit conformance;
+  struct-to-dynamic values are rejected (they have no drop slot).

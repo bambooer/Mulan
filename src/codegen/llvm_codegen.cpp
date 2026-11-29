@@ -748,7 +748,8 @@ class Generator {
             llvm::Value* address = slot(data.destination);
             llvm::Value* data_value = operand(builder, data.value);
             std::vector<llvm::Constant*> methods;
-            methods.reserve(data.methods.size());
+            methods.reserve(data.methods.size() + 1);
+            methods.push_back(class_drop(data.concrete));  // slot 0: drop
             for (FuncId method : data.methods) {
               methods.push_back(llvm_functions_.at(method.value()));
             }
@@ -758,6 +759,8 @@ class Generator {
             auto* table = new llvm::GlobalVariable(
                 *module_, array_type, true, llvm::GlobalValue::InternalLinkage,
                 llvm::ConstantArray::get(array_type, methods), ".vtable");
+            // The dynamic value owns a reference to the object.
+            builder.CreateCall(retain_hook_, {data_value});
             builder.CreateStore(data_value,
                                 builder.CreateStructGEP(type(dynamic_type), address, 0));
             builder.CreateStore(table,
@@ -777,7 +780,8 @@ class Generator {
                                    builder.CreateGEP(
                                        llvm::PointerType::getUnqual(context_), itable,
                                        llvm::ConstantInt::get(
-                                           llvm::Type::getInt64Ty(context_), data.slot)));
+                                           llvm::Type::getInt64Ty(context_),
+                                           data.slot + 1)));
             std::vector<llvm::Type*> params{llvm::PointerType::getUnqual(context_)};
             std::vector<llvm::Value*> args{data_value};
             for (const mir::Operand& arg : data.args) {
@@ -792,10 +796,41 @@ class Generator {
                 llvm::FunctionType::get(return_type, params, false), entry, args);
             if (data.has_destination) builder.CreateStore(result, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
-            builder.CreateCall(retain_hook_, {operand(builder, data.value)});
+            llvm::Value* value = operand(builder, data.value);
+            if (types_.is_dynamic_interface(data.value.type)) {
+              value = builder.CreateExtractValue(value, {0});
+            }
+            builder.CreateCall(retain_hook_, {value});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            builder.CreateCall(class_drop(data.value.type),
-                               {operand(builder, data.value)});
+            if (types_.is_dynamic_interface(data.value.type)) {
+              llvm::Value* value = operand(builder, data.value);
+              llvm::Value* data_pointer = builder.CreateExtractValue(value, {0});
+              llvm::Value* itable = builder.CreateExtractValue(value, {1});
+              llvm::BasicBlock* release_block =
+                  llvm::BasicBlock::Create(context_, "dyn.release", current_llvm_function_);
+              llvm::BasicBlock* done_block =
+                  llvm::BasicBlock::Create(context_, "dyn.done", current_llvm_function_);
+              builder.CreateCondBr(
+                  builder.CreateICmpEQ(data_pointer,
+                                       llvm::ConstantPointerNull::get(
+                                           llvm::PointerType::getUnqual(context_))),
+                  done_block, release_block);
+              builder.SetInsertPoint(release_block);
+              llvm::Value* drop_fn = builder.CreateLoad(
+                  llvm::PointerType::getUnqual(context_),
+                  builder.CreateGEP(llvm::PointerType::getUnqual(context_), itable,
+                                    llvm::ConstantInt::get(
+                                        llvm::Type::getInt64Ty(context_), 0)));
+              builder.CreateCall(
+                  llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                          {llvm::PointerType::getUnqual(context_)}, false),
+                  drop_fn, {data_pointer});
+              builder.CreateBr(done_block);
+              builder.SetInsertPoint(done_block);
+            } else {
+              builder.CreateCall(class_drop(data.value.type),
+                                 {operand(builder, data.value)});
+            }
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             llvm::Value* raw = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
