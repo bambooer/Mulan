@@ -157,7 +157,17 @@ class Generator {
         std::vector<llvm::Type*> fields;
         fields.reserve(info.fields.size());
         for (const StructField& field : info.fields) fields.push_back(type(field.type));
-        return llvm::StructType::get(context_, fields);
+        llvm::StructType* struct_type = llvm::StructType::get(context_, fields, info.packed);
+        // align(N)/packed padding can exceed LLVM's natural size; pad with bytes so array
+        // strides and sizeof agree with the layout facts.
+        const std::uint64_t want = (info.bits + 7) / 8;
+        const std::uint64_t have = module_->getDataLayout().getTypeAllocSize(struct_type);
+        if (want > have) {
+          fields.push_back(
+              llvm::ArrayType::get(llvm::Type::getInt8Ty(context_), want - have));
+          struct_type = llvm::StructType::get(context_, fields, info.packed);
+        }
+        return struct_type;
       }
       case TypeKind::Enum: return llvm::Type::getInt32Ty(context_);
       case TypeKind::Union:

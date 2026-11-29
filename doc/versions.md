@@ -402,3 +402,17 @@ Add runtime safety-failure hooks.
 - `SourceManager` is passed into codegen for file/line resolution.
 - 1 updated unit test (191 total). Termination remains: replacing it with Mulan
   `Error`/exception handling waits on the error model.
+
+#### build 338 — 2026-11-29
+
+Add `packed` / `align(N)` layout modifiers (S02.6).
+
+- `packed`, `align(N)`, and `packed align(N)` on struct/union declarations: packed places
+  fields at alignment 1 with no padding; `align(N)` overrides overall alignment and pads
+  `sizeof` to a multiple of N. N must be a power of two up to 65536 and, when not packed, at
+  least the natural alignment.
+- Layout facts flow through `sizeof`/`alignof`/`offsetof`; codegen uses LLVM packed structs,
+  byte padding to the reported size, and explicit alloca alignment.
+- 5 new unit tests (196 total) and a layout build-run fixture (36 CLI tests).
+- Known limitation: over-aligned nested structs are not yet over-aligned inside an enclosing
+  LLVM struct (nested layout may differ from the reported facts).

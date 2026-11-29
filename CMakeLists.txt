@@ -286,4 +286,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_UNION_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/union${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_union
     COMMAND muc build "${MUC_UNION}" -o "${MUC_UNION_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_LAYOUT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/layout.mu")
+  set(MUC_LAYOUT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/layout${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_layout
+    COMMAND muc build "${MUC_LAYOUT}" -o "${MUC_LAYOUT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

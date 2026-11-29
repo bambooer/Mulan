@@ -330,6 +330,23 @@ MU_TEST(parser, parses_member_visibility_sections) {
   CHECK(!decl->methods[1]->is_private);
 }
 
+MU_TEST(parser, parses_layout_modifiers) {
+  Parsed parsed(
+      "packed struct P { byte a; int b; }\n"
+      "align(16) struct A { int x; }\n"
+      "packed align(8) union U { int i; }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(parsed.program.structs[0]->layout.packed);
+  CHECK_EQ(parsed.program.structs[0]->layout.align, 0u);
+  CHECK_EQ(parsed.program.structs[1]->layout.align, 16u);
+  CHECK(parsed.program.unions[0]->layout.packed);
+  CHECK_EQ(parsed.program.unions[0]->layout.align, 8u);
+
+  Parsed bad("align(4) enum E { A }\nint main() { return 0; }\n");
+  CHECK(bad.reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(parser, parses_union_declarations) {
   Parsed parsed("union U { int i; float f; }\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

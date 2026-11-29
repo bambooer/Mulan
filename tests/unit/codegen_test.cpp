@@ -146,6 +146,17 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_layout_modifiers) {
+  Emitted emitted(
+      "packed struct P { byte a; int b; }\n"
+      "align(16) struct A { int x; }\n"
+      "int f() { P p = {1, 2}; A a = {3}; return p.b + a.x; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("<{ i8, i32 }>") != std::string::npos);
+  CHECK(emitted.result.ir.find("[12 x i8]") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_unions) {
   Emitted emitted(
       "union U { int i; float f; }\n"

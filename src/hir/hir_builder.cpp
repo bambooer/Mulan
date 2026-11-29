@@ -201,6 +201,28 @@ void HirBuilder::declare_enums() {
   }
 }
 
+bool HirBuilder::validate_layout(const std::vector<StructFieldSpec>& fields,
+                                 ast::LayoutSpec layout, Span span) {
+  if (layout.align == 0) return true;
+  const std::uint32_t value = layout.align;
+  if (value == 0 || (value & (value - 1)) != 0 || value > 65536) {
+    error(span, DiagId::SemaTypeMismatch, "'align(N)' requires a power of two up to 65536");
+    return false;
+  }
+  if (!layout.packed) {
+    std::uint32_t natural = 1;
+    for (const StructFieldSpec& field : fields) {
+      natural = std::max(natural, types_.info(field.type).align);
+    }
+    if (value < natural) {
+      error(span, DiagId::SemaTypeMismatch,
+            "'align(N)' must not be smaller than the natural alignment");
+      return false;
+    }
+  }
+  return true;
+}
+
 bool HirBuilder::requires_unsafe_read(TypeId type) const {
   switch (types_.kind(type)) {
     case TypeKind::Bool:
@@ -280,8 +302,10 @@ void HirBuilder::declare_unions() {
       }
       fields.push_back({field_name, type, field.is_private});
     }
-    const TypeId type = types_.union_type(type_key(current_unit_, name, visibility), name,
-                                          fields);
+    validate_layout(fields, declaration->layout, declaration->span);
+    const TypeId type =
+        types_.union_type(type_key(current_unit_, name, visibility), name, fields,
+                          declaration->layout.packed, declaration->layout.align);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -325,8 +349,10 @@ void HirBuilder::declare_structs() {
       }
       fields.push_back({field_name, type, field.is_private});
     }
-    const TypeId type = types_.struct_type(type_key(current_unit_, name, visibility), name,
-                                           fields);
+    validate_layout(fields, declaration->layout, declaration->span);
+    const TypeId type =
+        types_.struct_type(type_key(current_unit_, name, visibility), name, fields,
+                           declaration->layout.packed, declaration->layout.align);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }

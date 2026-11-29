@@ -91,6 +91,8 @@ class HirBuilder {
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
   [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;
   // True when some bit patterns of the type are not valid values (S03.4.R02).
+  bool validate_layout(const std::vector<StructFieldSpec>& fields, ast::LayoutSpec layout,
+                       Span span);
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
   void check_union_field_read(const hir::HirPlace& place, Span span);
 

@@ -639,6 +639,26 @@ MU_TEST(hir, union_member_reads_follow_validity_rules) {
   CHECK(!ok.verify().has_value());
 }
 
+MU_TEST(hir, lowers_layout_modifiers) {
+  Lowered lowered(
+      "packed struct P { byte a; int b; }\n"
+      "align(16) struct A { int x; }\n"
+      "packed align(8) union U { int i; }\n"
+      "int f() { return (offsetof(P, b) as int) - 1 + (sizeof(A) as int) - 16 + "
+      "(alignof(U) as int) - 8; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_invalid_alignments) {
+  CHECK(Lowered("align(3) struct S { int a; }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("align(2) struct S { int a; }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("packed packed struct S { int a; }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

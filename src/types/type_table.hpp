@@ -69,8 +69,9 @@ struct TypeInfo {
   TypeId element;           // pointer/array element
   std::uint64_t length = 0; // array length
   std::string name;
-  std::vector<StructField> fields;    // Struct only
+  std::vector<StructField> fields;    // Struct/Union
   std::vector<EnumVariant> variants;  // Enum only
+  bool packed = false;                // Struct/Union layout
 };
 
 class TypeTable {
@@ -105,12 +106,22 @@ class TypeTable {
   // Registers a named struct type with C-style layout (natural alignment, padded size).
   // Re-declaring the same name returns the existing type.
   TypeId struct_type(std::string name, const std::vector<StructFieldSpec>& fields) const;
+  TypeId struct_type(std::string name, const std::vector<StructFieldSpec>& fields, bool packed,
+                     std::uint32_t explicit_align) const;
   // `key` is unique per registered type; `display_name` is what diagnostics print.
   TypeId struct_type(std::string key, std::string display_name,
                      const std::vector<StructFieldSpec>& fields) const;
+  TypeId struct_type(std::string key, std::string display_name,
+                     const std::vector<StructFieldSpec>& fields, bool packed,
+                     std::uint32_t explicit_align) const;
   TypeId union_type(std::string name, const std::vector<StructFieldSpec>& fields) const;
+  TypeId union_type(std::string name, const std::vector<StructFieldSpec>& fields, bool packed,
+                    std::uint32_t explicit_align) const;
   TypeId union_type(std::string key, std::string display_name,
                     const std::vector<StructFieldSpec>& fields) const;
+  TypeId union_type(std::string key, std::string display_name,
+                    const std::vector<StructFieldSpec>& fields, bool packed,
+                    std::uint32_t explicit_align) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;

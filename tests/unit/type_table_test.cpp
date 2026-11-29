@@ -161,6 +161,32 @@ MU_TEST(types, union_layout_puts_every_member_at_zero) {
   CHECK_EQ(t.info(id).align, 8u);
 }
 
+MU_TEST(types, packed_and_aligned_layouts) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  const muc::TypeId packed = t.struct_type(
+      "P", {{"a", t.byte_type()}, {"b", t.int_type()}}, true, 0);
+  CHECK_EQ(t.info(packed).align, 1u);
+  CHECK_EQ(t.info(packed).fields[1].offset, 1u);
+  CHECK_EQ(t.info(packed).bits, 40u);  // 1 + 4 bytes, no padding
+
+  const muc::TypeId aligned =
+      t.struct_type("A", {{"x", t.int_type()}}, false, 16);
+  CHECK_EQ(t.info(aligned).align, 16u);
+  CHECK_EQ(t.info(aligned).bits, 128u);
+
+  const muc::TypeId packed_aligned = t.struct_type(
+      "B", {{"a", t.byte_type()}, {"b", t.int_type()}}, true, 8);
+  CHECK_EQ(t.info(packed_aligned).align, 8u);
+  CHECK_EQ(t.info(packed_aligned).fields[1].offset, 1u);
+  CHECK_EQ(t.info(packed_aligned).bits, 64u);
+
+  const muc::TypeId packed_union = t.union_type(
+      "U", {{"a", t.byte_type()}, {"b", t.int_type()}}, true, 0);
+  CHECK_EQ(t.info(packed_union).align, 1u);
+  CHECK_EQ(t.info(packed_union).bits, 32u);
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

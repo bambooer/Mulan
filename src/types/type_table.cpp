@@ -27,22 +27,22 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
-  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}});
-  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}});
-  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}});
-  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}});
-  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}});
-  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}});
-  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}});
-  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}});
-  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}});
-  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}});
-  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}});
-  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}});
-  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}});
-  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}});
-  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}});
-  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}});
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
@@ -90,25 +90,40 @@ TypeId TypeTable::struct_type(std::string name,
   return struct_type(name, name, fields);
 }
 
+TypeId TypeTable::struct_type(std::string name, const std::vector<StructFieldSpec>& fields,
+                              bool packed, std::uint32_t explicit_align) const {
+  return struct_type(name, name, fields, packed, explicit_align);
+}
+
 TypeId TypeTable::struct_type(std::string key, std::string display_name,
                               const std::vector<StructFieldSpec>& fields) const {
+  return struct_type(std::move(key), std::move(display_name), fields, false, 0);
+}
+
+TypeId TypeTable::struct_type(std::string key, std::string display_name,
+                              const std::vector<StructFieldSpec>& fields, bool packed,
+                              std::uint32_t explicit_align) const {
   const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;
 
   TypeInfo info;
   info.kind = TypeKind::Struct;
   info.name = display_name;
+  info.packed = packed;
   std::uint64_t offset = 0;
-  std::uint32_t align = 1;
+  std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
-    offset = (offset + field_align - 1) / field_align * field_align;
+    const std::uint32_t placement = packed ? 1 : field_align;
+    offset = (offset + placement - 1) / placement * placement;
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
                            spec.is_private});
     offset += (field.bits + 7) / 8;
-    if (field_align > align) align = field_align;
+    if (field_align > natural_align) natural_align = field_align;
   }
+  const std::uint32_t align =
+      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
   offset = (offset + align - 1) / align * align;
   info.bits = offset * 8;
   info.align = align;
@@ -124,22 +139,36 @@ TypeId TypeTable::union_type(std::string name,
   return union_type(name, name, fields);
 }
 
+TypeId TypeTable::union_type(std::string name, const std::vector<StructFieldSpec>& fields,
+                             bool packed, std::uint32_t explicit_align) const {
+  return union_type(name, name, fields, packed, explicit_align);
+}
+
 TypeId TypeTable::union_type(std::string key, std::string display_name,
                              const std::vector<StructFieldSpec>& fields) const {
+  return union_type(std::move(key), std::move(display_name), fields, false, 0);
+}
+
+TypeId TypeTable::union_type(std::string key, std::string display_name,
+                             const std::vector<StructFieldSpec>& fields, bool packed,
+                             std::uint32_t explicit_align) const {
   const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;
 
   TypeInfo info;
   info.kind = TypeKind::Union;
   info.name = display_name;
+  info.packed = packed;
   std::uint64_t max_size = 0;
-  std::uint32_t align = 1;
+  std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
     info.fields.push_back({spec.name, spec.type, 0, spec.is_private});
     max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
-    align = std::max(align, field.align == 0 ? 1u : field.align);
+    natural_align = std::max(natural_align, field.align == 0 ? 1u : field.align);
   }
+  const std::uint32_t align =
+      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
   const std::uint64_t padded = (max_size + align - 1) / align * align;
   info.bits = padded * 8;
   info.align = align;

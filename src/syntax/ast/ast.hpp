@@ -421,30 +421,42 @@ struct FieldDecl {
 
 struct FuncDecl;  // defined below; struct methods reference it
 
+// `packed` / `align(N)` on a struct/union declaration (S02.6).
+struct LayoutSpec {
+  bool packed = false;
+  std::uint32_t align = 0;  // 0 = unspecified
+};
+
+
 struct StructDecl final : Node {
   StructDecl(Span span, Visibility visibility, InternedString name,
-             std::vector<FieldDecl> fields, std::vector<FuncDecl*> methods)
+             std::vector<FieldDecl> fields, std::vector<FuncDecl*> methods,
+             LayoutSpec layout)
       : Node(NodeKind::StructDecl, span),
         visibility(visibility),
         name(name),
         fields(std::move(fields)),
-        methods(std::move(methods)) {}
+        methods(std::move(methods)),
+        layout(layout) {}
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<FieldDecl> fields;
   std::vector<FuncDecl*> methods;
+  LayoutSpec layout;
 };
 
 struct UnionDecl final : Node {
   UnionDecl(Span span, Visibility visibility, InternedString name,
-            std::vector<FieldDecl> fields)
+            std::vector<FieldDecl> fields, LayoutSpec layout)
       : Node(NodeKind::UnionDecl, span),
         visibility(visibility),
         name(name),
-        fields(std::move(fields)) {}
+        fields(std::move(fields)),
+        layout(layout) {}
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<FieldDecl> fields;
+  LayoutSpec layout;
 };
 
 struct EnumVariantDecl {

@@ -183,16 +183,56 @@ void Parser::parse_top_item() {
 
   const bool is_unsafe = match(TokenKind::KwUnsafe);
 
+  ast::LayoutSpec layout;
+  while (at(TokenKind::KwPacked) ||
+         (at(TokenKind::Identifier) && token_text(peek()) == "align" &&
+          peek(1).kind == TokenKind::LParen)) {
+    if (match(TokenKind::KwPacked)) {
+      if (layout.packed) {
+        error(peek(), DiagId::SemaDuplicateName, "duplicate 'packed' layout modifier");
+      }
+      layout.packed = true;
+    } else {
+      advance();  // 'align'
+      advance();  // '('
+      if (!at(TokenKind::IntegerLiteral)) {
+        error(peek(), DiagId::ParseExpectedToken,
+              "'align' requires a positive integer constant");
+        skip_top_item();
+        return;
+      }
+      const Token& value = advance();
+      if (layout.align != 0) {
+        error(value, DiagId::SemaDuplicateName, "duplicate 'align(N)' layout modifier");
+      }
+      layout.align = static_cast<std::uint32_t>(value.int_value);
+      if (!expect(TokenKind::RParen, "')'")) {
+        skip_top_item();
+        return;
+      }
+    }
+  }
+
   if (at(TokenKind::KwStruct)) {
-    parse_struct_decl(visibility);
+    parse_struct_decl(visibility, layout);
     return;
   }
   if (at(TokenKind::KwEnum)) {
+    if (layout.packed || layout.align != 0) {
+      error(peek(), DiagId::SemaUnsupported,
+            "layout modifiers are not allowed on enums");
+    }
     parse_enum_decl(visibility);
     return;
   }
   if (at(TokenKind::KwUnion)) {
-    parse_union_decl(visibility);
+    parse_union_decl(visibility, layout);
+    return;
+  }
+  if (layout.packed || layout.align != 0) {
+    error(peek(), DiagId::SemaUnsupported,
+          "layout modifiers apply only to struct or union declarations");
+    skip_top_item();
     return;
   }
 
@@ -259,7 +299,8 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
   program_.functions.push_back(function);
 }
 
-ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility) {
+ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
+                                           ast::LayoutSpec layout) {
   const Span start = peek().span;
   advance();  // 'struct'
 
@@ -384,13 +425,14 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility) {
   match(TokenKind::Semicolon);  // tolerate an optional trailing semicolon
 
   auto* declaration = program_.make<ast::StructDecl>(
-      finish(start), visibility, name, std::move(fields), std::move(methods));
+      finish(start), visibility, name, std::move(fields), std::move(methods), layout);
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }
 
-ast::UnionDecl* Parser::parse_union_decl(ast::Visibility visibility) {
+ast::UnionDecl* Parser::parse_union_decl(ast::Visibility visibility,
+                                         ast::LayoutSpec layout) {
   const Span start = peek().span;
   advance();  // 'union'
 
@@ -449,7 +491,7 @@ ast::UnionDecl* Parser::parse_union_decl(ast::Visibility visibility) {
   match(TokenKind::Semicolon);
 
   auto* declaration = program_.make<ast::UnionDecl>(finish(start), visibility, name,
-                                                    std::move(fields));
+                                                    std::move(fields), layout);
   program_.unions.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
