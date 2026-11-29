@@ -33,6 +33,13 @@ mir::MirUnit MirLowering::lower() {
     unit.functions.push_back(lower_function(hir_.function(FuncId{static_cast<std::uint32_t>(i)}), i));
   }
   insert_class_rc(unit);
+  for (const hir::HirUnit::Conformance& conformance : hir_.conformances) {
+    mir::MirUnit::Conformance lowered;
+    lowered.concrete = conformance.concrete;
+    lowered.interface_type = conformance.interface_type;
+    lowered.methods = conformance.methods;
+    unit.conformances.push_back(std::move(lowered));
+  }
   return unit;
 }
 
@@ -878,6 +885,7 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
     mir::CatchBindStmt bind;
     bind.destination = MirLocalId{clause.binding.value()};
     bind.type = clause.type;
+    bind.dynamic_binding = clause.dynamic_binding;
     emit(mir::Stmt{span, std::move(bind)});
     lower_stmt(hir_.stmt(clause.body));
     if (current_block_.valid()) set_terminator(mir::GotoTerminator{end_block});

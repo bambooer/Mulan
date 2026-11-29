@@ -499,14 +499,22 @@ class Verifier {
               if (function.locals[data.destination.value()].type != types_.bool_type()) {
                 fail("catch: destination is not bool");
               }
-              if (!types_.is_class(data.type)) fail("catch: type is not a class");
+              if (!types_.is_class(data.type) && !types_.is_interface(data.type)) {
+                fail("catch: type is not a class or interface");
+              }
             } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size()) {
                 fail("catch bind: destination out of range");
                 return;
               }
-              if (function.locals[data.destination.value()].type != data.type) {
+              const TypeId destination_type = function.locals[data.destination.value()].type;
+              if (data.dynamic_binding) {
+                if (!types_.is_dynamic_interface(destination_type) ||
+                    types_.info(destination_type).element != data.type) {
+                  fail("catch bind: destination is not the matching dynamic interface");
+                }
+              } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
               }
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||

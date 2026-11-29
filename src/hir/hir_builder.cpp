@@ -411,6 +411,11 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     TypeId interface_type) {
   const auto cached = interface_sigs_.find(interface_type.value());
   if (cached != interface_sigs_.end()) return &cached->second;
+  if (interface_type == types_.error_interface_type() ||
+      interface_type == types_.exception_interface_type()) {
+    auto& empty = interface_sigs_[interface_type.value()];
+    return &empty;
+  }
   const auto found = interface_decls_.find(std::string(types_.name(interface_type)));
   if (found == interface_decls_.end()) return nullptr;
 
@@ -457,6 +462,9 @@ void HirBuilder::check_conformance() {
           continue;
         }
         conformed.push_back(interface_type);
+        const bool builtin_root = interface_type == types_.error_interface_type() ||
+                                  interface_type == types_.exception_interface_type();
+        if (builtin_root) continue;
         const ast::InterfaceDecl* interface_decl = nullptr;
         for (const ast::InterfaceDecl* candidate : programs_[unit]->interfaces) {
           if (std::string(interner_.view(candidate->name)) ==
@@ -528,6 +536,31 @@ void HirBuilder::check_conformance() {
           }
         }
       }
+    }
+  }
+
+  // Builtin safety errors conform to Error.
+  class_interfaces_[types_.index_error_type().value()] = {types_.error_interface_type()};
+  class_interfaces_[types_.null_reference_error_type().value()] = {
+      types_.error_interface_type()};
+
+  for (const auto& [concrete, interfaces] : class_interfaces_) {
+    for (TypeId interface_type : interfaces) {
+      hir::HirUnit::Conformance conformance;
+      conformance.concrete = TypeId{concrete};
+      conformance.interface_type = interface_type;
+      if (const std::vector<InterfaceSig>* signatures =
+              interface_signatures(interface_type);
+          signatures != nullptr) {
+        for (const InterfaceSig& signature : *signatures) {
+          if (const auto method =
+                  method_ids_.find(method_key(TypeId{concrete}, signature.name));
+              method != method_ids_.end()) {
+            conformance.methods.push_back(method->second);
+          }
+        }
+      }
+      unit_.conformances.push_back(std::move(conformance));
     }
   }
 }
@@ -831,6 +864,10 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         base = types_.index_error_type();
       } else if (name == "NullReferenceError") {
         base = types_.null_reference_error_type();
+      } else if (name == "Error") {
+        base = types_.error_interface_type();
+      } else if (name == "Exception") {
+        base = types_.exception_interface_type();
       } else if (const auto builtin = types_.builtin_from(name)) {
         base = *builtin;
       } else if (const auto user = find_type(name, type.span)) {
@@ -1057,12 +1094,16 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
       for (const ast::CatchClause& clause : try_stmt.catches) {
         const TypeId type =
             clause.type != nullptr ? lower_type(*clause.type) : types_.error_type();
-        if (!types_.is_class(type) && !types_.is_error(type)) {
+        if (!types_.is_class(type) && !types_.is_interface(type) &&
+            !types_.is_error(type)) {
           error(clause.span, DiagId::SemaTypeMismatch,
-                "catch requires a class type");
+                "catch requires a class or interface type");
         }
+        const bool dynamic_binding = types_.is_interface(type);
+        const TypeId binding_type =
+            dynamic_binding ? types_.dynamic_interface_type(type) : type;
         const LocalId binding =
-            add_local(clause.name, type, false, false, clause.span);
+            add_local(clause.name, binding_type, false, false, clause.span);
         const auto saved_scope = scope_;
         scope_[clause.name] = binding;
         ++catch_depth_;
@@ -1070,7 +1111,7 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
             clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
         --catch_depth_;
         scope_ = saved_scope;
-        lowered.catches.push_back({type, binding, body});
+        lowered.catches.push_back({type, binding, body, dynamic_binding});
       }
       return unit_.add_stmt(try_stmt.span, std::move(lowered));
     }

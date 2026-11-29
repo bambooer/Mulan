@@ -763,6 +763,20 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, catches_errors_through_interfaces) {
+  Lowered lowered(
+      "interface I { int get() const; }\n"
+      "class MyError : Error { int v; MyError(int x) { v = x; } }\n"
+      "class Box : I { int v; Box(int x) { v = x; } int get() const { return v; } }\n"
+      "int main() { int r = 0; "
+      "try { throw MyError(1); } catch (Error e) { r = r + 1; } "
+      "try { throw Box(7); } catch (I e) { r = r + e.get(); } "
+      "try { int[1] a = {0}; int x = a[3]; } catch (Error e) { r = r + 2; } "
+      "return r - 10; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, safety_failures_raise_catchable_errors) {
   Lowered bounds(
       "int main() { int[2] a = {1, 2}; try { return a[5]; } "

@@ -182,8 +182,9 @@ struct CatchMatchStmt {
   TypeId type;
 };
 struct CatchBindStmt {
-  MirLocalId destination;  // class handle
+  MirLocalId destination;  // class handle, or a dynamic interface value
   TypeId type;
+  bool dynamic_binding = false;
 };
 
 // Class reference counting; operands are handles (null is a no-op).
@@ -245,7 +246,13 @@ struct MirFunction {
 };
 
 struct MirUnit {
+  struct Conformance {
+    TypeId concrete;
+    TypeId interface_type;
+    std::vector<FuncId> methods;
+  };
   std::vector<MirFunction> functions;
+  std::vector<Conformance> conformances;
 };
 
 }  // namespace muc::mir

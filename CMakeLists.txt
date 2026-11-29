@@ -368,4 +368,12 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_for_ref
     COMMAND muc build "${MUC_FOR_REF}" -o "${MUC_FOR_REF_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_IFACE_CATCH
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface_catch.mu")
+  set(MUC_IFACE_CATCH_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/interface_catch${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface_catch
+    COMMAND muc build "${MUC_IFACE_CATCH}" -o "${MUC_IFACE_CATCH_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

@@ -253,13 +253,18 @@ class Verifier {
       verify_stmt(function, try_stmt->body);
       if (!error_.empty()) return;
       for (const hir::HirCatch& clause : try_stmt->catches) {
-        if (!types_.is_class(clause.type)) fail("try: catch type is not a class");
+        if (!types_.is_class(clause.type) && !types_.is_interface(clause.type)) {
+          fail("try: catch type is not a class or interface");
+        }
         if (!clause.binding.valid() ||
             clause.binding.value() >= function.locals.size()) {
           fail("try: catch binding out of range");
           return;
         }
-        if (function.locals[clause.binding.value()].type != clause.type) {
+        const TypeId expected_binding =
+            clause.dynamic_binding ? types_.dynamic_interface_type(clause.type)
+                                   : clause.type;
+        if (function.locals[clause.binding.value()].type != expected_binding) {
           fail("try: catch binding type mismatch");
         }
         verify_stmt(function, clause.body);

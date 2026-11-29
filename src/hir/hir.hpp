@@ -224,6 +224,7 @@ struct HirCatch {
   TypeId type;
   LocalId binding;
   HirStmtId body;
+  bool dynamic_binding = false;  // interface catch binds a `dynamic I` value
 };
 
 struct HirTry {
@@ -285,7 +286,14 @@ class HirUnit {
   [[nodiscard]] std::size_t expr_count() const { return exprs_.size(); }
   [[nodiscard]] std::size_t stmt_count() const { return stmts_.size(); }
 
+  struct Conformance {
+    TypeId concrete;
+    TypeId interface_type;
+    std::vector<FuncId> methods;  // interface slots, in declaration order
+  };
+
   std::vector<HirFunction> functions;
+  std::vector<Conformance> conformances;
 
  private:
   [[nodiscard]] HirId next_id() { return HirId{next_hir_id_++}; }

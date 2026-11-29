@@ -582,3 +582,16 @@ Add `for ref` / `for const ref` iteration.
 - Reference bindings compose with the existing projections (fields, nested indexing).
 - 3 new unit tests (240 total) and a for_ref build-run fixture (49 CLI tests).
 - Not yet: user-defined cursors and borrow-conflict checks during iteration.
+
+#### build 352 — 2026-11-29
+
+Add `Error`/`Exception` root interfaces and interface catch.
+
+- Builtin root interfaces `Error` and `Exception`; `IndexError`/`NullReferenceError` conform to
+  `Error`, and classes may declare `: Error` or `: Exception`.
+- `catch (I e)` binds a `dynamic I` value: matching compares the runtime class tag against the
+  conformance table, and the binding builds/reuses a per-(class, interface) itable so
+  interface methods dispatch normally inside the handler.
+- 3 new unit tests (242 total) and an interface_catch build-run fixture (50 CLI tests).
+- Not yet: validating at throw time that the class implements `Error`/`Exception`, interface
+  inheritance, and catch-order/unreachable diagnostics.

@@ -44,6 +44,8 @@ TypeTable::TypeTable(const TargetInfo& target)
   types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1});
   types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1});
   // Language-provided error classes for safety checks; they are catchable by name.
+  error_interface_ = interface_type("Error", "Error");
+  exception_interface_ = interface_type("Exception", "Exception");
   index_error_ = class_type("IndexError", {});
   null_error_ = class_type("NullReferenceError", {});
 }
@@ -210,6 +212,8 @@ TypeId TypeTable::enum_type(
 }
 
 TypeId TypeTable::dynamic_interface_type(TypeId interface_type) const {
+  const auto found = dynamic_types_.find(interface_type.value());
+  if (found != dynamic_types_.end()) return found->second;
   TypeInfo info;
   info.kind = TypeKind::DynamicInterface;
   info.name = "dynamic " + std::string(types_[interface_type.value()].name);
@@ -218,6 +222,7 @@ TypeId TypeTable::dynamic_interface_type(TypeId interface_type) const {
   info.align = pointer_align_;
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
+  dynamic_types_.emplace(interface_type.value(), id);
   return id;
 }
 

@@ -146,6 +146,17 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, builds_interface_tables_for_interface_catch) {
+  Emitted emitted(
+      "interface I { int get() const; }\n"
+      "class C : I { int v; C(int x) { v = x; } int get() const { return v; } }\n"
+      "int main() { try { throw C(9); } catch (I e) { return e.get() - 9; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("muc_iface_") != std::string::npos);
+  CHECK(emitted.result.ir.find(".iface.vtable") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_exceptions_without_setjmp) {
   Emitted emitted(
       "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"

@@ -302,6 +302,61 @@ class Generator {
     return address;
   }
 
+  llvm::Value* iface_vtable(const mir::MirUnit::Conformance& conformance) {
+    const std::uint64_t key =
+        (static_cast<std::uint64_t>(conformance.concrete.value()) << 32) |
+        conformance.interface_type.value();
+    const auto cached = iface_tables_.find(key);
+    if (cached != iface_tables_.end()) return cached->second;
+    std::vector<llvm::Constant*> slots;
+    slots.push_back(class_drop(conformance.concrete));
+    for (FuncId method : conformance.methods) {
+      slots.push_back(llvm_functions_.at(method.value()));
+    }
+    auto* array_type =
+        llvm::ArrayType::get(llvm::PointerType::getUnqual(context_), slots.size());
+    auto* table = new llvm::GlobalVariable(
+        *module_, array_type, true, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantArray::get(array_type, slots), ".iface.vtable");
+    iface_tables_[key] = table;
+    return table;
+  }
+
+  // Returns the itable for a runtime class tag; null when the class does not conform.
+  llvm::Function* iface_table(TypeId interface_type) {
+    const auto cached = iface_lookup_.find(interface_type.value());
+    if (cached != iface_lookup_.end()) return cached->second;
+    llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+    llvm::Function* function = llvm::Function::Create(
+        llvm::FunctionType::get(ptr, {llvm::Type::getInt64Ty(context_)}, false),
+        llvm::GlobalValue::InternalLinkage,
+        "muc_iface_" + std::to_string(interface_type.value()), *module_);
+    iface_lookup_[interface_type.value()] = function;
+
+    llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context_, "entry", function));
+    llvm::Value* tag = function->getArg(0);
+    llvm::BasicBlock* current = builder.GetInsertBlock();
+    for (const mir::MirUnit::Conformance& conformance : unit_.conformances) {
+      if (conformance.interface_type != interface_type) continue;
+      llvm::BasicBlock* hit =
+          llvm::BasicBlock::Create(context_, "iface.hit", function);
+      llvm::BasicBlock* next =
+          llvm::BasicBlock::Create(context_, "iface.next", function);
+      builder.SetInsertPoint(current);
+      llvm::Value* equal = builder.CreateICmpEQ(
+          tag, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                      static_cast<std::uint64_t>(
+                                          conformance.concrete.value())));
+      builder.CreateCondBr(equal, hit, next);
+      builder.SetInsertPoint(hit);
+      builder.CreateRet(iface_vtable(conformance));
+      current = next;
+    }
+    builder.SetInsertPoint(current);
+    builder.CreateRet(llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(ptr)));
+    return function;
+  }
+
   // Per-class drop: decrement the refcount; at zero run the user destructor, drop class-typed
   // fields, then free the object.
   llvm::Function* class_drop(TypeId id) {
@@ -868,16 +923,46 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt>) {
             llvm::Value* tag = builder.CreateLoad(llvm::Type::getInt64Ty(context_),
                                                    exc_tag_);
-            llvm::Value* match = builder.CreateICmpEQ(
-                tag, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
-                                            static_cast<std::uint64_t>(data.type.value())));
+            llvm::Value* match = nullptr;
+            if (types_.is_interface(data.type)) {
+              for (const mir::MirUnit::Conformance& conformance : unit_.conformances) {
+                if (conformance.interface_type != data.type) continue;
+                llvm::Value* equal = builder.CreateICmpEQ(
+                    tag, llvm::ConstantInt::get(
+                             llvm::Type::getInt64Ty(context_),
+                             static_cast<std::uint64_t>(conformance.concrete.value())));
+                match = match == nullptr ? equal : builder.CreateOr(match, equal);
+              }
+              if (match == nullptr) {
+                match = llvm::ConstantInt::getFalse(context_);
+              }
+            } else {
+              match = builder.CreateICmpEQ(
+                  tag, llvm::ConstantInt::get(
+                           llvm::Type::getInt64Ty(context_),
+                           static_cast<std::uint64_t>(data.type.value())));
+            }
             builder.CreateStore(builder.CreateZExt(match,
                                                    llvm::Type::getInt8Ty(context_)),
                                 slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
             llvm::Value* value = builder.CreateLoad(
                 llvm::PointerType::getUnqual(context_), exc_value_);
-            builder.CreateStore(value, slot(data.destination));
+            if (data.dynamic_binding) {
+              llvm::Value* tag = builder.CreateLoad(
+                  llvm::Type::getInt64Ty(context_), exc_tag_);
+              llvm::Value* table =
+                  builder.CreateCall(iface_table(data.type), {tag});
+              const TypeId dynamic_type =
+                  current_function_->locals[data.destination.value()].type;
+              llvm::Value* address = slot(data.destination);
+              builder.CreateStore(value,
+                                  builder.CreateStructGEP(type(dynamic_type), address, 0));
+              builder.CreateStore(table,
+                                  builder.CreateStructGEP(type(dynamic_type), address, 1));
+            } else {
+              builder.CreateStore(value, slot(data.destination));
+            }
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             llvm::Value* value = operand(builder, data.value);
             if (types_.is_dynamic_interface(data.value.type)) {
@@ -987,6 +1072,8 @@ class Generator {
   llvm::Function* retain_hook_ = nullptr;
   llvm::Function* release_hook_ = nullptr;
   std::unordered_map<std::uint32_t, llvm::Function*> drop_functions_;
+  std::unordered_map<std::uint64_t, llvm::GlobalVariable*> iface_tables_;
+  std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;
