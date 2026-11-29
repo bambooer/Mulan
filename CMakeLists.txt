@@ -246,4 +246,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_DEREFASSIGN_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/derefassign${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_derefassign
     COMMAND muc build "${MUC_DEREFASSIGN}" -o "${MUC_DEREFASSIGN_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_PTRARITH "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ptrarith.mu")
+  set(MUC_PTRARITH_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ptrarith${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_ptrarith
+    COMMAND muc build "${MUC_PTRARITH}" -o "${MUC_PTRARITH_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

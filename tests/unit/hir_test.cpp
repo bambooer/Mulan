@@ -529,6 +529,20 @@ MU_TEST(hir, rejects_deref_assignment_outside_unsafe) {
             .reports(muc::DiagId::SemaUnsafeRequired));
 }
 
+MU_TEST(hir, lowers_pointer_arithmetic) {
+  Lowered lowered(
+      "int f() { int[4] a = {10, 20, 30, 40}; int* p = &a[1]; // SAFETY: p is in bounds\n"
+      " unsafe { int* q = p + 1; int* r = q - 1; return *r + *q - 50; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_pointer_arithmetic_outside_unsafe) {
+  CHECK(Lowered("int f() { int[4] a = {1, 2, 3, 4}; int* p = &a[0]; "
+                "int* q = p + 1; return 0; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

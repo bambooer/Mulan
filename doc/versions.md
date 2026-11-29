@@ -297,3 +297,12 @@ Add dereference assignment and multi-level pointer places.
   `unsafe`; each deref emits a null check.
 - 3 new unit tests (166 total) and a deref-assignment build-run fixture (28 CLI tests).
 - Not yet: pointer arithmetic.
+
+#### build 329 — 2026-11-29
+
+Add pointer arithmetic.
+
+- `p + n`, `n + p`, and `p - n` scale by the pointee size via GEP and require `unsafe`; the
+  result keeps the pointer type.
+- 3 new unit tests (169 total) and a pointer-arithmetic build-run fixture (29 CLI tests).
+- Not yet: pointer difference (`p - q`) and comparisons beyond equality.

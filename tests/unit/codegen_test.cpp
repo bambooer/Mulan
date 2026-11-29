@@ -87,6 +87,15 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_pointer_arithmetic) {
+  Emitted emitted(
+      "int f() { int[4] a = {1, 2, 3, 4}; int* p = &a[1]; // SAFETY: in bounds\n"
+      " unsafe { return *(p + 1); } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("getelementptr inbounds i32, ptr") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_deref_assignment) {
   Emitted emitted(
       "int f() { int x = 1; int* p = &x; // SAFETY: p is live\n"

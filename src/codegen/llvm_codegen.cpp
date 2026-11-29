@@ -308,7 +308,7 @@ class Generator {
             llvm::Value* lhs = operand(builder, data.lhs);
             llvm::Value* rhs = operand(builder, data.rhs);
             if (lhs == nullptr || rhs == nullptr) return nullptr;
-            return lower_binary(builder, data.op, lhs, rhs, data.lhs.type);
+            return lower_binary(builder, data.op, lhs, rhs, data.lhs.type, data.rhs.type);
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return place_address(builder, data.place);
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
@@ -385,7 +385,22 @@ class Generator {
   }
 
   llvm::Value* lower_binary(llvm::IRBuilder<>& builder, BinaryOp op, llvm::Value* lhs,
-                            llvm::Value* rhs, TypeId operand_type) {
+                            llvm::Value* rhs, TypeId lhs_type, TypeId rhs_type) {
+    if ((op == BinaryOp::Add || op == BinaryOp::Subtract) && types_.is_pointer(lhs_type) &&
+        types_.is_integer(rhs_type)) {
+      const TypeId element = types_.info(lhs_type).element;
+      llvm::Value* index = rhs;
+      if (op == BinaryOp::Subtract) {
+        llvm::Value* zero = llvm::ConstantInt::get(rhs->getType(), 0);
+        index = builder.CreateSub(zero, rhs);
+      }
+      return builder.CreateInBoundsGEP(type(element), lhs, index);
+    }
+    if (op == BinaryOp::Add && types_.is_integer(lhs_type) && types_.is_pointer(rhs_type)) {
+      const TypeId element = types_.info(rhs_type).element;
+      return builder.CreateInBoundsGEP(type(element), rhs, lhs);
+    }
+    const TypeId operand_type = lhs_type;
     const bool floating = is_float(operand_type);
     switch (op) {
       case BinaryOp::Add: return floating ? builder.CreateFAdd(lhs, rhs) : builder.CreateAdd(lhs, rhs);

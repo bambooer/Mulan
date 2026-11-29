@@ -455,6 +455,18 @@ class Verifier {
                 break;
               case BinaryOp::Add:
               case BinaryOp::Subtract:
+                if (types_.is_pointer(lhs) && types_.is_integer(rhs)) {
+                  if (expr.type != lhs) fail("pointer arithmetic: result is not the pointer");
+                  break;
+                }
+                if (data.op == BinaryOp::Add && types_.is_integer(lhs) && types_.is_pointer(rhs)) {
+                  if (expr.type != rhs) fail("pointer arithmetic: result is not the pointer");
+                  break;
+                }
+                if (lhs != rhs || expr.type != lhs || !types_.is_numeric(lhs)) {
+                  fail("arithmetic: operand/result type mismatch");
+                }
+                break;
               case BinaryOp::Multiply:
               case BinaryOp::Divide:
               case BinaryOp::Remainder:

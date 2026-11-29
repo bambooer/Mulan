@@ -195,6 +195,15 @@ class Verifier {
                 return true;
               default: break;
             }
+            if ((value.op == BinaryOp::Add || value.op == BinaryOp::Subtract) &&
+                types_.is_pointer(lhs) && types_.is_integer(rhs)) {
+              *out = lhs;
+              return true;
+            }
+            if (value.op == BinaryOp::Add && types_.is_integer(lhs) && types_.is_pointer(rhs)) {
+              *out = rhs;
+              return true;
+            }
             if (lhs != rhs) {
               return fail(std::string(where) + ": binary operands have different types");
             }

@@ -1201,6 +1201,24 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
 
       HirExprId lhs = build_expr(*binary.lhs, TypeId{});
       HirExprId rhs = build_expr(*binary.rhs, TypeId{});
+      const TypeId raw_lhs = unit_.expr(lhs).type;
+      const TypeId raw_rhs = unit_.expr(rhs).type;
+      if ((binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract) &&
+          types_.is_pointer(raw_lhs) && types_.is_integer(raw_rhs)) {
+        if (unsafe_depth_ == 0) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "pointer arithmetic requires an 'unsafe' block");
+        }
+        return finish(add(raw_lhs, hir::HirBinary{binary.op, lhs, rhs}));
+      }
+      if (binary.op == BinaryOp::Add && types_.is_integer(raw_lhs) &&
+          types_.is_pointer(raw_rhs)) {
+        if (unsafe_depth_ == 0) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "pointer arithmetic requires an 'unsafe' block");
+        }
+        return finish(add(raw_rhs, hir::HirBinary{binary.op, lhs, rhs}));
+      }
       // Unsuffixed integer literals adapt to the other operand (S01.4.R03), including isize
       // and other integer targets where no implicit conversion exists.
       const auto retype_literal = [&](HirExprId id, TypeId target) {
