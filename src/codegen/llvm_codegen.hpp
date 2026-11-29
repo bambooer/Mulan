@@ -13,6 +13,7 @@
 
 #include "config/target_info.hpp"
 #include "mir/mir.hpp"
+#include "source/source_manager.hpp"
 #include "types/type_table.hpp"
 
 namespace muc {
@@ -30,6 +31,7 @@ struct CodegenResult {
 // against the target machine's; a mismatch is reported rather than silently ignored.
 [[nodiscard]] CodegenResult codegen_llvm(const mir::MirUnit& unit, const TypeTable& types,
                                          const TargetInfo& target, const StringInterner& interner,
+                                         const SourceManager& sources,
                                          const std::filesystem::path& object_path);
 
 }  // namespace muc

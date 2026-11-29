@@ -226,7 +226,8 @@ int run_front_end(const char* path, OutputMode mode,
       return kExitOk;
     case OutputMode::DumpLlvm: {
       const muc::CodegenResult result = muc::codegen_llvm(
-          front_end.mir_unit, front_end.types, front_end.target, front_end.interner, {});
+          front_end.mir_unit, front_end.types, front_end.target, front_end.interner,
+          front_end.sources, {});
       if (!result.ok) {
         std::cerr << "muc: internal error: codegen: " << result.error << '\n';
         return kExitFailure;
@@ -276,9 +277,9 @@ int build_file(const char* path, const std::string& output, const std::string& c
   if (!front_end.run(path)) return kExitFailure;
 
   const std::string object_path = output + ".o";
-  const muc::CodegenResult result = muc::codegen_llvm(front_end.mir_unit, front_end.types,
-                                                      front_end.target, front_end.interner,
-                                                      object_path);
+  const muc::CodegenResult result = muc::codegen_llvm(
+      front_end.mir_unit, front_end.types, front_end.target, front_end.interner,
+      front_end.sources, object_path);
   if (!result.ok) {
     std::cerr << "muc: internal error: codegen: " << result.error << '\n';
     return kExitFailure;

@@ -41,7 +41,7 @@ struct Emitted {
     muc::HirBuilder hir_builder(program, sources, interner, types, diag);
     muc::hir::HirUnit hir = hir_builder.build();
     muc::mir::MirUnit mir = muc::MirLowering(hir, types).lower();
-    result = muc::codegen_llvm(mir, types, target, interner, {});
+    result = muc::codegen_llvm(mir, types, target, interner, sources, {});
   }
 };
 
@@ -199,6 +199,7 @@ MU_TEST(codegen, lowers_array_access_and_bounds) {
   CHECK(emitted.result.ir.find("[3 x i32]") != std::string::npos);
   CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
   CHECK(emitted.result.ir.find("check.ok") != std::string::npos);
+  CHECK(emitted.result.ir.find("@muc_rt_bounds_fail") != std::string::npos);
   CHECK(emitted.result.ir.find("@abort") != std::string::npos);
 }
 

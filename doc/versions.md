@@ -391,3 +391,14 @@ Add C-compatible union types.
 - Codegen represents unions as byte arrays and sets each local's alignment explicitly.
 - 5 new unit tests (191 total) and a union build-run fixture (35 CLI tests).
 - Not yet: `packed`/`align(N)` layout modifiers and union C-ABI conformance tests.
+
+#### build 337 — 2026-11-29
+
+Add runtime safety-failure hooks.
+
+- Codegen emits `muc_rt_bounds_fail(index, length, file, line)` and
+  `muc_rt_null_fail(file, line)` into the module; a failed check prints a source-located
+  message (file:line plus index/length) and terminates instead of calling a bare `abort()`.
+- `SourceManager` is passed into codegen for file/line resolution.
+- 1 updated unit test (191 total). Termination remains: replacing it with Mulan
+  `Error`/exception handling waits on the error model.

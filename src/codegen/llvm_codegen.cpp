@@ -44,11 +44,12 @@ namespace {
 class Generator {
  public:
   Generator(const mir::MirUnit& unit, const TypeTable& types, const TargetInfo& target,
-            const StringInterner& interner)
+            const StringInterner& interner, const SourceManager& sources)
       : unit_(unit),
         types_(types),
         target_(target),
         interner_(interner),
+        sources_(sources),
         context_(),
         module_(std::make_unique<llvm::Module>("mulan", context_)) {}
 
@@ -72,6 +73,7 @@ class Generator {
     }
     module_->setTargetTriple(triple);
     module_->setDataLayout(llvm_layout_);
+    create_runtime();
 
     for (const mir::MirFunction& function : unit_.functions) build_function_declaration(function);
     for (const mir::MirFunction& function : unit_.functions) {
@@ -264,17 +266,67 @@ class Generator {
     return address;
   }
 
-  void abort_if(llvm::IRBuilder<>& builder, llvm::Value* condition) {
+  llvm::Value* string_literal(std::string_view text) {
+    return llvm::IRBuilder<>(context_).CreateGlobalString(text, ".muc.str", 0, module_.get());
+  }
+
+  [[nodiscard]] std::pair<std::string, int> source_location(Span span) const {
+    if (!span.valid()) return {"<unknown>", 0};
+    const LineColumn position = sources_.line_column(span);
+    return {sources_.file(span.file).path, static_cast<int>(position.line)};
+  }
+
+  // Toolchain runtime hooks: they report the failure and terminate. Replacing terminate with
+  // Mulan Error handling waits on the exception model.
+  void create_runtime() {
+    auto* printf_type =
+        llvm::FunctionType::get(llvm::Type::getInt32Ty(context_),
+                                {llvm::PointerType::getUnqual(context_)}, true);
+    printf_ = module_->getOrInsertFunction("printf", printf_type);
+    abort_ = module_->getOrInsertFunction(
+        "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false));
+
+    llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+    llvm::Type* void_type = llvm::Type::getVoidTy(context_);
+
+    bounds_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {i64, i64, ptr, i32}, false),
+        llvm::Function::ExternalLinkage, "muc_rt_bounds_fail", *module_);
+    {
+      llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context_, "entry", bounds_hook_));
+      llvm::Value* format = string_literal(
+          "%s:%d: bounds check failed (index %lld, length %lld)\n");
+      std::vector<llvm::Value*> args{format, bounds_hook_->getArg(2), bounds_hook_->getArg(3),
+                                     bounds_hook_->getArg(0), bounds_hook_->getArg(1)};
+      builder.CreateCall(printf_, args);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
+    }
+
+    null_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {ptr, i32}, false),
+        llvm::Function::ExternalLinkage, "muc_rt_null_fail", *module_);
+    {
+      llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context_, "entry", null_hook_));
+      llvm::Value* format = string_literal("%s:%d: null pointer dereference\n");
+      std::vector<llvm::Value*> args{format, null_hook_->getArg(0), null_hook_->getArg(1)};
+      builder.CreateCall(printf_, args);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
+    }
+  }
+
+  void emit_guard(llvm::IRBuilder<>& builder, llvm::Value* condition, llvm::Function* hook,
+                  const std::vector<llvm::Value*>& args) {
     llvm::BasicBlock* ok =
         llvm::BasicBlock::Create(context_, "check.ok", current_llvm_function_);
     llvm::BasicBlock* fail_block =
         llvm::BasicBlock::Create(context_, "check.fail", current_llvm_function_);
     builder.CreateCondBr(condition, fail_block, ok);
     builder.SetInsertPoint(fail_block);
-    // Placeholder until the Error runtime exists: a failed check aborts.
-    llvm::FunctionCallee abort_function = module_->getOrInsertFunction(
-        "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false));
-    builder.CreateCall(abort_function);
+    builder.CreateCall(hook, args);
     builder.CreateUnreachable();
     builder.SetInsertPoint(ok);
   }
@@ -506,12 +558,24 @@ class Generator {
             llvm::Value* too_large = builder.CreateICmpSGE(
                 index, llvm::ConstantInt::get(index_type, data.length));
             llvm::Value* failed = builder.CreateOr(negative, too_large);
-            abort_if(builder, failed);
+            const auto [path, line] = source_location(statement.span);
+            llvm::Value* index64 = index;
+            if (index->getType() != llvm::Type::getInt64Ty(context_)) {
+              index64 = builder.CreateSExtOrTrunc(index, llvm::Type::getInt64Ty(context_));
+            }
+            emit_guard(builder, failed, bounds_hook_,
+                       {index64, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                                        data.length),
+                        string_literal(path),
+                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             llvm::Value* pointer = operand(builder, data.pointer);
             llvm::Value* failed = builder.CreateICmpEQ(
                 pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
-            abort_if(builder, failed);
+            const auto [path, line] = source_location(statement.span);
+            emit_guard(builder, failed, null_hook_,
+                       {string_literal(path),
+                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
           } else {
             std::vector<llvm::Value*> args;
             args.reserve(data.args.size());
@@ -556,6 +620,7 @@ class Generator {
   const TypeTable& types_;
   const TargetInfo& target_;
   const StringInterner& interner_;
+  const SourceManager& sources_;
   llvm::LLVMContext context_;
   std::unique_ptr<llvm::Module> module_;
   std::unique_ptr<llvm::TargetMachine> machine_;
@@ -563,6 +628,10 @@ class Generator {
   std::string error_;
   std::vector<llvm::Function*> llvm_functions_;
   const mir::MirFunction* current_function_ = nullptr;
+  llvm::FunctionCallee printf_;
+  llvm::FunctionCallee abort_;
+  llvm::Function* bounds_hook_ = nullptr;
+  llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;
   const std::vector<llvm::AllocaInst*>* current_slots_ = nullptr;
   const std::vector<llvm::BasicBlock*>* current_blocks_ = nullptr;
@@ -572,9 +641,10 @@ class Generator {
 
 CodegenResult codegen_llvm(const mir::MirUnit& unit, const TypeTable& types,
                            const TargetInfo& target, const StringInterner& interner,
+                           const SourceManager& sources,
                            const std::filesystem::path& object_path) {
   CodegenResult result;
-  Generator generator(unit, types, target, interner);
+  Generator generator(unit, types, target, interner, sources);
   if (!generator.build()) {
     result.error = generator.error();
     result.llvm_data_layout = generator.llvm_layout();
