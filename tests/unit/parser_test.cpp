@@ -438,6 +438,13 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_para_for) {
+  Parsed parsed(
+      "int main() { int[3] a = {1, 2, 3}; "
+      "para for x in a { int y = x; } return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_para_expressions) {
   Parsed parsed(
       "int main() { int[3] r = para { {1} {2} {3} }; return r[0]; }\n");

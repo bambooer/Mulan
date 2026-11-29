@@ -600,6 +600,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_PARA_EXPR}" -o "${MUC_PARA_EXPR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_PARA_FOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/para_for.mu")
+  set(MUC_PARA_FOR_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/para_for${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_para_for
+    COMMAND muc build "${MUC_PARA_FOR}" -o "${MUC_PARA_FOR_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

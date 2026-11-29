@@ -1500,6 +1500,10 @@ ast::Expr* Parser::parse_para_expression() {
 ast::Stmt* Parser::parse_para_statement() {
   const Span start = peek().span;
   advance();  // 'para'
+  if (at(TokenKind::KwFor)) {
+    // `para for` still lowers to the sequential for-in loop until the task runtime lands.
+    return parse_for_in_statement();
+  }
   if (!expect(TokenKind::LBrace, "'{' after 'para'")) {
     skip_statement();
     return nullptr;

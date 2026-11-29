@@ -43,7 +43,7 @@ conformance, reference-counted heap classes with constructors/destructors, class
 with postfix `?`, user-defined generic structs/functions, builtin `String` literals,
 multi-file unit graphs via `use` with visibility, comptime directives, `extern` C
 functions/globals, methods on generic structs, generic interfaces, chained access on
-rvalues, and the `para` expression form.
+rvalues, and the `para` statement/expression forms.
 
 Not yet supported: `Self`-typed dynamic dispatch, compound/`Self` generic constraints,
 scoped struct drop elaboration and copy/move

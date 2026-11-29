@@ -1016,3 +1016,12 @@ Add the `para` expression form.
   sections still execute sequentially until the task runtime lands.
 - 2 new unit tests (309 total) and a para_expr fixture (89 CLI tests).
 - Not yet: parallel execution, `para for`, and sections with no common type.
+
+#### build 393 — 2026-11-30
+
+Accept the `para for x in <array>` statement form.
+
+- It lowers to the sequential for-in loop until the task runtime lands; captures remain ordinary
+  locals for now.
+- 1 new unit test (310 total) and a para_for fixture (90 CLI tests).
+- Not yet: real parallel execution and the spec's capture-by-value rules.
