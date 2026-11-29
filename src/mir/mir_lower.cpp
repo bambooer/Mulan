@@ -95,12 +95,16 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
   for (mir::MirFunction& function : unit.functions) {
     if (!function.entry.valid()) continue;
     mir::BasicBlock& entry = function.blocks[function.entry.value()];
-    // Zero-initialize class locals so releases are safe on every path.
+    // Zero-initialize managed locals so releases are safe on every path.
+    const auto managed_storage = [&](const auto& self, TypeId type) -> bool {
+      if (types_.is_class(type) || types_.is_interface_value(type)) return true;
+      if (types_.kind(type) == TypeKind::Array) return self(self, types_.info(type).element);
+      return false;
+    };
     std::vector<mir::Stmt> zero_init;
     for (std::size_t i = 0; i < function.locals.size(); ++i) {
       const mir::MirLocal& local = function.locals[i];
-      if ((types_.is_class(local.type) || types_.is_interface_value(local.type)) &&
-          !local.is_param) {
+      if (managed_storage(managed_storage, local.type) && !local.is_param) {
         mir::AssignStmt assign;
         assign.place = mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}};
         assign.rvalue = mir::ZeroRvalue{local.type};

@@ -678,6 +678,14 @@ if(MUC_BUILD_TESTS)
             -o "${MUC_GENERIC_INTERFACE_INHERIT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_INTERFACE_ARRAY
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface_array.mu")
+  set(MUC_INTERFACE_ARRAY_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/interface_array${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface_array
+    COMMAND muc build "${MUC_INTERFACE_ARRAY}" -o "${MUC_INTERFACE_ARRAY_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

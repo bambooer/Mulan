@@ -1017,6 +1017,18 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, stores_interface_values_in_arrays) {
+  Lowered lowered(
+      "interface Getter { int get(); }\n"
+      "class IntBox : Getter { int value; IntBox(int v) { this.value = v; } "
+      "int get() { return this.value; } }\n"
+      "int main() { IntBox a = new IntBox(3); IntBox b = new IntBox(4); "
+      "Getter[2] gs = {a, b}; "
+      "return gs[0].get() + gs[1].get() - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, inherits_generic_interfaces) {
   Lowered lowered(
       "interface Base<T> { T get(); }\n"

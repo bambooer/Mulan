@@ -1093,6 +1093,15 @@ Add static interface dispatch.
 - 2 new unit tests (321 total) and a static_interface fixture (97 CLI tests).
 - Not yet: interface arrays/slices and `Self`-typed interface members.
 
+#### build 403 — 2026-11-30
+
+Store interface values in static arrays.
+
+- Arrays of interface values are zero-initialized as managed storage, and element access
+  dispatches through the stored itable.
+- 1 new unit test (324 total) and an interface_array fixture (100 CLI tests).
+- Not yet: dynamically sized interface slices and `Self`-typed interface members.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.
