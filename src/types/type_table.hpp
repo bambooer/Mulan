@@ -43,10 +43,17 @@ enum class TypeKind : std::uint8_t {
   Enum,
 };
 
+struct StructFieldSpec {
+  std::string name;
+  TypeId type;
+  bool is_private = false;
+};
+
 struct StructField {
   std::string name;
   TypeId type;
   std::uint32_t offset = 0;  // bytes from the start of the struct
+  bool is_private = false;
 };
 
 struct EnumVariant {
@@ -96,8 +103,7 @@ class TypeTable {
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
   // Re-declaring the same name returns the existing type.
-  TypeId struct_type(std::string name,
-                     const std::vector<std::pair<std::string, TypeId>>& fields) const;
+  TypeId struct_type(std::string name, const std::vector<StructFieldSpec>& fields) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;

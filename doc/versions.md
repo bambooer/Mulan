@@ -264,3 +264,14 @@ Enforce `const` methods and support unqualified method calls on `this`.
 - `method(args)` inside a method resolves to the method on the current receiver instead of a
   free function.
 - 1 new unit test (156 total).
+
+#### build 326 — 2026-11-29
+
+Enforce member visibility inside structs.
+
+- `private:` / `public:` sections apply to the fields, methods, and constructors that follow
+  them. Accessing a private field, method, or constructor from outside the owning type is an
+  error, including aggregate initializers and positional construction.
+- 2 new unit tests (158 total) and a visibility build-run fixture (26 CLI tests).
+- Not yet: top-level/unit visibility and `private` access through other instances of the same
+  type is intentionally allowed (member privacy is per type).

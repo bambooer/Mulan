@@ -239,10 +239,11 @@ ast::StructDecl* Parser::parse_struct_decl() {
 
   std::vector<ast::FieldDecl> fields;
   std::vector<ast::FuncDecl*> methods;
+  bool section_private = false;
   while (!at(TokenKind::RBrace) && !at_end()) {
-    // Member visibility sections are accepted and ignored until visibility lands.
     if ((at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) &&
         peek(1).kind == TokenKind::Colon) {
+      section_private = at(TokenKind::KwPrivate);
       advance();
       advance();
       continue;
@@ -279,6 +280,7 @@ ast::StructDecl* Parser::parse_struct_decl() {
           finish(ctor_start), ast::Visibility::None, false, false, nullptr, name,
           std::move(params), body);
       ctor->is_constructor = true;
+      ctor->is_private = section_private;
       methods.push_back(ctor);
       continue;
     }
@@ -318,6 +320,7 @@ ast::StructDecl* Parser::parse_struct_decl() {
           finish(member_start), ast::Visibility::None, false, false, type, method_name,
           std::move(params), body);
       method->is_const_method = is_const_method;
+      method->is_private = section_private;
       methods.push_back(method);
       continue;
     }
@@ -328,6 +331,7 @@ ast::StructDecl* Parser::parse_struct_decl() {
       field.span = field_name.span;
       field.type = type;
       field.name = intern(field_name);
+      field.is_private = section_private;
       fields.push_back(field);
     } while (match(TokenKind::Comma));
     if (!expect(TokenKind::Semicolon, "';'")) {

@@ -231,4 +231,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_FORIN_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/forin${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_forin
     COMMAND muc build "${MUC_FORIN}" -o "${MUC_FORIN_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_VIS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/visibility.mu")
+  set(MUC_VIS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/visibility${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_visibility
+    COMMAND muc build "${MUC_VIS}" -o "${MUC_VIS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

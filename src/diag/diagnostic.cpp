@@ -79,6 +79,8 @@ constexpr DiagInfo kDiagnostics[] = {
      "match is not exhaustive"},
     {DiagId::SemaConstMethod, Severity::Error, "E_SEMA_CONST_METHOD",
      "const method cannot modify the receiver"},
+    {DiagId::SemaPrivateAccess, Severity::Error, "E_SEMA_PRIVATE_ACCESS",
+     "cannot access a private member"},
 };
 
 static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==

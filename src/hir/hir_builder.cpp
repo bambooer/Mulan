@@ -132,7 +132,7 @@ void HirBuilder::declare_structs() {
       error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
       continue;
     }
-    std::vector<std::pair<std::string, TypeId>> fields;
+    std::vector<StructFieldSpec> fields;
     std::unordered_map<std::string, bool> seen;
     for (const ast::FieldDecl& field : declaration->fields) {
       if (!field.name.valid()) continue;
@@ -147,7 +147,7 @@ void HirBuilder::declare_structs() {
         error(field.span, DiagId::SemaVoidValue, "struct field cannot have type 'void'");
         type = types_.error_type();
       }
-      fields.emplace_back(field_name, type);
+      fields.push_back({field_name, type, field.is_private});
     }
     types_.struct_type(name, fields);
   }
@@ -252,8 +252,10 @@ void HirBuilder::declare_functions() {
       const FuncId id = unit_.add_function(std::move(lowered));
       if (method->is_constructor) {
         ctor_ids_.emplace(owner_type.value(), id);
+        ctor_private_.emplace(owner_type.value(), method->is_private);
       } else {
         method_ids_.emplace(key, id);
+        method_private_.emplace(key, method->is_private);
       }
       if (method->body != nullptr) {
         bodies_.push_back({id, method, owner_type, this_local, method->is_const_method});
@@ -672,6 +674,11 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
             "struct '" + std::string(types_.name(base_type)) + "' has no field '" +
                 std::string(interner_.view(field.field)) + "'");
       return std::nullopt;
+    }
+    if (info.fields[*index].is_private && current_method_owner_ != base_type) {
+      error(target.span, DiagId::SemaPrivateAccess,
+            "field '" + std::string(interner_.view(field.field)) + "' of '" +
+                std::string(types_.name(base_type)) + "' is private");
     }
     base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Field,
                                                    HirExprId{}, *index});
@@ -1230,6 +1237,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         const FuncId callee = found->second;
         const hir::HirFunction& function = unit_.function(callee);
+        if (method_private_[method_key(receiver_type, member.field)] &&
+            current_method_owner_ != receiver_type) {
+          error(expr.span, DiagId::SemaPrivateAccess,
+                "method '" + std::string(interner_.view(member.field)) + "' of '" +
+                    std::string(types_.name(receiver_type)) + "' is private");
+        }
         if (current_method_is_const_ && !function.is_const_method &&
             receiver->local == current_this_) {
           error(expr.span, DiagId::SemaConstMethod,
@@ -1266,6 +1279,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         const TypeInfo& info = types_.info(struct_type);
         const auto ctor = ctor_ids_.find(struct_type.value());
         if (ctor != ctor_ids_.end()) {
+          if (ctor_private_[struct_type.value()] && current_method_owner_ != struct_type) {
+            error(expr.span, DiagId::SemaPrivateAccess,
+                  "constructor of '" + std::string(info.name) + "' is private");
+          }
           const hir::HirFunction& function = unit_.function(ctor->second);
           if (call.args.size() + 1 != function.params.size()) {
             error(expr.span, DiagId::SemaArgumentCount,
@@ -1293,6 +1310,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         std::vector<HirExprId> values;
         values.reserve(info.fields.size());
         for (std::size_t i = 0; i < info.fields.size(); ++i) {
+          if (info.fields[i].is_private && current_method_owner_ != struct_type) {
+            error(expr.span, DiagId::SemaPrivateAccess,
+                  "field '" + info.fields[i].name + "' of '" + info.name + "' is private");
+          }
           const TypeId field_type = info.fields[i].type;
           if (i < call.args.size()) {
             values.push_back(build_expr(*call.args[i], field_type));
@@ -1404,6 +1425,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         std::vector<HirExprId> values;
         values.reserve(info.fields.size());
         for (std::size_t i = 0; i < info.fields.size(); ++i) {
+          if (info.fields[i].is_private && current_method_owner_ != expected) {
+            error(expr.span, DiagId::SemaPrivateAccess,
+                  "field '" + info.fields[i].name + "' of '" + info.name + "' is private");
+          }
           const TypeId field_type = info.fields[i].type;
           if (i < literal.elements.size()) {
             if (types_.kind(field_type) == TypeKind::Array ||

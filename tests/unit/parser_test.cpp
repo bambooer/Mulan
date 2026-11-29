@@ -304,6 +304,17 @@ MU_TEST(parser, parses_struct_methods) {
   CHECK(ctor.program.structs[0]->methods[0]->is_constructor);
 }
 
+MU_TEST(parser, parses_member_visibility_sections) {
+  Parsed parsed(
+      "struct C { private: int v; int secret() const { return v; } "
+      "public: int get() const { return v; } }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::StructDecl* decl = parsed.program.structs[0];
+  CHECK(decl->fields[0].is_private);
+  CHECK(decl->methods[0]->is_private);
+  CHECK(!decl->methods[1]->is_private);
+}
+
 MU_TEST(parser, parses_enum_declarations) {
   Parsed parsed("enum Color { Red, Green = 3, Blue }\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

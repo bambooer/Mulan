@@ -84,8 +84,8 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   return composite(key, std::move(info));
 }
 
-TypeId TypeTable::struct_type(
-    std::string name, const std::vector<std::pair<std::string, TypeId>>& fields) const {
+TypeId TypeTable::struct_type(std::string name,
+                              const std::vector<StructFieldSpec>& fields) const {
   const auto found = named_types_.find(name);
   if (found != named_types_.end()) return found->second;
 
@@ -94,12 +94,12 @@ TypeId TypeTable::struct_type(
   info.name = name;
   std::uint64_t offset = 0;
   std::uint32_t align = 1;
-  for (const auto& [field_name, field_type] : fields) {
-    const TypeInfo& field = types_[field_type.value()];
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types_[spec.type.value()];
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     offset = (offset + field_align - 1) / field_align * field_align;
-    info.fields.push_back(
-        {field_name, field_type, static_cast<std::uint32_t>(offset)});
+    info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
+                           spec.is_private});
     offset += (field.bits + 7) / 8;
     if (field_align > align) align = field_align;
   }

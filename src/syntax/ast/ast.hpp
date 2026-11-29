@@ -415,6 +415,7 @@ struct FieldDecl {
   Span span;
   TypeExpr* type = nullptr;
   InternedString name;
+  bool is_private = false;
 };
 
 struct FuncDecl;  // defined below; struct methods reference it
@@ -461,6 +462,7 @@ struct FuncDecl final : Node {
   bool is_unsafe = false;
   bool is_constructor = false;
   bool is_const_method = false;
+  bool is_private = false;
   bool returns_ref = false;
   TypeExpr* return_type = nullptr;
   InternedString name;

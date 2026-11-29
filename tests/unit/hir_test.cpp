@@ -475,6 +475,27 @@ MU_TEST(hir, enforces_const_methods) {
             .reports(muc::DiagId::SemaConstMethod));
 }
 
+MU_TEST(hir, enforces_private_members) {
+  Lowered valid(
+      "struct C { private: int v; public: C(int x) { v = x; } "
+      "int get() const { return v; } }\n"
+      "int f() { C c = C(3); return c.get(); }\n");
+  CHECK(!valid.diag.has_errors());
+  CHECK(!valid.verify().has_value());
+
+  CHECK(Lowered("struct C { private: int v; public: C(int x) { v = x; } }\n"
+                "int f() { C c = C(3); return c.v; }\n")
+            .reports(muc::DiagId::SemaPrivateAccess));
+  CHECK(Lowered("struct C { private: int v; int secret() const { return v; } }\n"
+                "int f() { C c = {1}; return c.secret(); }\n")
+            .reports(muc::DiagId::SemaPrivateAccess));
+  CHECK(Lowered("struct C { private: int v; C(int x) { v = x; } }\n"
+                "int f() { C c = C(3); return 0; }\n")
+            .reports(muc::DiagId::SemaPrivateAccess));
+  CHECK(Lowered("struct C { private: int v; }\nint f() { C c = {1}; return 0; }\n")
+            .reports(muc::DiagId::SemaPrivateAccess));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());
