@@ -1142,6 +1142,16 @@ Make `Self`-typed interface members static-only.
 - 2 new unit tests (328 total) and a self_interface_value fixture (104 CLI tests).
 - Not yet: deep `Self` detection in nested type arguments and `Self`-returning default methods.
 
+#### build 408 — 2026-11-30
+
+Fold constant expressions in exported global initializers.
+
+- Integer/float/bool/char/null literals, unary `+`/`-`/`~`/`!`, and arithmetic, bitwise, shift,
+  and comparison operators are evaluated at compile time for `export` initializers; non-constant
+  forms are rejected.
+- 1 new unit test (329 total) and a global_const fixture (105 CLI tests).
+- Not yet: referencing earlier globals or calling functions inside initializers.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

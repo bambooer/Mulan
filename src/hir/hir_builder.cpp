@@ -22,6 +22,132 @@
 namespace muc {
 namespace {
 
+struct ConstValue {
+  enum class Kind { Integer, Float, Bool, Null } kind = Kind::Integer;
+  std::int64_t integer = 0;
+  double floating = 0.0;
+};
+
+std::optional<ConstValue> eval_const_expression(const ast::Expr& expr) {
+  if (expr.kind == ast::NodeKind::IntLiteral) {
+    return ConstValue{ConstValue::Kind::Integer,
+                      static_cast<std::int64_t>(
+                          static_cast<const ast::IntLiteral&>(expr).value),
+                      0.0};
+  }
+  if (expr.kind == ast::NodeKind::FloatLiteral) {
+    return ConstValue{ConstValue::Kind::Float, 0,
+                      static_cast<const ast::FloatLiteral&>(expr).value};
+  }
+  if (expr.kind == ast::NodeKind::BoolLiteral) {
+    return ConstValue{ConstValue::Kind::Bool,
+                      static_cast<const ast::BoolLiteral&>(expr).value ? 1 : 0, 0.0};
+  }
+  if (expr.kind == ast::NodeKind::CharLiteral) {
+    return ConstValue{ConstValue::Kind::Integer,
+                      static_cast<const ast::CharLiteral&>(expr).value, 0.0};
+  }
+  if (expr.kind == ast::NodeKind::NullLiteral) {
+    return ConstValue{ConstValue::Kind::Null, 0, 0.0};
+  }
+  if (expr.kind == ast::NodeKind::Unary) {
+    const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+    const auto value = eval_const_expression(*unary.operand);
+    if (!value) return std::nullopt;
+    switch (unary.op) {
+      case UnaryOp::Negate:
+        if (value->kind == ConstValue::Kind::Float) {
+          return ConstValue{ConstValue::Kind::Float, 0, -value->floating};
+        }
+        return ConstValue{ConstValue::Kind::Integer, -value->integer, 0.0};
+      case UnaryOp::Positive: return value;
+      case UnaryOp::BitNot:
+        return ConstValue{ConstValue::Kind::Integer, ~value->integer, 0.0};
+      case UnaryOp::LogicalNot:
+        return ConstValue{ConstValue::Kind::Bool, value->integer == 0 ? 1 : 0, 0.0};
+      default: return std::nullopt;
+    }
+  }
+  if (expr.kind == ast::NodeKind::Binary) {
+    const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
+    const auto lhs = eval_const_expression(*binary.lhs);
+    const auto rhs = eval_const_expression(*binary.rhs);
+    if (!lhs || !rhs) return std::nullopt;
+    const bool floating = lhs->kind == ConstValue::Kind::Float ||
+                          rhs->kind == ConstValue::Kind::Float;
+    const auto left = floating ? lhs->floating : static_cast<double>(lhs->integer);
+    const auto right = floating ? rhs->floating : static_cast<double>(rhs->integer);
+    const auto as_int = [](const ConstValue& value) {
+      return value.kind == ConstValue::Kind::Float
+                 ? static_cast<std::int64_t>(value.floating)
+                 : value.integer;
+    };
+    switch (binary.op) {
+      case BinaryOp::Add:
+        return floating ? ConstValue{ConstValue::Kind::Float, 0, left + right}
+                        : ConstValue{ConstValue::Kind::Integer,
+                                     as_int(*lhs) + as_int(*rhs), 0.0};
+      case BinaryOp::Subtract:
+        return floating ? ConstValue{ConstValue::Kind::Float, 0, left - right}
+                        : ConstValue{ConstValue::Kind::Integer,
+                                     as_int(*lhs) - as_int(*rhs), 0.0};
+      case BinaryOp::Multiply:
+        return floating ? ConstValue{ConstValue::Kind::Float, 0, left * right}
+                        : ConstValue{ConstValue::Kind::Integer,
+                                     as_int(*lhs) * as_int(*rhs), 0.0};
+      case BinaryOp::Divide:
+        if ((floating ? right : static_cast<double>(as_int(*rhs))) == 0.0) {
+          return std::nullopt;
+        }
+        return floating ? ConstValue{ConstValue::Kind::Float, 0, left / right}
+                        : ConstValue{ConstValue::Kind::Integer,
+                                     as_int(*lhs) / as_int(*rhs), 0.0};
+      case BinaryOp::Remainder:
+        if (as_int(*rhs) == 0) return std::nullopt;
+        return ConstValue{ConstValue::Kind::Integer,
+                          as_int(*lhs) % as_int(*rhs), 0.0};
+      case BinaryOp::ShiftLeft:
+        return ConstValue{ConstValue::Kind::Integer,
+                          as_int(*lhs) << as_int(*rhs), 0.0};
+      case BinaryOp::ShiftRight:
+        return ConstValue{ConstValue::Kind::Integer,
+                          as_int(*lhs) >> as_int(*rhs), 0.0};
+      case BinaryOp::BitAnd:
+        return ConstValue{ConstValue::Kind::Integer,
+                          as_int(*lhs) & as_int(*rhs), 0.0};
+      case BinaryOp::BitOr:
+        return ConstValue{ConstValue::Kind::Integer,
+                          as_int(*lhs) | as_int(*rhs), 0.0};
+      case BinaryOp::BitXor:
+        return ConstValue{ConstValue::Kind::Integer,
+                          as_int(*lhs) ^ as_int(*rhs), 0.0};
+      case BinaryOp::Less:
+      case BinaryOp::LessEqual:
+      case BinaryOp::Greater:
+      case BinaryOp::GreaterEqual:
+      case BinaryOp::Equal:
+      case BinaryOp::NotEqual: {
+        bool result = false;
+        switch (binary.op) {
+          case BinaryOp::Less: result = left < right; break;
+          case BinaryOp::LessEqual: result = left <= right; break;
+          case BinaryOp::Greater: result = left > right; break;
+          case BinaryOp::GreaterEqual: result = left >= right; break;
+          case BinaryOp::Equal: result = left == right; break;
+          case BinaryOp::NotEqual: result = left != right; break;
+          default: break;
+        }
+        return ConstValue{ConstValue::Kind::Bool, result ? 1 : 0, 0.0};
+      }
+      default: return std::nullopt;
+    }
+  }
+  if (expr.kind == ast::NodeKind::Paren) {
+    return eval_const_expression(*static_cast<const ast::ParenExpr&>(expr).inner);
+  }
+  return std::nullopt;
+}
+
 bool is_arithmetic(BinaryOp op) {
   switch (op) {
     case BinaryOp::Add:
@@ -929,36 +1055,31 @@ void HirBuilder::declare_export_vars() {
       global.type = type;
       if (declaration->initializer != nullptr) {
         const ast::Expr& init = *declaration->initializer;
-        switch (init.kind) {
-          case ast::NodeKind::IntLiteral:
-            global.initializer.kind = hir::GlobalInitializer::Kind::Integer;
-            global.initializer.bits =
-                static_cast<const ast::IntLiteral&>(init).value;
-            break;
-          case ast::NodeKind::FloatLiteral: {
-            const double value = static_cast<const ast::FloatLiteral&>(init).value;
-            std::uint64_t bits = 0;
-            std::memcpy(&bits, &value, sizeof(bits));
-            global.initializer.kind = hir::GlobalInitializer::Kind::Float;
-            global.initializer.bits = bits;
-            break;
+        const auto value = eval_const_expression(init);
+        if (!value.has_value()) {
+          error(init.span, DiagId::SemaUnsupported,
+                "export variable initializer must be a constant expression");
+        } else {
+          switch (value->kind) {
+            case ConstValue::Kind::Integer:
+              global.initializer.kind = hir::GlobalInitializer::Kind::Integer;
+              global.initializer.bits = static_cast<std::uint64_t>(value->integer);
+              break;
+            case ConstValue::Kind::Float: {
+              std::uint64_t bits = 0;
+              std::memcpy(&bits, &value->floating, sizeof(bits));
+              global.initializer.kind = hir::GlobalInitializer::Kind::Float;
+              global.initializer.bits = bits;
+              break;
+            }
+            case ConstValue::Kind::Bool:
+              global.initializer.kind = hir::GlobalInitializer::Kind::Bool;
+              global.initializer.bits = value->integer != 0 ? 1 : 0;
+              break;
+            case ConstValue::Kind::Null:
+              global.initializer.kind = hir::GlobalInitializer::Kind::Null;
+              break;
           }
-          case ast::NodeKind::BoolLiteral:
-            global.initializer.kind = hir::GlobalInitializer::Kind::Bool;
-            global.initializer.bits =
-                static_cast<const ast::BoolLiteral&>(init).value ? 1 : 0;
-            break;
-          case ast::NodeKind::CharLiteral:
-            global.initializer.kind = hir::GlobalInitializer::Kind::Char;
-            global.initializer.bits = static_cast<const ast::CharLiteral&>(init).value;
-            break;
-          case ast::NodeKind::NullLiteral:
-            global.initializer.kind = hir::GlobalInitializer::Kind::Null;
-            break;
-          default:
-            error(init.span, DiagId::SemaUnsupported,
-                  "export variable initializer must be a literal");
-            break;
         }
       }
       unit_.defined_globals.push_back(global);

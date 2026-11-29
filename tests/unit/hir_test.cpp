@@ -1017,6 +1017,18 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, folds_constant_global_initializers) {
+  Lowered lowered(
+      "export int base = 3; export int computed = 2 * (3 + 4) - 1; "
+      "export bool flag = 2 < 3; export double ratio = 1.0 / 4.0;\n"
+      "int main() { // SAFETY: single-threaded access\n"
+      " unsafe { int ok = 1 if flag else 0; "
+      "int ratio_ok = 1 if ratio > 0.2 else 0; "
+      "return computed - 13 + ok + ratio_ok - 2; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, keeps_self_members_static_only) {
   Lowered lowered(
       "interface Cloneable { Self clone(); int id(); }\n"

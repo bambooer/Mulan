@@ -720,6 +720,14 @@ if(MUC_BUILD_TESTS)
             -o "${MUC_SELF_INTERFACE_VALUE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_GLOBAL_CONST
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/global_const.mu")
+  set(MUC_GLOBAL_CONST_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/global_const${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_global_const
+    COMMAND muc build "${MUC_GLOBAL_CONST}" -o "${MUC_GLOBAL_CONST_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
