@@ -921,3 +921,11 @@ Add `String.concat(String)`.
   hook; the result owns one reference.
 - 2 new unit tests (296 total) and a string_concat fixture (79 CLI tests).
 - Not yet: `char_at` UTF-8 decoding, `operator+`/interpolation, and encoding-aware indexing.
+
+#### build 383 — 2026-11-30
+
+Allow `+` on two String values.
+
+- `a + b` lowers to the same concat operation as `a.concat(b)`.
+- 1 new unit test (297 total) and a string_add fixture (80 CLI tests).
+- Not yet: `char_at` UTF-8 decoding and interpolation.
