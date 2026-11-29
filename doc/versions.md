@@ -430,3 +430,14 @@ Add variant (tagged union) declarations, layout, and construction.
 - 5 new unit tests (201 total) and a variant build-run fixture (37 CLI tests).
 - Not yet: `match` over variants (tag/payload patterns and bindings), bare alternative
   inference, copy/drop of non-POD payloads, generic variants, and C-ABI rejection checks.
+
+#### build 340 — 2026-11-29
+
+Replace `?:` with Python-style conditional expressions.
+
+- `a if cond else b` is right associative; the condition parses at the `or` level and the
+  else branch is another conditional (nested conditions need parentheses).
+- Works in initializers, returns, call arguments, and nested expressions. Match patterns
+  stop below the conditional level, so `pattern if guard:` stays unambiguous.
+- The `?:` spelling is removed; existing tests were migrated and a parser test plus a
+  conditional build-run fixture were added (202 unit tests, 38 CLI tests).

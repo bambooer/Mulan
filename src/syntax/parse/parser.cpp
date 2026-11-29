@@ -989,7 +989,8 @@ ast::Stmt* Parser::parse_match_statement() {
       advance();
       arm.pattern = nullptr;
     } else {
-      arm.pattern = parse_expression();
+      // Patterns stop below the conditional level so `pattern if guard:` stays unambiguous.
+      arm.pattern = parse_or();
       if (arm.pattern == nullptr) {
         skip_statement();
         continue;
@@ -1103,16 +1104,17 @@ ast::Stmt* Parser::parse_while_statement() {
 
 ast::Expr* Parser::parse_expression() { return parse_conditional(); }
 
+// Python-style conditional: `value if condition else otherwise`; right associative.
 ast::Expr* Parser::parse_conditional() {
   const Span start = peek().span;
-  ast::Expr* condition = parse_or();
-  if (!match(TokenKind::Question)) return condition;
+  ast::Expr* value = parse_or();
+  if (!match(TokenKind::KwIf)) return value;
 
-  ast::Expr* then_expr = parse_expression();
-  if (!expect(TokenKind::Colon, "':'")) return condition;
-  ast::Expr* else_expr = parse_conditional();
-  if (condition == nullptr || then_expr == nullptr || else_expr == nullptr) return nullptr;
-  return program_.make<ast::ConditionalExpr>(finish(start), condition, then_expr, else_expr);
+  ast::Expr* condition = parse_or();
+  if (!expect(TokenKind::KwElse, "'else' in a conditional expression")) return nullptr;
+  ast::Expr* otherwise = parse_conditional();
+  if (value == nullptr || condition == nullptr || otherwise == nullptr) return nullptr;
+  return program_.make<ast::ConditionalExpr>(finish(start), condition, value, otherwise);
 }
 
 ast::Expr* Parser::parse_or() {

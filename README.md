@@ -30,7 +30,8 @@ int main() {
 
 Supported today: functions, parameters, local declarations, assignment (including compound
 operators), `if`/`else if`/`else`, `while`, `return`, integer/float/char/bool literals, unary
-and binary operators, `?:`, short-circuit `and`/`or`, direct calls, implicit numeric widening,
+and binary operators, Python-style conditionals (`a if cond else b`), short-circuit
+`and`/`or`, direct calls, implicit numeric widening,
 explicit `as` conversions, C-style `for`, `break`/`continue`, static arrays with literals,
 indexing, always-on bounds checks, `sizeof`/`alignof`, address-of, pointer deref inside
 `unsafe` blocks with mandatory SAFETY comments, null checks, and struct value types with

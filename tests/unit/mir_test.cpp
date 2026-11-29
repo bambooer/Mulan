@@ -108,7 +108,7 @@ MU_TEST(mir, lowers_local_declaration) {
 }
 
 MU_TEST(mir, lowers_conditional_to_a_cfg) {
-  LoweredMir lowered("int f(bool c) { return c ? 1 : 2; }\n");
+  LoweredMir lowered("int f(bool c) { return 1 if c else 2; }\n");
   CHECK(!lowered.diag.has_errors());
   const muc::mir::MirFunction& function = lowered.function();
   CHECK_EQ(function.blocks.size(), 4u);  // entry, then, else, join
@@ -420,7 +420,7 @@ MU_TEST(mir, verifier_rejects_use_before_initialization) {
 }
 
 MU_TEST(mir, verifier_rejects_invalid_branch_targets) {
-  LoweredMir lowered("int f(bool c) { return c ? 1 : 2; }\n");
+  LoweredMir lowered("int f(bool c) { return 1 if c else 2; }\n");
   CHECK(!lowered.verify().has_value());
 
   auto& entry = lowered.unit.functions[0].blocks[0];

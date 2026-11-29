@@ -396,7 +396,7 @@ MU_TEST(hir, lowers_enum_constants_and_casts) {
   Lowered lowered(
       "enum Color { Red, Green = 3, Blue }\n"
       "int f() { Color c = Color.Green; Color e = 3 as Color; return "
-      "(c == e ? (c as int) : 0) + (Color.Blue as int) - 7; }\n");
+      "((c as int) if c == e else 0) + (Color.Blue as int) - 7; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
   const std::string dump = lowered.dump();
@@ -628,13 +628,13 @@ MU_TEST(hir, lowers_unions) {
 MU_TEST(hir, union_member_reads_follow_validity_rules) {
   CHECK(Lowered(
             "union B { bool b; int i; }\n"
-            "int f() { B x = {true}; return x.b ? 1 : 0; }\n")
+            "int f() { B x = {true}; return 1 if x.b else 0; }\n")
             .reports(muc::DiagId::SemaUnsafeRequired));
 
   Lowered ok(
       "union B { bool b; int i; }\n"
       "int f() { B x = {true}; // SAFETY: b was written as a bool\n"
-      " unsafe { return x.b ? 1 : 0; } }\n");
+      " unsafe { return 1 if x.b else 0; } }\n");
   CHECK(!ok.diag.has_errors());
   CHECK(!ok.verify().has_value());
 }

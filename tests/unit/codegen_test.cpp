@@ -67,7 +67,7 @@ MU_TEST(codegen, target_info_data_layout_matches_llvm) {
 }
 
 MU_TEST(codegen, lowers_locals_and_control_flow) {
-  Emitted emitted("int f(bool c) { int x = 1; return c ? x : 2; }\n");
+  Emitted emitted("int f(bool c) { int x = 1; return x if c else 2; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("alloca i32") != std::string::npos);
@@ -178,7 +178,7 @@ MU_TEST(codegen, lowers_unions) {
 MU_TEST(codegen, lowers_enums) {
   Emitted emitted(
       "enum Color { Red, Green = 3 }\n"
-      "int f() { Color c = Color.Green; return c == Color.Green ? 0 : 1; }\n");
+      "int f() { Color c = Color.Green; return 0 if c == Color.Green else 1; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("icmp eq i32") != std::string::npos);

@@ -296,4 +296,11 @@ if(MUC_BUILD_TESTS)
   set(MUC_VARIANT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/variant${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_variant
     COMMAND muc build "${MUC_VARIANT}" -o "${MUC_VARIANT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_CONDITIONAL "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/conditional.mu")
+  set(MUC_CONDITIONAL_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/conditional${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_conditional
+    COMMAND muc build "${MUC_CONDITIONAL}" -o "${MUC_CONDITIONAL_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

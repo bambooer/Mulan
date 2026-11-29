@@ -101,7 +101,7 @@ MU_TEST(parser, parses_params_and_binary_precedence) {
 }
 
 MU_TEST(parser, parses_conditional_and_unary) {
-  Parsed parsed("int main() { return not flag ? -1 : +2; }\n");
+  Parsed parsed("int main() { return -1 if not flag else +2; }\n");
   CHECK(!parsed.diag.has_errors());
   const auto* return_stmt = static_cast<const muc::ast::ReturnStmt*>(
       statement_at(parsed.program.functions[0]->body, 0));
@@ -328,6 +328,20 @@ MU_TEST(parser, parses_member_visibility_sections) {
   CHECK(decl->fields[0].is_private);
   CHECK(decl->methods[0]->is_private);
   CHECK(!decl->methods[1]->is_private);
+}
+
+MU_TEST(parser, parses_python_style_conditionals) {
+  Parsed parsed("int f(bool c) { int a = 1 if c else 0; return a; }\n");
+  CHECK(!parsed.diag.has_errors());
+
+  Parsed nested("int f(bool a, bool b) { return 1 if a else 2 if b else 3; }\n");
+  CHECK(!nested.diag.has_errors());
+
+  Parsed parenthesized("int f(bool a, bool b) { return (1 if a else 2) if b else 3; }\n");
+  CHECK(!parenthesized.diag.has_errors());
+
+  Parsed old("int f(bool c) { return c ? 1 : 2; }\n");
+  CHECK(old.diag.has_errors());
 }
 
 MU_TEST(parser, parses_variant_declarations) {
