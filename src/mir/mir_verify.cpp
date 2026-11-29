@@ -412,6 +412,15 @@ class Verifier {
                 fail("null check: fail block out of range");
               }
 
+            } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("make-string: destination out of range");
+                return;
+              }
+              if (!types_.is_class(function.locals[data.destination.value()].type)) {
+                fail("make-string: destination is not a class handle");
+              }
             } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
               if (!data.receiver.valid() ||
                   data.receiver.value() >= function.locals.size()) {
@@ -715,6 +724,10 @@ class Verifier {
                   if (data.has_destination && data.destination.local.valid()) {
                     out[data.destination.local.value()] = true;
                   }
+                } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
+                  if (data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
                 } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
                   if (data.has_destination && data.destination.valid()) {
                     out[data.destination.value()] = true;
@@ -769,6 +782,10 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
                 if (data.destination.valid()) initialized[data.destination.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
               } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
                 if (data.receiver.valid() &&
                     data.receiver.value() < function.locals.size()) {

@@ -820,6 +820,29 @@ class Generator {
             builder.CreateStore(
                 llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 1),
                 exc_pending_);
+          } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
+            const TypeId string_type =
+                current_function_->locals[data.destination.value()].type;
+            const std::string_view text = interner_.view(data.value);
+            llvm::Constant* bytes = llvm::ConstantDataArray::getString(
+                context_, text, true);
+            auto* data_global = new llvm::GlobalVariable(
+                *module_, bytes->getType(), true, llvm::GlobalValue::InternalLinkage,
+                bytes, ".str.data");
+            llvm::Value* object = builder.CreateCall(
+                calloc_,
+                {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
+                 llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                        (types_.info(string_type).object_bits + 7) / 8)});
+            builder.CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
+                                object);
+            builder.CreateStore(
+                llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), text.size()),
+                builder.CreateStructGEP(object_type(string_type), object, 1));
+            builder.CreateStore(
+                data_global,
+                builder.CreateStructGEP(object_type(string_type), object, 2));
+            builder.CreateStore(object, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
             const TypeId dynamic_type =
                 current_function_->locals[data.destination.value()].type;

@@ -442,6 +442,10 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
+            if (expr.type != types_.string_type()) {
+              fail("string literal: type is not String");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;

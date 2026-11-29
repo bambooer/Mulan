@@ -632,3 +632,13 @@ Add builtin `Option<T>`/`Result<T, E>` and postfix `?`.
   function must return a compatible `Option`/`Result`.
 - 3 new unit tests (249 total) and an option_result build-run fixture (52 CLI tests).
 - Not yet: user-defined generics and constraints.
+
+#### build 356 — 2026-11-29
+
+Add `String` literals backed by a builtin class.
+
+- Plain and block string literals are decoded (basic escapes) into a builtin `String` object
+  with a refcount header, length, and a pointer to static bytes; RC/copy/drop work like other
+  classes.
+- Strings currently expose no methods, indexing, prefixes (`c`/`b`/raw/`f`), or interpolation.
+- 2 new unit tests (251 total) and a string build-run fixture (53 CLI tests).

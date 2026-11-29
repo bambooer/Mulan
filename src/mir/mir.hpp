@@ -152,6 +152,12 @@ struct MakeDynamicStmt {
   std::vector<FuncId> methods;
 };
 
+// Allocates a builtin String object holding a decoded literal.
+struct MakeStringStmt {
+  MirLocalId destination;
+  InternedString value;
+};
+
 // Runtime type tests/downcasts on dynamic interface values.
 struct DynamicIsStmt {
   MirLocalId receiver;     // dynamic interface value
@@ -209,7 +215,8 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
-                              AllocateStmt, MakeDynamicStmt, DynamicIsStmt, DynamicCastStmt,
+                              AllocateStmt, MakeDynamicStmt, MakeStringStmt, DynamicIsStmt,
+                              DynamicCastStmt,
                               DynamicCallStmt, RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,

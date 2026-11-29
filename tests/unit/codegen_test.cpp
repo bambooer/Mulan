@@ -146,6 +146,15 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_string_literals) {
+  Emitted emitted(
+      "int main() { String a = \"hi\"; String b = a; b = \"bye\"; return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find(".str.data") != std::string::npos);
+  CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_option_result) {
   Emitted emitted(
       "Option<int> add_one(Option<int> o) { int v = o?; return Some(v + 1); }\n"

@@ -243,7 +243,8 @@ MU_TEST(hir, reports_declaration_errors) {
 MU_TEST(hir, reports_call_and_unsupported_errors) {
   CHECK(Lowered("int g(int a) { return a; }\nint f() { return g(); }\n")
             .reports(muc::DiagId::SemaArgumentCount));
-  CHECK(Lowered("int f() { return \"text\"; }\n").reports(muc::DiagId::SemaUnsupported));
+  CHECK(Lowered("int f() { return \"text\"; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
   CHECK(Lowered("int f() { return g(); }\n").reports(muc::DiagId::SemaUnknownName));
 }
 
@@ -761,6 +762,14 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
       " unsafe { *q += 1; q += 1; } return i + p.x; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, lowers_string_literals) {
+  Lowered lowered(
+      "int main() { String a = \"hi\\nthere\"; String b = a; b = \"bye\"; return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(string \"hi") != std::string::npos);
 }
 
 MU_TEST(hir, lowers_option_result_and_question) {

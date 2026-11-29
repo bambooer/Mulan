@@ -81,6 +81,11 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// A decoded string literal; the value is a builtin String object.
+struct HirStringLiteral {
+  InternedString value;
+};
+
 // `expr?`: unwrap an Option/Result or return its error/None from the current function.
 struct HirQuestion {
   HirExprId value;
@@ -168,7 +173,8 @@ struct HirCast {
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
-                 HirUnionLiteral, HirVariantConstruct, HirConstruct, HirMakeDynamic,
+                 HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
+                 HirMakeDynamic,
                  HirQuestion, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

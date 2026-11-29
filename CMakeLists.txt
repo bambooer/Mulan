@@ -391,4 +391,10 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_option_result
     COMMAND muc build "${MUC_OPTION}" -o "${MUC_OPTION_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_STRING "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/string.mu")
+  set(MUC_STRING_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/string${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_string
+    COMMAND muc build "${MUC_STRING}" -o "${MUC_STRING_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

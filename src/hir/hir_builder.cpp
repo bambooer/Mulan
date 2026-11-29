@@ -897,6 +897,8 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         base = types_.error_interface_type();
       } else if (name == "Exception") {
         base = types_.exception_interface_type();
+      } else if (name == "String") {
+        base = types_.string_type();
       } else if (const auto builtin = types_.builtin_from(name)) {
         base = *builtin;
       } else if (const auto user = find_type(name, type.span)) {
@@ -1954,10 +1956,48 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const TypeId type = types_.is_pointer(expected) ? expected : types_.null_type();
       return finish(add(type, hir::HirNullLiteral{}));
     }
-    case ast::NodeKind::StringLiteral:
-      error(expr.span, DiagId::SemaUnsupported,
-            "string literals are not implemented yet (String lands with the standard library)");
-      return make_error(expr.span);
+    case ast::NodeKind::StringLiteral: {
+      const auto& literal = static_cast<const ast::StringLiteral&>(expr);
+      if (literal.prefix != StringPrefix::None) {
+        error(expr.span, DiagId::SemaUnsupported,
+              "string prefixes are not implemented yet");
+        return make_error(expr.span);
+      }
+      std::string source(literal.text);
+      std::size_t open = 0;
+      std::size_t close = 0;
+      if (source.size() >= 6 && source.compare(0, 3, "\"\"\"") == 0) {
+        open = 3;
+        close = 3;
+      } else if (source.size() >= 2 && source.front() == '"') {
+        open = 1;
+        close = 1;
+      }
+      if (open == 0 || source.size() < open + close) {
+        error(expr.span, DiagId::SemaUnsupported, "malformed string literal");
+        return make_error(expr.span);
+      }
+      std::string decoded;
+      for (std::size_t i = open; i + close < source.size(); ++i) {
+        const char current = source[i];
+        if (current == '\\' && i + 2 < source.size()) {
+          const char escaped = source[++i];
+          switch (escaped) {
+            case 'n': decoded += '\n'; break;
+            case 't': decoded += '\t'; break;
+            case 'r': decoded += '\r'; break;
+            case '0': decoded += '\0'; break;
+            case '\\': decoded += '\\'; break;
+            case '"': decoded += '"'; break;
+            default: decoded += escaped; break;
+          }
+        } else {
+          decoded += current;
+        }
+      }
+      return finish(add(types_.string_type(),
+                        hir::HirStringLiteral{interner_.intern(decoded)}));
+    }
     case ast::NodeKind::This:
       if (!current_this_.valid()) {
         error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
