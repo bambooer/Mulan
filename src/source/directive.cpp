@@ -28,12 +28,13 @@ class Evaluator {
  public:
   Evaluator(const TokenStream& tokens, const SourceManager& sources, const TargetInfo& target,
             const BuildConfig& build, const std::map<std::string, std::string>& defines,
-            std::size_t begin, std::size_t end, DiagnosticSink& diag)
+            bool comptime_visible, std::size_t begin, std::size_t end, DiagnosticSink& diag)
       : tokens_(tokens),
         sources_(sources),
         target_(target),
         build_(build),
         defines_(defines),
+        comptime_visible_(comptime_visible),
         end_(end),
         diag_(diag),
         begin_(begin),
@@ -269,6 +270,10 @@ class Evaluator {
       }
       if (at(TokenKind::LParen) &&
           (name == "is_defined" || name == "get_define_int" || name == "get_define_string")) {
+        if (!comptime_visible_) {
+          fail(token.span, "using std.comptime functions requires 'use std.comptime;'");
+          return Value{};
+        }
         advance();  // '('
         if (!at(TokenKind::StringLiteral)) {
           fail(token.span, "'" + std::string(name) + "' expects a string literal");
@@ -393,7 +398,19 @@ class Evaluator {
     return false;
   }
 
+  [[nodiscard]] Span previous_span() const {
+    return tokens_.tokens[index_ == begin_ ? begin_ : index_ - 1].span;
+  }
+
   bool builtin_constant(std::string_view name, Value& out) {
+    const bool is_comptime_constant =
+        name == "target_os" || name == "target_arch" || name == "target_abi" ||
+        name == "target_pointer_bits" || name == "target_endianness" ||
+        name == "is_debug_build" || name == "is_single_threaded";
+    if (is_comptime_constant && !comptime_visible_) {
+      fail(previous_span(), "using std.comptime names requires 'use std.comptime;'");
+      return true;
+    }
     const auto enum_value = [&](std::string_view type, std::string_view member) {
       out.kind = Value::Kind::Enum;
       out.enum_type = std::string(type);
@@ -451,6 +468,7 @@ class Evaluator {
   const TargetInfo& target_;
   const BuildConfig& build_;
   const std::map<std::string, std::string>& defines_;
+  bool comptime_visible_ = false;
   std::size_t end_ = 0;
   DiagnosticSink& diag_;
   std::size_t begin_ = 0;
@@ -501,6 +519,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
   out.trivia = tokens.trivia;
 
   std::vector<Frame> stack;
+  bool comptime_visible = false;
   std::size_t index = 0;
   while (index < tokens.tokens.size()) {
     const Token& token = tokens.tokens[index];
@@ -519,6 +538,16 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     if (token.kind != TokenKind::Hash) {
       if (all_active(stack)) {
         for (std::size_t i = index; i < end; ++i) out.tokens.push_back(tokens.tokens[i]);
+        // `use std.comptime;` only counts when it is in an active region, before usage.
+        if (token.kind == TokenKind::KwUse && end - index == 5 &&
+            tokens.tokens[index + 1].kind == TokenKind::Identifier &&
+            sources.text(tokens.tokens[index + 1].span) == "std" &&
+            tokens.tokens[index + 2].kind == TokenKind::Dot &&
+            tokens.tokens[index + 3].kind == TokenKind::Identifier &&
+            sources.text(tokens.tokens[index + 3].span) == "comptime" &&
+            tokens.tokens[index + 4].kind == TokenKind::Semicolon) {
+          comptime_visible = true;
+        }
       }
       index = end;
       continue;
@@ -543,7 +572,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       const bool parent = active;
       bool condition = false;
       if (parent) {
-        Evaluator evaluator(tokens, sources, target, build, defines, body, end, diag);
+        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, end, diag);
         Value value;
         if (evaluator.evaluate(value)) {
           if (value.kind != Value::Kind::Bool) {
@@ -573,7 +602,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         }
         bool condition = false;
         if (frame.parent_active && !frame.taken) {
-          Evaluator evaluator(tokens, sources, target, build, defines, body, end, diag);
+          Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, end, diag);
           Value value;
           if (evaluator.evaluate(value)) {
             if (value.kind != Value::Kind::Bool) {
@@ -642,7 +671,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
             break;
           }
         }
-        Evaluator evaluator(tokens, sources, target, build, defines, body, colon, diag);
+        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, colon, diag);
         Value value;
         if (evaluator.evaluate(value)) {
           bool truth = false;

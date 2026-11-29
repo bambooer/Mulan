@@ -489,6 +489,8 @@ class Program {
   }
 
   FileId file;
+  std::string unit_name;
+  std::vector<std::string> uses;
   std::vector<StructDecl*> structs;
   std::vector<EnumDecl*> enums;
   std::vector<FuncDecl*> functions;

@@ -146,6 +146,41 @@ void Parser::parse_top_item() {
     case TokenKind::KwInternal: visibility = ast::Visibility::Internal; advance(); break;
     default: break;
   }
+  if (at(TokenKind::KwUnit) || at(TokenKind::KwUse)) {
+    const bool is_use = at(TokenKind::KwUse);
+    advance();
+    if (is_use) match(TokenKind::Dot);  // `use .relative;`
+    std::string name;
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken,
+            is_use ? "expected a unit name after 'use'" : "expected a unit name after 'unit'");
+      skip_top_item();
+      return;
+    }
+    name = std::string(token_text(peek()));
+    advance();
+    while (match(TokenKind::Dot)) {
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a unit name segment after '.'");
+        skip_top_item();
+        return;
+      }
+      name += ".";
+      name += std::string(token_text(peek()));
+      advance();
+    }
+    if (!expect(TokenKind::Semicolon, "';'")) {
+      skip_top_item();
+      return;
+    }
+    if (is_use) {
+      program_.uses.push_back(std::move(name));
+    } else {
+      program_.unit_name = std::move(name);
+    }
+    return;
+  }
+
   const bool is_unsafe = match(TokenKind::KwUnsafe);
 
   if (at(TokenKind::KwStruct)) {

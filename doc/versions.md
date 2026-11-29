@@ -343,3 +343,13 @@ Add user defines and `--dump-config`.
 - `--dump-config` prints the target/build constants and `define.NAME = "value"` lines.
 - 1 new unit test (178 total) and two CLI tests (32 total).
 - Not yet: the `use std.comptime` visibility requirement.
+
+#### build 333 — 2026-11-29
+
+Parse `unit`/`use` declarations and enforce `use std.comptime;` for comptime names.
+
+- Top-level `unit name;` and `use a.b;` are parsed and recorded (multi-file resolution is not
+  wired up yet).
+- `#if` conditions may only use `target_*`, `is_*`, and the define queries after an active
+  `use std.comptime;`; a later or inactive `use` does not count.
+- 1 new unit test (179 total).
