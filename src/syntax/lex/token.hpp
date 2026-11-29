@@ -146,6 +146,7 @@ enum class TokenKind : std::uint16_t {
 };
 
 enum class StringPrefix : std::uint8_t { None, C, B, Raw, F };
+enum class IntSuffix : std::uint8_t { None, U, L, UL };
 
 struct Token {
   TokenKind kind = TokenKind::EndOfFile;
@@ -157,6 +158,8 @@ struct Token {
   std::uint64_t int_value = 0;
   double float_value = 0.0;
   std::uint8_t char_value = 0;
+  IntSuffix int_suffix = IntSuffix::None;  // suffix fixes the type; no context adaptation
+  bool is_float32 = false;                 // `f`/`F` suffix
 };
 
 enum class TriviaKind : std::uint8_t { LineComment, BlockComment };

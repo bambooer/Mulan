@@ -16,10 +16,14 @@
 #include "config/version.hpp"
 #include "diag/diagnostic.hpp"
 #include "diag/diagnostic_sink.hpp"
+#include "hir/hir_builder.hpp"
+#include "hir/hir_printer.hpp"
+#include "hir/hir_verify.hpp"
 #include "source/source_manager.hpp"
 #include "syntax/ast/ast.hpp"
 #include "syntax/lex/lexer.hpp"
 #include "syntax/parse/parser.hpp"
+#include "types/type_table.hpp"
 
 namespace {
 
@@ -39,7 +43,9 @@ constexpr char kUsage[] =
     "  --list-targets         print every supported target triple\n"
     "  --dump-target [TRIPLE] print the resolved target facts (host when TRIPLE is absent)\n"
     "  --dump-tokens FILE     print the token stream of FILE\n"
-    "  --check FILE           lex and parse FILE; report diagnostics\n"
+    "  --check FILE           lex, parse, and lower FILE to HIR; report diagnostics\n"
+    "  --dump-hir FILE        print the HIR of FILE\n"
+    "  --verify-hir FILE      lower FILE to HIR and verify it\n"
     "  --help                  print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
@@ -114,7 +120,9 @@ int dump_tokens(const char* path) {
   return kExitOk;
 }
 
-int check_file(const char* path) {
+enum class HirOutput { Check, Dump, Verify };
+
+int run_hir(const char* path, HirOutput output) {
   muc::SourceManager sources;
   muc::DiagnosticSink diag;
   muc::StringInterner interner;
@@ -125,13 +133,35 @@ int check_file(const char* path) {
   muc::TokenStream tokens = lexer.tokenize();
   muc::Parser parser(tokens, sources, interner, diag);
   muc::ast::Program program = parser.parse_program();
-
   if (diag.has_errors()) {
     std::cerr << diag.render_text(sources);
     return kExitFailure;
   }
+
+  muc::TargetInfo target = muc::host_target();
+  muc::TypeTable types(target);
+  muc::HirBuilder builder(program, sources, interner, types, diag);
+  muc::hir::HirUnit unit = builder.build();
+  if (diag.has_errors()) {
+    std::cerr << diag.render_text(sources);
+    return kExitFailure;
+  }
+
+  if (const auto error = muc::verify_hir(unit, types)) {
+    std::cerr << "muc: internal error: HIR verifier: " << *error << '\n';
+    return kExitFailure;
+  }
+
+  if (output == HirOutput::Dump) {
+    std::cout << muc::print_hir(unit, types, interner);
+    return kExitOk;
+  }
+  if (output == HirOutput::Verify) {
+    std::cout << "ok: HIR verified (" << unit.function_count() << " functions)\n";
+    return kExitOk;
+  }
   const std::size_t token_count = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
-  std::cout << "ok: " << path << " (" << token_count << " tokens, " << program.functions.size()
+  std::cout << "ok: " << path << " (" << token_count << " tokens, " << unit.function_count()
             << " functions)\n";
   return kExitOk;
 }
@@ -174,12 +204,22 @@ int run(int argc, char** argv) {
     return kExitOk;
   }
 
-  if (command == "--dump-tokens" || command == "--check") {
+  if (command == "--dump-tokens") {
     if (argc < 3) {
       std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
       return kExitUsage;
     }
-    return command == "--dump-tokens" ? dump_tokens(argv[2]) : check_file(argv[2]);
+    return dump_tokens(argv[2]);
+  }
+  if (command == "--check" || command == "--dump-hir" || command == "--verify-hir") {
+    if (argc < 3) {
+      std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
+      return kExitUsage;
+    }
+    const HirOutput output = command == "--dump-hir"   ? HirOutput::Dump
+                             : command == "--verify-hir" ? HirOutput::Verify
+                                                          : HirOutput::Check;
+    return run_hir(argv[2], output);
   }
 
   std::cerr << "muc: unknown command '" << command << "'\n" << kUsage;

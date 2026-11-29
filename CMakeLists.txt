@@ -47,6 +47,11 @@ add_library(muc_core STATIC
   src/syntax/lex/token.cpp
   src/syntax/lex/lexer.cpp
   src/syntax/parse/parser.cpp
+  src/types/type_table.cpp
+  src/hir/hir.cpp
+  src/hir/hir_builder.cpp
+  src/hir/hir_printer.cpp
+  src/hir/hir_verify.cpp
 )
 target_include_directories(muc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(muc_core PUBLIC
@@ -69,6 +74,8 @@ if(MUC_BUILD_TESTS)
     tests/unit/diagnostic_test.cpp
     tests/unit/lexer_test.cpp
     tests/unit/parser_test.cpp
+    tests/unit/type_table_test.cpp
+    tests/unit/hir_test.cpp
   )
   target_link_libraries(muc_unit_tests PRIVATE muc_core)
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
@@ -91,4 +98,10 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_dump_tokens COMMAND muc --dump-tokens "${MUC_MINIMAL}")
   set_tests_properties(cli_dump_tokens PROPERTIES
     PASS_REGULAR_EXPRESSION "'int'")
+  add_test(NAME cli_dump_hir COMMAND muc --dump-hir "${MUC_MINIMAL}")
+  set_tests_properties(cli_dump_hir PROPERTIES
+    PASS_REGULAR_EXPRESSION "fn main\\(\\) -> int")
+  add_test(NAME cli_verify_hir COMMAND muc --verify-hir "${MUC_MINIMAL}")
+  set_tests_properties(cli_verify_hir PROPERTIES
+    PASS_REGULAR_EXPRESSION "HIR verified")
 endif()

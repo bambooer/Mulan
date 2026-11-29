@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      unit tests for HIR building, verification, and printing
+// not:       parsing, MIR, or codegen
+// pass:      tests
+// concept:   HIR
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+#include "base/string_interner.hpp"
+#include "config/target_info.hpp"
+#include "diag/diagnostic_sink.hpp"
+#include "hir/hir_builder.hpp"
+#include "hir/hir_printer.hpp"
+#include "hir/hir_verify.hpp"
+#include "source/source_manager.hpp"
+#include "syntax/ast/ast.hpp"
+#include "syntax/lex/lexer.hpp"
+#include "syntax/parse/parser.hpp"
+#include "test_framework.hpp"
+#include "types/type_table.hpp"
+
+namespace {
+
+struct Lowered {
+  muc::SourceManager sources;
+  muc::DiagnosticSink diag;
+  muc::StringInterner interner;
+  muc::TargetInfo target;
+  muc::TypeTable types;
+  muc::FileId file;
+  muc::TokenStream tokens;
+  muc::ast::Program program;
+  muc::hir::HirUnit unit;
+
+  explicit Lowered(std::string text) : target(muc::host_target()), types(target) {
+    file = sources.add_file("test.mu", std::move(text));
+    tokens = muc::Lexer(sources, file, diag).tokenize();
+    muc::Parser parser(tokens, sources, interner, diag);
+    program = parser.parse_program();
+    muc::HirBuilder builder(program, sources, interner, types, diag);
+    unit = builder.build();
+  }
+
+  [[nodiscard]] bool reports(muc::DiagId id) const {
+    for (const muc::Diagnostic& diagnostic : diag.diagnostics()) {
+      if (diagnostic.id == id) return true;
+    }
+    return false;
+  }
+
+  [[nodiscard]] std::string_view name(muc::InternedString id) const {
+    return interner.view(id);
+  }
+
+  [[nodiscard]] const muc::hir::HirFunction& function(std::size_t index = 0) const {
+    return unit.function(muc::FuncId{static_cast<std::uint32_t>(index)});
+  }
+
+  [[nodiscard]] const muc::hir::HirReturn& first_return(std::size_t function_index = 0) const {
+    const auto& block = std::get<muc::hir::HirBlock>(unit.stmt(function(function_index).body).data);
+    return std::get<muc::hir::HirReturn>(unit.stmt(block.stmts.front()).data);
+  }
+
+  [[nodiscard]] std::optional<std::string> verify() const { return muc::verify_hir(unit, types); }
+
+  [[nodiscard]] std::string dump() const { return muc::print_hir(unit, types, interner); }
+};
+
+}  // namespace
+
+MU_TEST(hir, lowers_minimal_main) {
+  Lowered lowered("int main() { return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK_EQ(lowered.unit.function_count(), 1u);
+
+  const muc::hir::HirFunction& main_fn = lowered.function();
+  CHECK_EQ(lowered.name(main_fn.name), std::string_view("main"));
+  CHECK(main_fn.return_type == lowered.types.int_type());
+  CHECK(main_fn.body.valid());
+
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  CHECK(ret.value.valid());
+  CHECK(lowered.unit.expr(ret.value).type == lowered.types.int_type());
+  const auto* literal = std::get_if<muc::hir::HirIntLiteral>(&lowered.unit.expr(ret.value).data);
+  CHECK(literal != nullptr);
+  if (literal != nullptr) CHECK_EQ(literal->value, 0u);
+
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("fn main() -> int") != std::string::npos);
+  CHECK(dump.find("(int 0 : int)") != std::string::npos);
+}
+
+MU_TEST(hir, types_operands_and_params) {
+  Lowered lowered("int add(int a, int b) { return a + b; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::hir::HirFunction& function = lowered.function();
+  CHECK_EQ(function.params.size(), 2u);
+  CHECK(function.locals[function.params[0].value()].type == lowered.types.int_type());
+
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  CHECK(lowered.unit.expr(ret.value).type == lowered.types.int_type());
+  const auto* binary = std::get_if<muc::hir::HirBinary>(&lowered.unit.expr(ret.value).data);
+  CHECK(binary != nullptr);
+  if (binary != nullptr) {
+    CHECK(binary->op == muc::BinaryOp::Add);
+    CHECK(lowered.unit.expr(binary->lhs).type == lowered.types.int_type());
+    CHECK(lowered.unit.expr(binary->rhs).type == lowered.types.int_type());
+  }
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, literal_adapts_to_the_expected_type) {
+  Lowered lowered("long f() { return 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  CHECK(lowered.unit.expr(ret.value).type == lowered.types.long_type());
+  // Adaptation types the literal directly; no conversion node is needed.
+  CHECK(std::holds_alternative<muc::hir::HirIntLiteral>(lowered.unit.expr(ret.value).data));
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, identifier_widening_inserts_an_explicit_convert) {
+  Lowered lowered("long f(int x) { return x; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  CHECK(lowered.unit.expr(ret.value).type == lowered.types.long_type());
+  const auto* convert = std::get_if<muc::hir::HirConvert>(&lowered.unit.expr(ret.value).data);
+  CHECK(convert != nullptr);
+  if (convert != nullptr) {
+    CHECK(lowered.unit.expr(convert->value).type == lowered.types.int_type());
+  }
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(convert") != std::string::npos);
+}
+
+MU_TEST(hir, null_adapts_to_a_pointer_return_type) {
+  Lowered lowered("int* f() { return null; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::hir::HirFunction& function = lowered.function();
+  CHECK(lowered.types.is_pointer(function.return_type));
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  CHECK(lowered.unit.expr(ret.value).type == function.return_type);
+  CHECK(std::holds_alternative<muc::hir::HirNullLiteral>(lowered.unit.expr(ret.value).data));
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, bool_logic_and_not) {
+  Lowered lowered("bool f(bool a, bool b) { return not a and b; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  const auto* binary = std::get_if<muc::hir::HirBinary>(&lowered.unit.expr(ret.value).data);
+  CHECK(binary != nullptr);
+  if (binary != nullptr) {
+    CHECK(binary->op == muc::BinaryOp::LogicalAnd);
+    CHECK(std::holds_alternative<muc::hir::HirUnary>(lowered.unit.expr(binary->lhs).data));
+  }
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, call_to_a_later_declaration_resolves) {
+  Lowered lowered("int g(int a); int f() { return g(1); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK_EQ(lowered.unit.function_count(), 2u);
+  CHECK(!lowered.function(0).body.valid());  // declaration only
+
+  const muc::hir::HirReturn& ret = lowered.first_return(1);
+  const auto* call = std::get_if<muc::hir::HirCall>(&lowered.unit.expr(ret.value).data);
+  CHECK(call != nullptr);
+  if (call != nullptr) {
+    CHECK_EQ(lowered.name(lowered.unit.function(call->callee).name), std::string_view("g"));
+    CHECK_EQ(call->args.size(), 1u);
+  }
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, reports_return_and_type_errors) {
+  CHECK(Lowered("void f() { return 1; }\n").reports(muc::DiagId::SemaReturnType));
+  CHECK(Lowered("int f() { return; }\n").reports(muc::DiagId::SemaReturnType));
+  CHECK(Lowered("int f() { return true; }\n").reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("int f() { return a + 1; }\n").reports(muc::DiagId::SemaUnknownName));
+}
+
+MU_TEST(hir, reports_declaration_errors) {
+  CHECK(Lowered("Foo f() { return 0; }\n").reports(muc::DiagId::SemaUnknownType));
+  CHECK(Lowered("int f() { return 0; }\nint f() { return 1; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("int f() { int x = 1; int x = 2; return x; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("int f() { int x; return 0; }\n")
+            .reports(muc::DiagId::SemaMissingInitializer));
+}
+
+MU_TEST(hir, reports_call_and_unsupported_errors) {
+  CHECK(Lowered("int g(int a) { return a; }\nint f() { return g(); }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+  CHECK(Lowered("int f() { return \"text\"; }\n").reports(muc::DiagId::SemaUnsupported));
+  CHECK(Lowered("int f() { return g(); }\n").reports(muc::DiagId::SemaUnknownName));
+}
+
+MU_TEST(hir, verifier_rejects_a_mutated_type) {
+  Lowered lowered("int main() { return 0; }\n");
+  CHECK(!lowered.verify().has_value());
+
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  lowered.unit.expr(ret.value).type = lowered.types.bool_type();
+  CHECK(lowered.verify().has_value());
+}

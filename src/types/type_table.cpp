@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      TypeTable construction, composite interning, and conversion queries
+// not:       see types/type_table.hpp
+// pass:      types onwards
+// concept:   type
+
+#include "types/type_table.hpp"
+
+#include <cassert>
+#include <limits>
+#include <utility>
+
+namespace muc {
+namespace {
+
+bool one_of(TypeId id, std::initializer_list<TypeId> options) {
+  for (TypeId option : options) {
+    if (id == option) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TypeTable::TypeTable(const TargetInfo& target)
+    : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>"});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void"});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool"});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte"});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char"});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short"});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort"});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int"});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint"});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long"});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong"});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float"});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double"});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize"});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize"});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null"});
+}
+
+std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
+  for (std::size_t i = 0; i <= static_cast<std::size_t>(TypeKind::Null); ++i) {
+    if (types_[i].name == name) return TypeId{static_cast<std::uint32_t>(i)};
+  }
+  return std::nullopt;
+}
+
+TypeId TypeTable::composite(std::uint64_t key, TypeInfo info) {
+  const auto found = composites_.find(key);
+  if (found != composites_.end()) return found->second;
+  const auto id = static_cast<std::uint32_t>(types_.size());
+  types_.push_back(std::move(info));
+  composites_.emplace(key, TypeId{id});
+  return TypeId{id};
+}
+
+TypeId TypeTable::pointer_to(TypeId element) {
+  TypeInfo info;
+  info.kind = TypeKind::Pointer;
+  info.bits = pointer_bits_;
+  info.align = static_cast<std::uint32_t>(pointer_align_);
+  info.element = element;
+  info.name = std::string(types_[element.value()].name) + "*";
+  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32);
+  return composite(key, std::move(info));
+}
+
+TypeId TypeTable::array_of(TypeId element, std::uint64_t length) {
+  TypeInfo info;
+  info.kind = TypeKind::Array;
+  info.element = element;
+  info.length = length;
+  info.bits = types_[element.value()].bits * length;
+  info.align = types_[element.value()].align;
+  info.name = std::string(types_[element.value()].name) + "[" + std::to_string(length) + "]";
+  assert(length <= 0xFFFFFFFFu && "array length is limited to 32 bits");
+  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) | (length & 0xFFFFFFFFu);
+  return composite(key, std::move(info));
+}
+
+const TypeInfo& TypeTable::info(TypeId id) const {
+  assert(id.valid() && id.value() < types_.size());
+  return types_[id.value()];
+}
+
+std::string_view TypeTable::name(TypeId id) const { return info(id).name; }
+
+TypeKind TypeTable::kind(TypeId id) const { return info(id).kind; }
+
+bool TypeTable::is_integer(TypeId id) const {
+  switch (kind(id)) {
+    case TypeKind::Byte:
+    case TypeKind::Char:
+    case TypeKind::Short:
+    case TypeKind::UShort:
+    case TypeKind::Int:
+    case TypeKind::UInt:
+    case TypeKind::Long:
+    case TypeKind::ULong:
+    case TypeKind::USize:
+    case TypeKind::ISize: return true;
+    default: return false;
+  }
+}
+
+bool TypeTable::is_signed_integer(TypeId id) const {
+  switch (kind(id)) {
+    case TypeKind::Char:
+    case TypeKind::Short:
+    case TypeKind::Int:
+    case TypeKind::Long:
+    case TypeKind::ISize: return true;
+    default: return false;
+  }
+}
+
+bool TypeTable::is_float(TypeId id) const {
+  return kind(id) == TypeKind::Float || kind(id) == TypeKind::Double;
+}
+
+bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
+  if (from == to) return true;
+  // An error type silences follow-up diagnostics instead of producing cascades.
+  if (is_error(from) || is_error(to)) return true;
+  if (is_null(from) && is_pointer(to)) return true;
+
+  const TypeKind target = kind(to);
+  switch (kind(from)) {
+    case TypeKind::Float: return target == TypeKind::Double;
+    case TypeKind::Byte:
+      return one_of(to, {short_type(), ushort_type(), int_type(), uint_type(), long_type(),
+                         ulong_type()});
+    case TypeKind::Char:
+      return one_of(to, {short_type(), int_type(), long_type()});
+    case TypeKind::Short: return one_of(to, {int_type(), long_type()});
+    case TypeKind::UShort:
+      return one_of(to, {int_type(), uint_type(), long_type(), ulong_type()});
+    case TypeKind::Int: return target == TypeKind::Long;
+    case TypeKind::UInt: return one_of(to, {long_type(), ulong_type()});
+    default: return false;
+  }
+}
+
+bool TypeTable::integer_fits(TypeId id, std::uint64_t value) const {
+  const TypeInfo& type = info(id);
+  if (is_signed_integer(id)) {
+    const std::uint64_t max = type.bits >= 64
+                                  ? static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
+                                  : (std::uint64_t{1} << (type.bits - 1)) - 1;
+    return value <= max;
+  }
+  const std::uint64_t max = type.bits >= 64 ? std::numeric_limits<std::uint64_t>::max()
+                                            : (std::uint64_t{1} << type.bits) - 1;
+  return value <= max;
+}
+
+}  // namespace muc

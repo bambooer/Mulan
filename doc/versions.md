@@ -39,3 +39,21 @@ Add the lexer and parser front end.
 Not yet supported: `if`/`while`/`for`/`match`/`try` statements, aggregate declarations,
 generics, directives, and postfix `?` (ambiguous with `?:` until the errors chapter fixes
 the disambiguation rule).
+
+#### build 310 — 2026-11-29
+
+Add the type table and typed HIR.
+
+- `src/types`: canonical `TypeTable` with widths fixed by the language (`long`/`ulong` are
+  64-bit regardless of C's `long`), `usize`/`isize` from `TargetInfo`, interned pointer and
+  array types, implicit widening per S02.3.R07, and integer range checks.
+- `src/hir`: arena-owned typed HIR with stable `HirId`s, a two-pass AST→HIR builder
+  (declare functions, then bodies), literal context adaptation, explicit `HirConvert`
+  widening, flat local scopes, direct calls, and diagnostics for unknown names/types,
+  duplicates, argument counts, return mismatches, missing initializers, and unsupported
+  constructs. HIR printer and verifier; verifier failures are internal compiler errors.
+- `muc --dump-hir FILE` and `--verify-hir FILE`; `--check` now lowers to HIR and verifies.
+- 16 new unit tests (76 total) and two CLI smoke tests.
+
+Not yet lowered: fields/indexing, casts, strings, `if`/loops, aggregates, generics, and
+postfix `?`.

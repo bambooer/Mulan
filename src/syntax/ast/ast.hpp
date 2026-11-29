@@ -17,8 +17,12 @@
 
 #include "base/id.hpp"
 #include "syntax/lex/token.hpp"
+#include "syntax/operator.hpp"
 
 namespace muc::ast {
+
+using UnaryOp = muc::UnaryOp;
+using BinaryOp = muc::BinaryOp;
 
 enum class NodeKind : std::uint8_t {
   NamedType,
@@ -100,46 +104,25 @@ struct ArrayType final : TypeExpr {
 
 // ---------------------------------------------------------------------------- expressions
 
-enum class UnaryOp : std::uint8_t { Negate, Positive, BitNot, LogicalNot, AddressOf, Deref, Move };
-
-enum class BinaryOp : std::uint8_t {
-  LogicalOr,
-  LogicalAnd,
-  BitOr,
-  BitXor,
-  BitAnd,
-  ShiftLeft,
-  ShiftRight,
-  Add,
-  Subtract,
-  Multiply,
-  Divide,
-  Remainder,
-  Less,
-  LessEqual,
-  Greater,
-  GreaterEqual,
-  Equal,
-  NotEqual,
-};
-
 struct Expr : Node {
  protected:
   Expr(NodeKind kind, Span span) : Node(kind, span) {}
 };
 
 struct IntLiteral final : Expr {
-  IntLiteral(Span span, std::uint64_t value, std::string_view text)
-      : Expr(NodeKind::IntLiteral, span), value(value), text(text) {}
+  IntLiteral(Span span, std::uint64_t value, std::string_view text, IntSuffix suffix)
+      : Expr(NodeKind::IntLiteral, span), value(value), text(text), suffix(suffix) {}
   std::uint64_t value = 0;
-  std::string_view text;  // as written, including suffix; type selection happens in sema
+  std::string_view text;  // as written, including suffix
+  IntSuffix suffix = IntSuffix::None;
 };
 
 struct FloatLiteral final : Expr {
-  FloatLiteral(Span span, double value, std::string_view text)
-      : Expr(NodeKind::FloatLiteral, span), value(value), text(text) {}
+  FloatLiteral(Span span, double value, std::string_view text, bool is_float32)
+      : Expr(NodeKind::FloatLiteral, span), value(value), text(text), is_float32(is_float32) {}
   double value = 0.0;
   std::string_view text;
+  bool is_float32 = false;
 };
 
 struct CharLiteral final : Expr {

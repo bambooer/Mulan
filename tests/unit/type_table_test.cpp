@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      unit tests for types/type_table.hpp
+// not:       HIR/sema behavior
+// pass:      tests
+// concept:   type
+
+#include <string_view>
+
+#include "config/target_info.hpp"
+#include "test_framework.hpp"
+#include "types/type_table.hpp"
+
+namespace {
+
+struct Types {
+  muc::TargetInfo target;
+  muc::TypeTable table;
+
+  explicit Types(const char* triple)
+      : target(muc::parse_target(triple).value()), table(target) {}
+};
+
+}  // namespace
+
+MU_TEST(types, builtin_widths_follow_language_rules_not_c_long) {
+  Types types("x86_64-pc-windows-msvc");
+  CHECK_EQ(types.table.info(types.table.bool_type()).bits, 8u);
+  CHECK_EQ(types.table.info(types.table.byte_type()).bits, 8u);
+  CHECK_EQ(types.table.info(types.table.char_type()).bits, 8u);
+  CHECK_EQ(types.table.info(types.table.short_type()).bits, 16u);
+  CHECK_EQ(types.table.info(types.table.int_type()).bits, 32u);
+  // The language fixes long/ulong at 64 bits even where C's long is 32.
+  CHECK_EQ(types.table.info(types.table.long_type()).bits, 64u);
+  CHECK_EQ(types.table.info(types.table.ulong_type()).bits, 64u);
+  CHECK_EQ(types.table.info(types.table.float_type()).bits, 32u);
+  CHECK_EQ(types.table.info(types.table.double_type()).bits, 64u);
+  CHECK_EQ(types.table.info(types.table.usize_type()).bits, 64u);
+  CHECK_EQ(types.table.info(types.table.isize_type()).bits, 64u);
+  CHECK_EQ(types.table.name(types.table.int_type()), std::string_view("int"));
+}
+
+MU_TEST(types, pointer_and_array_types_are_interned) {
+  Types types("x86_64-pc-windows-msvc");
+  const muc::TypeId int_ptr = types.table.pointer_to(types.table.int_type());
+  const muc::TypeId int_ptr_again = types.table.pointer_to(types.table.int_type());
+  CHECK(int_ptr == int_ptr_again);
+  CHECK_EQ(types.table.name(int_ptr), std::string_view("int*"));
+  CHECK_EQ(types.table.info(int_ptr).bits, 64u);
+  CHECK(types.table.is_pointer(int_ptr));
+
+  const muc::TypeId int4 = types.table.array_of(types.table.int_type(), 4);
+  const muc::TypeId int4_again = types.table.array_of(types.table.int_type(), 4);
+  CHECK(int4 == int4_again);
+  CHECK_EQ(types.table.name(int4), std::string_view("int[4]"));
+  CHECK_EQ(types.table.info(int4).bits, 128u);
+  CHECK(types.table.array_of(types.table.int_type(), 5) != int4);
+}
+
+MU_TEST(types, builtin_lookup_is_by_spelling) {
+  Types types("x86_64-unknown-linux-gnu");
+  CHECK(types.table.builtin_from("int") == types.table.int_type());
+  CHECK(types.table.builtin_from("usize") == types.table.usize_type());
+  CHECK(!types.table.builtin_from("String").has_value());
+  CHECK(!types.table.builtin_from("int*").has_value());
+}
+
+MU_TEST(types, implicit_widening_follows_s02_3_r07) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  CHECK(t.implicitly_convertible(t.byte_type(), t.int_type()));
+  CHECK(t.implicitly_convertible(t.char_type(), t.long_type()));
+  CHECK(t.implicitly_convertible(t.short_type(), t.int_type()));
+  CHECK(t.implicitly_convertible(t.ushort_type(), t.uint_type()));
+  CHECK(t.implicitly_convertible(t.int_type(), t.long_type()));
+  CHECK(t.implicitly_convertible(t.uint_type(), t.ulong_type()));
+  CHECK(t.implicitly_convertible(t.float_type(), t.double_type()));
+
+  CHECK(!t.implicitly_convertible(t.long_type(), t.int_type()));
+  CHECK(!t.implicitly_convertible(t.int_type(), t.uint_type()));
+  CHECK(!t.implicitly_convertible(t.char_type(), t.byte_type()));
+  CHECK(!t.implicitly_convertible(t.bool_type(), t.int_type()));
+  CHECK(!t.implicitly_convertible(t.int_type(), t.float_type()));
+  CHECK(!t.implicitly_convertible(t.double_type(), t.float_type()));
+  CHECK(!t.implicitly_convertible(t.usize_type(), t.long_type()));
+
+  const muc::TypeId int_ptr = t.pointer_to(t.int_type());
+  CHECK(t.implicitly_convertible(t.null_type(), int_ptr));
+  CHECK(!t.implicitly_convertible(int_ptr, t.null_type()));
+}
+
+MU_TEST(types, integer_range_checks) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  CHECK(t.integer_fits(t.int_type(), 0x7FFFFFFFu));
+  CHECK(!t.integer_fits(t.int_type(), 0x80000000u));
+  CHECK(t.integer_fits(t.uint_type(), 0xFFFFFFFFu));
+  CHECK(t.integer_fits(t.long_type(), 0x7FFFFFFFFFFFFFFFull));
+  CHECK(!t.integer_fits(t.long_type(), 0x8000000000000000ull));
+  CHECK(t.integer_fits(t.ulong_type(), 0xFFFFFFFFFFFFFFFFull));
+  CHECK(t.integer_fits(t.byte_type(), 255));
+  CHECK(!t.integer_fits(t.byte_type(), 256));
+  CHECK(t.integer_fits(t.char_type(), 127));
+  CHECK(!t.integer_fits(t.char_type(), 128));
+}

@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      HIR printer
+// not:       see hir/hir_printer.hpp
+// pass:      hir
+// concept:   HIR dump
+
+#include "hir/hir_printer.hpp"
+
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <variant>
+
+#include "base/string_interner.hpp"
+
+namespace muc {
+namespace {
+
+std::string_view unary_op_name(UnaryOp op) {
+  switch (op) {
+    case UnaryOp::Negate: return "-";
+    case UnaryOp::Positive: return "+";
+    case UnaryOp::BitNot: return "~";
+    case UnaryOp::LogicalNot: return "not";
+    case UnaryOp::AddressOf: return "&";
+    case UnaryOp::Deref: return "*";
+    case UnaryOp::Move: return "move";
+  }
+  return "?";
+}
+
+std::string_view binary_op_name(BinaryOp op) {
+  switch (op) {
+    case BinaryOp::LogicalOr: return "or";
+    case BinaryOp::LogicalAnd: return "and";
+    case BinaryOp::BitOr: return "|";
+    case BinaryOp::BitXor: return "^";
+    case BinaryOp::BitAnd: return "&";
+    case BinaryOp::ShiftLeft: return "<<";
+    case BinaryOp::ShiftRight: return ">>";
+    case BinaryOp::Add: return "+";
+    case BinaryOp::Subtract: return "-";
+    case BinaryOp::Multiply: return "*";
+    case BinaryOp::Divide: return "/";
+    case BinaryOp::Remainder: return "%";
+    case BinaryOp::Less: return "<";
+    case BinaryOp::LessEqual: return "<=";
+    case BinaryOp::Greater: return ">";
+    case BinaryOp::GreaterEqual: return ">=";
+    case BinaryOp::Equal: return "==";
+    case BinaryOp::NotEqual: return "!=";
+  }
+  return "?";
+}
+
+class Printer {
+ public:
+  Printer(const hir::HirUnit& unit, const TypeTable& types, const StringInterner& interner)
+      : unit_(unit), types_(types), interner_(interner) {}
+
+  std::string run() {
+    out_ << "hir\n";
+    for (std::size_t i = 0; i < unit_.function_count(); ++i) {
+      print_function(unit_.function(FuncId{static_cast<std::uint32_t>(i)}));
+    }
+    return out_.str();
+  }
+
+ private:
+  void line(int indent, std::string_view text) {
+    out_ << std::string(static_cast<std::size_t>(indent) * 2, ' ') << text << '\n';
+  }
+
+  std::string name(InternedString id) const { return std::string(interner_.view(id)); }
+  std::string type(TypeId id) const {
+    return types_.valid(id) ? std::string(types_.name(id)) : std::string("<invalid>");
+  }
+
+  void print_function(const hir::HirFunction& function) {
+    current_function_ = &function;
+    std::string header = "fn " + name(function.name) + "(";
+    for (std::size_t i = 0; i < function.params.size(); ++i) {
+      const hir::HirLocal& local = function.locals[function.params[i].value()];
+      if (i != 0) header += ", ";
+      header += name(local.name);
+      header += ": " + type(local.type);
+    }
+    header += ") -> " + type(function.return_type);
+    if (!function.body.valid()) {
+      line(1, header + ";");
+      return;
+    }
+    line(1, header);
+    print_stmt(function, function.body, 2);
+  }
+
+  void print_stmt(const hir::HirFunction& function, HirStmtId id, int indent) {
+    const hir::HirStmt& statement = unit_.stmt(id);
+    if (const auto* block = std::get_if<hir::HirBlock>(&statement.data)) {
+      line(indent, "block");
+      for (HirStmtId child : block->stmts) print_stmt(function, child, indent + 1);
+      return;
+    }
+    if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
+      if (ret->value.valid()) {
+        line(indent, "return " + expr(ret->value));
+      } else {
+        line(indent, "return");
+      }
+      return;
+    }
+    if (const auto* expr_stmt = std::get_if<hir::HirExprStmt>(&statement.data)) {
+      line(indent, "expr " + expr(expr_stmt->expr));
+      return;
+    }
+    if (const auto* decl = std::get_if<hir::HirLocalDecl>(&statement.data)) {
+      const hir::HirLocal& local = function.locals[decl->local.value()];
+      std::string text = "let " + name(local.name) + " : " + type(local.type);
+      if (decl->init.valid()) text += " = " + expr(decl->init);
+      line(indent, text);
+      return;
+    }
+  }
+
+  std::string expr(HirExprId id) const {
+    const hir::HirExpr& node = unit_.expr(id);
+    const std::string suffix = " : " + type(node.type) + ")";
+    return std::visit(
+        [&](const auto& data) -> std::string {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, hir::HirError>) {
+            return "(error : " + type(node.type) + ")";
+          } else if constexpr (std::is_same_v<T, hir::HirIntLiteral>) {
+            return "(int " + std::to_string(data.value) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirFloatLiteral>) {
+            std::ostringstream value;
+            value << data.value;
+            return "(float " + value.str() + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirCharLiteral>) {
+            return "(char " + std::to_string(static_cast<unsigned>(data.value)) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirBoolLiteral>) {
+            return std::string("(bool ") + (data.value ? "true" : "false") + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
+            return "(null" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirLocalRef>) {
+            return "(local " + local_name(data.local) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
+            return "(" + std::string(unary_op_name(data.op)) + " " + expr(data.operand) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirBinary>) {
+            return "(" + std::string(binary_op_name(data.op)) + " " + expr(data.lhs) + " " +
+                   expr(data.rhs) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirConditional>) {
+            return "(?: " + expr(data.condition) + " " + expr(data.then_expr) + " " +
+                   expr(data.else_expr) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirCall>) {
+            std::string text = "(call " + name(unit_.function(data.callee).name);
+            for (HirExprId arg : data.args) text += " " + expr(arg);
+            return text + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
+            return "(convert " + expr(data.value) + suffix;
+          } else {
+            return "(?)";
+          }
+        },
+        node.data);
+  }
+
+  // Local names live in the function that owns the expression; HIR printing walks one function
+  // at a time, so the current function is captured when entering it.
+  std::string local_name(LocalId id) const { return name(current_function_->locals[id.value()].name); }
+
+  const hir::HirUnit& unit_;
+  const TypeTable& types_;
+  const StringInterner& interner_;
+  std::ostringstream out_;
+  const hir::HirFunction* current_function_ = nullptr;
+};
+
+}  // namespace
+
+std::string print_hir(const hir::HirUnit& unit, const TypeTable& types,
+                      const StringInterner& interner) {
+  return Printer(unit, types, interner).run();
+}
+
+}  // namespace muc

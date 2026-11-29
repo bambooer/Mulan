@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      typed HIR nodes, stable IDs, and the HIR unit
+// not:       building (hir/hir_builder.hpp), printing, verification, or lowering
+// pass:      hir onwards
+// concept:   HIR
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "base/arena.hpp"
+#include "base/id.hpp"
+#include "source/span.hpp"
+#include "syntax/operator.hpp"
+#include "types/type_table.hpp"
+
+namespace muc::hir {
+
+struct HirError {};
+
+struct HirIntLiteral {
+  std::uint64_t value = 0;
+};
+
+struct HirFloatLiteral {
+  double value = 0.0;
+};
+
+struct HirCharLiteral {
+  std::uint8_t value = 0;
+};
+
+struct HirBoolLiteral {
+  bool value = false;
+};
+
+struct HirNullLiteral {};
+
+struct HirLocalRef {
+  LocalId local;
+};
+
+struct HirUnary {
+  UnaryOp op = UnaryOp::Positive;
+  HirExprId operand;
+};
+
+struct HirBinary {
+  BinaryOp op = BinaryOp::Add;
+  HirExprId lhs;
+  HirExprId rhs;
+};
+
+struct HirConditional {
+  HirExprId condition;
+  HirExprId then_expr;
+  HirExprId else_expr;
+};
+
+struct HirCall {
+  FuncId callee;
+  std::vector<HirExprId> args;
+};
+
+// An implicit widening inserted by sema; its `value` has a narrower type.
+struct HirConvert {
+  HirExprId value;
+};
+
+using HirExprData =
+    std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
+                 HirNullLiteral, HirLocalRef, HirUnary, HirBinary, HirConditional, HirCall,
+                 HirConvert>;
+
+struct HirExpr {
+  HirId id;
+  TypeId type;
+  Span span;
+  HirExprData data;
+};
+
+struct HirBlock {
+  std::vector<HirStmtId> stmts;
+};
+
+struct HirReturn {
+  HirExprId value;  // invalid for `return;`
+};
+
+struct HirExprStmt {
+  HirExprId expr;
+};
+
+struct HirLocalDecl {
+  LocalId local;
+  HirExprId init;
+};
+
+using HirStmtData = std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl>;
+
+struct HirStmt {
+  HirId id;
+  Span span;
+  HirStmtData data;
+};
+
+struct HirLocal {
+  InternedString name;
+  TypeId type;
+  bool is_param = false;
+  bool is_const = false;
+  Span span;
+};
+
+struct HirFunction {
+  HirId id;
+  InternedString name;
+  TypeId return_type;
+  bool returns_ref = false;
+  std::vector<LocalId> params;  // indices into `locals`, params first
+  std::vector<HirLocal> locals;
+  HirStmtId body;  // invalid for a declaration
+};
+
+class HirUnit {
+ public:
+  HirUnit() = default;
+  HirUnit(HirUnit&&) = default;
+  HirUnit& operator=(HirUnit&&) = default;
+  HirUnit(const HirUnit&) = delete;
+  HirUnit& operator=(const HirUnit&) = delete;
+
+  HirExprId add_expr(TypeId type, Span span, HirExprData data);
+  HirStmtId add_stmt(Span span, HirStmtData data);
+  FuncId add_function(HirFunction function);
+
+  [[nodiscard]] HirExpr& expr(HirExprId id) { return exprs_[id.value()]; }
+  [[nodiscard]] const HirExpr& expr(HirExprId id) const { return exprs_[id.value()]; }
+  [[nodiscard]] HirStmt& stmt(HirStmtId id) { return stmts_[id.value()]; }
+  [[nodiscard]] const HirStmt& stmt(HirStmtId id) const { return stmts_[id.value()]; }
+  [[nodiscard]] HirFunction& function(FuncId id) { return functions[id.value()]; }
+  [[nodiscard]] const HirFunction& function(FuncId id) const { return functions[id.value()]; }
+
+  [[nodiscard]] std::size_t function_count() const { return functions.size(); }
+  [[nodiscard]] std::size_t expr_count() const { return exprs_.size(); }
+  [[nodiscard]] std::size_t stmt_count() const { return stmts_.size(); }
+
+  std::vector<HirFunction> functions;
+
+ private:
+  [[nodiscard]] HirId next_id() { return HirId{next_hir_id_++}; }
+
+  Arena<HirExpr> exprs_;
+  Arena<HirStmt> stmts_;
+  std::uint32_t next_hir_id_ = 0;
+};
+
+}  // namespace muc::hir

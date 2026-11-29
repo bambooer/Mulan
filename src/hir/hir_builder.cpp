@@ -1,0 +1,540 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      HirBuilder implementation
+// not:       see hir/hir_builder.hpp
+// pass:      sema → hir
+// concept:   HIR building
+
+#include "hir/hir_builder.hpp"
+
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <utility>
+
+#include "base/string_interner.hpp"
+
+namespace muc {
+namespace {
+
+bool is_arithmetic(BinaryOp op) {
+  switch (op) {
+    case BinaryOp::Add:
+    case BinaryOp::Subtract:
+    case BinaryOp::Multiply:
+    case BinaryOp::Divide:
+    case BinaryOp::Remainder: return true;
+    default: return false;
+  }
+}
+
+bool is_bitwise_or_shift(BinaryOp op) {
+  switch (op) {
+    case BinaryOp::BitOr:
+    case BinaryOp::BitXor:
+    case BinaryOp::BitAnd:
+    case BinaryOp::ShiftLeft:
+    case BinaryOp::ShiftRight: return true;
+    default: return false;
+  }
+}
+
+bool is_comparison(BinaryOp op) {
+  switch (op) {
+    case BinaryOp::Less:
+    case BinaryOp::LessEqual:
+    case BinaryOp::Greater:
+    case BinaryOp::GreaterEqual:
+    case BinaryOp::Equal:
+    case BinaryOp::NotEqual: return true;
+    default: return false;
+  }
+}
+
+}  // namespace
+
+HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources,
+                       StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
+    : program_(program), sources_(sources), interner_(interner), types_(types), diag_(diag) {}
+
+hir::HirUnit HirBuilder::build() {
+  declare_functions();
+  for (const auto& [id, function] : bodies_) build_function_body(id, *function);
+  return std::move(unit_);
+}
+
+void HirBuilder::error(Span span, DiagId id, std::string message) {
+  Diagnostic diagnostic = make_diagnostic(id, std::move(message));
+  diagnostic.primary = span;
+  diag_.report(std::move(diagnostic));
+}
+
+std::string HirBuilder::type_name(TypeId type) const {
+  return types_.valid(type) ? std::string(types_.name(type)) : std::string("<invalid>");
+}
+
+void HirBuilder::declare_functions() {
+  for (const ast::FuncDecl* function : program_.functions) {
+    const std::string name(interner_.view(function->name));
+    if (function_ids_.contains(function->name)) {
+      error(function->span, DiagId::SemaDuplicateName, "duplicate function '" + name + "'");
+    }
+
+    hir::HirFunction lowered;
+    lowered.name = function->name;
+    lowered.return_type =
+        function->return_type ? lower_type(*function->return_type) : types_.error_type();
+    lowered.returns_ref = function->returns_ref;
+
+    std::unordered_map<InternedString, bool> seen_params;
+    for (const ast::Param& param : function->params) {
+      TypeId type = param.type ? lower_type(*param.type) : types_.error_type();
+      if (types_.is_void(type)) {
+        error(param.span, DiagId::SemaVoidValue, "parameter cannot have type 'void'");
+        type = types_.error_type();
+      }
+      if (!param.name.valid()) continue;
+      if (!seen_params.emplace(param.name, true).second) {
+        error(param.span, DiagId::SemaDuplicateName,
+              "duplicate parameter '" + std::string(interner_.view(param.name)) + "'");
+        continue;
+      }
+      const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+      lowered.locals.push_back({param.name, type, true, param.mode == ast::ParamMode::Const,
+                                param.span});
+      lowered.params.push_back(local);
+    }
+
+    const FuncId id = unit_.add_function(std::move(lowered));
+    if (!function_ids_.contains(function->name)) function_ids_.emplace(function->name, id);
+    if (function->body != nullptr) bodies_.emplace_back(id, function);
+  }
+}
+
+void HirBuilder::build_function_body(FuncId id, const ast::FuncDecl& function) {
+  current_ = &unit_.function(id);
+  scope_.clear();
+  for (LocalId local_id : current_->params) {
+    const hir::HirLocal& local = current_->locals[local_id.value()];
+    scope_.emplace(local.name, local_id);
+  }
+  current_->body = build_block(*function.body);
+  current_ = nullptr;
+}
+
+LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, bool is_const,
+                              Span span) {
+  const LocalId id{static_cast<std::uint32_t>(current_->locals.size())};
+  current_->locals.push_back({name, type, is_param, is_const, span});
+  scope_.emplace(name, id);
+  return id;
+}
+
+std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
+  const auto found = scope_.find(name);
+  if (found == scope_.end()) return std::nullopt;
+  return found->second;
+}
+
+std::optional<FuncId> HirBuilder::find_function(InternedString name) const {
+  const auto found = function_ids_.find(name);
+  if (found == function_ids_.end()) return std::nullopt;
+  return found->second;
+}
+
+TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
+  if (type.is_const || type.is_weak) {
+    error(type.span, DiagId::SemaUnsupported, "const/weak types are not implemented yet");
+  }
+  switch (type.kind) {
+    case ast::NodeKind::NamedType: {
+      const auto& named = static_cast<const ast::NamedType&>(type);
+      const std::string_view name = interner_.view(named.name);
+      if (const auto builtin = types_.builtin_from(name)) return *builtin;
+      error(type.span, DiagId::SemaUnknownType, "unknown type '" + std::string(name) + "'");
+      return types_.error_type();
+    }
+    case ast::NodeKind::PointerType: {
+      const auto& pointer = static_cast<const ast::PointerType&>(type);
+      const TypeId element = lower_type(*pointer.element);
+      if (types_.is_error(element)) return element;
+      return types_.pointer_to(element);
+    }
+    case ast::NodeKind::ArrayType: {
+      const auto& array = static_cast<const ast::ArrayType&>(type);
+      const TypeId element = lower_type(*array.element);
+      if (types_.is_error(element)) return element;
+      if (types_.is_void(element)) {
+        error(type.span, DiagId::SemaVoidValue, "array element cannot have type 'void'");
+        return types_.error_type();
+      }
+      if (array.length == nullptr || array.length->kind != ast::NodeKind::IntLiteral) {
+        error(type.span, DiagId::SemaNotConstant, "array length must be an integer constant");
+        return types_.error_type();
+      }
+      const auto& length = static_cast<const ast::IntLiteral&>(*array.length);
+      if (length.value == 0 || length.value > 0xFFFFFFFFu) {
+        error(type.span, DiagId::SemaLiteralRange,
+              "array length must be a positive constant that fits in 32 bits");
+        return types_.error_type();
+      }
+      return types_.array_of(element, length.value);
+    }
+    default:
+      error(type.span, DiagId::SemaUnsupported, "this kind of type is not implemented yet");
+      return types_.error_type();
+  }
+}
+
+HirExprId HirBuilder::make_error(Span span) {
+  return unit_.add_expr(types_.error_type(), span, hir::HirError{});
+}
+
+bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
+  if (!value.valid() || !expected.valid()) return true;
+  const TypeId actual = unit_.expr(value).type;
+  if (actual == expected || types_.is_error(actual) || types_.is_error(expected)) return true;
+  if (!types_.implicitly_convertible(actual, expected)) return false;
+  const Span span = unit_.expr(value).span;
+  value = unit_.add_expr(expected, span, hir::HirConvert{value});
+  return true;
+}
+
+HirExprId HirBuilder::coerce(HirExprId value, TypeId expected, Span span) {
+  if (!value.valid() || !expected.valid()) return value;
+  const TypeId actual = unit_.expr(value).type;
+  HirExprId converted = value;
+  if (convert_to(converted, expected)) return converted;
+  error(span, DiagId::SemaTypeMismatch,
+        "cannot convert '" + type_name(actual) + "' to '" + type_name(expected) + "'");
+  return value;
+}
+
+HirStmtId HirBuilder::build_block(const ast::BlockStmt& block) {
+  hir::HirBlock lowered;
+  for (const ast::Stmt* statement : block.stmts) {
+    const HirStmtId id = build_stmt(*statement);
+    if (id.valid()) lowered.stmts.push_back(id);
+  }
+  return unit_.add_stmt(block.span, std::move(lowered));
+}
+
+HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
+  switch (statement.kind) {
+    case ast::NodeKind::Block: {
+      return build_block(static_cast<const ast::BlockStmt&>(statement));
+    }
+    case ast::NodeKind::EmptyStmt: return {};
+    case ast::NodeKind::Return: {
+      const auto& ret = static_cast<const ast::ReturnStmt&>(statement);
+      const TypeId expected = current_->return_type;
+      HirExprId value;
+      if (ret.value != nullptr) {
+        if (types_.is_void(expected)) {
+          (void)build_expr(*ret.value, TypeId{});
+          error(ret.span, DiagId::SemaReturnType, "void function cannot return a value");
+        } else {
+          value = build_expr(*ret.value, expected);
+        }
+      } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
+        error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");
+      }
+      return unit_.add_stmt(ret.span, hir::HirReturn{value});
+    }
+    case ast::NodeKind::ExprStmt: {
+      const auto& expr_stmt = static_cast<const ast::ExprStmt&>(statement);
+      const HirExprId expr = build_expr(*expr_stmt.expr, TypeId{});
+      return unit_.add_stmt(expr_stmt.span, hir::HirExprStmt{expr});
+    }
+    case ast::NodeKind::DeclStmt: {
+      const auto& decl = static_cast<const ast::DeclStmt&>(statement);
+      const std::string name(interner_.view(decl.name));
+      if (find_local(decl.name)) {
+        error(decl.span, DiagId::SemaDuplicateName,
+              "duplicate local variable '" + name + "' (no shadowing yet)");
+      }
+
+      TypeId type = types_.error_type();
+      HirExprId init;
+      if (decl.is_auto) {
+        if (decl.init == nullptr) {
+          error(decl.span, DiagId::SemaMissingInitializer,
+                "'auto' requires an initializer: '" + name + "'");
+        } else {
+          init = build_expr(*decl.init, TypeId{});
+          type = unit_.expr(init).type;
+        }
+      } else {
+        type = decl.type != nullptr ? lower_type(*decl.type) : types_.error_type();
+        if (decl.init != nullptr) {
+          init = build_expr(*decl.init, type);
+        } else {
+          error(decl.span, DiagId::SemaMissingInitializer,
+                "local variable '" + name + "' must be initialized");
+        }
+      }
+      if (types_.is_void(type)) {
+        error(decl.span, DiagId::SemaVoidValue, "local variable cannot have type 'void'");
+        type = types_.error_type();
+      }
+      const LocalId local = add_local(decl.name, type, false, decl.is_const, decl.span);
+      return unit_.add_stmt(decl.span, hir::HirLocalDecl{local, init});
+    }
+    default:
+      error(statement.span, DiagId::SemaUnsupported, "this statement is not implemented yet");
+      return {};
+  }
+}
+
+HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
+  const auto finish = [&](HirExprId id) { return coerce(id, expected, expr.span); };
+  const auto add = [&](TypeId type, hir::HirExprData data) {
+    return unit_.add_expr(type, expr.span, std::move(data));
+  };
+
+  switch (expr.kind) {
+    case ast::NodeKind::IntLiteral: {
+      const auto& literal = static_cast<const ast::IntLiteral&>(expr);
+      TypeId type = types_.error_type();
+      switch (literal.suffix) {
+        case IntSuffix::U:
+          type = types_.uint_type();
+          if (literal.value > std::numeric_limits<std::uint32_t>::max()) {
+            error(expr.span, DiagId::SemaLiteralRange, "integer literal is out of range for uint");
+          }
+          break;
+        case IntSuffix::L:
+          type = types_.long_type();
+          if (literal.value > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            error(expr.span, DiagId::SemaLiteralRange, "integer literal is out of range for long");
+          }
+          break;
+        case IntSuffix::UL: type = types_.ulong_type(); break;
+        case IntSuffix::None:
+          if (expected.valid() && types_.is_integer(expected) &&
+              types_.integer_fits(expected, literal.value)) {
+            type = expected;
+          } else if (literal.value <=
+                     static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())) {
+            type = types_.int_type();
+          } else if (literal.value <=
+                     static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            type = types_.long_type();
+          } else {
+            error(expr.span, DiagId::SemaLiteralRange,
+                  "integer literal does not fit in any integer type");
+          }
+          break;
+      }
+      return finish(add(type, hir::HirIntLiteral{literal.value}));
+    }
+    case ast::NodeKind::FloatLiteral: {
+      const auto& literal = static_cast<const ast::FloatLiteral&>(expr);
+      TypeId type = types_.double_type();
+      if (literal.is_float32) {
+        type = types_.float_type();
+      } else if (expected == types_.float_type() || expected == types_.double_type()) {
+        type = expected;
+      }
+      return finish(add(type, hir::HirFloatLiteral{literal.value}));
+    }
+    case ast::NodeKind::CharLiteral:
+      return finish(add(types_.char_type(),
+                        hir::HirCharLiteral{static_cast<const ast::CharLiteral&>(expr).value}));
+    case ast::NodeKind::BoolLiteral:
+      return finish(add(types_.bool_type(),
+                        hir::HirBoolLiteral{static_cast<const ast::BoolLiteral&>(expr).value}));
+    case ast::NodeKind::NullLiteral: {
+      const TypeId type = types_.is_pointer(expected) ? expected : types_.null_type();
+      return finish(add(type, hir::HirNullLiteral{}));
+    }
+    case ast::NodeKind::StringLiteral:
+      error(expr.span, DiagId::SemaUnsupported,
+            "string literals are not implemented yet (String lands with the standard library)");
+      return make_error(expr.span);
+    case ast::NodeKind::This:
+      error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+      return make_error(expr.span);
+    case ast::NodeKind::Identifier: {
+      const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+      const auto local = find_local(identifier.name);
+      if (!local) {
+        error(expr.span, DiagId::SemaUnknownName,
+              "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
+        return make_error(expr.span);
+      }
+      return finish(add(current_->locals[local->value()].type, hir::HirLocalRef{*local}));
+    }
+    case ast::NodeKind::Paren:
+      return build_expr(*static_cast<const ast::ParenExpr&>(expr).inner, expected);
+    case ast::NodeKind::Unary: {
+      const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+      const TypeId operand_expected = unary.op == UnaryOp::LogicalNot ? types_.bool_type() : TypeId{};
+      const HirExprId operand = build_expr(*unary.operand, operand_expected);
+      const TypeId operand_type = unit_.expr(operand).type;
+      TypeId type = types_.error_type();
+      switch (unary.op) {
+        case UnaryOp::LogicalNot:
+          if (types_.is_bool(operand_type) || types_.is_error(operand_type)) {
+            type = types_.bool_type();
+          } else {
+            error(expr.span, DiagId::SemaInvalidOperand, "'not' requires a bool operand");
+          }
+          break;
+        case UnaryOp::Negate:
+        case UnaryOp::Positive:
+          if (types_.is_numeric(operand_type) || types_.is_error(operand_type)) {
+            type = operand_type;
+          } else {
+            error(expr.span, DiagId::SemaInvalidOperand, "unary operator requires a number");
+          }
+          break;
+        case UnaryOp::BitNot:
+          if (types_.is_integer(operand_type) || types_.is_error(operand_type)) {
+            type = operand_type;
+          } else {
+            error(expr.span, DiagId::SemaInvalidOperand, "'~' requires an integer operand");
+          }
+          break;
+        case UnaryOp::AddressOf:
+        case UnaryOp::Deref:
+        case UnaryOp::Move:
+          error(expr.span, DiagId::SemaUnsupported, "this unary operator is not implemented yet");
+          break;
+      }
+      return finish(add(type, hir::HirUnary{unary.op, operand}));
+    }
+    case ast::NodeKind::Binary: {
+      const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
+      if (binary.op == BinaryOp::LogicalOr || binary.op == BinaryOp::LogicalAnd) {
+        const HirExprId lhs = build_expr(*binary.lhs, types_.bool_type());
+        const HirExprId rhs = build_expr(*binary.rhs, types_.bool_type());
+        const bool ok = (types_.is_bool(unit_.expr(lhs).type) || types_.is_error(unit_.expr(lhs).type)) &&
+                        (types_.is_bool(unit_.expr(rhs).type) || types_.is_error(unit_.expr(rhs).type));
+        if (!ok) {
+          error(expr.span, DiagId::SemaInvalidOperand, "'and'/'or' require bool operands");
+        }
+        return finish(add(ok ? types_.bool_type() : types_.error_type(),
+                          hir::HirBinary{binary.op, lhs, rhs}));
+      }
+
+      HirExprId lhs = build_expr(*binary.lhs, TypeId{});
+      HirExprId rhs = build_expr(*binary.rhs, TypeId{});
+      TypeId lhs_type = unit_.expr(lhs).type;
+      TypeId rhs_type = unit_.expr(rhs).type;
+      if (lhs_type != rhs_type) {
+        if (convert_to(rhs, lhs_type)) {
+          rhs_type = unit_.expr(rhs).type;
+        } else if (convert_to(lhs, rhs_type)) {
+          lhs_type = unit_.expr(lhs).type;
+        } else {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "operand types do not match: '" + type_name(lhs_type) + "' and '" +
+                    type_name(rhs_type) + "'");
+          return finish(add(types_.error_type(), hir::HirBinary{binary.op, lhs, rhs}));
+        }
+      }
+
+      const TypeId operand_type = unit_.expr(lhs).type;
+      TypeId type = types_.error_type();
+      if (is_comparison(binary.op)) {
+        if (types_.is_numeric(operand_type) || types_.is_pointer(operand_type) ||
+            types_.is_bool(operand_type) || types_.is_error(operand_type)) {
+          type = types_.bool_type();
+        } else {
+          error(expr.span, DiagId::SemaInvalidOperand, "values of this type cannot be compared");
+        }
+      } else if (is_arithmetic(binary.op)) {
+        if (types_.is_numeric(operand_type) || types_.is_error(operand_type)) {
+          type = operand_type;
+        } else {
+          error(expr.span, DiagId::SemaInvalidOperand, "arithmetic requires numeric operands");
+        }
+      } else if (is_bitwise_or_shift(binary.op)) {
+        if (types_.is_integer(operand_type) || types_.is_error(operand_type)) {
+          type = operand_type;
+        } else {
+          error(expr.span, DiagId::SemaInvalidOperand, "bitwise/shift requires integer operands");
+        }
+      }
+      return finish(add(type, hir::HirBinary{binary.op, lhs, rhs}));
+    }
+    case ast::NodeKind::Conditional: {
+      const auto& conditional = static_cast<const ast::ConditionalExpr&>(expr);
+      const HirExprId condition = build_expr(*conditional.condition, types_.bool_type());
+      if (!types_.is_bool(unit_.expr(condition).type) && !types_.is_error(unit_.expr(condition).type)) {
+        error(expr.span, DiagId::SemaTypeMismatch, "'?:' condition must be bool");
+      }
+      HirExprId then_expr = build_expr(*conditional.then_expr, TypeId{});
+      HirExprId else_expr = build_expr(*conditional.else_expr, TypeId{});
+      TypeId then_type = unit_.expr(then_expr).type;
+      TypeId else_type = unit_.expr(else_expr).type;
+      TypeId type = types_.error_type();
+      if (then_type == else_type) {
+        type = then_type;
+      } else if (convert_to(else_expr, then_type)) {
+        type = then_type;
+      } else if (convert_to(then_expr, else_type)) {
+        type = else_type;
+      } else {
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "'?:' branches have no common type: '" + type_name(then_type) + "' and '" +
+                  type_name(else_type) + "'");
+      }
+      return finish(add(type, hir::HirConditional{condition, then_expr, else_expr}));
+    }
+    case ast::NodeKind::Call: {
+      const auto& call = static_cast<const ast::CallExpr&>(expr);
+      if (call.callee->kind != ast::NodeKind::Identifier) {
+        error(expr.span, DiagId::SemaUnsupported, "only direct function calls are implemented yet");
+        return make_error(expr.span);
+      }
+      const auto& callee_name = static_cast<const ast::IdentifierExpr&>(*call.callee).name;
+      const auto callee = find_function(callee_name);
+      if (!callee) {
+        if (find_local(callee_name)) {
+          error(expr.span, DiagId::SemaUnsupported, "calling a local value is not implemented yet");
+        } else {
+          error(expr.span, DiagId::SemaUnknownName,
+                "unknown function '" + std::string(interner_.view(callee_name)) + "'");
+        }
+        return make_error(expr.span);
+      }
+      const hir::HirFunction& function = unit_.function(*callee);
+      if (call.args.size() != function.params.size()) {
+        error(expr.span, DiagId::SemaArgumentCount,
+              "function '" + std::string(interner_.view(function.name)) + "' expects " +
+                  std::to_string(function.params.size()) + " argument(s), got " +
+                  std::to_string(call.args.size()));
+      }
+      std::vector<HirExprId> args;
+      for (std::size_t i = 0; i < call.args.size(); ++i) {
+        const TypeId expected_arg =
+            i < function.params.size()
+                ? function.locals[function.params[i].value()].type
+                : types_.error_type();
+        args.push_back(build_expr(*call.args[i], expected_arg));
+      }
+      return finish(add(function.return_type, hir::HirCall{*callee, std::move(args)}));
+    }
+    case ast::NodeKind::Field:
+      error(expr.span, DiagId::SemaUnsupported, "field access is not implemented yet");
+      return make_error(expr.span);
+    case ast::NodeKind::Index:
+      error(expr.span, DiagId::SemaUnsupported, "indexing is not implemented yet");
+      return make_error(expr.span);
+    case ast::NodeKind::Cast:
+      error(expr.span, DiagId::SemaUnsupported, "'as' casts are not implemented yet");
+      return make_error(expr.span);
+    case ast::NodeKind::Question:
+      error(expr.span, DiagId::SemaUnsupported, "postfix '?' is not implemented yet");
+      return make_error(expr.span);
+    default: break;
+  }
+
+  error(expr.span, DiagId::InternalError, "unhandled expression node in HIR builder");
+  return make_error(expr.span);
+}
+
+}  // namespace muc

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the canonical type table: builtin types, pointers, arrays, sizes, conversions
+// not:       user-defined type layout (aggregates land with their chapters) or ABI lowering
+// pass:      types onwards
+// concept:   type
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "base/id.hpp"
+#include "config/target_info.hpp"
+
+namespace muc {
+
+enum class TypeKind : std::uint8_t {
+  Error = 0,
+  Void,
+  Bool,
+  Byte,
+  Char,
+  Short,
+  UShort,
+  Int,
+  UInt,
+  Long,
+  ULong,
+  Float,
+  Double,
+  USize,
+  ISize,
+  Null,
+  Pointer,
+  Array,
+};
+
+struct TypeInfo {
+  TypeKind kind = TypeKind::Error;
+  std::uint64_t bits = 0;   // storage width in bits; 0 for void/null/error
+  std::uint32_t align = 1;  // bytes
+  TypeId element;           // pointer/array element
+  std::uint64_t length = 0; // array length
+  std::string name;
+};
+
+class TypeTable {
+ public:
+  explicit TypeTable(const TargetInfo& target);
+
+  [[nodiscard]] TypeId error_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Error)}; }
+  [[nodiscard]] TypeId void_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Void)}; }
+  [[nodiscard]] TypeId bool_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Bool)}; }
+  [[nodiscard]] TypeId byte_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Byte)}; }
+  [[nodiscard]] TypeId char_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Char)}; }
+  [[nodiscard]] TypeId short_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Short)}; }
+  [[nodiscard]] TypeId ushort_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::UShort)}; }
+  [[nodiscard]] TypeId int_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Int)}; }
+  [[nodiscard]] TypeId uint_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::UInt)}; }
+  [[nodiscard]] TypeId long_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Long)}; }
+  [[nodiscard]] TypeId ulong_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::ULong)}; }
+  [[nodiscard]] TypeId float_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Float)}; }
+  [[nodiscard]] TypeId double_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Double)}; }
+  [[nodiscard]] TypeId usize_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::USize)}; }
+  [[nodiscard]] TypeId isize_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::ISize)}; }
+  [[nodiscard]] TypeId null_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Null)}; }
+
+  // Maps a source spelling (`int`, `usize`, ...) to its builtin type; empty for user names.
+  [[nodiscard]] std::optional<TypeId> builtin_from(std::string_view name) const;
+
+  // Composite types are interned: equal (element, length) pairs return the same TypeId.
+  TypeId pointer_to(TypeId element);
+  TypeId array_of(TypeId element, std::uint64_t length);
+
+  [[nodiscard]] bool valid(TypeId id) const {
+    return id.valid() && id.value() < types_.size();
+  }
+  [[nodiscard]] const TypeInfo& info(TypeId id) const;
+  [[nodiscard]] std::string_view name(TypeId id) const;
+  [[nodiscard]] TypeKind kind(TypeId id) const;
+
+  [[nodiscard]] bool is_error(TypeId id) const { return kind(id) == TypeKind::Error; }
+  [[nodiscard]] bool is_void(TypeId id) const { return kind(id) == TypeKind::Void; }
+  [[nodiscard]] bool is_bool(TypeId id) const { return kind(id) == TypeKind::Bool; }
+  [[nodiscard]] bool is_integer(TypeId id) const;
+  [[nodiscard]] bool is_signed_integer(TypeId id) const;
+  [[nodiscard]] bool is_float(TypeId id) const;
+  [[nodiscard]] bool is_numeric(TypeId id) const { return is_integer(id) || is_float(id); }
+  [[nodiscard]] bool is_pointer(TypeId id) const { return kind(id) == TypeKind::Pointer; }
+  [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
+
+  // S02.3.R07: strict, lossless widening only; `null` converts to any pointer.
+  [[nodiscard]] bool implicitly_convertible(TypeId from, TypeId to) const;
+
+  // Whether `value` fits an integer type's range (value is the literal's non-negative magnitude).
+  [[nodiscard]] bool integer_fits(TypeId id, std::uint64_t value) const;
+
+ private:
+  [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info);
+
+  std::vector<TypeInfo> types_;
+  std::unordered_map<std::uint64_t, TypeId> composites_;
+  std::uint32_t pointer_bits_ = 64;
+  std::uint32_t pointer_align_ = 8;
+};
+
+}  // namespace muc

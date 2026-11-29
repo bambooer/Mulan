@@ -645,10 +645,12 @@ ast::Expr* Parser::parse_primary() {
   switch (token.kind) {
     case TokenKind::IntegerLiteral:
       advance();
-      return program_.make<ast::IntLiteral>(token.span, token.int_value, token_text(token));
+      return program_.make<ast::IntLiteral>(token.span, token.int_value, token_text(token),
+                                            token.int_suffix);
     case TokenKind::FloatLiteral:
       advance();
-      return program_.make<ast::FloatLiteral>(token.span, token.float_value, token_text(token));
+      return program_.make<ast::FloatLiteral>(token.span, token.float_value, token_text(token),
+                                              token.is_float32);
     case TokenKind::CharLiteral:
       advance();
       return program_.make<ast::CharLiteral>(token.span, token.char_value);

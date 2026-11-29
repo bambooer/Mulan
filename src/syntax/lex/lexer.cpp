@@ -371,6 +371,18 @@ void Lexer::lex_number() {
   token.span = make_span(begin, pos_);
   if (is_float) {
     token.kind = TokenKind::FloatLiteral;
+    token.is_float32 = lowered == "f";
+  } else {
+    token.kind = TokenKind::IntegerLiteral;
+    if (lowered == "u") {
+      token.int_suffix = IntSuffix::U;
+    } else if (lowered == "l") {
+      token.int_suffix = IntSuffix::L;
+    } else if (lowered == "ul" || lowered == "lu") {
+      token.int_suffix = IntSuffix::UL;
+    }
+  }
+  if (is_float) {
     std::string cleaned;
     cleaned.reserve(numeric_end - begin);
     for (std::size_t i = begin; i < numeric_end; ++i) {
@@ -386,7 +398,6 @@ void Lexer::lex_number() {
       token.float_value = value;
     }
   } else {
-    token.kind = TokenKind::IntegerLiteral;
     std::uint64_t value = 0;
     bool overflow = false;
     for (std::size_t i = digit_begin; i < numeric_end; ++i) {

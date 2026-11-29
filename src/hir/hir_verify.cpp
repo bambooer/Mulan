@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the HIR verifier
+// not:       see hir/hir_verify.hpp
+// pass:      hir
+// concept:   HIR verification
+
+#include "hir/hir_verify.hpp"
+
+#include <cstdint>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace muc {
+namespace {
+
+class Verifier {
+ public:
+  Verifier(const hir::HirUnit& unit, const TypeTable& types)
+      : unit_(unit),
+        types_(types),
+        expr_seen_(unit.expr_count(), false),
+        stmt_seen_(unit.stmt_count(), false) {}
+
+  std::optional<std::string> run() {
+    for (std::size_t i = 0; i < unit_.function_count(); ++i) {
+      verify_function(unit_.function(FuncId{static_cast<std::uint32_t>(i)}));
+      if (!error_.empty()) return error_;
+    }
+    for (std::size_t i = 0; i < expr_seen_.size(); ++i) {
+      if (!expr_seen_[i]) return "orphan expression " + std::to_string(i);
+    }
+    for (std::size_t i = 0; i < stmt_seen_.size(); ++i) {
+      if (!stmt_seen_[i]) return "orphan statement " + std::to_string(i);
+    }
+    return std::nullopt;
+  }
+
+ private:
+  bool fail(std::string message) {
+    if (error_.empty()) error_ = std::move(message);
+    return false;
+  }
+
+  bool check_type(TypeId id, const char* where) {
+    if (!types_.valid(id)) return fail(std::string(where) + ": invalid TypeId");
+    return true;
+  }
+
+  bool check_span(Span span, const char* where) {
+    if (!span.valid()) return fail(std::string(where) + ": missing source span");
+    return true;
+  }
+
+  bool register_id(HirId id, const char* where) {
+    if (!id.valid()) return fail(std::string(where) + ": invalid HirId");
+    if (!ids_.insert(id.value()).second) return fail(std::string(where) + ": duplicate HirId");
+    return true;
+  }
+
+  void verify_function(const hir::HirFunction& function) {
+    if (!register_id(function.id, "function")) return;
+    if (!check_type(function.return_type, "function return type")) return;
+
+    for (std::size_t i = 0; i < function.locals.size(); ++i) {
+      const hir::HirLocal& local = function.locals[i];
+      if (!types_.valid(local.type)) {
+        fail("local " + std::to_string(i) + ": invalid TypeId");
+        return;
+      }
+      if (types_.is_void(local.type)) {
+        fail("local " + std::to_string(i) + ": void type");
+        return;
+      }
+      if (!check_span(local.span, "local")) return;
+    }
+
+    std::unordered_set<std::uint32_t> seen_params;
+    for (LocalId param : function.params) {
+      if (!param.valid() || param.value() >= function.locals.size()) {
+        fail("function parameter: LocalId out of range");
+        return;
+      }
+      if (!function.locals[param.value()].is_param) {
+        fail("function parameter: local is not marked as a parameter");
+        return;
+      }
+      if (!seen_params.insert(param.value()).second) {
+        fail("function parameter: duplicate parameter");
+        return;
+      }
+    }
+
+    if (function.body.valid()) verify_stmt(function, function.body);
+  }
+
+  void verify_stmt(const hir::HirFunction& function, HirStmtId id) {
+    if (!id.valid() || id.value() >= unit_.stmt_count()) {
+      fail("statement id out of range");
+      return;
+    }
+    if (stmt_seen_[id.value()]) {
+      fail("statement " + std::to_string(id.value()) + ": referenced twice");
+      return;
+    }
+    stmt_seen_[id.value()] = true;
+    const hir::HirStmt& statement = unit_.stmt(id);
+    if (!register_id(statement.id, "statement")) return;
+    if (!check_span(statement.span, "statement")) return;
+
+    if (const auto* block = std::get_if<hir::HirBlock>(&statement.data)) {
+      for (HirStmtId child : block->stmts) {
+        verify_stmt(function, child);
+        if (!error_.empty()) return;
+      }
+      return;
+    }
+    if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
+      const bool returns_void = types_.is_void(function.return_type);
+      if (returns_void) {
+        if (ret->value.valid()) {
+          fail("return: void function returns a value");
+        }
+        return;
+      }
+      if (!ret->value.valid()) {
+        fail("return: non-void function has no value");
+        return;
+      }
+      verify_expr(function, ret->value);
+      if (!error_.empty()) return;
+      const TypeId value = unit_.expr(ret->value).type;
+      if (!types_.implicitly_convertible(value, function.return_type)) {
+        fail("return: value type does not match the return type");
+      }
+      return;
+    }
+    if (const auto* expr_stmt = std::get_if<hir::HirExprStmt>(&statement.data)) {
+      verify_expr(function, expr_stmt->expr);
+      return;
+    }
+    if (const auto* decl = std::get_if<hir::HirLocalDecl>(&statement.data)) {
+      if (!decl->local.valid() || decl->local.value() >= function.locals.size()) {
+        fail("local declaration: LocalId out of range");
+        return;
+      }
+      if (function.locals[decl->local.value()].is_param) {
+        fail("local declaration: refers to a parameter");
+        return;
+      }
+      if (!decl->init.valid()) {
+        fail("local declaration: missing initializer");
+        return;
+      }
+      verify_expr(function, decl->init);
+      if (!error_.empty()) return;
+      const TypeId init = unit_.expr(decl->init).type;
+      if (!types_.implicitly_convertible(init, function.locals[decl->local.value()].type)) {
+        fail("local declaration: initializer type does not match");
+      }
+      return;
+    }
+    fail("statement: unknown node kind");
+  }
+
+  void verify_expr(const hir::HirFunction& function, HirExprId id) {
+    if (!id.valid() || id.value() >= unit_.expr_count()) {
+      fail("expression id out of range");
+      return;
+    }
+    if (expr_seen_[id.value()]) {
+      fail("expression " + std::to_string(id.value()) + ": referenced twice");
+      return;
+    }
+    expr_seen_[id.value()] = true;
+    const hir::HirExpr& expr = unit_.expr(id);
+    if (!register_id(expr.id, "expression")) return;
+    if (!check_span(expr.span, "expression")) return;
+    if (!check_type(expr.type, "expression type")) return;
+
+    const auto operand_type = [&](HirExprId operand) {
+      verify_expr(function, operand);
+      return unit_.expr(operand).type;
+    };
+
+    std::visit(
+        [&](const auto& data) {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, hir::HirError>) {
+            if (!types_.is_error(expr.type)) fail("error expression: type is not <error>");
+          } else if constexpr (std::is_same_v<T, hir::HirIntLiteral>) {
+            if (!types_.is_integer(expr.type)) fail("int literal: type is not an integer");
+          } else if constexpr (std::is_same_v<T, hir::HirFloatLiteral>) {
+            if (!types_.is_float(expr.type)) fail("float literal: type is not a float");
+          } else if constexpr (std::is_same_v<T, hir::HirCharLiteral>) {
+            if (expr.type != types_.char_type()) fail("char literal: type is not char");
+          } else if constexpr (std::is_same_v<T, hir::HirBoolLiteral>) {
+            if (!types_.is_bool(expr.type)) fail("bool literal: type is not bool");
+          } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
+            if (!types_.is_null(expr.type) && !types_.is_pointer(expr.type)) {
+              fail("null literal: type is not null or a pointer");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirLocalRef>) {
+            if (!data.local.valid() || data.local.value() >= function.locals.size()) {
+              fail("local reference: LocalId out of range");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
+            const TypeId operand = operand_type(data.operand);
+            if (!error_.empty() || types_.is_error(operand) || types_.is_error(expr.type)) return;
+            switch (data.op) {
+              case UnaryOp::LogicalNot:
+                if (!types_.is_bool(operand) || !types_.is_bool(expr.type)) {
+                  fail("unary 'not': operand or result is not bool");
+                }
+                break;
+              case UnaryOp::Negate:
+              case UnaryOp::Positive:
+                if (!types_.is_numeric(operand) || expr.type != operand) {
+                  fail("unary arithmetic: operand/result type mismatch");
+                }
+                break;
+              case UnaryOp::BitNot:
+                if (!types_.is_integer(operand) || expr.type != operand) {
+                  fail("unary '~': operand/result type mismatch");
+                }
+                break;
+              default: fail("unary: operator is not represented in HIR");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirBinary>) {
+            const TypeId lhs = operand_type(data.lhs);
+            if (!error_.empty()) return;
+            const TypeId rhs = operand_type(data.rhs);
+            if (!error_.empty()) return;
+            if (types_.is_error(lhs) || types_.is_error(rhs) || types_.is_error(expr.type)) return;
+            switch (data.op) {
+              case BinaryOp::LogicalOr:
+              case BinaryOp::LogicalAnd:
+                if (!types_.is_bool(lhs) || !types_.is_bool(rhs) || !types_.is_bool(expr.type)) {
+                  fail("logical operator: operands or result are not bool");
+                }
+                break;
+              case BinaryOp::Less:
+              case BinaryOp::LessEqual:
+              case BinaryOp::Greater:
+              case BinaryOp::GreaterEqual:
+              case BinaryOp::Equal:
+              case BinaryOp::NotEqual:
+                if (lhs != rhs || !types_.is_bool(expr.type)) {
+                  fail("comparison: operand types differ or result is not bool");
+                }
+                break;
+              case BinaryOp::Add:
+              case BinaryOp::Subtract:
+              case BinaryOp::Multiply:
+              case BinaryOp::Divide:
+              case BinaryOp::Remainder:
+                if (lhs != rhs || expr.type != lhs || !types_.is_numeric(lhs)) {
+                  fail("arithmetic: operand/result type mismatch");
+                }
+                break;
+              default:
+                if (lhs != rhs || expr.type != lhs || !types_.is_integer(lhs)) {
+                  fail("bitwise/shift: operand/result type mismatch");
+                }
+                break;
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirConditional>) {
+            const TypeId condition = operand_type(data.condition);
+            if (!error_.empty()) return;
+            const TypeId then_type = operand_type(data.then_expr);
+            if (!error_.empty()) return;
+            const TypeId else_type = operand_type(data.else_expr);
+            if (!error_.empty()) return;
+            if (types_.is_error(condition) || types_.is_error(then_type) ||
+                types_.is_error(else_type) || types_.is_error(expr.type)) {
+              return;
+            }
+            if (!types_.is_bool(condition)) fail("conditional: condition is not bool");
+            if (then_type != else_type || expr.type != then_type) {
+              fail("conditional: branch/result type mismatch");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirCall>) {
+            if (!data.callee.valid() || data.callee.value() >= unit_.function_count()) {
+              fail("call: callee index out of range");
+              return;
+            }
+            const hir::HirFunction& callee = unit_.function(data.callee);
+            if (data.args.size() != callee.params.size()) {
+              fail("call: argument count mismatch");
+              return;
+            }
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              const TypeId arg = operand_type(data.args[i]);
+              if (!error_.empty()) return;
+              const TypeId param = callee.locals[callee.params[i].value()].type;
+              if (!types_.implicitly_convertible(arg, param)) {
+                fail("call: argument type mismatch");
+                return;
+              }
+            }
+            if (expr.type != callee.return_type) fail("call: result type is not the return type");
+          } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
+            const TypeId value = operand_type(data.value);
+            if (!error_.empty()) return;
+            if (types_.is_error(value) || types_.is_error(expr.type)) return;
+            if (!types_.implicitly_convertible(value, expr.type) || value == expr.type) {
+              fail("convert: not an implicit widening");
+            }
+          }
+        },
+        expr.data);
+  }
+
+  const hir::HirUnit& unit_;
+  const TypeTable& types_;
+  std::vector<bool> expr_seen_;
+  std::vector<bool> stmt_seen_;
+  std::unordered_set<std::uint32_t> ids_;  // HirId values must be unique across kinds
+  std::string error_;
+};
+
+}  // namespace
+
+std::optional<std::string> verify_hir(const hir::HirUnit& unit, const TypeTable& types) {
+  return Verifier(unit, types).run();
+}
+
+}  // namespace muc

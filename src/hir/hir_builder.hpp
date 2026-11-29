@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      typing and name resolution of the AST into HIR
+// not:       parsing, layout/ABI, safety facts, or MIR lowering
+// pass:      sema → hir
+// concept:   HIR building
+
+#pragma once
+
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "diag/diagnostic_sink.hpp"
+#include "hir/hir.hpp"
+#include "source/source_manager.hpp"
+#include "syntax/ast/ast.hpp"
+#include "types/type_table.hpp"
+
+namespace muc {
+
+class StringInterner;
+
+class HirBuilder {
+ public:
+  HirBuilder(const ast::Program& program, const SourceManager& sources, StringInterner& interner,
+             TypeTable& types, DiagnosticSink& diag);
+
+  // Always returns a unit; user errors are reported to the sink. Pass functions are declared
+  // first so bodies may call functions declared later in the file.
+  hir::HirUnit build();
+
+ private:
+  void declare_functions();
+  void build_function_body(FuncId id, const ast::FuncDecl& function);
+
+  [[nodiscard]] HirStmtId build_block(const ast::BlockStmt& block);
+  [[nodiscard]] HirStmtId build_stmt(const ast::Stmt& stmt);
+  [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected);
+  [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
+  // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
+  bool convert_to(HirExprId& value, TypeId expected);
+  [[nodiscard]] HirExprId make_error(Span span);
+
+  TypeId lower_type(const ast::TypeExpr& type);
+  LocalId add_local(InternedString name, TypeId type, bool is_param, bool is_const, Span span);
+  [[nodiscard]] std::optional<LocalId> find_local(InternedString name) const;
+  [[nodiscard]] std::optional<FuncId> find_function(InternedString name) const;
+
+  void error(Span span, DiagId id, std::string message);
+  [[nodiscard]] std::string type_name(TypeId type) const;
+
+  const ast::Program& program_;
+  const SourceManager& sources_;
+  StringInterner& interner_;
+  TypeTable& types_;
+  DiagnosticSink& diag_;
+
+  hir::HirUnit unit_;
+  std::unordered_map<InternedString, FuncId> function_ids_;
+  std::unordered_map<InternedString, LocalId> scope_;
+  hir::HirFunction* current_ = nullptr;
+  std::vector<std::pair<FuncId, const ast::FuncDecl*>> bodies_;
+};
+
+}  // namespace muc
