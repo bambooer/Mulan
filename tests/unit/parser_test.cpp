@@ -438,6 +438,14 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_extern_variables) {
+  Parsed parsed("extern int _commode;\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.extern_vars.size(), 1u);
+  CHECK_EQ(parsed.name(parsed.program.extern_vars[0]->name),
+           std::string_view("_commode"));
+}
+
 MU_TEST(parser, parses_extern_declarations) {
   Parsed parsed("extern int abs(int x);\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

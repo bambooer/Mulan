@@ -146,6 +146,18 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, reads_and_writes_extern_variables) {
+  Emitted emitted(
+      "extern int _commode;\n"
+      "int main() { // SAFETY: no side effects\n"
+      " unsafe { int v = _commode; _commode = v; } return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("external global i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("load i32, ptr @_commode") != std::string::npos);
+  CHECK(emitted.result.ir.find("store i32") != std::string::npos);
+}
+
 MU_TEST(codegen, declares_and_calls_extern_functions) {
   Emitted emitted(
       "extern int abs(int x);\n"

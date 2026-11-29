@@ -404,6 +404,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_EXTERN}" -o "${MUC_EXTERN_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_EXTERN_VAR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extern_var.mu")
+  set(MUC_EXTERN_VAR_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extern_var${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extern_var
+    COMMAND muc build "${MUC_EXTERN_VAR}" -o "${MUC_EXTERN_VAR_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

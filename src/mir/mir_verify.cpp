@@ -248,6 +248,12 @@ class Verifier {
             if (!type) return false;
             *out = types_.pointer_to(*type);
             return true;
+          } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
+            if (!types_.valid(value.type) || types_.is_void(value.type)) {
+              return fail(std::string(where) + ": invalid extern type");
+            }
+            *out = value.type;
+            return true;
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
             if (!types_.valid(value.type) || types_.is_void(value.type)) {
               return fail(std::string(where) + ": invalid zero type");
@@ -641,6 +647,11 @@ class Verifier {
               } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
               }
+            } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
+              if (!check_operand(function, data.value, "extern store")) return;
+              if (!types_.implicitly_convertible(data.value.type, data.type)) {
+                fail("extern store: value type mismatch");
+              }
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
@@ -887,6 +898,9 @@ class Verifier {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
+              } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
               } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                    std::is_same_v<T, mir::ReleaseStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
@@ -958,7 +972,8 @@ class Verifier {
                    std::to_string(block_index) + ": address of uninitialized local " +
                    std::to_string(value.place.local.value()));
             }
-          } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
+          } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue> ||
+                               std::is_same_v<T, mir::ZeroRvalue>) {
             // No operands to check.
           } else {
             check_operand_initialized(function, function_index, block_index, value.operand,

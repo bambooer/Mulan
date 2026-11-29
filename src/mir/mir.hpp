@@ -102,9 +102,18 @@ struct AddressRvalue {
 struct ZeroRvalue {
   TypeId type;
 };
+struct ExternGlobalRvalue {
+  InternedString name;
+  TypeId type;
+};
+struct ExternStoreStmt {
+  InternedString name;
+  TypeId type;
+  Operand value;
+};
 
-using Rvalue =
-    std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue, AddressRvalue, ZeroRvalue>;
+using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue, AddressRvalue,
+                            ZeroRvalue, ExternGlobalRvalue>;
 
 struct AssignStmt {
   Place place;
@@ -225,7 +234,7 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, RetainStmt,
+                              DynamicCallStmt, ExternStoreStmt, RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
                               RaiseExceptionStmt>;

@@ -430,6 +430,18 @@ class Generator {
     return struct_type;
   }
 
+  llvm::GlobalVariable* extern_global(InternedString name, TypeId type_id) {
+    const std::string key = std::string(interner_.view(name));
+    if (const auto found = extern_globals_.find(key); found != extern_globals_.end()) {
+      return found->second;
+    }
+    auto* global = new llvm::GlobalVariable(
+        *module_, type(type_id), false, llvm::GlobalValue::ExternalLinkage, nullptr,
+        key);
+    extern_globals_[key] = global;
+    return global;
+  }
+
   llvm::Value* string_literal(std::string_view text) {
     return llvm::IRBuilder<>(context_).CreateGlobalString(text, ".muc.str", 0, module_.get());
   }
@@ -616,6 +628,9 @@ class Generator {
             return lower_binary(builder, data.op, lhs, rhs, data.lhs.type, data.rhs.type);
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return place_address(builder, data.place);
+          } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
+            return builder.CreateLoad(type(data.type),
+                                      extern_global(data.name, data.type));
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
             return llvm::Constant::getNullValue(type(data.type));
           } else {
@@ -1095,6 +1110,10 @@ class Generator {
             } else {
               builder.CreateStore(value, slot(data.destination));
             }
+          } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
+            builder.CreateStore(
+                operand(builder, data.value),
+                extern_global(data.name, data.type));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             llvm::Value* value = operand(builder, data.value);
             if (types_.is_dynamic_interface(data.value.type)) {
@@ -1206,6 +1225,7 @@ class Generator {
   std::unordered_map<std::uint32_t, llvm::Function*> drop_functions_;
   std::unordered_map<std::uint64_t, llvm::GlobalVariable*> iface_tables_;
   std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
+  std::unordered_map<std::string, llvm::GlobalVariable*> extern_globals_;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;

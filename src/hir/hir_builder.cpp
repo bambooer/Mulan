@@ -97,6 +97,7 @@ hir::HirUnit HirBuilder::build() {
   declare_variants();
   declare_interfaces();
   declare_structs();
+  declare_extern_vars();
   declare_functions();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
@@ -696,6 +697,68 @@ void HirBuilder::check_conformance() {
       unit_.conformances.push_back(std::move(conformance));
     }
   }
+}
+
+void HirBuilder::declare_extern_vars() {
+  const auto c_compatible = [&](TypeId type) {
+    switch (types_.kind(type)) {
+      case TypeKind::Bool:
+      case TypeKind::Byte:
+      case TypeKind::Char:
+      case TypeKind::Short:
+      case TypeKind::UShort:
+      case TypeKind::Int:
+      case TypeKind::UInt:
+      case TypeKind::Long:
+      case TypeKind::ULong:
+      case TypeKind::Float:
+      case TypeKind::Double:
+      case TypeKind::USize:
+      case TypeKind::ISize:
+      case TypeKind::Pointer:
+      case TypeKind::Enum: return true;
+      default: return false;
+    }
+  };
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::ExternVarDecl* declaration : programs_[unit]->extern_vars) {
+      const ast::Visibility visibility = effective_visibility(declaration->visibility);
+      bool duplicate = false;
+      if (const auto found = extern_vars_.find(declaration->name);
+          found != extern_vars_.end()) {
+        for (const ExternVarSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_ ||
+              (symbol.visibility != ast::Visibility::Private &&
+               visibility != ast::Visibility::Private)) {
+            duplicate = true;
+          }
+        }
+      }
+      if (duplicate) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate extern variable '" +
+                  std::string(interner_.view(declaration->name)) + "'");
+        continue;
+      }
+      const TypeId type = declaration->type != nullptr ? lower_type(*declaration->type)
+                                                       : types_.error_type();
+      if (!types_.is_error(type) && !c_compatible(type)) {
+        error(declaration->span, DiagId::SemaTypeMismatch,
+              "extern variable type is not C-compatible");
+      }
+      extern_vars_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+std::optional<TypeId> HirBuilder::find_extern_var(InternedString name) const {
+  const auto found = extern_vars_.find(name);
+  if (found == extern_vars_.end()) return std::nullopt;
+  for (const ExternVarSymbol& symbol : found->second) {
+    if (can_see(symbol.unit, symbol.visibility)) return symbol.type;
+  }
+  return std::nullopt;
 }
 
 void HirBuilder::declare_structs() {
@@ -1823,6 +1886,22 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
 
 HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   if (assign.target == nullptr) return {};
+  if (assign.target->kind == ast::NodeKind::Identifier &&
+      assign.op == ast::AssignOp::Assign) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(*assign.target);
+    if (!find_local(identifier.name)) {
+      if (const auto external = find_extern_var(identifier.name);
+          external.has_value()) {
+        if (unsafe_depth_ == 0) {
+          error(assign.span, DiagId::SemaUnsafeRequired,
+                "writing an extern variable requires an 'unsafe' block");
+        }
+        const HirExprId value = build_expr(*assign.value, *external);
+        return unit_.add_stmt(
+            assign.span, hir::HirExternStore{identifier.name, *external, value});
+      }
+    }
+  }
   std::optional<hir::HirPlace> place = resolve_place(*assign.target);
   if (!place) return {};
   if (current_method_is_const_ && place->local == current_this_) {
@@ -2399,6 +2478,26 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           interner_.view(identifier.name) == "None") {
         if (const auto alt = variant_alt(expected, "None"); alt.has_value()) {
           return finish(add(expected, hir::HirVariantConstruct{*alt, {}}));
+        }
+      }
+      if (!find_local(identifier.name)) {
+        bool implicit_field = false;
+        if (current_this_.valid() && (types_.is_struct(current_method_owner_) ||
+                                      types_.is_class(current_method_owner_))) {
+          const TypeInfo& info = types_.info(current_method_owner_);
+          for (const StructField& field : info.fields) {
+            if (field.name == interner_.view(identifier.name)) implicit_field = true;
+          }
+        }
+        if (!implicit_field) {
+          if (const auto external = find_extern_var(identifier.name);
+              external.has_value()) {
+            if (unsafe_depth_ == 0) {
+              error(expr.span, DiagId::SemaUnsafeRequired,
+                    "reading an extern variable requires an 'unsafe' block");
+            }
+            return finish(add(*external, hir::HirExternRead{identifier.name}));
+          }
         }
       }
       std::optional<hir::HirPlace> place = resolve_place(expr);

@@ -883,6 +883,18 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_extern_variables) {
+  Lowered lowered(
+      "extern int _commode;\n"
+      "int main() { // SAFETY: no side effects\n"
+      " unsafe { int v = _commode; _commode = v; } return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("extern int _commode;\nint main() { return _commode; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+}
+
 MU_TEST(hir, lowers_extern_calls) {
   Lowered lowered(
       "extern int abs(int x);\n"

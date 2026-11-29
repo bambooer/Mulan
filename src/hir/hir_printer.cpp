@@ -259,6 +259,8 @@ class Printer {
               text += expr(data.fields[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
+            return "(extern " + std::string(interner_.view(data.name)) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
             return "(string \"" + std::string(interner_.view(data.value)) + "\")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {

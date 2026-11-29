@@ -744,3 +744,13 @@ Add interface targets to dynamic `is`/`as`.
   `dynamic I` value (data + rebuilt itable + tag) or raises `TypeCastError`.
 - 2 new unit tests (268 total) and an interface_downcast fixture (62 CLI tests).
 - Not yet: `virtual`/`override`/`final` and `Self` typing.
+
+#### build 366 — 2026-11-29
+
+Add extern global variables.
+
+- `extern T name;` declares a C global; reads and writes require `unsafe` and the type must
+  be C-compatible.
+- Codegen emits external globals with exact names and loads/stores them.
+- 3 new unit tests (271 total) and an extern_var fixture (63 CLI tests).
+- Not yet: extern function pointers/varargs, `export`, and concurrency.

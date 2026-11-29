@@ -158,6 +158,8 @@ class Printer {
                    operand(function, value.rhs) + ")";
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return "&" + place(function, value.place);
+          } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
+            return "extern " + std::string(interner_.view(value.name));
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
             return "zero " + type(value.type);
           } else {
@@ -247,6 +249,9 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = exception " +
                         type(data.type));
+          } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
+            line(3, "extern " + std::string(interner_.view(data.name)) + " = " +
+                        operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             line(3, "retain " + operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {

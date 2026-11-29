@@ -67,6 +67,7 @@ class HirBuilder {
   void declare_unions();
   void declare_variants();
   void declare_interfaces();
+  void declare_extern_vars();
   void declare_structs();
   void check_conformance();
   void declare_functions();
@@ -177,6 +178,13 @@ class HirBuilder {
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;
   std::unordered_map<InternedString, TypeId> type_bindings_;
+  struct ExternVarSymbol {
+    TypeId type;
+    std::uint32_t unit = 0;
+    ast::Visibility visibility = ast::Visibility::Internal;
+  };
+  std::unordered_map<InternedString, std::vector<ExternVarSymbol>> extern_vars_;
+  [[nodiscard]] std::optional<TypeId> find_extern_var(InternedString name) const;
   std::vector<BodyEntry> bodies_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {

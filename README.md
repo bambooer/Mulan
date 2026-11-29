@@ -28,30 +28,26 @@ int main() {
 - `src/mir` — CFG MIR, lowering, printer, verifier (definite initialization)
 - `src/codegen` — LLVM IR and object emission
 
-Supported today: functions, parameters, local declarations, assignment (including compound
-operators), `if`/`else if`/`else`, `while`, `return`, integer/float/char/bool literals, unary
-and binary operators, compound assignment and `++`/`--`, Python-style conditionals (`a if cond else b`), short-circuit
-`and`/`or`, direct calls, implicit numeric widening,
-explicit `as` conversions, C-style `for`, `break`/`continue`, static arrays with literals,
-indexing, always-on bounds checks, `sizeof`/`alignof`, address-of, pointer deref inside
-`unsafe` blocks with mandatory SAFETY comments, null checks, and struct value types with
-fields, aggregate initializers, `offsetof`, struct methods/constructors with `const` and
-`private`/`public` enforcement, payload-free `enum`
-types, `match` statements over integer/bool/enum constants, and by-value `for-in` over static
-arrays, plus `->` member access, pointer indexing, pointer arithmetic, and deref assignment
-inside `unsafe`, comptime `#if`/`#error`/`#warning`/`#hint`/`#assert` directives with
-target/build constants and user defines (gated on `use std.comptime;`), `--dump-config`, and
-multi-file unit graphs via `use a.b;` with `private`/`internal`/`public` visibility, and
-C-compatible unions, `packed`/`align(N)` layout modifiers, and variant declarations with
-construction (`V.Alt(...)`) and tag/payload `match`, plus reference-counted heap classes with
-constructors, destructors, fields, and methods, plus interface declarations with static
-conformance checks, `dynamic I` virtual dispatch, class-based `throw`/`try`/`catch`, and
-catchable `IndexError`/`NullReferenceError` safety failures, `, `for ref`/`for const ref`
-iteration, , `Error`/`Exception` root interfaces with interface catch, and `is`/`as` downcasts on
-`dynamic I` values, and builtin `Option<T>`/`Result<T, E>` with postfix `?`, , builtin `String` literals, , `extern` C declarations/calls, , `noexcept`, , user-defined generic structs/functions, interface inheritance/default methods/upcasts/downcasts, and cross-unit conformance.
-Not yet supported:
-`try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
-and postfix `?`.
+Supported today: functions and methods, parameters, local declarations, assignments
+(including compound operators and `++`/`--`), `if`/`else if`/`else`, `while`, C-style `for`,
+by-value and `for ref`/`for const ref` iteration, `break`/`continue`, Python-style
+conditionals, `match` over integers/bools/enums/variants, integer/float/char/bool/string
+literals, unary/binary operators, direct calls, implicit numeric widening, explicit `as`
+conversions, static arrays with literals and always-on bounds checks,
+`sizeof`/`alignof`/`offsetof`, pointers and `unsafe` blocks with mandatory SAFETY comments,
+null checks, structs/unions/enums/variants (including `packed`/`align(N)`), interfaces with
+inheritance, default methods, static and `dynamic I` dispatch, `is`/`as` casts, cross-unit
+conformance, reference-counted heap classes with constructors/destructors, class-based
+`throw`/`try`/`catch` with `Error`/`Exception` roots, catchable
+`IndexError`/`NullReferenceError`/`TypeCastError`, `noexcept`, builtin `Option<T>`/`Result<T, E>`
+with postfix `?`, user-defined generic structs/functions, builtin `String` literals,
+multi-file unit graphs via `use` with visibility, comptime directives, and `extern` C
+functions/globals.
+
+Not yet supported: interface `virtual`/`override`/`final` and `Self`, explicit generic
+arguments/constraints, generic classes/methods, struct destructors and copy/move hooks,
+concurrency, C varargs/function pointers/`export`, String methods and interpolation, and
+borrow checking.
 
 ## Build
 

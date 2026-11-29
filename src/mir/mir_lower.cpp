@@ -370,6 +370,12 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           // The HIR already restricted explosion points to this region; MIR records the
           // operations themselves, not the region boundary, for now.
           lower_stmt(hir_.stmt(data.body));
+        } else if constexpr (std::is_same_v<T, hir::HirExternStore>) {
+          mir::ExternStoreStmt store;
+          store.name = data.name;
+          store.type = data.type;
+          store.value = lower_expr(data.value);
+          emit(mir::Stmt{statement.span, std::move(store)});
         } else if constexpr (std::is_same_v<T, hir::HirThrow>) {
           mir::ThrowStmt thrown;
           thrown.rethrow = data.rethrow;
@@ -722,6 +728,13 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.has_destination = true;
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
+          return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt assign;
+          assign.place = mir::Place{destination, {}};
+          assign.rvalue = mir::ExternGlobalRvalue{data.name, expr.type};
+          emit(mir::Stmt{expr.span, std::move(assign)});
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
           const MirLocalId destination = new_temp(expr.type);

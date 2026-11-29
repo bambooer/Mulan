@@ -239,6 +239,14 @@ class Verifier {
       return;
     }
     if (std::holds_alternative<hir::HirUnreachable>(statement.data)) return;
+    if (const auto* store = std::get_if<hir::HirExternStore>(&statement.data)) {
+      verify_expr(function, store->value);
+      if (!error_.empty()) return;
+      if (!types_.implicitly_convertible(unit_.expr(store->value).type, store->type)) {
+        fail("extern store: value type mismatch");
+      }
+      return;
+    }
     if (const auto* thrown = std::get_if<hir::HirThrow>(&statement.data)) {
       if (thrown->rethrow) return;
       verify_expr(function, thrown->value);
@@ -442,6 +450,8 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
+            if (!types_.valid(expr.type)) fail("extern read: invalid type");
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
             if (expr.type != types_.string_type()) {
               fail("string literal: type is not String");

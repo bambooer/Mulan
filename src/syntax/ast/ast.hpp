@@ -70,6 +70,7 @@ enum class NodeKind : std::uint8_t {
   ThrowStmt,
 
   FuncDecl,
+  ExternVarDecl,
   StructDecl,
   EnumDecl,
   UnionDecl,
@@ -575,6 +576,17 @@ struct VariantDecl final : Node {
   std::vector<VariantAltDecl> alternatives;
 };
 
+struct ExternVarDecl final : Node {
+  ExternVarDecl(Span span, Visibility visibility, InternedString name, TypeExpr* type)
+      : Node(NodeKind::ExternVarDecl, span),
+        visibility(visibility),
+        name(name),
+        type(type) {}
+  Visibility visibility = Visibility::None;
+  InternedString name;
+  TypeExpr* type = nullptr;
+};
+
 struct FuncDecl final : Node {
   FuncDecl(Span span, Visibility visibility, bool is_unsafe, bool returns_ref,
            TypeExpr* return_type, InternedString name, std::vector<Param> params,
@@ -629,6 +641,7 @@ class Program {
   std::vector<UnionDecl*> unions;
   std::vector<VariantDecl*> variants;
   std::vector<InterfaceDecl*> interfaces;
+  std::vector<ExternVarDecl*> extern_vars;
   std::vector<FuncDecl*> functions;
 
  private:

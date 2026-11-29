@@ -81,6 +81,16 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// Unsafe read/write of an extern global variable.
+struct HirExternRead {
+  InternedString name;
+};
+struct HirExternStore {
+  InternedString name;
+  TypeId type;
+  HirExprId value;
+};
+
 // A decoded string literal; the value is a builtin String object.
 struct HirStringLiteral {
   InternedString value;
@@ -179,7 +189,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirQuestion, HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
+                 HirExternRead, HirQuestion, HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,
                  HirBinary,
@@ -263,7 +273,7 @@ struct HirTry {
 using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile,
                  HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
-                 HirTry>;
+                 HirTry, HirExternStore>;
 
 struct HirStmt {
   HirId id;
