@@ -1187,6 +1187,16 @@ Compare two delegate values.
 - 1 new unit test (334 total) and a delegate_equals fixture (109 CLI tests).
 - Not yet: capturing delegates and delegate ordering.
 
+#### build 415 — 2026-11-30
+
+Drop struct locals at block exit.
+
+- Struct locals declared inside a block are destroyed when the block completes normally, before
+  subsequent statements; function-scope locals still drop on return.
+- Known limitation: early return/break/continue from inside a block can skip nested block drops.
+- 1 new unit test (336 total) and a block_drop fixture (111 CLI tests).
+- Not yet: path-sensitive drop elaboration and copy/move hooks.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

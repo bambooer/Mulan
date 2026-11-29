@@ -31,6 +31,8 @@ class MirLowering {
                                                 std::size_t index);
   void insert_class_rc(mir::MirUnit& unit);
   void lower_stmt(const hir::HirStmt& statement);
+  void emit_struct_drop(LocalId local, Span span);
+  std::vector<bool> top_level_locals_;
   [[nodiscard]] mir::Operand lower_expr(HirExprId id);
   [[nodiscard]] mir::Place lower_place(const hir::HirPlace& place, TypeId* out_type, Span span);
 

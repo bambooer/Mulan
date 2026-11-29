@@ -189,6 +189,17 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
     const auto has_struct_dtor = [&](TypeId type) {
       return types_.is_struct(type) && hir_.destructors.contains(type.value());
     };
+    top_level_locals_.assign(lowered.locals.size(), false);
+    std::vector<bool>& top_level = top_level_locals_;
+    if (const auto* body = std::get_if<hir::HirBlock>(&hir_.stmt(function.body).data)) {
+      for (HirStmtId child : body->stmts) {
+        if (const auto* decl = std::get_if<hir::HirLocalDecl>(&hir_.stmt(child).data)) {
+          if (decl->local.valid() && decl->local.value() < top_level.size()) {
+            top_level[decl->local.value()] = true;
+          }
+        }
+      }
+    }
     // Zero struct locals that own a destructor so every return path can drop safely.
     for (std::size_t i = 0; i < lowered.locals.size(); ++i) {
       const mir::MirLocal& local = lowered.locals[i];
@@ -240,7 +251,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
       if (!std::holds_alternative<mir::ReturnTerminator>(*bb.terminator)) continue;
       for (std::size_t i = local_count; i-- > 0;) {
         const mir::MirLocal& local = lowered.locals[i];
-        if (local.is_param || !has_struct_dtor(local.type)) continue;
+        if (local.is_param || !has_struct_dtor(local.type) || !top_level[i]) continue;
         const TypeId pointer_type = types_.pointer_to(local.type);
         const MirLocalId pointer = new_temp(pointer_type);
         mir::AssignStmt address;
@@ -260,6 +271,22 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   return lowered;
 }
 
+void MirLowering::emit_struct_drop(LocalId local, Span span) {
+  const TypeId type = function_->locals[local.value()].type;
+  if (!types_.is_struct(type) || !hir_.destructors.contains(type.value())) return;
+  if (!current_block_.valid() || block(current_block_).terminator) return;
+  const TypeId pointer_type = types_.pointer_to(type);
+  const MirLocalId pointer = new_temp(pointer_type);
+  mir::AssignStmt address;
+  address.place = mir::Place{pointer, {}};
+  address.rvalue = mir::AddressRvalue{mir::Place{MirLocalId{local.value()}, {}}};
+  emit(mir::Stmt{span, std::move(address)});
+  mir::CallStmt call;
+  call.callee = hir_.destructors.at(type.value());
+  call.args.push_back(mir::Operand{pointer_type, mir::Place{pointer, {}}});
+  emit(mir::Stmt{span, std::move(call)});
+}
+
 void MirLowering::lower_stmt(const hir::HirStmt& statement) {
   if (!current_block_.valid()) return;  // dead code after a return
 
@@ -267,8 +294,19 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
       [&](const auto& data) {
         using T = std::decay_t<decltype(data)>;
         if constexpr (std::is_same_v<T, hir::HirBlock>) {
+          std::vector<LocalId> declared;
           for (HirStmtId child : data.stmts) {
+            if (const auto* decl =
+                    std::get_if<hir::HirLocalDecl>(&hir_.stmt(child).data)) {
+              if (decl->local.valid()) declared.push_back(decl->local);
+            }
             lower_stmt(hir_.stmt(child));
+          }
+          for (auto it = declared.rbegin(); it != declared.rend(); ++it) {
+            if (it->value() >= top_level_locals_.size() ||
+                !top_level_locals_[it->value()]) {
+              emit_struct_drop(*it, statement.span);
+            }
           }
         } else if constexpr (std::is_same_v<T, hir::HirReturn>) {
           mir::ReturnTerminator terminator;

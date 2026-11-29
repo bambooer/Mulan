@@ -767,6 +767,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_DELEGATE_FIELD}" -o "${MUC_DELEGATE_FIELD_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_BLOCK_DROP
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/block_drop.mu")
+  set(MUC_BLOCK_DROP_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/block_drop${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_block_drop
+    COMMAND muc build "${MUC_BLOCK_DROP}" -o "${MUC_BLOCK_DROP_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
