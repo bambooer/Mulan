@@ -1078,7 +1078,7 @@ ast::Stmt* Parser::parse_statement() {
     }
     case TokenKind::KwTry: return parse_try_statement();
     case TokenKind::KwThrow: return parse_throw_statement();
-    case TokenKind::KwPara:
+    case TokenKind::KwPara: return parse_para_statement();
     case TokenKind::Hash:
       error(peek(), DiagId::ParseUnexpectedToken,
             "statement is not implemented yet: " + std::string(token_kind_name(peek().kind)));
@@ -1176,6 +1176,30 @@ bool Parser::has_safety_comment_before(const Token& token) const {
     if (comment.line == target.line || comment.line + 1 == target.line) return true;
   }
   return false;
+}
+
+ast::Stmt* Parser::parse_para_statement() {
+  const Span start = peek().span;
+  advance();  // 'para'
+  if (!expect(TokenKind::LBrace, "'{' after 'para'")) {
+    skip_statement();
+    return nullptr;
+  }
+  std::vector<ast::BlockStmt*> sections;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    if (!at(TokenKind::LBrace)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected a para section block");
+      skip_statement();
+      continue;
+    }
+    ast::BlockStmt* section = parse_block();
+    if (section != nullptr) sections.push_back(section);
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) return nullptr;
+  if (sections.empty()) {
+    error(peek(), DiagId::SemaUnsupported, "'para' needs at least one section");
+  }
+  return program_.make<ast::ParaStmt>(finish(start), std::move(sections));
 }
 
 ast::Stmt* Parser::parse_try_statement() {

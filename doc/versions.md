@@ -780,3 +780,13 @@ Add `export` functions.
 - 3 new unit tests (274 total) and an export fixture (65 CLI tests).
 - Not yet: exported variables, C callers exercising exported symbols, varargs, and function
   pointers.
+
+#### build 369 — 2026-11-29
+
+Add `para` fixed sections (sequential bootstrap).
+
+- `para { { stmt* } { stmt* } }` parses, type-checks, and lowers. Sections currently execute
+  in order on the calling thread because no task runtime exists yet.
+- Capture/sendability checks, the `para` expression form, and `para for` are not implemented.
+- 3 new unit tests (276 total) and a para fixture (66 CLI tests).
+- Not yet: actual parallel execution and its memory model.

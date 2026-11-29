@@ -45,8 +45,9 @@ multi-file unit graphs via `use` with visibility, comptime directives, and `exte
 functions/globals.
 
 Not yet supported: interface `Self` typing, explicit generic arguments/constraints, generic
-classes/methods, struct destructors and copy/move hooks, concurrency, C varargs/function
-pointers/exported variables, String methods and interpolation, and borrow checking.
+classes/methods, struct destructors and copy/move hooks, parallel `para` execution (sections
+currently run sequentially), C varargs/function pointers/exported variables, String methods
+and interpolation, and borrow checking.
 
 ## Build
 

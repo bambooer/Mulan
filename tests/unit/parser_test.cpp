@@ -214,7 +214,7 @@ MU_TEST(parser, parses_interface_declarations) {
 }
 
 MU_TEST(parser, reports_unsupported_statements) {
-  Parsed parsed("int main() { para { } return 0; }\n");
+  Parsed parsed("int main() { extend X; return 0; }\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
 }
 
@@ -436,6 +436,15 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(!parsed.diag.has_errors());
   CHECK(parsed.program.functions[0]->is_noexcept);
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
+}
+
+MU_TEST(parser, parses_para_statements) {
+  Parsed parsed(
+      "int main() { int a = 0; para { { a = 1; } { a = 2; } } return a; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const auto* para = static_cast<const muc::ast::ParaStmt*>(
+      parsed.program.functions[0]->body->stmts[1]);
+  CHECK_EQ(para->sections.size(), 2u);
 }
 
 MU_TEST(parser, parses_export_functions) {

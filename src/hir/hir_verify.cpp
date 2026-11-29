@@ -257,6 +257,13 @@ class Verifier {
       }
       return;
     }
+    if (const auto* para = std::get_if<hir::HirPara>(&statement.data)) {
+      for (HirStmtId section : para->sections) {
+        verify_stmt(function, section);
+        if (!error_.empty()) return;
+      }
+      return;
+    }
     if (const auto* try_stmt = std::get_if<hir::HirTry>(&statement.data)) {
       verify_stmt(function, try_stmt->body);
       if (!error_.empty()) return;

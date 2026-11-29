@@ -1639,6 +1639,15 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
       }
       return unit_.add_stmt(thrown.span, hir::HirThrow{value, false});
     }
+    case ast::NodeKind::ParaStmt: {
+      const auto& para = static_cast<const ast::ParaStmt&>(statement);
+      hir::HirPara lowered;
+      for (const ast::BlockStmt* section : para.sections) {
+        lowered.sections.push_back(section != nullptr ? build_block(*section)
+                                                      : HirStmtId{});
+      }
+      return unit_.add_stmt(statement.span, std::move(lowered));
+    }
     case ast::NodeKind::TryStmt: {
       const auto& try_stmt = static_cast<const ast::TryStmt&>(statement);
       hir::HirTry lowered;

@@ -908,6 +908,15 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_para_sections) {
+  Lowered lowered(
+      "int main() { int a = 0; int b = 0; "
+      "para { { a = 1; } { b = 2; } } return a + b - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("para") != std::string::npos);
+}
+
 MU_TEST(hir, validates_export_functions) {
   Lowered lowered(
       "export int add(int a, int b) noexcept { return a + b; }\n"

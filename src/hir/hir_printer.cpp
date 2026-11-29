@@ -201,6 +201,11 @@ class Printer {
       line(indent, thrown->rethrow ? "rethrow" : "throw " + expr(thrown->value));
       return;
     }
+    if (const auto* para = std::get_if<hir::HirPara>(&statement.data)) {
+      line(indent, "para");
+      for (HirStmtId section : para->sections) print_stmt(function, section, indent + 1);
+      return;
+    }
     if (const auto* try_stmt = std::get_if<hir::HirTry>(&statement.data)) {
       line(indent, "try");
       print_stmt(function, try_stmt->body, indent + 1);

@@ -68,6 +68,7 @@ enum class NodeKind : std::uint8_t {
   MatchStmt,
   TryStmt,
   ThrowStmt,
+  ParaStmt,
 
   FuncDecl,
   ExternVarDecl,
@@ -412,6 +413,12 @@ struct ForInStmt final : Stmt {
   BlockStmt* body = nullptr;
   bool by_reference = false;  // `for ref x in ...`
   bool is_const_ref = false;  // `for const ref x in ...`
+};
+
+struct ParaStmt final : Stmt {
+  ParaStmt(Span span, std::vector<BlockStmt*> sections)
+      : Stmt(NodeKind::ParaStmt, span), sections(std::move(sections)) {}
+  std::vector<BlockStmt*> sections;
 };
 
 struct BreakStmt final : Stmt {

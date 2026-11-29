@@ -270,10 +270,15 @@ struct HirTry {
   std::vector<HirCatch> catches;
 };
 
+// `para` sections; the runtime currently executes them sequentially (see uncertainty log).
+struct HirPara {
+  std::vector<HirStmtId> sections;
+};
+
 using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile,
                  HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
-                 HirTry, HirExternStore>;
+                 HirTry, HirExternStore, HirPara>;
 
 struct HirStmt {
   HirId id;

@@ -388,6 +388,11 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
               exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
           set_terminator(mir::GotoTerminator{target});
           current_block_ = BlockId{};
+        } else if constexpr (std::is_same_v<T, hir::HirPara>) {
+          // Sequential bootstrap: sections capture the enclosing scope and run in order.
+          for (HirStmtId section : data.sections) {
+            lower_stmt(hir_.stmt(section));
+          }
         } else if constexpr (std::is_same_v<T, hir::HirTry>) {
           lower_try(data, statement.span);
         } else if constexpr (std::is_same_v<T, hir::HirUnreachable>) {
