@@ -75,7 +75,21 @@ bool is_comparison(BinaryOp op) {
 
 HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources,
                        StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
-    : program_(program), sources_(sources), interner_(interner), types_(types), diag_(diag) {}
+    : HirBuilder(std::vector<const ast::Program*>{&program}, sources, interner, types, diag) {}
+
+HirBuilder::HirBuilder(std::vector<const ast::Program*> programs, const SourceManager& sources,
+                       StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
+    : programs_(std::move(programs)),
+      sources_(sources),
+      interner_(interner),
+      types_(types),
+      diag_(diag) {
+  for (const ast::Program* program : programs_) {
+    enums_.insert(enums_.end(), program->enums.begin(), program->enums.end());
+    structs_.insert(structs_.end(), program->structs.begin(), program->structs.end());
+    functions_.insert(functions_.end(), program->functions.begin(), program->functions.end());
+  }
+}
 
 hir::HirUnit HirBuilder::build() {
   declare_enums();
@@ -96,7 +110,7 @@ std::string HirBuilder::type_name(TypeId type) const {
 }
 
 void HirBuilder::declare_enums() {
-  for (const ast::EnumDecl* declaration : program_.enums) {
+  for (const ast::EnumDecl* declaration : enums_) {
     const std::string name(interner_.view(declaration->name));
     if (types_.named_type(name)) {
       error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
@@ -126,7 +140,7 @@ void HirBuilder::declare_enums() {
 }
 
 void HirBuilder::declare_structs() {
-  for (const ast::StructDecl* declaration : program_.structs) {
+  for (const ast::StructDecl* declaration : structs_) {
     const std::string name(interner_.view(declaration->name));
     if (types_.named_type(name)) {
       error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
@@ -154,7 +168,7 @@ void HirBuilder::declare_structs() {
 }
 
 void HirBuilder::declare_functions() {
-  for (const ast::FuncDecl* function : program_.functions) {
+  for (const ast::FuncDecl* function : functions_) {
     const std::string name(interner_.view(function->name));
     if (function_ids_.contains(function->name)) {
       error(function->span, DiagId::SemaDuplicateName, "duplicate function '" + name + "'");
@@ -193,7 +207,7 @@ void HirBuilder::declare_functions() {
   }
 
   // Methods become ordinary unit functions whose first parameter is `this: T*`.
-  for (const ast::StructDecl* declaration : program_.structs) {
+  for (const ast::StructDecl* declaration : structs_) {
     const auto owner = types_.named_type(interner_.view(declaration->name));
     if (!owner.has_value()) continue;
     const TypeId owner_type = *owner;

@@ -353,3 +353,14 @@ Parse `unit`/`use` declarations and enforce `use std.comptime;` for comptime nam
 - `#if` conditions may only use `target_*`, `is_*`, and the define queries after an active
   `use std.comptime;`; a later or inactive `use` does not count.
 - 1 new unit test (179 total).
+
+#### build 334 — 2026-11-29
+
+Load multi-file unit graphs from `use` declarations.
+
+- `use a.b;` maps to `a/b.mu`, searched relative to the using file and then the entry
+  directory; the graph is loaded depth-first with canonical-path dedupe and cycle detection.
+  `std.comptime` is builtin and has no file.
+- Declarations from all units merge into one flat namespace; cross-unit visibility,
+  duplicate-name rules, and unit identity are not enforced yet.
+- 5 new unit tests (184 total) and a multi-file build-run fixture (33 CLI tests).

@@ -22,6 +22,7 @@
 #include "diag/diagnostic.hpp"
 #include "diag/diagnostic_sink.hpp"
 #include "hir/hir_builder.hpp"
+#include "load/unit_loader.hpp"
 #include "hir/hir_printer.hpp"
 #include "hir/hir_verify.hpp"
 #include "mir/mir_lower.hpp"
@@ -145,29 +146,30 @@ struct FrontEnd {
   muc::TypeTable types;
   muc::BuildConfig build;
   std::map<std::string, std::string> defines;
-  muc::TokenStream tokens;
-  muc::ast::Program program;
+  std::vector<muc::UnitSource> units;
+  std::size_t entry_tokens = 0;
   muc::hir::HirUnit hir_unit;
   muc::mir::MirUnit mir_unit;
 
   FrontEnd() : target(muc::host_target()), types(target) {}
 
-  [[nodiscard]] std::size_t token_count() const {
-    return tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
-  }
+  [[nodiscard]] std::size_t token_count() const { return entry_tokens; }
 
   bool run(const char* path) {
-    muc::FileId file;
-    if (!load_source(path, sources, diag, file)) return false;
+    muc::LoadedUnits loaded = muc::load_units(path, sources, interner, target, build, defines,
+                                              diag);
+    entry_tokens = loaded.entry_token_count;
+    units = std::move(loaded.units);
+    if (!loaded.ok) {
+      if (diag.has_errors()) std::cerr << diag.render_text(sources);
+      return false;
+    }
 
-    tokens = muc::Lexer(sources, file, diag).tokenize();
-    tokens = muc::splice_directives(tokens, sources, target, build, defines, diag);
-    if (report_user_errors()) return false;
-    muc::Parser parser(tokens, sources, interner, diag);
-    program = parser.parse_program();
-    if (report_user_errors()) return false;
+    std::vector<const muc::ast::Program*> programs;
+    programs.reserve(units.size());
+    for (const muc::UnitSource& unit : units) programs.push_back(&unit.program);
 
-    muc::HirBuilder builder(program, sources, interner, types, diag);
+    muc::HirBuilder builder(programs, sources, interner, types, diag);
     hir_unit = builder.build();
     if (report_user_errors()) return false;
     if (const auto error = muc::verify_hir(hir_unit, types)) {

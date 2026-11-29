@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      resolving `use` declarations to files and loading the unit graph
+// not:       visibility/name resolution across units (the HIR builder), or codegen
+// pass:      load
+// concept:   units
+
+#pragma once
+
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "config/build_config.hpp"
+#include "config/target_info.hpp"
+#include "diag/diagnostic_sink.hpp"
+#include "source/source_manager.hpp"
+#include "syntax/ast/ast.hpp"
+
+namespace muc {
+
+class StringInterner;
+
+struct UnitSource {
+  std::filesystem::path path;
+  std::string unit_name;
+  ast::Program program;
+};
+
+struct LoadedUnits {
+  std::vector<UnitSource> units;  // dependencies first, entry last
+  std::size_t entry_index = 0;
+  std::size_t entry_token_count = 0;
+  bool ok = false;
+};
+
+// Resolves `use a.b;` relative to the using file's directory and then the entry directory,
+// maps `a.b` to `a/b.mu`, detects duplicate loads by canonical path and `use` cycles, and
+// returns units in postorder (dependencies before dependents).
+[[nodiscard]] LoadedUnits load_units(
+    const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
+    const TargetInfo& target, const BuildConfig& build,
+    const std::map<std::string, std::string>& defines, DiagnosticSink& diag);
+
+}  // namespace muc

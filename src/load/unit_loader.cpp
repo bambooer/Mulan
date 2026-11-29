@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the unit loader
+// not:       see load/unit_loader.hpp
+// pass:      load
+// concept:   units
+
+#include "load/unit_loader.hpp"
+
+#include <optional>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+
+#include "base/string_interner.hpp"
+#include "source/directive.hpp"
+#include "syntax/lex/lexer.hpp"
+#include "syntax/parse/parser.hpp"
+
+namespace muc {
+namespace {
+
+std::string canonical_key(const std::filesystem::path& path) {
+  std::error_code ec;
+  const auto canonical = std::filesystem::weakly_canonical(path, ec);
+  return ec ? path.lexically_normal().string() : canonical.string();
+}
+
+std::filesystem::path use_to_relative_path(const std::string& name) {
+  std::filesystem::path relative;
+  std::string segment;
+  for (char ch : name) {
+    if (ch == '.') {
+      relative /= segment;
+      segment.clear();
+    } else {
+      segment.push_back(ch);
+    }
+  }
+  relative /= segment;
+  relative += ".mu";
+  return relative;
+}
+
+class Loader {
+ public:
+  Loader(const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
+         const TargetInfo& target, const BuildConfig& build,
+         const std::map<std::string, std::string>& defines, DiagnosticSink& diag)
+      : sources_(sources),
+        interner_(interner),
+        target_(target),
+        build_(build),
+        defines_(defines),
+        diag_(diag),
+        entry_dir_(std::filesystem::absolute(entry).parent_path()) {}
+
+  LoadedUnits run(const std::filesystem::path& entry) {
+    LoadedUnits result;
+    const auto index = load(entry, true);
+    result.units = std::move(units_);
+    result.entry_token_count = entry_token_count_;
+    if (index.has_value()) {
+      result.entry_index = *index;
+      result.ok = true;
+    }
+    return result;
+  }
+
+ private:
+  void report(Span span, std::string message) {
+    Diagnostic diagnostic = make_diagnostic(DiagId::DirectiveError, std::move(message));
+    diagnostic.primary = span;
+    diag_.report(std::move(diagnostic));
+  }
+
+  std::optional<std::size_t> load(const std::filesystem::path& path, bool entry) {
+    const std::string key = canonical_key(path);
+    if (const auto found = done_.find(key); found != done_.end()) return found->second;
+    if (active_.contains(key)) {
+      report(Span{}, "cyclic 'use' involving '" + path.string() + "'");
+      return std::nullopt;
+    }
+
+    auto loaded = sources_.load_file(path);
+    if (!loaded) {
+      Diagnostic diagnostic = make_diagnostic(
+          loaded.error().kind == LoadErrorKind::NotFound ? DiagId::SourceNotFound
+                                                         : DiagId::SourceIo,
+          loaded.error().message);
+      diag_.report(std::move(diagnostic));
+      return std::nullopt;
+    }
+    const FileId file = loaded.value();
+
+    TokenStream tokens = Lexer(sources_, file, diag_).tokenize();
+    tokens = splice_directives(tokens, sources_, target_, build_, defines_, diag_);
+    Parser parser(tokens, sources_, interner_, diag_);
+    ast::Program program = parser.parse_program();
+    if (diag_.has_errors()) return std::nullopt;
+    if (entry) entry_token_count_ = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
+
+    active_.insert(key);
+    bool deps_ok = true;
+    const std::filesystem::path from_dir = std::filesystem::absolute(path).parent_path();
+    for (const std::string& use : program.uses) {
+      // Toolchain-provided units have no source file in the user's tree.
+      if (use == "std.comptime") continue;
+      const std::filesystem::path relative = use_to_relative_path(use);
+      std::filesystem::path candidate = from_dir / relative;
+      std::error_code ec;
+      if (!std::filesystem::exists(candidate, ec)) {
+        const std::filesystem::path alternative = entry_dir_ / relative;
+        if (std::filesystem::exists(alternative, ec)) {
+          candidate = alternative;
+        } else {
+          report(sources_.full_span(file), "cannot resolve use '" + use + "'");
+          deps_ok = false;
+          continue;
+        }
+      }
+      if (!load(candidate, false).has_value()) deps_ok = false;
+    }
+    active_.erase(key);
+    if (!deps_ok) return std::nullopt;
+
+    std::error_code relative_ec;
+    UnitSource unit;
+    unit.path = path;
+    unit.unit_name = program.unit_name.empty()
+                         ? std::filesystem::relative(path, entry_dir_, relative_ec).string()
+                         : program.unit_name;
+    unit.program = std::move(program);
+    const auto index = units_.size();
+    units_.push_back(std::move(unit));
+    done_.emplace(key, index);
+    return index;
+  }
+
+  SourceManager& sources_;
+  StringInterner& interner_;
+  const TargetInfo& target_;
+  const BuildConfig& build_;
+  const std::map<std::string, std::string>& defines_;
+  DiagnosticSink& diag_;
+  std::filesystem::path entry_dir_;
+  std::vector<UnitSource> units_;
+  std::unordered_map<std::string, std::size_t> done_;
+  std::unordered_set<std::string> active_;
+  std::size_t entry_token_count_ = 0;
+};
+
+}  // namespace
+
+LoadedUnits load_units(const std::filesystem::path& entry, SourceManager& sources,
+                       StringInterner& interner, const TargetInfo& target,
+                       const BuildConfig& build,
+                       const std::map<std::string, std::string>& defines,
+                       DiagnosticSink& diag) {
+  return Loader(entry, sources, interner, target, build, defines, diag).run(entry);
+}
+
+}  // namespace muc

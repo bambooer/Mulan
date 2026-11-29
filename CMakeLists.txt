@@ -71,6 +71,7 @@ add_library(muc_core STATIC
   src/syntax/lex/token.cpp
   src/syntax/lex/lexer.cpp
   src/syntax/parse/parser.cpp
+  src/load/unit_loader.cpp
   src/types/type_table.cpp
   src/hir/hir.cpp
   src/hir/hir_builder.cpp
@@ -116,6 +117,7 @@ if(MUC_BUILD_TESTS)
     tests/unit/base_test.cpp
     tests/unit/source_test.cpp
     tests/unit/directive_test.cpp
+    tests/unit/loader_test.cpp
     tests/unit/target_info_test.cpp
     tests/unit/diagnostic_test.cpp
     tests/unit/lexer_test.cpp
@@ -268,4 +270,9 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_dump_config COMMAND muc --define LEVEL=3 --dump-config)
   set_tests_properties(cli_dump_config PROPERTIES
     PASS_REGULAR_EXPRESSION "define.LEVEL = \"3\"")
+
+  set(MUC_UNITS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/main.mu")
+  set(MUC_UNITS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/units${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_units
+    COMMAND muc build "${MUC_UNITS}" -o "${MUC_UNITS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

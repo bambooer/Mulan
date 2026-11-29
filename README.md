@@ -39,8 +39,8 @@ fields, aggregate initializers, `offsetof`, struct methods/constructors with `co
 types, `match` statements over integer/bool/enum constants, and by-value `for-in` over static
 arrays, plus `->` member access, pointer indexing, pointer arithmetic, and deref assignment
 inside `unsafe`, comptime `#if`/`#error`/`#warning`/`#hint`/`#assert` directives with
-target/build constants and user defines (gated on `use std.comptime;`), and `--dump-config`.
-Not yet supported:
+target/build constants and user defines (gated on `use std.comptime;`), `--dump-config`, and
+multi-file unit graphs via `use a.b;`. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

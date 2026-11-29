@@ -28,6 +28,9 @@ class HirBuilder {
  public:
   HirBuilder(const ast::Program& program, const SourceManager& sources, StringInterner& interner,
              TypeTable& types, DiagnosticSink& diag);
+  // Multi-unit form; declarations are merged into one flat namespace for now.
+  HirBuilder(std::vector<const ast::Program*> programs, const SourceManager& sources,
+             StringInterner& interner, TypeTable& types, DiagnosticSink& diag);
 
   // Always returns a unit; user errors are reported to the sink. Pass functions are declared
   // first so bodies may call functions declared later in the file.
@@ -72,7 +75,10 @@ class HirBuilder {
   void error(Span span, DiagId id, std::string message);
   [[nodiscard]] std::string type_name(TypeId type) const;
 
-  const ast::Program& program_;
+  std::vector<const ast::Program*> programs_;
+  std::vector<const ast::EnumDecl*> enums_;
+  std::vector<const ast::StructDecl*> structs_;
+  std::vector<const ast::FuncDecl*> functions_;
   const SourceManager& sources_;
   StringInterner& interner_;
   TypeTable& types_;
