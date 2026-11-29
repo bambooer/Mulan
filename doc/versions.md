@@ -894,3 +894,12 @@ Add exported C global variables.
 - Initializers are not supported.
 - 3 new unit tests (293 total) and an export_var fixture (76 CLI tests).
 - Not yet: initializers, exported arrays, and C callers exercising exported symbols.
+
+#### build 380 — 2026-11-30
+
+Add `String.length()` and `String.is_empty()`.
+
+- Built-in String methods lower directly to the object's byte length; the internal fields stay
+  private.
+- 2 new unit tests (294 total) and a string_methods fixture (77 CLI tests).
+- Not yet: byte indexing (`at`/`char_at`), UTF-8 decoding, concatenation, and interpolation.

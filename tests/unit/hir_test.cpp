@@ -1070,6 +1070,17 @@ MU_TEST(hir, validates_export_functions) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_string_methods) {
+  Lowered lowered(
+      "int size_of(String s) { return s.length() as int; }\n"
+      "int main() { String a = \"hello\"; String b = \"\"; "
+      "int empty = 1 if b.is_empty() else 0; "
+      "int not_empty = 1 if not a.is_empty() else 0; "
+      "return size_of(a) - 5 + empty + not_empty - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_export_variables) {
   Lowered lowered(
       "export int counter;\n"

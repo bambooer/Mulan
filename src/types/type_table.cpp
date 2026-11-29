@@ -51,8 +51,8 @@ TypeTable::TypeTable(const TargetInfo& target)
   index_error_ = class_type("IndexError", {});
   null_error_ = class_type("NullReferenceError", {});
   type_cast_error_ = class_type("TypeCastError", {});
-  string_type_ = class_type("String", {{"len", isize_type()},
-                                       {"data", pointer_to(byte_type())}});
+  string_type_ = class_type("String", {{"len", isize_type(), true},
+                                       {"data", pointer_to(byte_type()), true}});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {

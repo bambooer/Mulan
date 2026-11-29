@@ -497,6 +497,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_EXPORT_VAR}" -o "${MUC_EXPORT_VAR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STRING_METHODS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/string_methods.mu")
+  set(MUC_STRING_METHODS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/string_methods${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_string_methods
+    COMMAND muc build "${MUC_STRING_METHODS}" -o "${MUC_STRING_METHODS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

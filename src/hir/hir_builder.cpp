@@ -3305,6 +3305,32 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           return finish(add(types_.isize_type(),
                             hir::HirIntLiteral{types_.info(receiver_type).length}));
         }
+        if (types_.is_class(receiver_type) && types_.name(receiver_type) == "String") {
+          const std::string_view method = interner_.view(member.field);
+          if (method == "length" || method == "is_empty") {
+            if (!call.args.empty()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "String '" + std::string(method) + "' takes no arguments");
+            }
+            hir::HirPlace place = *receiver;
+            place.projections.push_back(
+                hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
+            place.projections.push_back(
+                hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{}, 0});
+            const HirExprId length = unit_.add_expr(
+                types_.isize_type(), expr.span, hir::HirPlaceRead{place});
+            if (method == "length") {
+              return finish(length);
+            }
+            const HirExprId zero = unit_.add_expr(
+                types_.isize_type(), expr.span, hir::HirIntLiteral{0});
+            return finish(add(types_.bool_type(),
+                              hir::HirBinary{BinaryOp::Equal, length, zero}));
+          }
+          error(expr.span, DiagId::SemaUnknownName,
+                "String has no method '" + std::string(method) + "'");
+          return make_error(expr.span);
+        }
         if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "method call on a value that is not a struct or class");
