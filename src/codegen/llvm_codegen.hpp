@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      MIR → LLVM IR and object emission for the current target
+// not:       ABI lowering beyond C-by-value, safety checks, EH, or optimization policy
+// pass:      codegen
+// concept:   LLVM codegen
+
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+#include "config/target_info.hpp"
+#include "mir/mir.hpp"
+#include "types/type_table.hpp"
+
+namespace muc {
+
+class StringInterner;
+
+struct CodegenResult {
+  bool ok = false;
+  std::string error;
+  std::string ir;                 // module text, for --dump-llvm and tests
+  std::string llvm_data_layout;   // what the target machine reports
+};
+
+// `object_path` may be empty to generate IR only. The TargetInfo data layout is checked
+// against the target machine's; a mismatch is reported rather than silently ignored.
+[[nodiscard]] CodegenResult codegen_llvm(const mir::MirUnit& unit, const TypeTable& types,
+                                         const TargetInfo& target, const StringInterner& interner,
+                                         const std::filesystem::path& object_path);
+
+}  // namespace muc

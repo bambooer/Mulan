@@ -6,12 +6,15 @@
 // pass:      driver
 // concept:   driver
 
+#include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <string_view>
 
 #include "base/string_interner.hpp"
+#include "codegen/llvm_codegen.hpp"
 #include "config/target_info.hpp"
 #include "config/version.hpp"
 #include "diag/diagnostic.hpp"
@@ -51,6 +54,9 @@ constexpr char kUsage[] =
     "  --verify-hir FILE      lower FILE to HIR and verify it\n"
     "  --dump-mir FILE        print the MIR of FILE\n"
     "  --verify-mir FILE      lower FILE to MIR and verify it\n"
+    "  --dump-llvm FILE       print the LLVM IR of FILE\n"
+    "  build FILE [-o OUT] [--run] [--cc C]\n"
+    "                         compile and link FILE into an executable\n"
     "  --help                  print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
@@ -125,66 +131,189 @@ int dump_tokens(const char* path) {
   return kExitOk;
 }
 
-enum class OutputMode { Check, DumpHir, VerifyHir, DumpMir, VerifyMir };
-
-int run_hir(const char* path, OutputMode mode) {
+// One front-end run: every command that needs more than tokens shares this pipeline.
+struct FrontEnd {
   muc::SourceManager sources;
   muc::DiagnosticSink diag;
   muc::StringInterner interner;
-  muc::FileId file;
-  if (!load_source(path, sources, diag, file)) return kExitFailure;
+  muc::TargetInfo target;
+  muc::TypeTable types;
+  muc::TokenStream tokens;
+  muc::ast::Program program;
+  muc::hir::HirUnit hir_unit;
+  muc::mir::MirUnit mir_unit;
 
-  muc::Lexer lexer(sources, file, diag);
-  muc::TokenStream tokens = lexer.tokenize();
-  muc::Parser parser(tokens, sources, interner, diag);
-  muc::ast::Program program = parser.parse_program();
-  if (diag.has_errors()) {
+  FrontEnd() : target(muc::host_target()), types(target) {}
+
+  [[nodiscard]] std::size_t token_count() const {
+    return tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
+  }
+
+  bool run(const char* path) {
+    muc::FileId file;
+    if (!load_source(path, sources, diag, file)) return false;
+
+    tokens = muc::Lexer(sources, file, diag).tokenize();
+    muc::Parser parser(tokens, sources, interner, diag);
+    program = parser.parse_program();
+    if (report_user_errors()) return false;
+
+    muc::HirBuilder builder(program, sources, interner, types, diag);
+    hir_unit = builder.build();
+    if (report_user_errors()) return false;
+    if (const auto error = muc::verify_hir(hir_unit, types)) {
+      return report_internal("HIR verifier", *error);
+    }
+
+    mir_unit = muc::MirLowering(hir_unit, types).lower();
+    if (const auto error = muc::verify_mir(mir_unit, types)) {
+      return report_internal("MIR verifier", *error);
+    }
+    return true;
+  }
+
+  bool report_user_errors() {
+    if (!diag.has_errors()) return false;
     std::cerr << diag.render_text(sources);
-    return kExitFailure;
+    return true;
   }
 
-  muc::TargetInfo target = muc::host_target();
-  muc::TypeTable types(target);
-  muc::HirBuilder builder(program, sources, interner, types, diag);
-  muc::hir::HirUnit unit = builder.build();
-  if (diag.has_errors()) {
-    std::cerr << diag.render_text(sources);
-    return kExitFailure;
+  static bool report_internal(const char* phase, const std::string& message) {
+    std::cerr << "muc: internal error: " << phase << ": " << message << '\n';
+    return true;
+  }
+};
+
+enum class OutputMode { Check, DumpHir, VerifyHir, DumpMir, VerifyMir, DumpLlvm };
+
+int run_front_end(const char* path, OutputMode mode) {
+  FrontEnd front_end;
+  if (!front_end.run(path)) return kExitFailure;
+
+  switch (mode) {
+    case OutputMode::DumpHir:
+      std::cout << muc::print_hir(front_end.hir_unit, front_end.types, front_end.interner);
+      return kExitOk;
+    case OutputMode::VerifyHir:
+      std::cout << "ok: HIR verified (" << front_end.hir_unit.function_count() << " functions)\n";
+      return kExitOk;
+    case OutputMode::DumpMir:
+      std::cout << muc::print_mir(front_end.mir_unit, front_end.types, front_end.interner);
+      return kExitOk;
+    case OutputMode::VerifyMir:
+      std::cout << "ok: MIR verified (" << front_end.mir_unit.functions.size() << " functions)\n";
+      return kExitOk;
+    case OutputMode::DumpLlvm: {
+      const muc::CodegenResult result = muc::codegen_llvm(
+          front_end.mir_unit, front_end.types, front_end.target, front_end.interner, {});
+      if (!result.ok) {
+        std::cerr << "muc: internal error: codegen: " << result.error << '\n';
+        return kExitFailure;
+      }
+      std::cout << result.ir;
+      return kExitOk;
+    }
+    case OutputMode::Check: break;
   }
 
-  if (const auto error = muc::verify_hir(unit, types)) {
-    std::cerr << "muc: internal error: HIR verifier: " << *error << '\n';
-    return kExitFailure;
-  }
-
-  if (mode == OutputMode::DumpHir) {
-    std::cout << muc::print_hir(unit, types, interner);
-    return kExitOk;
-  }
-  if (mode == OutputMode::VerifyHir) {
-    std::cout << "ok: HIR verified (" << unit.function_count() << " functions)\n";
-    return kExitOk;
-  }
-
-  muc::MirLowering lowering(unit, types);
-  muc::mir::MirUnit mir_unit = lowering.lower();
-  if (const auto error = muc::verify_mir(mir_unit, types)) {
-    std::cerr << "muc: internal error: MIR verifier: " << *error << '\n';
-    return kExitFailure;
-  }
-
-  if (mode == OutputMode::DumpMir) {
-    std::cout << muc::print_mir(mir_unit, types, interner);
-    return kExitOk;
-  }
-  if (mode == OutputMode::VerifyMir) {
-    std::cout << "ok: MIR verified (" << mir_unit.functions.size() << " functions)\n";
-    return kExitOk;
-  }
-  const std::size_t token_count = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
-  std::cout << "ok: " << path << " (" << token_count << " tokens, " << unit.function_count()
-            << " functions)\n";
+  std::cout << "ok: " << path << " (" << front_end.token_count() << " tokens, "
+            << front_end.hir_unit.function_count() << " functions)\n";
   return kExitOk;
+}
+
+std::string shell_quote(std::string_view text) { return "\"" + std::string(text) + "\""; }
+
+// cmd.exe strips the outer quotes of `cmd /c "<first token>" ...`, so a command whose first
+// token is quoted needs one more layer. POSIX sh is fine with the command as built.
+int run_command(const std::string& command) {
+#ifdef _WIN32
+  return std::system(("\"" + command + "\"").c_str());
+#else
+  return std::system(command.c_str());
+#endif
+}
+
+std::string host_linker() {
+  if (const char* configured = std::getenv("MUC_CC"); configured != nullptr && *configured != '\0') {
+    return configured;
+  }
+  return "gcc";
+}
+
+std::string default_output() {
+#ifdef _WIN32
+  return "a.exe";
+#else
+  return "a.out";
+#endif
+}
+
+int build_file(const char* path, const std::string& output, const std::string& cc, bool run) {
+  FrontEnd front_end;
+  if (!front_end.run(path)) return kExitFailure;
+
+  const std::string object_path = output + ".o";
+  const muc::CodegenResult result = muc::codegen_llvm(front_end.mir_unit, front_end.types,
+                                                      front_end.target, front_end.interner,
+                                                      object_path);
+  if (!result.ok) {
+    std::cerr << "muc: internal error: codegen: " << result.error << '\n';
+    return kExitFailure;
+  }
+
+  const std::string link_command =
+      shell_quote(cc) + " " + shell_quote(object_path) + " -o " + shell_quote(output);
+  if (run_command(link_command) != 0) {
+    std::cerr << "muc: linking failed: " << link_command << '\n';
+    return kExitFailure;
+  }
+  std::error_code ignored;
+  std::filesystem::remove(object_path, ignored);
+
+  std::cout << "ok: " << output << '\n';
+  if (!run) return kExitOk;
+  const int status = run_command(shell_quote(output));
+  if (status == 0) return kExitOk;
+  // Propagate the program's own exit code so scripts and tests can observe it.
+  return status > 0 && status < 256 ? status : kExitFailure;
+}
+
+int run_build(int argc, char** argv) {
+  std::string path;
+  std::string output;
+  std::string cc;
+  bool run = false;
+  for (int i = 2; i < argc; ++i) {
+    const std::string_view argument = argv[i];
+    if (argument == "-o" || argument == "--cc") {
+      if (i + 1 >= argc) {
+        std::cerr << "muc: " << argument << " requires a value\n";
+        return kExitUsage;
+      }
+      if (argument == "-o") {
+        output = argv[++i];
+      } else {
+        cc = argv[++i];
+      }
+    } else if (argument == "--run") {
+      run = true;
+    } else if (!argument.empty() && argument.front() == '-') {
+      std::cerr << "muc: unknown build option '" << argument << "'\n";
+      return kExitUsage;
+    } else if (path.empty()) {
+      path = argv[i];
+    } else {
+      std::cerr << "muc: build accepts one source file\n";
+      return kExitUsage;
+    }
+  }
+  if (path.empty()) {
+    std::cerr << "muc: build requires a source file\n" << kUsage;
+    return kExitUsage;
+  }
+  if (output.empty()) output = default_output();
+  if (cc.empty()) cc = host_linker();
+  return build_file(path.c_str(), output, cc, run);
 }
 
 int run(int argc, char** argv) {
@@ -232,8 +361,10 @@ int run(int argc, char** argv) {
     }
     return dump_tokens(argv[2]);
   }
+  if (command == "build") return run_build(argc, argv);
+
   if (command == "--check" || command == "--dump-hir" || command == "--verify-hir" ||
-      command == "--dump-mir" || command == "--verify-mir") {
+      command == "--dump-mir" || command == "--verify-mir" || command == "--dump-llvm") {
     if (argc < 3) {
       std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
       return kExitUsage;
@@ -247,8 +378,10 @@ int run(int argc, char** argv) {
       mode = OutputMode::DumpMir;
     } else if (command == "--verify-mir") {
       mode = OutputMode::VerifyMir;
+    } else if (command == "--dump-llvm") {
+      mode = OutputMode::DumpLlvm;
     }
-    return run_hir(argv[2], mode);
+    return run_front_end(argv[2], mode);
   }
 
   std::cerr << "muc: unknown command '" << command << "'\n" << kUsage;

@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the LLVM code generator
+// not:       see codegen/llvm_codegen.hpp
+// pass:      codegen
+// concept:   LLVM codegen
+
+#include "codegen/llvm_codegen.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/Type.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Support/FileSystem.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Support/raw_ostream.h>
+#include <llvm/Target/TargetMachine.h>
+#include <llvm/Target/TargetOptions.h>
+#include <llvm/TargetParser/Triple.h>
+
+#include "base/string_interner.hpp"
+
+namespace muc {
+namespace {
+
+class Generator {
+ public:
+  Generator(const mir::MirUnit& unit, const TypeTable& types, const TargetInfo& target,
+            const StringInterner& interner)
+      : unit_(unit),
+        types_(types),
+        target_(target),
+        interner_(interner),
+        context_(),
+        module_(std::make_unique<llvm::Module>("mulan", context_)) {}
+
+  bool build() {
+    initialize_targets();
+
+    llvm::Triple triple(target_.triple);
+    std::string lookup_error;
+    const llvm::Target* llvm_target = llvm::TargetRegistry::lookupTarget(triple, lookup_error);
+    if (llvm_target == nullptr) {
+      return fail("no LLVM target for '" + target_.triple + "': " + lookup_error);
+    }
+    llvm::TargetOptions options;
+    machine_.reset(llvm_target->createTargetMachine(triple, "", "", options, std::nullopt));
+    if (!machine_) return fail("cannot create a target machine for '" + target_.triple + "'");
+
+    llvm_layout_ = machine_->createDataLayout().getStringRepresentation();
+    if (target_.data_layout != llvm_layout_) {
+      return fail("internal: TargetInfo data layout does not match LLVM\n  TargetInfo: " +
+                  target_.data_layout + "\n  LLVM:       " + llvm_layout_);
+    }
+    module_->setTargetTriple(triple);
+    module_->setDataLayout(llvm_layout_);
+
+    for (const mir::MirFunction& function : unit_.functions) build_function_declaration(function);
+    for (const mir::MirFunction& function : unit_.functions) {
+      if (function.entry.valid()) build_function_body(function);
+    }
+
+    std::string verify_error;
+    llvm::raw_string_ostream verify_stream(verify_error);
+    if (llvm::verifyModule(*module_, &verify_stream)) {
+      verify_stream.flush();
+      return fail("generated module failed verification:\n" + verify_error);
+    }
+    return true;
+  }
+
+  [[nodiscard]] std::string ir() const {
+    std::string text;
+    llvm::raw_string_ostream stream(text);
+    module_->print(stream, nullptr);
+    stream.flush();
+    return text;
+  }
+
+  bool write_object(const std::filesystem::path& path) {
+    std::error_code ec;
+    llvm::raw_fd_ostream output(path.string(), ec, llvm::sys::fs::OF_None);
+    if (ec) return fail("cannot open object file '" + path.string() + "': " + ec.message());
+
+    llvm::legacy::PassManager passes;
+    if (machine_->addPassesToEmitFile(passes, output, nullptr,
+                                      llvm::CodeGenFileType::ObjectFile)) {
+      return fail("this target cannot emit object files");
+    }
+    passes.run(*module_);
+    output.close();
+    return true;
+  }
+
+  [[nodiscard]] const std::string& error() const { return error_; }
+  [[nodiscard]] const std::string& llvm_layout() const { return llvm_layout_; }
+
+ private:
+  static void initialize_targets() {
+    static const bool initialized = [] {
+      llvm::InitializeNativeTarget();
+      llvm::InitializeNativeTargetAsmPrinter();
+      llvm::InitializeNativeTargetAsmParser();
+      return true;
+    }();
+    (void)initialized;
+  }
+
+  bool fail(std::string message) {
+    if (error_.empty()) error_ = std::move(message);
+    return false;
+  }
+
+  [[nodiscard]] llvm::Type* type(TypeId id) {
+    const TypeInfo& info = types_.info(id);
+    switch (info.kind) {
+      case TypeKind::Void: return llvm::Type::getVoidTy(context_);
+      case TypeKind::Bool:
+      case TypeKind::Byte:
+      case TypeKind::Char: return llvm::Type::getInt8Ty(context_);
+      case TypeKind::Short:
+      case TypeKind::UShort: return llvm::Type::getInt16Ty(context_);
+      case TypeKind::Int:
+      case TypeKind::UInt: return llvm::Type::getInt32Ty(context_);
+      case TypeKind::Long:
+      case TypeKind::ULong: return llvm::Type::getInt64Ty(context_);
+      case TypeKind::USize:
+      case TypeKind::ISize:
+        return llvm::Type::getIntNTy(context_, static_cast<unsigned>(info.bits));
+      case TypeKind::Float: return llvm::Type::getFloatTy(context_);
+      case TypeKind::Double: return llvm::Type::getDoubleTy(context_);
+      case TypeKind::Null:
+      case TypeKind::Pointer: return llvm::PointerType::getUnqual(context_);
+      case TypeKind::Array:
+        return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
+      case TypeKind::Error: break;
+    }
+    fail("internal: cannot lower type '" + std::string(types_.name(id)) + "' to LLVM");
+    return llvm::Type::getInt8Ty(context_);
+  }
+
+  [[nodiscard]] bool is_float(TypeId id) const { return types_.is_float(id); }
+  [[nodiscard]] bool is_signed(TypeId id) const { return types_.is_signed_integer(id); }
+
+  void build_function_declaration(const mir::MirFunction& function) {
+    llvm::Type* return_type = type(function.return_type);
+    std::vector<llvm::Type*> params;
+    params.reserve(function.params.size());
+    for (MirLocalId param : function.params) {
+      params.push_back(type(function.locals[param.value()].type));
+    }
+    auto* function_type = llvm::FunctionType::get(return_type, params, false);
+    llvm::Function* llvm_function = llvm::Function::Create(
+        function_type, llvm::GlobalValue::ExternalLinkage, interner_.view(function.name),
+        *module_);
+    llvm_functions_.push_back(llvm_function);
+  }
+
+  void build_function_body(const mir::MirFunction& function) {
+    llvm::Function* llvm_function = llvm_functions_.at(function.id.value());
+    std::vector<llvm::BasicBlock*> blocks;
+    blocks.reserve(function.blocks.size());
+    for (std::size_t i = 0; i < function.blocks.size(); ++i) {
+      blocks.push_back(
+          llvm::BasicBlock::Create(context_, "bb" + std::to_string(i), llvm_function));
+    }
+
+    llvm::IRBuilder<> builder(context_);
+    builder.SetInsertPoint(blocks.at(function.entry.value()));
+
+    std::vector<llvm::AllocaInst*> slots(function.locals.size(), nullptr);
+    for (std::size_t i = 0; i < function.locals.size(); ++i) {
+      const mir::MirLocal& local = function.locals[i];
+      const std::string name = local.is_temp ? "t" + std::to_string(i)
+                                             : std::string(interner_.view(local.name));
+      slots[i] = builder.CreateAlloca(type(local.type), nullptr, name);
+    }
+
+    unsigned argument_index = 0;
+    for (MirLocalId param : function.params) {
+      llvm::Argument* argument = llvm_function->getArg(argument_index++);
+      builder.CreateStore(argument, slots.at(param.value()));
+    }
+
+    current_function_ = &function;
+    current_slots_ = &slots;
+    current_blocks_ = &blocks;
+    for (std::size_t b = 0; b < function.blocks.size(); ++b) {
+      builder.SetInsertPoint(blocks.at(b));
+      const mir::BasicBlock& block = function.blocks[b];
+      for (const mir::Stmt& statement : block.stmts) lower_stmt(builder, statement);
+      lower_terminator(builder, *block.terminator);
+    }
+    current_function_ = nullptr;
+    current_slots_ = nullptr;
+    current_blocks_ = nullptr;
+  }
+
+  llvm::Value* slot(MirLocalId id) {
+    return current_slots_->at(id.value());
+  }
+
+  llvm::Value* operand(llvm::IRBuilder<>& builder, const mir::Operand& value) {
+    return std::visit(
+        [&](const auto& data) -> llvm::Value* {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, mir::Place>) {
+            return builder.CreateLoad(type(value.type), slot(data.local));
+          } else if constexpr (std::is_same_v<T, mir::IntConstant>) {
+            return llvm::ConstantInt::get(type(value.type), data.value);
+          } else if constexpr (std::is_same_v<T, mir::FloatConstant>) {
+            return llvm::ConstantFP::get(type(value.type), data.value);
+          } else if constexpr (std::is_same_v<T, mir::BoolConstant>) {
+            return llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), data.value ? 1 : 0);
+          } else if constexpr (std::is_same_v<T, mir::CharConstant>) {
+            return llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), data.value);
+          } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
+            return llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_));
+          } else {
+            fail("internal: void operand reached codegen");
+            return nullptr;
+          }
+        },
+        value.value);
+  }
+
+  llvm::Value* rvalue(llvm::IRBuilder<>& builder, const mir::Rvalue& value) {
+    return std::visit(
+        [&](const auto& data) -> llvm::Value* {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, mir::Operand>) {
+            return operand(builder, data);
+          } else if constexpr (std::is_same_v<T, mir::UnaryRvalue>) {
+            llvm::Value* inner = operand(builder, data.operand);
+            if (inner == nullptr) return nullptr;
+            return lower_unary(builder, data.op, inner, data.operand.type);
+          } else if constexpr (std::is_same_v<T, mir::BinaryRvalue>) {
+            llvm::Value* lhs = operand(builder, data.lhs);
+            llvm::Value* rhs = operand(builder, data.rhs);
+            if (lhs == nullptr || rhs == nullptr) return nullptr;
+            return lower_binary(builder, data.op, lhs, rhs, data.lhs.type);
+          } else {
+            llvm::Value* inner = operand(builder, data.operand);
+            if (inner == nullptr) return nullptr;
+            return lower_cast(builder, inner, data.operand.type, data.to);
+          }
+        },
+        value);
+  }
+
+  llvm::Value* lower_unary(llvm::IRBuilder<>& builder, UnaryOp op, llvm::Value* value,
+                           TypeId type_id) {
+    llvm::Type* llvm_type = type(type_id);
+    switch (op) {
+      case UnaryOp::Positive: return value;
+      case UnaryOp::Negate:
+        if (is_float(type_id)) return builder.CreateFNeg(value);
+        return builder.CreateSub(llvm::ConstantInt::get(llvm_type, 0), value);
+      case UnaryOp::BitNot:
+        return builder.CreateXor(value, llvm::ConstantInt::getSigned(llvm_type, -1));
+      case UnaryOp::LogicalNot:
+        return builder.CreateXor(value, llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 1));
+      case UnaryOp::AddressOf:
+      case UnaryOp::Deref:
+      case UnaryOp::Move:
+        fail("internal: unsupported unary operator reached codegen");
+        return nullptr;
+    }
+    return nullptr;
+  }
+
+  llvm::Value* compare(llvm::IRBuilder<>& builder, BinaryOp op, llvm::Value* lhs,
+                       llvm::Value* rhs, TypeId operand_type) {
+    llvm::Value* comparison = nullptr;
+    if (is_float(operand_type)) {
+      llvm::CmpInst::Predicate predicate = llvm::CmpInst::FCMP_OEQ;
+      switch (op) {
+        case BinaryOp::Less: predicate = llvm::CmpInst::FCMP_OLT; break;
+        case BinaryOp::LessEqual: predicate = llvm::CmpInst::FCMP_OLE; break;
+        case BinaryOp::Greater: predicate = llvm::CmpInst::FCMP_OGT; break;
+        case BinaryOp::GreaterEqual: predicate = llvm::CmpInst::FCMP_OGE; break;
+        case BinaryOp::Equal: predicate = llvm::CmpInst::FCMP_OEQ; break;
+        case BinaryOp::NotEqual: predicate = llvm::CmpInst::FCMP_UNE; break;
+        default: break;
+      }
+      comparison = builder.CreateFCmp(predicate, lhs, rhs);
+    } else {
+      const bool signed_operands = is_signed(operand_type);
+      llvm::CmpInst::Predicate predicate = llvm::CmpInst::ICMP_EQ;
+      switch (op) {
+        case BinaryOp::Less:
+          predicate = signed_operands ? llvm::CmpInst::ICMP_SLT : llvm::CmpInst::ICMP_ULT;
+          break;
+        case BinaryOp::LessEqual:
+          predicate = signed_operands ? llvm::CmpInst::ICMP_SLE : llvm::CmpInst::ICMP_ULE;
+          break;
+        case BinaryOp::Greater:
+          predicate = signed_operands ? llvm::CmpInst::ICMP_SGT : llvm::CmpInst::ICMP_UGT;
+          break;
+        case BinaryOp::GreaterEqual:
+          predicate = signed_operands ? llvm::CmpInst::ICMP_SGE : llvm::CmpInst::ICMP_UGE;
+          break;
+        case BinaryOp::Equal: predicate = llvm::CmpInst::ICMP_EQ; break;
+        case BinaryOp::NotEqual: predicate = llvm::CmpInst::ICMP_NE; break;
+        default: break;
+      }
+      comparison = builder.CreateICmp(predicate, lhs, rhs);
+    }
+    // bool is stored as one byte with values 0/1.
+    return builder.CreateZExt(comparison, llvm::Type::getInt8Ty(context_));
+  }
+
+  llvm::Value* lower_binary(llvm::IRBuilder<>& builder, BinaryOp op, llvm::Value* lhs,
+                            llvm::Value* rhs, TypeId operand_type) {
+    const bool floating = is_float(operand_type);
+    switch (op) {
+      case BinaryOp::Add: return floating ? builder.CreateFAdd(lhs, rhs) : builder.CreateAdd(lhs, rhs);
+      case BinaryOp::Subtract:
+        return floating ? builder.CreateFSub(lhs, rhs) : builder.CreateSub(lhs, rhs);
+      case BinaryOp::Multiply:
+        return floating ? builder.CreateFMul(lhs, rhs) : builder.CreateMul(lhs, rhs);
+      case BinaryOp::Divide:
+        if (floating) return builder.CreateFDiv(lhs, rhs);
+        return is_signed(operand_type) ? builder.CreateSDiv(lhs, rhs) : builder.CreateUDiv(lhs, rhs);
+      case BinaryOp::Remainder:
+        if (floating) return builder.CreateFRem(lhs, rhs);
+        return is_signed(operand_type) ? builder.CreateSRem(lhs, rhs) : builder.CreateURem(lhs, rhs);
+      case BinaryOp::BitOr: return builder.CreateOr(lhs, rhs);
+      case BinaryOp::BitXor: return builder.CreateXor(lhs, rhs);
+      case BinaryOp::BitAnd: return builder.CreateAnd(lhs, rhs);
+      case BinaryOp::ShiftLeft: return builder.CreateShl(lhs, rhs);
+      case BinaryOp::ShiftRight:
+        return is_signed(operand_type) ? builder.CreateAShr(lhs, rhs) : builder.CreateLShr(lhs, rhs);
+      case BinaryOp::LogicalOr: return builder.CreateOr(lhs, rhs);
+      case BinaryOp::LogicalAnd: return builder.CreateAnd(lhs, rhs);
+      case BinaryOp::Less:
+      case BinaryOp::LessEqual:
+      case BinaryOp::Greater:
+      case BinaryOp::GreaterEqual:
+      case BinaryOp::Equal:
+      case BinaryOp::NotEqual: return compare(builder, op, lhs, rhs, operand_type);
+    }
+    return nullptr;
+  }
+
+  llvm::Value* lower_cast(llvm::IRBuilder<>& builder, llvm::Value* value, TypeId from,
+                          TypeId to) {
+    if (from == to) return value;
+    if (types_.is_null(from)) return value;  // the null constant is already a pointer
+    const TypeInfo& source = types_.info(from);
+    const TypeInfo& destination = types_.info(to);
+    llvm::Type* target_type = type(to);
+
+    if (types_.is_float(from) && types_.is_float(to)) {
+      return source.bits < destination.bits ? builder.CreateFPExt(value, target_type) : value;
+    }
+    if (types_.is_integer(from) && types_.is_integer(to)) {
+      if (destination.bits > source.bits) {
+        return is_signed(from) ? builder.CreateSExt(value, target_type)
+                               : builder.CreateZExt(value, target_type);
+      }
+      if (destination.bits == source.bits) return value;
+      return builder.CreateTrunc(value, target_type);
+    }
+    fail("internal: unsupported conversion reached codegen");
+    return nullptr;
+  }
+
+  void lower_stmt(llvm::IRBuilder<>& builder, const mir::Stmt& statement) {
+    std::visit(
+        [&](const auto& data) {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, mir::AssignStmt>) {
+            llvm::Value* value = rvalue(builder, data.rvalue);
+            if (value != nullptr) builder.CreateStore(value, slot(data.place.local));
+          } else {
+            std::vector<llvm::Value*> args;
+            args.reserve(data.args.size());
+            for (const mir::Operand& arg : data.args) {
+              args.push_back(operand(builder, arg));
+            }
+            llvm::Value* call = builder.CreateCall(llvm_functions_.at(data.callee.value()), args);
+            if (data.has_destination) builder.CreateStore(call, slot(data.destination.local));
+          }
+        },
+        statement.data);
+  }
+
+  void lower_terminator(llvm::IRBuilder<>& builder, const mir::Terminator& terminator) {
+    std::visit(
+        [&](const auto& data) {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, mir::GotoTerminator>) {
+            builder.CreateBr(block_at(data.target));
+          } else if constexpr (std::is_same_v<T, mir::BranchTerminator>) {
+            llvm::Value* condition = operand(builder, data.condition);
+            llvm::Value* test = builder.CreateICmpNE(
+                condition, llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0));
+            builder.CreateCondBr(test, block_at(data.then_block), block_at(data.else_block));
+          } else if constexpr (std::is_same_v<T, mir::ReturnTerminator>) {
+            if (data.has_value) {
+              llvm::Value* value = operand(builder, data.value);
+              builder.CreateRet(value);
+            } else {
+              builder.CreateRetVoid();
+            }
+          } else {
+            builder.CreateUnreachable();
+          }
+        },
+        terminator);
+  }
+
+  llvm::BasicBlock* block_at(BlockId id) { return current_blocks_->at(id.value()); }
+
+  const mir::MirUnit& unit_;
+  const TypeTable& types_;
+  const TargetInfo& target_;
+  const StringInterner& interner_;
+  llvm::LLVMContext context_;
+  std::unique_ptr<llvm::Module> module_;
+  std::unique_ptr<llvm::TargetMachine> machine_;
+  std::string llvm_layout_;
+  std::string error_;
+  std::vector<llvm::Function*> llvm_functions_;
+  const mir::MirFunction* current_function_ = nullptr;
+  const std::vector<llvm::AllocaInst*>* current_slots_ = nullptr;
+  const std::vector<llvm::BasicBlock*>* current_blocks_ = nullptr;
+};
+
+}  // namespace
+
+CodegenResult codegen_llvm(const mir::MirUnit& unit, const TypeTable& types,
+                           const TargetInfo& target, const StringInterner& interner,
+                           const std::filesystem::path& object_path) {
+  CodegenResult result;
+  Generator generator(unit, types, target, interner);
+  if (!generator.build()) {
+    result.error = generator.error();
+    result.llvm_data_layout = generator.llvm_layout();
+    return result;
+  }
+  if (!object_path.empty() && !generator.write_object(object_path)) {
+    result.error = generator.error();
+    result.llvm_data_layout = generator.llvm_layout();
+    return result;
+  }
+  result.ir = generator.ir();
+  result.llvm_data_layout = generator.llvm_layout();
+  result.ok = true;
+  return result;
+}
+
+}  // namespace muc

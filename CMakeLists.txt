@@ -17,7 +17,7 @@ set(MUC_BUILD "${CMAKE_MATCH_1}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 
-project(muc VERSION ${MUC_VERSION} LANGUAGES CXX)
+project(muc VERSION ${MUC_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,6 +27,29 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
+
+# ---- LLVM is the only backend (required) ----
+# Ways to point at it (any one is enough):
+#   - -DLLVM_DIR=<path>/lib/cmake/llvm
+#   - the LLVM_DIR environment variable
+#   - the default MSYS2 install locations (probed automatically, for convenience only)
+if(NOT LLVM_DIR)
+  foreach(_llvm_hint
+      "C:/msys64/mingw64/lib/cmake/llvm"
+      "C:/msys64/ucrt64/lib/cmake/llvm"
+      "C:/msys64/clang64/lib/cmake/llvm")
+    if(EXISTS "${_llvm_hint}/LLVMConfig.cmake")
+      set(LLVM_DIR "${_llvm_hint}" CACHE PATH "LLVM cmake dir")
+      break()
+    endif()
+  endforeach()
+  unset(_llvm_hint)
+endif()
+find_package(LLVM CONFIG REQUIRED)
+if(LLVM_PACKAGE_VERSION VERSION_LESS 17)
+  message(FATAL_ERROR "muc: LLVM >= 17 is required, found ${LLVM_PACKAGE_VERSION}")
+endif()
+message(STATUS "muc: LLVM ${LLVM_PACKAGE_VERSION} (${LLVM_INSTALL_PREFIX})")
 
 # Compiler and linker settings are identical for the binary and the tests; differences in
 # warnings between them would let a test-only warning slip past CI.
@@ -55,15 +78,33 @@ add_library(muc_core STATIC
   src/mir/mir_lower.cpp
   src/mir/mir_printer.cpp
   src/mir/mir_verify.cpp
+  src/codegen/llvm_codegen.cpp
 )
 target_include_directories(muc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(muc_core PUBLIC
   MUC_VERSION="${MUC_VERSION}"
   MUC_BUILD=${MUC_BUILD}
 )
+separate_arguments(LLVM_DEFS_LIST NATIVE_COMMAND "${LLVM_DEFINITIONS}")
+target_include_directories(muc_core SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
+target_compile_definitions(muc_core PRIVATE ${LLVM_DEFS_LIST})
+
+if(TARGET LLVM)
+  set(MUC_LLVM_LIBS LLVM)
+else()
+  llvm_map_components_to_libnames(MUC_LLVM_LIBS core support target)
+  foreach(_target IN LISTS LLVM_TARGETS_TO_BUILD)
+    string(TOLOWER "${_target}" _target_lower)
+    list(APPEND MUC_LLVM_LIBS
+      "${_target_lower}codegen" "${_target_lower}desc"
+      "${_target_lower}info" "${_target_lower}asmparser")
+  endforeach()
+  unset(_target)
+  unset(_target_lower)
+endif()
 
 add_executable(muc src/main.cpp)
-target_link_libraries(muc PRIVATE muc_core)
+target_link_libraries(muc PRIVATE muc_core ${MUC_LLVM_LIBS})
 
 option(MUC_BUILD_TESTS "Build the C++ unit tests" ON)
 if(MUC_BUILD_TESTS)
@@ -80,8 +121,9 @@ if(MUC_BUILD_TESTS)
     tests/unit/type_table_test.cpp
     tests/unit/hir_test.cpp
     tests/unit/mir_test.cpp
+    tests/unit/codegen_test.cpp
   )
-  target_link_libraries(muc_unit_tests PRIVATE muc_core)
+  target_link_libraries(muc_unit_tests PRIVATE muc_core ${MUC_LLVM_LIBS})
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
 
   add_test(NAME unit COMMAND muc_unit_tests)
@@ -114,4 +156,12 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_verify_mir COMMAND muc --verify-mir "${MUC_MINIMAL}")
   set_tests_properties(cli_verify_mir PROPERTIES
     PASS_REGULAR_EXPRESSION "MIR verified")
+  add_test(NAME cli_dump_llvm COMMAND muc --dump-llvm "${MUC_MINIMAL}")
+  set_tests_properties(cli_dump_llvm PROPERTIES
+    PASS_REGULAR_EXPRESSION "define i32 @main")
+
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests")
+  set(MUC_TEST_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/minimal${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run
+    COMMAND muc build "${MUC_MINIMAL}" -o "${MUC_TEST_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

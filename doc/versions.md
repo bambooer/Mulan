@@ -75,3 +75,24 @@ Add MIR: CFG lowering, printing, and verification.
 
 Drop/guard/check/EH/unsafe statements are not represented yet; they arrive with the safety
 passes.
+
+#### build 312 — 2026-11-29
+
+Add LLVM codegen and the `muc build` driver: the compiler now produces runnable programs for
+the supported subset.
+
+- `src/codegen`: MIR → LLVM IR with C by-value ABI, alloca-based locals, integer/float
+  operations honoring signedness, comparisons, conversions, calls, and CFG terminators;
+  object emission through the target machine.
+- Codegen compares `TargetInfo.data_layout` with `TargetMachine::createDataLayout()` and fails
+  on mismatch. The host `x86_64-pc-windows-msvc` layout is verified; the other triples' strings
+  remain unverified until a target machine is exercised for them.
+- `muc --dump-llvm FILE`; `muc build FILE [-o OUT] [--run] [--cc CC]` compiles, links through
+  the host C compiler (`MUC_CC`, default `gcc`), and optionally runs the program, propagating
+  its exit code.
+- 4 new unit tests (91 total) and 2 new CLI tests (12 total), including build + run.
+- CMake now requires LLVM >= 17 and a C compiler for linking; MSYS2 prefix probing prefers the
+  toolchain that matches the C++ compiler.
+
+Known limits: no optimization pipeline (O0 codegen only), no safety checks/drop/RC/EH yet,
+C by-value ABI only, and no cross-target object emission.

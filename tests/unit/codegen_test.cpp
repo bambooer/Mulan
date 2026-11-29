@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      unit tests for LLVM codegen (IR shape and the data layout contract)
+// not:       object emission or linking (covered by the CLI build test)
+// pass:      tests
+// concept:   LLVM codegen
+
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "base/string_interner.hpp"
+#include "codegen/llvm_codegen.hpp"
+#include "config/target_info.hpp"
+#include "diag/diagnostic_sink.hpp"
+#include "hir/hir_builder.hpp"
+#include "mir/mir_lower.hpp"
+#include "source/source_manager.hpp"
+#include "syntax/ast/ast.hpp"
+#include "syntax/lex/lexer.hpp"
+#include "syntax/parse/parser.hpp"
+#include "test_framework.hpp"
+#include "types/type_table.hpp"
+
+namespace {
+
+struct Emitted {
+  muc::SourceManager sources;
+  muc::DiagnosticSink diag;
+  muc::StringInterner interner;
+  muc::TargetInfo target;
+  muc::TypeTable types;
+  muc::CodegenResult result;
+
+  explicit Emitted(std::string text) : target(muc::host_target()), types(target) {
+    const muc::FileId file = sources.add_file("test.mu", std::move(text));
+    const muc::TokenStream tokens = muc::Lexer(sources, file, diag).tokenize();
+    muc::Parser parser(tokens, sources, interner, diag);
+    muc::ast::Program program = parser.parse_program();
+    muc::HirBuilder hir_builder(program, sources, interner, types, diag);
+    muc::hir::HirUnit hir = hir_builder.build();
+    muc::mir::MirUnit mir = muc::MirLowering(hir, types).lower();
+    result = muc::codegen_llvm(mir, types, target, interner, {});
+  }
+};
+
+}  // namespace
+
+MU_TEST(codegen, emits_minimal_main) {
+  Emitted emitted("int main() { return 0; }\n");
+  CHECK(!emitted.diag.has_errors());
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+
+  CHECK(emitted.result.ir.find("define i32 @main()") != std::string::npos);
+  CHECK(emitted.result.ir.find("ret i32 0") != std::string::npos);
+  CHECK(emitted.result.ir.find("target triple = \"" + emitted.target.triple + "\"") !=
+        std::string::npos);
+}
+
+MU_TEST(codegen, target_info_data_layout_matches_llvm) {
+  Emitted emitted("int main() { return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK_EQ(emitted.result.llvm_data_layout, emitted.target.data_layout);
+}
+
+MU_TEST(codegen, lowers_locals_and_control_flow) {
+  Emitted emitted("int f(bool c) { int x = 1; return c ? x : 2; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("alloca i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("br i1") != std::string::npos);
+  CHECK(emitted.result.ir.find("define i32 @f(i8") != std::string::npos);
+}
+
+MU_TEST(codegen, lowers_calls_and_widening) {
+  Emitted emitted("int g(int a) { return a; }\nlong f(int x) { return x; }\nint h() { return g(3); }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("sext i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("call i32 @g(i32 3)") != std::string::npos);
+}

@@ -3,31 +3,60 @@
 Mulan is a systems programming language that keeps C's low-level power (pointers, manual
 memory, the C ABI) and adds modern language facilities on top of it.
 
-This repository is the Mulan compiler. It is being rebuilt around the 0.1 architecture in
-`doc/`; the previous compiler (build 307 and earlier) is preserved under `history/phase0/` for
-reference only and is not built.
+This repository is the Mulan compiler. It is being rebuilt around the 0.1 architecture; the
+previous compiler (build 307 and earlier) is preserved under `history/phase0/` for reference
+only and is not built.
 
 ## Status
 
-Walking skeleton. The current tree provides:
+Walking skeleton with an end-to-end path for a small subset:
+
+```text
+int main() {
+    int base = 4;
+    return base + 1;
+}
+```
 
 - `src/base` — typed IDs, stable arenas, interning, hashing, `Result`
 - `src/config` — `TargetInfo`, `BuildConfig`, `LanguageOptions`, `CompileContext`
 - `src/source` — source buffers, spans, line tables
 - `src/diag` — stable diagnostic IDs and text/JSON rendering
-- a `muc` CLI with `--version`, `--list-targets`, and `--dump-target`
+- `src/syntax` — lexer, source-shaped AST, recursive-descent parser
+- `src/types` — builtin/pointer/array types, widths, conversions
+- `src/hir` — typed HIR, builder, printer, verifier
+- `src/mir` — CFG MIR, lowering, printer, verifier (definite initialization)
+- `src/codegen` — LLVM IR and object emission
 
-No lexer, parser, HIR, MIR, or codegen yet.
+Supported today: functions, parameters, local declarations, `return`, integer/float/char/bool
+literals, unary and binary operators, `?:`, short-circuit `and`/`or`, direct calls, and
+implicit numeric widening. Not yet supported: `if`/`while`/`for`/`match`/`try` statements,
+aggregates, generics, strings, fields/indexing, casts, and postfix `?`.
 
 ## Build
 
+Requires a C++20 toolchain and LLVM 17 or newer.
+
 ```sh
-cmake -S . -B build
+cmake -S . -B build -DLLVM_DIR=<path>/lib/cmake/llvm
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The toolchain is C++20. LLVM is not linked yet; it is required once codegen lands.
+`LLVM_DIR` can be omitted when LLVM is installed under a known MSYS2 prefix. MSYS2 UCRT64,
+MinGW64, and Clang64 are probed.
+
+## Use
+
+```sh
+muc build hello.mu -o hello          # compile, link, and emit hello
+muc build hello.mu -o hello --run    # ...and run it
+muc --check hello.mu                 # front end plus HIR/MIR verification
+muc --dump-tokens hello.mu           # inspect a stage: --dump-hir, --dump-mir, --dump-llvm
+```
+
+`muc build` links through a host C compiler: `--cc PATH` or the `MUC_CC` environment variable,
+defaulting to `gcc`.
 
 ## Layout
 
@@ -37,6 +66,11 @@ src/
   config/    target/build/language options, CompileContext, version
   source/    source manager, spans, line tables
   diag/      diagnostic IDs, sink, text/JSON render
+  syntax/    lexer, AST, parser
+  types/     type table, sizes, conversions
+  hir/       typed HIR and verification
+  mir/       CFG MIR and verification
+  codegen/   LLVM IR and objects
 lib/         standard library (reserved)
 doc/         user-facing documentation, version history
 tests/unit/  C++ unit tests (CTest)
