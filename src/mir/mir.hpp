@@ -115,6 +115,8 @@ struct IntToStringStmt {
   MirLocalId destination;
   int base = 10;
   bool uppercase = false;
+  int width = 0;
+  bool zero_pad = false;
 };
 struct FloatToStringStmt {
   Operand value;

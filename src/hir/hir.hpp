@@ -86,6 +86,8 @@ struct HirIntToString {
   HirExprId value;
   int base = 10;
   bool uppercase = false;
+  int width = 0;
+  bool zero_pad = false;
 };
 
 // Renders a floating-point value as a decimal String (f-string interpolation).

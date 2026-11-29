@@ -1357,14 +1357,60 @@ class Generator {
             if (value->getType() != i64) {
               value = builder.CreateSExtOrTrunc(value, i64);
             }
-            llvm::Function* hook = int_to_string_hook_;
-            if (data.base == 16) {
-              hook = data.uppercase ? int_to_string_hex_upper_hook_
-                                    : int_to_string_hex_hook_;
-            } else if (data.base == 8) {
-              hook = int_to_string_oct_hook_;
+            llvm::Value* string = nullptr;
+            if (data.width > 0) {
+              std::string format_text = "%";
+              if (data.zero_pad) format_text += "0";
+              format_text += std::to_string(data.width);
+              if (data.base == 16) {
+                format_text += data.uppercase ? "llX" : "llx";
+              } else if (data.base == 8) {
+                format_text += "llo";
+              } else {
+                format_text += "lld";
+              }
+              llvm::Function* snprintf_fn = module_->getFunction("snprintf");
+              if (snprintf_fn == nullptr) {
+                snprintf_fn = llvm::Function::Create(
+                    llvm::FunctionType::get(
+                        llvm::Type::getInt32Ty(context_),
+                        {llvm::PointerType::getUnqual(context_), i64,
+                         llvm::PointerType::getUnqual(context_)},
+                        true),
+                    llvm::GlobalValue::ExternalLinkage, "snprintf", *module_);
+              }
+              llvm::Value* buffer = builder.CreateCall(
+                  calloc_, {llvm::ConstantInt::get(i64, 1),
+                            llvm::ConstantInt::get(i64, 64)});
+              llvm::Value* format =
+                  builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
+              llvm::Value* written = builder.CreateCall(
+                  snprintf_fn,
+                  {buffer, llvm::ConstantInt::get(i64, 64), format, value});
+              llvm::Value* length = builder.CreateSExt(written, i64);
+              llvm::Value* object = builder.CreateCall(
+                  calloc_,
+                  {llvm::ConstantInt::get(i64, 1),
+                   llvm::ConstantInt::get(
+                       i64, (types_.info(types_.string_type()).object_bits + 7) / 8)});
+              builder.CreateStore(llvm::ConstantInt::get(i64, 1), object);
+              builder.CreateStore(
+                  length,
+                  builder.CreateStructGEP(object_type(types_.string_type()), object, 1));
+              builder.CreateStore(
+                  buffer,
+                  builder.CreateStructGEP(object_type(types_.string_type()), object, 2));
+              string = object;
+            } else {
+              llvm::Function* hook = int_to_string_hook_;
+              if (data.base == 16) {
+                hook = data.uppercase ? int_to_string_hex_upper_hook_
+                                      : int_to_string_hex_hook_;
+              } else if (data.base == 8) {
+                hook = int_to_string_oct_hook_;
+              }
+              string = builder.CreateCall(hook, {value});
             }
-            llvm::Value* string = builder.CreateCall(hook, {value});
             builder.CreateStore(string, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::FloatToStringStmt>) {
             llvm::Value* value = operand(builder, data.value);

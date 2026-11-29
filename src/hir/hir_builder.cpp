@@ -3534,21 +3534,38 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           } else if (types_.is_integer(type)) {
             int base = 10;
             bool uppercase = false;
-            if (!part.format.empty()) {
-              if (part.format == "x") {
-                base = 16;
-              } else if (part.format == "X") {
-                base = 16;
-                uppercase = true;
-              } else if (part.format == "o") {
-                base = 8;
-              } else {
-                error(part.expression->span, DiagId::SemaUnsupported,
-                      "unsupported f-string format specifier '" + part.format + "'");
+            int width = 0;
+            bool zero_pad = false;
+            const std::string& spec = part.format;
+            if (!spec.empty()) {
+              std::size_t pos = 0;
+              if (spec[0] == '0') {
+                zero_pad = true;
+                pos = 1;
+              }
+              const std::size_t digits = pos;
+              while (pos < spec.size() && spec[pos] >= '0' && spec[pos] <= '9') {
+                ++pos;
+              }
+              if (pos > digits) {
+                width = std::stoi(spec.substr(digits, pos - digits));
+              }
+              if (pos < spec.size()) {
+                const char last = spec[pos];
+                if (pos + 1 == spec.size() && (last == 'x' || last == 'X')) {
+                  base = 16;
+                  uppercase = last == 'X';
+                } else if (pos + 1 == spec.size() && last == 'o') {
+                  base = 8;
+                } else {
+                  error(part.expression->span, DiagId::SemaUnsupported,
+                        "unsupported f-string format specifier '" + spec + "'");
+                }
               }
             }
-            piece = unit_.add_expr(types_.string_type(), part.expression->span,
-                                   hir::HirIntToString{piece, base, uppercase});
+            piece = unit_.add_expr(
+                types_.string_type(), part.expression->span,
+                hir::HirIntToString{piece, base, uppercase, width, zero_pad});
           } else if (types_.is_float(type)) {
             char format = 'f';
             if (!part.format.empty()) {

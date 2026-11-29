@@ -1206,6 +1206,15 @@ Drop nested block locals on early exits.
 - 1 new unit test (337 total) and an early_return_drop fixture (112 CLI tests).
 - Not yet: drops on exception unwinding and copy/move hooks.
 
+#### build 417 — 2026-11-30
+
+Support integer width in f-string specs.
+
+- `{x:4}` and `{x:04}` pad decimal integers to a minimum width (space/zero); width can combine
+  with `x`/`X`/`o`.
+- 1 new unit test (338 total) and an fstring_width fixture (113 CLI tests).
+- Not yet: float width/precision and alignment.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

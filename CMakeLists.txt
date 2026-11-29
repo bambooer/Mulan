@@ -783,6 +783,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_EARLY_RETURN_DROP}" -o "${MUC_EARLY_RETURN_DROP_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FSTRING_WIDTH
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/fstring_width.mu")
+  set(MUC_FSTRING_WIDTH_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/fstring_width${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_fstring_width
+    COMMAND muc build "${MUC_FSTRING_WIDTH}" -o "${MUC_FSTRING_WIDTH_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

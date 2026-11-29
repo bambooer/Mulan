@@ -1017,6 +1017,16 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, pads_integer_fstring_widths) {
+  Lowered lowered(
+      "int main() { int value = 42; String a = f\"{value:04}\"; "
+      "String b = f\"{value:4}\"; "
+      "return (a.length() as int) - 4 + (b.length() as int) - 4 + "
+      "(a.at(0) as int) - 48; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, drops_block_locals_on_early_return) {
   Lowered lowered(
       "struct Guard { int* flag; ~Guard() { "
