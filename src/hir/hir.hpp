@@ -67,6 +67,12 @@ struct HirStructLiteral {
   std::vector<HirExprId> fields;  // one per declared field; missing fields are zero
 };
 
+// `V.Alt(args...)`: one variant alternative with its payload written in declaration order.
+struct HirVariantConstruct {
+  std::uint32_t alternative = 0;
+  std::vector<HirExprId> args;
+};
+
 // `U { value }`: a union initializer that sets the first member; remaining bytes are zero.
 struct HirUnionLiteral {
   HirExprId value;
@@ -124,7 +130,8 @@ struct HirCast {
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
-                 HirUnionLiteral, HirConstruct, HirZero, HirAddressOf, HirDeref, HirUnary,
+                 HirUnionLiteral, HirVariantConstruct, HirConstruct, HirZero, HirAddressOf,
+                 HirDeref, HirUnary,
                  HirBinary,
                  HirConditional, HirCall, HirConvert, HirCast>;
 

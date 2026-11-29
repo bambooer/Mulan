@@ -376,6 +376,29 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirVariantConstruct>) {
+            if (types_.kind(expr.type) != TypeKind::Variant) {
+              fail("variant construct: type is not a variant");
+              return;
+            }
+            const TypeInfo& info = types_.info(expr.type);
+            if (data.alternative >= info.alternatives.size()) {
+              fail("variant construct: alternative index out of range");
+              return;
+            }
+            const VariantAlt& alt = info.alternatives[data.alternative];
+            if (data.args.size() != alt.payload.size()) {
+              fail("variant construct: payload count mismatch");
+              return;
+            }
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              verify_expr(function, data.args[i]);
+              if (!error_.empty()) return;
+              if (!types_.implicitly_convertible(unit_.expr(data.args[i]).type, alt.payload[i])) {
+                fail("variant construct: payload type mismatch");
+                return;
+              }
+            }
           } else if constexpr (std::is_same_v<T, hir::HirUnionLiteral>) {
             if (types_.kind(expr.type) != TypeKind::Union) {
               fail("union literal: type is not a union");

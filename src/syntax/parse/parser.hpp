@@ -54,6 +54,7 @@ class Parser {
   ast::StructDecl* parse_struct_decl(ast::Visibility visibility, ast::LayoutSpec layout);
   ast::EnumDecl* parse_enum_decl(ast::Visibility visibility);
   ast::UnionDecl* parse_union_decl(ast::Visibility visibility, ast::LayoutSpec layout);
+  ast::VariantDecl* parse_variant_decl(ast::Visibility visibility, ast::LayoutSpec layout);
   [[nodiscard]] bool at_function_start() const;
   void skip_top_item();
   void skip_statement();

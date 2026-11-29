@@ -291,4 +291,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_LAYOUT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/layout${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_layout
     COMMAND muc build "${MUC_LAYOUT}" -o "${MUC_LAYOUT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_VARIANT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant.mu")
+  set(MUC_VARIANT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/variant${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_variant
+    COMMAND muc build "${MUC_VARIANT}" -o "${MUC_VARIANT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

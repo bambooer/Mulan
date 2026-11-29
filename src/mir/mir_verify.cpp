@@ -62,6 +62,24 @@ class Verifier {
           return std::nullopt;
         }
         type = types_.info(*type).element;
+      } else if (projection.kind == mir::Projection::Kind::VariantTag) {
+        if (!types_.valid(*type) || types_.kind(*type) != TypeKind::Variant) {
+          fail(std::string(where) + ": variant tag projection on a non-variant");
+          return std::nullopt;
+        }
+        type = types_.int_type();
+      } else if (projection.kind == mir::Projection::Kind::VariantPayload) {
+        if (!types_.valid(*type) || types_.kind(*type) != TypeKind::Variant) {
+          fail(std::string(where) + ": variant payload projection on a non-variant");
+          return std::nullopt;
+        }
+        const TypeInfo& info = types_.info(*type);
+        if (projection.field >= info.alternatives.size() ||
+            projection.payload_index >= info.alternatives[projection.field].payload.size()) {
+          fail(std::string(where) + ": variant payload index out of range");
+          return std::nullopt;
+        }
+        type = info.alternatives[projection.field].payload[projection.payload_index];
       } else if (projection.kind == mir::Projection::Kind::Deref ||
                  projection.kind == mir::Projection::Kind::PtrIndex) {
         if (!types_.valid(*type) || !types_.is_pointer(*type)) {

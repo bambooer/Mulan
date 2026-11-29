@@ -659,6 +659,25 @@ MU_TEST(hir, rejects_invalid_alignments) {
             .reports(muc::DiagId::SemaDuplicateName));
 }
 
+MU_TEST(hir, lowers_variant_construction) {
+  Lowered lowered(
+      "variant V { A; B int; Pair int, int; }\n"
+      "int f() { V a = V.A; V b = V.B(3); V c = V.Pair(1, 2); "
+      "return (sizeof(V) as int) - 12; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(variant #2") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_bad_variant_constructions) {
+  CHECK(Lowered("variant V { A; B int; }\nint f() { V x = V.B(); return 0; }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+  CHECK(Lowered("variant V { A; B int; }\nint f() { V x = V.C(1); return 0; }\n")
+            .reports(muc::DiagId::SemaUnknownName));
+  CHECK(Lowered("variant V { A; B int; }\nint f() { V x = V.A(1); return 0; }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

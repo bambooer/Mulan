@@ -92,6 +92,15 @@ class Printer {
       if (projection.kind == mir::Projection::Kind::Deref) {
         text += ".*";
         type = types_.info(type).element;
+      } else if (projection.kind == mir::Projection::Kind::VariantTag) {
+        text += "#tag";
+        type = types_.int_type();
+      } else if (projection.kind == mir::Projection::Kind::VariantPayload) {
+        const TypeInfo& info = types_.info(type);
+        const VariantAlt& alt = info.alternatives.at(projection.field);
+        text += "#payload[" + std::to_string(projection.field) + "," +
+                std::to_string(projection.payload_index) + "]";
+        type = alt.payload.at(projection.payload_index);
       } else if (projection.kind == mir::Projection::Kind::Field) {
         const TypeInfo& info = types_.info(type);
         if (projection.field < info.fields.size()) {

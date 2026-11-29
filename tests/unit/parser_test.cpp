@@ -330,6 +330,21 @@ MU_TEST(parser, parses_member_visibility_sections) {
   CHECK(!decl->methods[1]->is_private);
 }
 
+MU_TEST(parser, parses_variant_declarations) {
+  Parsed parsed(
+      "variant V { A; B int; Pair int, int; }\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.variants.size(), 1u);
+  const muc::ast::VariantDecl* decl = parsed.program.variants[0];
+  CHECK_EQ(decl->alternatives.size(), 3u);
+  CHECK_EQ(decl->alternatives[0].payload.size(), 0u);
+  CHECK_EQ(decl->alternatives[1].payload.size(), 1u);
+  CHECK_EQ(decl->alternatives[2].payload.size(), 2u);
+
+  Parsed single("variant V { Only int; }\nint main() { return 0; }\n");
+  CHECK(single.reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(parser, parses_layout_modifiers) {
   Parsed parsed(
       "packed struct P { byte a; int b; }\n"

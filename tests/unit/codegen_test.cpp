@@ -146,6 +146,15 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_variants) {
+  Emitted emitted(
+      "variant V { A; B int; Pair int, int; }\n"
+      "int f() { V b = V.B(3); return (sizeof(V) as int) - 12; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("[12 x i8]") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_layout_modifiers) {
   Emitted emitted(
       "packed struct P { byte a; int b; }\n"

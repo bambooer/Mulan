@@ -27,22 +27,22 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
-  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false});
-  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false});
-  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false});
-  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false});
-  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false});
-  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false});
-  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false});
-  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false});
-  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false});
-  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false});
-  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false});
-  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false});
-  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false});
-  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false});
-  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false});
-  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false});
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
@@ -199,6 +199,46 @@ TypeId TypeTable::enum_type(
   for (const auto& [variant_name, value] : variants) {
     info.variants.push_back({variant_name, value});
   }
+
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
+TypeId TypeTable::variant_type(std::string key, std::string display_name,
+                                const std::vector<VariantAlt>& alternatives) const {
+  const auto found = named_types_.find(key);
+  if (found != named_types_.end()) return found->second;
+
+  TypeInfo info;
+  info.kind = TypeKind::Variant;
+  info.name = display_name;
+  std::uint64_t max_payload_size = 0;
+  std::uint32_t max_payload_align = 1;
+  for (const VariantAlt& alt : alternatives) {
+    VariantAlt lowered = alt;
+    std::uint64_t offset = 0;
+    std::uint32_t align = 1;
+    lowered.payload_offsets.clear();
+    for (TypeId payload : alt.payload) {
+      const TypeInfo& type = types_[payload.value()];
+      const std::uint32_t type_align = type.align == 0 ? 1 : type.align;
+      offset = (offset + type_align - 1) / type_align * type_align;
+      lowered.payload_offsets.push_back(static_cast<std::uint32_t>(offset));
+      offset += (type.bits + 7) / 8;
+      align = std::max(align, type_align);
+    }
+    max_payload_size = std::max(max_payload_size, offset);
+    max_payload_align = std::max(max_payload_align, align);
+    info.alternatives.push_back(std::move(lowered));
+  }
+  info.payload_offset = (4 + max_payload_align - 1) / max_payload_align * max_payload_align;
+  const std::uint32_t align = std::max(4u, max_payload_align);
+  const std::uint64_t size =
+      (info.payload_offset + max_payload_size + align - 1) / align * align;
+  info.bits = size * 8;
+  info.align = align;
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));

@@ -171,6 +171,7 @@ class Generator {
       }
       case TypeKind::Enum: return llvm::Type::getInt32Ty(context_);
       case TypeKind::Union:
+      case TypeKind::Variant:
         return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
                                     (info.bits + 7) / 8);
       case TypeKind::Error: break;
@@ -261,6 +262,18 @@ class Generator {
         }
         // Union members all start at offset 0, so the address is unchanged.
         current = types_.info(current).fields.at(projection.field).type;
+      } else if (projection.kind == mir::Projection::Kind::VariantTag) {
+        // Tag is an int at offset 0.
+        current = types_.int_type();
+      } else if (projection.kind == mir::Projection::Kind::VariantPayload) {
+        const TypeInfo& info = types_.info(current);
+        const VariantAlt& alt = info.alternatives.at(projection.field);
+        const std::uint64_t offset =
+            info.payload_offset + alt.payload_offsets.at(projection.payload_index);
+        address = builder.CreateGEP(llvm::Type::getInt8Ty(context_), address,
+                                    llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                                           offset));
+        current = alt.payload.at(projection.payload_index);
       } else if (projection.kind == mir::Projection::Kind::PtrIndex) {
         llvm::Value* pointer = builder.CreateLoad(type(current), address);
         llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));

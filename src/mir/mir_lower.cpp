@@ -275,6 +275,30 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             emit(mir::Stmt{expr.span, std::move(store)});
           }
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirVariantConstruct>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt zero;
+          zero.place = mir::Place{destination, {}};
+          zero.rvalue = mir::ZeroRvalue{expr.type};
+          emit(mir::Stmt{expr.span, std::move(zero)});
+
+          mir::AssignStmt tag;
+          tag.place = mir::Place{
+              destination,
+              {mir::Projection{mir::Projection::Kind::VariantTag, MirLocalId{}, 0, 0}}};
+          tag.rvalue = mir::Operand{types_.int_type(), mir::IntConstant{data.alternative}};
+          emit(mir::Stmt{expr.span, std::move(tag)});
+
+          for (std::size_t i = 0; i < data.args.size(); ++i) {
+            mir::AssignStmt payload;
+            payload.place = mir::Place{
+                destination,
+                {mir::Projection{mir::Projection::Kind::VariantPayload, MirLocalId{},
+                                 data.alternative, static_cast<std::uint32_t>(i)}}};
+            payload.rvalue = lower_expr(data.args[i]);
+            emit(mir::Stmt{expr.span, std::move(payload)});
+          }
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirUnionLiteral>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt zero;

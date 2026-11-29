@@ -416,3 +416,17 @@ Add `packed` / `align(N)` layout modifiers (S02.6).
 - 5 new unit tests (196 total) and a layout build-run fixture (36 CLI tests).
 - Known limitation: over-aligned nested structs are not yet over-aligned inside an enclosing
   LLVM struct (nested layout may differ from the reported facts).
+
+#### build 339 — 2026-11-29
+
+Add variant (tagged union) declarations, layout, and construction.
+
+- `variant V { A; B int; Pair int, int; }`: at least two alternatives; a tag int at offset 0
+  plus a payload area shared by all alternatives; `sizeof`/`alignof` reflect the layout and
+  per-alternative payload offsets.
+- `V.Alt` and `V.Alt(values...)` construct a value; payload count and types are checked.
+- Codegen represents variants as byte arrays, with tag stores at offset 0 and payload stores
+  at layout-computed offsets.
+- 5 new unit tests (201 total) and a variant build-run fixture (37 CLI tests).
+- Not yet: `match` over variants (tag/payload patterns and bindings), bare alternative
+  inference, copy/drop of non-POD payloads, generic variants, and C-ABI rejection checks.

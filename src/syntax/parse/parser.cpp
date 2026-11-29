@@ -229,6 +229,10 @@ void Parser::parse_top_item() {
     parse_union_decl(visibility, layout);
     return;
   }
+  if (at(TokenKind::KwVariant)) {
+    parse_variant_decl(visibility, layout);
+    return;
+  }
   if (layout.packed || layout.align != 0) {
     error(peek(), DiagId::SemaUnsupported,
           "layout modifiers apply only to struct or union declarations");
@@ -427,6 +431,61 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   auto* declaration = program_.make<ast::StructDecl>(
       finish(start), visibility, name, std::move(fields), std::move(methods), layout);
   program_.structs.push_back(declaration);
+  declared_types_.insert(std::string(interner_.view(name)));
+  return declaration;
+}
+
+ast::VariantDecl* Parser::parse_variant_decl(ast::Visibility visibility,
+                                             ast::LayoutSpec layout) {
+  const Span start = peek().span;
+  advance();  // 'variant'
+  if (layout.packed || layout.align != 0) {
+    error(peek(), DiagId::SemaUnsupported,
+          "layout modifiers are not allowed on variants");
+  }
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken, "expected a variant name");
+    skip_top_item();
+    return nullptr;
+  }
+  const InternedString name = intern(advance());
+  if (!expect(TokenKind::LBrace, "'{'")) {
+    skip_top_item();
+    return nullptr;
+  }
+
+  std::vector<ast::VariantAltDecl> alternatives;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected an alternative name");
+      skip_statement();
+      continue;
+    }
+    ast::VariantAltDecl alternative;
+    alternative.span = peek().span;
+    alternative.name = intern(advance());
+    if (!at(TokenKind::Semicolon)) {
+      do {
+        ast::TypeExpr* type = parse_type();
+        if (type == nullptr) break;
+        alternative.payload.push_back(type);
+      } while (match(TokenKind::Comma));
+    }
+    if (!expect(TokenKind::Semicolon, "';'")) skip_statement();
+    alternatives.push_back(alternative);
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_top_item();
+    return nullptr;
+  }
+  match(TokenKind::Semicolon);
+  if (alternatives.size() < 2) {
+    error(peek(), DiagId::SemaTypeMismatch, "a variant needs at least two alternatives");
+  }
+
+  auto* declaration = program_.make<ast::VariantDecl>(finish(start), visibility, name,
+                                                     std::move(alternatives));
+  program_.variants.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }

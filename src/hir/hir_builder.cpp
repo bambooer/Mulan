@@ -93,6 +93,7 @@ HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
 hir::HirUnit HirBuilder::build() {
   declare_enums();
   declare_unions();
+  declare_variants();
   declare_structs();
   declare_functions();
   for (const BodyEntry& entry : bodies_) build_function_body(entry);
@@ -306,6 +307,59 @@ void HirBuilder::declare_unions() {
     const TypeId type =
         types_.union_type(type_key(current_unit_, name, visibility), name, fields,
                           declaration->layout.packed, declaration->layout.align);
+    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+void HirBuilder::declare_variants() {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::VariantDecl* declaration : programs_[unit]->variants) {
+    const std::string name(interner_.view(declaration->name));
+    const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    bool duplicate = false;
+    if (const auto found = type_symbols_.find(declaration->name);
+        found != type_symbols_.end()) {
+      for (const TypeSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_ ||
+            (symbol.visibility != ast::Visibility::Private &&
+             visibility != ast::Visibility::Private)) {
+          duplicate = true;
+        }
+      }
+    }
+    if (duplicate) {
+      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
+      continue;
+    }
+    std::vector<VariantAlt> alternatives;
+    std::unordered_map<std::string, bool> seen;
+    for (const ast::VariantAltDecl& alt : declaration->alternatives) {
+      const std::string alt_name(interner_.view(alt.name));
+      if (!seen.emplace(alt_name, true).second) {
+        error(alt.span, DiagId::SemaDuplicateName,
+              "duplicate alternative '" + alt_name + "' in '" + name + "'");
+        continue;
+      }
+      VariantAlt lowered;
+      lowered.name = alt_name;
+      for (const ast::TypeExpr* payload : alt.payload) {
+        TypeId type = payload != nullptr ? lower_type(*payload) : types_.error_type();
+        if (types_.is_void(type)) {
+          error(alt.span, DiagId::SemaVoidValue, "variant payload cannot have type 'void'");
+          type = types_.error_type();
+        }
+        lowered.payload.push_back(type);
+      }
+      alternatives.push_back(std::move(lowered));
+    }
+    if (alternatives.size() < 2) {
+      error(declaration->span, DiagId::SemaTypeMismatch,
+            "a variant needs at least two alternatives");
+    }
+    const TypeId type =
+        types_.variant_type(type_key(current_unit_, name, visibility), name, alternatives);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -1541,6 +1595,42 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
       if (call.callee->kind == ast::NodeKind::Field) {
         const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
+        // `V.Alt(args...)` constructs a variant alternative.
+        if (!member.arrow && member.base->kind == ast::NodeKind::Identifier) {
+          const auto& base = static_cast<const ast::IdentifierExpr&>(*member.base);
+          if (const auto variant_type = peek_type(interner_.view(base.name));
+              variant_type.has_value() && types_.is_variant(*variant_type)) {
+            const TypeInfo& info = types_.info(*variant_type);
+            std::optional<std::uint32_t> alternative;
+            for (std::size_t i = 0; i < info.alternatives.size(); ++i) {
+              if (info.alternatives[i].name == interner_.view(member.field)) {
+                alternative = static_cast<std::uint32_t>(i);
+                break;
+              }
+            }
+            if (!alternative) {
+              error(expr.span, DiagId::SemaUnknownName,
+                    "variant '" + std::string(info.name) + "' has no alternative '" +
+                        std::string(interner_.view(member.field)) + "'");
+              return make_error(expr.span);
+            }
+            const VariantAlt& alt = info.alternatives[*alternative];
+            if (call.args.size() != alt.payload.size()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "alternative '" + alt.name + "' expects " +
+                        std::to_string(alt.payload.size()) + " value(s), got " +
+                        std::to_string(call.args.size()));
+            }
+            std::vector<HirExprId> args;
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+              const TypeId expected_arg =
+                  i < alt.payload.size() ? alt.payload[i] : types_.error_type();
+              args.push_back(build_expr(*call.args[i], expected_arg));
+            }
+            return finish(add(*variant_type,
+                              hir::HirVariantConstruct{*alternative, std::move(args)}));
+          }
+        }
         const bool via_pointer = member.arrow;
         std::optional<hir::HirPlace> receiver;
         TypeId receiver_type = types_.error_type();
@@ -1751,6 +1841,24 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           error(expr.span, DiagId::SemaUnknownName,
                 "enum '" + std::string(info.name) + "' has no variant '" +
+                    std::string(interner_.view(field_expr.field)) + "'");
+          return make_error(expr.span);
+        }
+        if (const auto variant_type = peek_type(interner_.view(base.name));
+            variant_type.has_value() && types_.is_variant(*variant_type)) {
+          const TypeInfo& info = types_.info(*variant_type);
+          for (std::size_t i = 0; i < info.alternatives.size(); ++i) {
+            if (info.alternatives[i].name == interner_.view(field_expr.field)) {
+              if (!info.alternatives[i].payload.empty()) {
+                error(expr.span, DiagId::SemaArgumentCount,
+                      "alternative '" + info.alternatives[i].name + "' requires a payload");
+                return make_error(expr.span);
+              }
+              return finish(add(*variant_type, hir::HirVariantConstruct{static_cast<std::uint32_t>(i), {}}));
+            }
+          }
+          error(expr.span, DiagId::SemaUnknownName,
+                "variant '" + std::string(info.name) + "' has no alternative '" +
                     std::string(interner_.view(field_expr.field)) + "'");
           return make_error(expr.span);
         }

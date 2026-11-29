@@ -187,6 +187,28 @@ MU_TEST(types, packed_and_aligned_layouts) {
   CHECK_EQ(t.info(packed_union).bits, 32u);
 }
 
+MU_TEST(types, variant_layout_has_tag_and_payload_area) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  muc::VariantAlt a;
+  a.name = "A";
+  muc::VariantAlt b;
+  b.name = "B";
+  b.payload.push_back(t.int_type());
+  muc::VariantAlt pair;
+  pair.name = "Pair";
+  pair.payload.push_back(t.int_type());
+  pair.payload.push_back(t.int_type());
+  const muc::TypeId id = t.variant_type("V", "V", {a, b, pair});
+  CHECK(t.is_variant(id));
+  CHECK_EQ(t.info(id).align, 4u);
+  CHECK_EQ(t.info(id).payload_offset, 4u);
+  CHECK_EQ(t.info(id).bits, 96u);  // tag 4 + payload 8
+  CHECK_EQ(t.info(id).alternatives.size(), 3u);
+  CHECK_EQ(t.info(id).alternatives[2].payload_offsets[0], 0u);
+  CHECK_EQ(t.info(id).alternatives[2].payload_offsets[1], 4u);
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

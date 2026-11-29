@@ -42,6 +42,13 @@ enum class TypeKind : std::uint8_t {
   Struct,
   Enum,
   Union,
+  Variant,
+};
+
+struct VariantAlt {
+  std::string name;
+  std::vector<TypeId> payload;
+  std::vector<std::uint32_t> payload_offsets;  // relative to the payload area
 };
 
 struct StructFieldSpec {
@@ -72,6 +79,8 @@ struct TypeInfo {
   std::vector<StructField> fields;    // Struct/Union
   std::vector<EnumVariant> variants;  // Enum only
   bool packed = false;                // Struct/Union layout
+  std::vector<VariantAlt> alternatives;  // Variant only
+  std::uint32_t payload_offset = 0;      // Variant only
 };
 
 class TypeTable {
@@ -122,6 +131,8 @@ class TypeTable {
   TypeId union_type(std::string key, std::string display_name,
                     const std::vector<StructFieldSpec>& fields, bool packed,
                     std::uint32_t explicit_align) const;
+  TypeId variant_type(std::string key, std::string display_name,
+                      const std::vector<VariantAlt>& alternatives) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
@@ -146,6 +157,7 @@ class TypeTable {
   [[nodiscard]] bool is_pointer(TypeId id) const { return kind(id) == TypeKind::Pointer; }
   [[nodiscard]] bool is_struct(TypeId id) const { return kind(id) == TypeKind::Struct; }
   [[nodiscard]] bool is_union(TypeId id) const { return kind(id) == TypeKind::Union; }
+  [[nodiscard]] bool is_variant(TypeId id) const { return kind(id) == TypeKind::Variant; }
   [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
 
