@@ -61,6 +61,8 @@ enum class DiagId : std::uint16_t {
   SemaVoidValue,
   SemaConstAssignment,
   SemaLoopControl,
+  SemaUnsafeRequired,
+  SemaMissingSafety,
   Count,
 };
 

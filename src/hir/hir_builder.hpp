@@ -69,6 +69,7 @@ class HirBuilder {
   std::unordered_map<InternedString, LocalId> scope_;
   hir::HirFunction* current_ = nullptr;
   int loop_depth_ = 0;
+  int unsafe_depth_ = 0;
   std::vector<std::pair<FuncId, const ast::FuncDecl*>> bodies_;
 };
 

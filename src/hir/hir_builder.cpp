@@ -161,6 +161,8 @@ bool HirBuilder::always_returns(HirStmtId id) const {
         } else if constexpr (std::is_same_v<T, hir::HirIf>) {
           return data.else_branch.valid() && always_returns(data.then_branch) &&
                  always_returns(data.else_branch);
+        } else if constexpr (std::is_same_v<T, hir::HirUnsafeBlock>) {
+          return always_returns(data.body);
         } else {
           return false;
         }
@@ -355,6 +357,18 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
         error(statement.span, DiagId::SemaLoopControl, "'continue' outside a loop");
       }
       return unit_.add_stmt(statement.span, hir::HirContinue{});
+    }
+    case ast::NodeKind::UnsafeStmt: {
+      const auto& unsafe_statement = static_cast<const ast::UnsafeStmt&>(statement);
+      if (!unsafe_statement.has_safety_comment) {
+        error(statement.span, DiagId::SemaMissingSafety,
+              "unsafe block requires a '// SAFETY:' comment");
+      }
+      HirStmtId body;
+      ++unsafe_depth_;
+      if (unsafe_statement.body != nullptr) body = build_block(*unsafe_statement.body);
+      --unsafe_depth_;
+      return unit_.add_stmt(statement.span, hir::HirUnsafeBlock{body});
     }
     case ast::NodeKind::AssignStmt: {
       return build_assignment(static_cast<const ast::AssignStmt&>(statement));
@@ -613,6 +627,28 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       return build_expr(*static_cast<const ast::ParenExpr&>(expr).inner, expected);
     case ast::NodeKind::Unary: {
       const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+      if (unary.op == UnaryOp::AddressOf) {
+        std::optional<hir::HirPlace> place = resolve_place(*unary.operand);
+        if (!place) return make_error(expr.span);
+        const TypeId place_type_ = place_type(*place);
+        if (types_.is_error(place_type_)) return make_error(expr.span);
+        return finish(add(types_.pointer_to(place_type_), hir::HirAddressOf{*place}));
+      }
+      if (unary.op == UnaryOp::Deref) {
+        const HirExprId pointer = build_expr(*unary.operand, TypeId{});
+        const TypeId pointer_type = unit_.expr(pointer).type;
+        TypeId type = types_.error_type();
+        if (types_.is_pointer(pointer_type)) {
+          type = types_.info(pointer_type).element;
+        } else if (!types_.is_error(pointer_type)) {
+          error(expr.span, DiagId::SemaInvalidOperand, "'*' requires a pointer operand");
+        }
+        if (unsafe_depth_ == 0 && !types_.is_error(pointer_type)) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "dereferencing a pointer requires an 'unsafe' block");
+        }
+        return finish(add(type, hir::HirDeref{pointer}));
+      }
       const TypeId operand_expected = unary.op == UnaryOp::LogicalNot ? types_.bool_type() : TypeId{};
       const HirExprId operand = build_expr(*unary.operand, operand_expected);
       const TypeId operand_type = unit_.expr(operand).type;
@@ -640,11 +676,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             error(expr.span, DiagId::SemaInvalidOperand, "'~' requires an integer operand");
           }
           break;
+        case UnaryOp::Move:
+          error(expr.span, DiagId::SemaUnsupported, "'move' is not implemented yet");
+          break;
         case UnaryOp::AddressOf:
         case UnaryOp::Deref:
-        case UnaryOp::Move:
-          error(expr.span, DiagId::SemaUnsupported, "this unary operator is not implemented yet");
-          break;
+          break;  // handled above
       }
       return finish(add(type, hir::HirUnary{unary.op, operand}));
     }

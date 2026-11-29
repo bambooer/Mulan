@@ -208,6 +208,10 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           if (current_block_.valid()) set_terminator(mir::GotoTerminator{header});
 
           current_block_ = exit_block;
+        } else if constexpr (std::is_same_v<T, hir::HirUnsafeBlock>) {
+          // The HIR already restricted explosion points to this region; MIR records the
+          // operations themselves, not the region boundary, for now.
+          lower_stmt(hir_.stmt(data.body));
         } else if constexpr (std::is_same_v<T, hir::HirBreak>) {
           if (loop_stack_.empty()) internal("break outside a loop reached MIR lowering");
           set_terminator(mir::GotoTerminator{loop_stack_.back().break_target});
@@ -245,6 +249,33 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return mir::Operand{expr.type, std::move(place)};
         } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
           internal("array literal reached MIR lowering outside a local initializer");
+        } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
+          TypeId place_type = types_.error_type();
+          mir::Place place = lower_place(data.place, &place_type, expr.span);
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt assign;
+          assign.place = mir::Place{destination, {}};
+          assign.rvalue = mir::AddressRvalue{std::move(place)};
+          emit(mir::Stmt{expr.span, std::move(assign)});
+          return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirDeref>) {
+          mir::Operand pointer = lower_expr(data.pointer);
+          const TypeId pointer_type = pointer.type;
+          const MirLocalId pointer_local = new_temp(pointer.type);
+          mir::AssignStmt store;
+          store.place = mir::Place{pointer_local, {}};
+          store.rvalue = std::move(pointer);
+          emit(mir::Stmt{expr.span, std::move(store)});
+
+          mir::CheckNullStmt check;
+          check.pointer = copy_of(pointer_local, pointer_type);
+          emit(mir::Stmt{expr.span, std::move(check)});
+
+          mir::Place place;
+          place.local = pointer_local;
+          place.projections.push_back(
+              mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}});
+          return mir::Operand{expr.type, std::move(place)};
         } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
           mir::Operand operand = lower_expr(data.operand);
           const MirLocalId destination = new_temp(expr.type);

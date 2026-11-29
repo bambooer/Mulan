@@ -259,6 +259,22 @@ MU_TEST(parser, parses_array_literals_and_indexing) {
   CHECK(ret->value->kind == muc::ast::NodeKind::Index);
 }
 
+MU_TEST(parser, parses_unsafe_blocks_and_safety_comments) {
+  Parsed with_safety(
+      "int f() { int x = 1; // SAFETY: x is alive\n unsafe { return x; } }\n");
+  CHECK(!with_safety.diag.has_errors());
+  const auto* with = static_cast<const muc::ast::UnsafeStmt*>(
+      with_safety.program.functions[0]->body->stmts[1]);
+  CHECK(with->kind == muc::ast::NodeKind::UnsafeStmt);
+  CHECK(with->has_safety_comment);
+
+  Parsed without_safety("int f() { unsafe { return 0; } }\n");
+  CHECK(!without_safety.diag.has_errors());
+  const auto* without = static_cast<const muc::ast::UnsafeStmt*>(
+      without_safety.program.functions[0]->body->stmts[0]);
+  CHECK(!without->has_safety_comment);
+}
+
 MU_TEST(parser, parses_sizeof_and_alignof_types) {
   Parsed parsed("isize f() { return sizeof(int) + alignof(long); }\n");
   CHECK(!parsed.diag.has_errors());

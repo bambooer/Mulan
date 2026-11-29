@@ -158,3 +158,17 @@ Add the `sizeof(T)` / `alignof(T)` compile-time builtins.
 - `sizeof(void)` / `alignof(void)` are rejected; array and pointer sizes follow the type table.
 - 4 new unit tests (120 total) and a sizeof build-run fixture (17 CLI tests).
 - Not yet: `sizeof expr`, `offsetof`, and `packed`/`align(N)` layout modifiers.
+
+#### build 318 — 2026-11-29
+
+Add pointers, unsafe blocks, SAFETY comments, and null checks (the safety slice).
+
+- Address-of `&place` is safe pointer formation; deref `*p` requires an `unsafe` block and is
+  rejected outside one.
+- `unsafe { ... }` must be immediately preceded by a `// SAFETY:` comment (or `/// # Safety`);
+  a missing comment is an error.
+- MIR gains `AddressRvalue`, `CheckNull`, and deref place projections; codegen loads the
+  pointer and lowers `CheckNull` to an aborting guard (placeholder until the Error runtime).
+- 5 new unit tests (125 total) and two CLI tests (pointer build-run, null-deref abort).
+- Not yet: pointer arithmetic, pointer indexing, assignment through `*p`, MIR `UnsafeOp`
+  regions, and real `NullReferenceError` reporting.

@@ -51,7 +51,7 @@ std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
   return std::nullopt;
 }
 
-TypeId TypeTable::composite(std::uint64_t key, TypeInfo info) {
+TypeId TypeTable::composite(std::uint64_t key, TypeInfo info) const {
   const auto found = composites_.find(key);
   if (found != composites_.end()) return found->second;
   const auto id = static_cast<std::uint32_t>(types_.size());
@@ -60,7 +60,7 @@ TypeId TypeTable::composite(std::uint64_t key, TypeInfo info) {
   return TypeId{id};
 }
 
-TypeId TypeTable::pointer_to(TypeId element) {
+TypeId TypeTable::pointer_to(TypeId element) const {
   TypeInfo info;
   info.kind = TypeKind::Pointer;
   info.bits = pointer_bits_;
@@ -71,7 +71,7 @@ TypeId TypeTable::pointer_to(TypeId element) {
   return composite(key, std::move(info));
 }
 
-TypeId TypeTable::array_of(TypeId element, std::uint64_t length) {
+TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   TypeInfo info;
   info.kind = TypeKind::Array;
   info.element = element;

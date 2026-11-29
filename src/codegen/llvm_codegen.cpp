@@ -224,17 +224,34 @@ class Generator {
     TypeId current = current_function_->locals.at(place.local.value()).type;
     llvm::Type* index_type = type(types_.isize_type());
     for (const mir::Projection& projection : place.projections) {
-      if (projection.kind != mir::Projection::Kind::Index) {
-        fail("internal: unsupported place projection in codegen");
-        return address;
+      if (projection.kind == mir::Projection::Kind::Index) {
+        llvm::Type* array_type = type(current);
+        llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
+        address = builder.CreateInBoundsGEP(array_type, address,
+                                            {llvm::ConstantInt::get(index_type, 0), index});
+        current = types_.info(current).element;
+      } else {
+        // The address points at the pointer value; load it and use it as the new address.
+        address = builder.CreateLoad(type(current), address);
+        current = types_.info(current).element;
       }
-      llvm::Type* array_type = type(current);
-      llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
-      address = builder.CreateInBoundsGEP(array_type, address,
-                                          {llvm::ConstantInt::get(index_type, 0), index});
-      current = types_.info(current).element;
     }
     return address;
+  }
+
+  void abort_if(llvm::IRBuilder<>& builder, llvm::Value* condition) {
+    llvm::BasicBlock* ok =
+        llvm::BasicBlock::Create(context_, "check.ok", current_llvm_function_);
+    llvm::BasicBlock* fail_block =
+        llvm::BasicBlock::Create(context_, "check.fail", current_llvm_function_);
+    builder.CreateCondBr(condition, fail_block, ok);
+    builder.SetInsertPoint(fail_block);
+    // Placeholder until the Error runtime exists: a failed check aborts.
+    llvm::FunctionCallee abort_function = module_->getOrInsertFunction(
+        "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false));
+    builder.CreateCall(abort_function);
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(ok);
   }
 
   llvm::Value* operand(llvm::IRBuilder<>& builder, const mir::Operand& value) {
@@ -276,6 +293,8 @@ class Generator {
             llvm::Value* rhs = operand(builder, data.rhs);
             if (lhs == nullptr || rhs == nullptr) return nullptr;
             return lower_binary(builder, data.op, lhs, rhs, data.lhs.type);
+          } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
+            return place_address(builder, data.place);
           } else {
             llvm::Value* inner = operand(builder, data.operand);
             if (inner == nullptr) return nullptr;
@@ -442,18 +461,12 @@ class Generator {
             llvm::Value* too_large = builder.CreateICmpSGE(
                 index, llvm::ConstantInt::get(index_type, data.length));
             llvm::Value* failed = builder.CreateOr(negative, too_large);
-            llvm::BasicBlock* ok =
-                llvm::BasicBlock::Create(context_, "bounds.ok", current_llvm_function_);
-            llvm::BasicBlock* fail_block =
-                llvm::BasicBlock::Create(context_, "bounds.fail", current_llvm_function_);
-            builder.CreateCondBr(failed, fail_block, ok);
-            builder.SetInsertPoint(fail_block);
-            // Placeholder until the Error runtime exists: a failed bounds check aborts.
-            llvm::FunctionCallee abort_function = module_->getOrInsertFunction(
-                "abort", llvm::FunctionType::get(llvm::Type::getVoidTy(context_), false));
-            builder.CreateCall(abort_function);
-            builder.CreateUnreachable();
-            builder.SetInsertPoint(ok);
+            abort_if(builder, failed);
+          } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
+            llvm::Value* pointer = operand(builder, data.pointer);
+            llvm::Value* failed = builder.CreateICmpEQ(
+                pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
+            abort_if(builder, failed);
           } else {
             std::vector<llvm::Value*> args;
             args.reserve(data.args.size());

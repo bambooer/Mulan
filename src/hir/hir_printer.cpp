@@ -163,6 +163,11 @@ class Printer {
       }
       return;
     }
+    if (const auto* unsafe_block = std::get_if<hir::HirUnsafeBlock>(&statement.data)) {
+      line(indent, "unsafe");
+      print_stmt(function, unsafe_block->body, indent + 1);
+      return;
+    }
     if (std::holds_alternative<hir::HirBreak>(statement.data)) {
       line(indent, "break");
       return;
@@ -202,6 +207,10 @@ class Printer {
               text += expr(data.elements[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
+            return "(addr " + place(*current_function_, data.place) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirDeref>) {
+            return "(deref " + expr(data.pointer) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
             return "(" + std::string(unary_op_name(data.op)) + " " + expr(data.operand) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirBinary>) {

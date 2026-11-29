@@ -75,8 +75,9 @@ class TypeTable {
   [[nodiscard]] std::optional<TypeId> builtin_from(std::string_view name) const;
 
   // Composite types are interned: equal (element, length) pairs return the same TypeId.
-  TypeId pointer_to(TypeId element);
-  TypeId array_of(TypeId element, std::uint64_t length);
+  // The interning cache is mutable, so these are logically const queries.
+  TypeId pointer_to(TypeId element) const;
+  TypeId array_of(TypeId element, std::uint64_t length) const;
 
   [[nodiscard]] bool valid(TypeId id) const {
     return id.valid() && id.value() < types_.size();
@@ -106,10 +107,10 @@ class TypeTable {
   [[nodiscard]] bool integer_fits(TypeId id, std::uint64_t value) const;
 
  private:
-  [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info);
+  [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info) const;
 
-  std::vector<TypeInfo> types_;
-  std::unordered_map<std::uint64_t, TypeId> composites_;
+  mutable std::vector<TypeInfo> types_;
+  mutable std::unordered_map<std::uint64_t, TypeId> composites_;
   std::uint32_t pointer_bits_ = 64;
   std::uint32_t pointer_align_ = 8;
 };

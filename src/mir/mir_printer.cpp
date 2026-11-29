@@ -88,7 +88,11 @@ class Printer {
   std::string place(const mir::MirFunction& function, const mir::Place& place) const {
     std::string text = local_name(function, place.local);
     for (const mir::Projection& projection : place.projections) {
-      text += "[" + local_name(function, projection.index) + "]";
+      if (projection.kind == mir::Projection::Kind::Deref) {
+        text += ".*";
+      } else {
+        text += "[" + local_name(function, projection.index) + "]";
+      }
     }
     return text;
   }
@@ -131,6 +135,8 @@ class Printer {
             return "(" + operand(function, value.lhs) + " " +
                    std::string(binary_op_name(value.op)) + " " +
                    operand(function, value.rhs) + ")";
+          } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
+            return "&" + place(function, value.place);
           } else {
             return "(" + operand(function, value.operand) + " as " + type(value.to) + ")";
           }
@@ -167,6 +173,8 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
             line(3, "check_bounds " + operand(function, data.index) + " < " +
                         std::to_string(data.length));
+          } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
+            line(3, "check_null " + operand(function, data.pointer));
           } else {
             std::string text = data.has_destination
                                    ? place(function, data.destination) + " = call "

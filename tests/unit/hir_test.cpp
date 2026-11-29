@@ -307,6 +307,25 @@ MU_TEST(hir, rejects_sizeof_void) {
   CHECK(Lowered("isize f() { return sizeof(void); }\n").reports(muc::DiagId::SemaVoidValue));
 }
 
+MU_TEST(hir, lowers_address_deref_and_unsafe) {
+  Lowered lowered(
+      "int f() { int x = 7; int* p = &x; // SAFETY: x is alive here\n"
+      " unsafe { return *p; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("(addr") != std::string::npos);
+  CHECK(dump.find("(deref") != std::string::npos);
+  CHECK(dump.find("unsafe") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_unsafe_and_safety_violations) {
+  CHECK(Lowered("int f() { int x = 1; int* p = &x; return *p; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+  CHECK(Lowered("int f() { int x = 1; int* p = &x; unsafe { return *p; } }\n")
+            .reports(muc::DiagId::SemaMissingSafety));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

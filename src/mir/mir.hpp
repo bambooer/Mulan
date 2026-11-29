@@ -29,8 +29,8 @@ struct MirLocal {
 
 // Index is the only projection today; field/deref join with aggregates and pointers.
 struct Projection {
-  enum class Kind : std::uint8_t { Index } kind = Kind::Index;
-  MirLocalId index;  // an isize-typed local holding the index
+  enum class Kind : std::uint8_t { Index, Deref } kind = Kind::Index;
+  MirLocalId index;  // an isize-typed local holding the index (Index only)
 };
 
 struct Place {
@@ -84,7 +84,12 @@ struct CastRvalue {
   bool explicit_cast = false;
 };
 
-using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue>;
+// `&place`: the address of a place (safe pointer formation).
+struct AddressRvalue {
+  Place place;
+};
+
+using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue, AddressRvalue>;
 
 struct AssignStmt {
   Place place;
@@ -104,7 +109,12 @@ struct CheckBoundsStmt {
   std::uint64_t length = 0;
 };
 
-using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt>;
+// The pointer must be non-null before a deref projection is used.
+struct CheckNullStmt {
+  Operand pointer;
+};
+
+using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt>;
 
 struct Stmt {
   Span span;

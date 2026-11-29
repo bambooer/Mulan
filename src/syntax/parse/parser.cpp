@@ -388,6 +388,7 @@ ast::Stmt* Parser::parse_statement() {
     case TokenKind::KwIf: return parse_if_statement();
     case TokenKind::KwWhile: return parse_while_statement();
     case TokenKind::KwFor: return parse_for_statement();
+    case TokenKind::KwUnsafe: return parse_unsafe_statement();
     case TokenKind::KwBreak: {
       const Span start = peek().span;
       advance();
@@ -403,7 +404,6 @@ ast::Stmt* Parser::parse_statement() {
     case TokenKind::KwMatch:
     case TokenKind::KwThrow:
     case TokenKind::KwTry:
-    case TokenKind::KwUnsafe:
     case TokenKind::KwPara:
     case TokenKind::Hash:
       error(peek(), DiagId::ParseUnexpectedToken,
@@ -478,6 +478,31 @@ ast::Stmt* Parser::parse_expr_statement(bool consume_semicolon) {
   }
   if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
   return program_.make<ast::ExprStmt>(finish(start), expr);
+}
+
+bool Parser::has_safety_comment_before(const Token& token) const {
+  const muc::LineColumn target = sources_.line_column(token.span);
+  for (const Trivia& trivia : tokens_.trivia) {
+    if (!trivia.safety) continue;
+    if (trivia.span.end > token.span.begin) continue;
+    const muc::LineColumn comment = sources_.line_column(trivia.span.file, trivia.span.end);
+    if (comment.line == target.line || comment.line + 1 == target.line) return true;
+  }
+  return false;
+}
+
+ast::Stmt* Parser::parse_unsafe_statement() {
+  const Span start = peek().span;
+  const bool has_safety = has_safety_comment_before(peek());
+  advance();  // 'unsafe'
+  if (!at(TokenKind::LBrace)) {
+    error_expected("'{' after 'unsafe'");
+    skip_statement();
+    return nullptr;
+  }
+  ast::BlockStmt* body = parse_block();
+  if (body == nullptr) return nullptr;
+  return program_.make<ast::UnsafeStmt>(finish(start), body, has_safety);
 }
 
 ast::Stmt* Parser::parse_for_statement() {

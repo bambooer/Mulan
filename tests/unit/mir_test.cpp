@@ -271,6 +271,27 @@ MU_TEST(mir, lowers_array_access_with_bounds_checks) {
   }
 }
 
+MU_TEST(mir, lowers_address_deref_and_null_check) {
+  LoweredMir lowered(
+      "int f() { int x = 7; int* p = &x; // SAFETY: x is alive here\n"
+      " unsafe { return *p; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  bool saw_address = false;
+  bool saw_null_check = false;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    for (const muc::mir::Stmt& statement : block.stmts) {
+      if (const auto* assign = std::get_if<muc::mir::AssignStmt>(&statement.data)) {
+        if (std::holds_alternative<muc::mir::AddressRvalue>(assign->rvalue)) saw_address = true;
+      }
+      if (std::holds_alternative<muc::mir::CheckNullStmt>(statement.data)) saw_null_check = true;
+    }
+  }
+  CHECK(saw_address);
+  CHECK(saw_null_check);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());

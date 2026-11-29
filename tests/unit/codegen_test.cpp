@@ -87,6 +87,17 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_pointer_deref_with_null_check) {
+  Emitted emitted(
+      "int f() { int x = 7; int* p = &x; // SAFETY: x is alive here\n"
+      " unsafe { return *p; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("check.fail") != std::string::npos);
+  CHECK(emitted.result.ir.find("icmp eq ptr") != std::string::npos);
+  CHECK(emitted.result.ir.find("load i32") != std::string::npos);
+}
+
 MU_TEST(codegen, folds_sizeof_to_a_constant) {
   Emitted emitted("isize f() { return sizeof(int); }\n");
   CHECK(emitted.result.ok);
@@ -100,7 +111,7 @@ MU_TEST(codegen, lowers_array_access_and_bounds) {
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("[3 x i32]") != std::string::npos);
   CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
-  CHECK(emitted.result.ir.find("bounds.ok") != std::string::npos);
+  CHECK(emitted.result.ir.find("check.ok") != std::string::npos);
   CHECK(emitted.result.ir.find("@abort") != std::string::npos);
 }
 

@@ -60,6 +60,7 @@ enum class NodeKind : std::uint8_t {
   BreakStmt,
   ContinueStmt,
   AssignStmt,
+  UnsafeStmt,
 
   FuncDecl,
 };
@@ -333,6 +334,15 @@ struct ForStmt final : Stmt {
   Expr* condition = nullptr;  // nullptr for `for (;;)`
   Stmt* step = nullptr;       // AssignStmt / ExprStmt, or nullptr
   BlockStmt* body = nullptr;
+};
+
+struct UnsafeStmt final : Stmt {
+  UnsafeStmt(Span span, BlockStmt* body, bool has_safety_comment)
+      : Stmt(NodeKind::UnsafeStmt, span),
+        body(body),
+        has_safety_comment(has_safety_comment) {}
+  BlockStmt* body = nullptr;
+  bool has_safety_comment = false;
 };
 
 struct BreakStmt final : Stmt {

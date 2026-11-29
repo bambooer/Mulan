@@ -71,6 +71,10 @@ constexpr DiagInfo kDiagnostics[] = {
      "cannot assign to a const local"},
     {DiagId::SemaLoopControl, Severity::Error, "E_SEMA_LOOP_CONTROL",
      "loop control outside a loop"},
+    {DiagId::SemaUnsafeRequired, Severity::Error, "E_SEMA_UNSAFE_REQUIRED",
+     "operation requires an unsafe block"},
+    {DiagId::SemaMissingSafety, Severity::Error, "E_SEMA_MISSING_SAFETY",
+     "unsafe block requires a // SAFETY: comment"},
 };
 
 static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==

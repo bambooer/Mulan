@@ -51,17 +51,18 @@ class Verifier {
       return std::nullopt;
     }
     for (const mir::Projection& projection : place.projections) {
-      if (projection.kind != mir::Projection::Kind::Index) {
-        fail(std::string(where) + ": unsupported projection kind");
-        return std::nullopt;
-      }
-      if (!types_.valid(*type) || types_.kind(*type) != TypeKind::Array) {
-        fail(std::string(where) + ": index projection on a non-array");
-        return std::nullopt;
-      }
-      const std::optional<TypeId> index_type = local_type(function, projection.index);
-      if (!index_type || *index_type != types_.isize_type()) {
-        fail(std::string(where) + ": index local is not isize");
+      if (projection.kind == mir::Projection::Kind::Index) {
+        if (!types_.valid(*type) || types_.kind(*type) != TypeKind::Array) {
+          fail(std::string(where) + ": index projection on a non-array");
+          return std::nullopt;
+        }
+        const std::optional<TypeId> index_type = local_type(function, projection.index);
+        if (!index_type || *index_type != types_.isize_type()) {
+          fail(std::string(where) + ": index local is not isize");
+          return std::nullopt;
+        }
+      } else if (!types_.valid(*type) || !types_.is_pointer(*type)) {
+        fail(std::string(where) + ": deref projection on a non-pointer");
         return std::nullopt;
       }
       type = types_.info(*type).element;
@@ -183,6 +184,11 @@ class Verifier {
               return fail(std::string(where) + ": binary operand type is not allowed");
             }
             *out = lhs;
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
+            const auto type = place_type(function, value.place, where);
+            if (!type) return false;
+            *out = types_.pointer_to(*type);
             return true;
           } else {
             if (!check_operand(function, value.operand, where)) return false;
@@ -320,13 +326,18 @@ class Verifier {
                   fail("call: destination type is not the return type");
                 }
               }
-            } else {
+            } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
               if (!check_operand(function, data.index, "bounds check")) return;
               if (data.index.type != types_.isize_type()) {
                 fail("bounds check: index is not isize");
                 return;
               }
               if (data.length == 0) fail("bounds check: zero length");
+            } else {
+              if (!check_operand(function, data.pointer, "null check")) return;
+              if (!types_.is_pointer(data.pointer.type)) {
+                fail("null check: operand is not a pointer");
+              }
             }
           },
           statement.data);
@@ -455,6 +466,8 @@ class Verifier {
                 if (data.place.local.valid()) initialized[data.place.local.value()] = true;
               } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
                 check_operand_initialized(function, function_index, b, data.index, initialized);
+              } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
+                check_operand_initialized(function, function_index, b, data.pointer, initialized);
               } else {
                 for (const mir::Operand& arg : data.args) {
                   check_operand_initialized(function, function_index, b, arg, initialized);
@@ -515,6 +528,13 @@ class Verifier {
                                       initialized);
             check_operand_initialized(function, function_index, block_index, value.rhs,
                                       initialized);
+          } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
+            if (value.place.local.valid() && value.place.local.value() < initialized.size() &&
+                !initialized[value.place.local.value()]) {
+              fail("function " + std::to_string(function_index) + ", block " +
+                   std::to_string(block_index) + ": address of uninitialized local " +
+                   std::to_string(value.place.local.value()));
+            }
           } else {
             check_operand_initialized(function, function_index, block_index, value.operand,
                                       initialized);

@@ -61,6 +61,14 @@ struct HirArrayLiteral {
   std::vector<HirExprId> elements;
 };
 
+struct HirAddressOf {
+  HirPlace place;
+};
+
+struct HirDeref {
+  HirExprId pointer;
+};
+
 struct HirUnary {
   UnaryOp op = UnaryOp::Positive;
   HirExprId operand;
@@ -95,8 +103,8 @@ struct HirCast {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirUnary, HirBinary,
-                 HirConditional, HirCall, HirConvert, HirCast>;
+                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirAddressOf, HirDeref, HirUnary,
+                 HirBinary, HirConditional, HirCall, HirConvert, HirCast>;
 
 struct HirExpr {
   HirId id;
@@ -149,8 +157,13 @@ struct HirBreak {};
 
 struct HirContinue {};
 
-using HirStmtData = std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign,
-                                 HirIf, HirWhile, HirFor, HirBreak, HirContinue>;
+struct HirUnsafeBlock {
+  HirStmtId body;
+};
+
+using HirStmtData =
+    std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile,
+                 HirFor, HirBreak, HirContinue, HirUnsafeBlock>;
 
 struct HirStmt {
   HirId id;

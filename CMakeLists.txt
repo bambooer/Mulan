@@ -189,4 +189,16 @@ if(MUC_BUILD_TESTS)
   set(MUC_SIZE_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/size${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_sizeof
     COMMAND muc build "${MUC_SIZE}" -o "${MUC_SIZE_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_POINTER "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/pointer.mu")
+  set(MUC_POINTER_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/pointer${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_pointer
+    COMMAND muc build "${MUC_POINTER}" -o "${MUC_POINTER_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  # Null dereference must terminate at the runtime guard; the driver propagates the failure.
+  set(MUC_NULL "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/null_deref.mu")
+  set(MUC_NULL_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/null_deref${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_null_deref_aborts
+    COMMAND muc build "${MUC_NULL}" -o "${MUC_NULL_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+  set_tests_properties(cli_null_deref_aborts PROPERTIES WILL_FAIL TRUE)
 endif()

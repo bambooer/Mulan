@@ -236,6 +236,10 @@ class Verifier {
         std::holds_alternative<hir::HirContinue>(statement.data)) {
       return;
     }
+    if (const auto* unsafe_block = std::get_if<hir::HirUnsafeBlock>(&statement.data)) {
+      verify_stmt(function, unsafe_block->body);
+      return;
+    }
     fail("statement: unknown node kind");
   }
 
@@ -325,6 +329,24 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
+            verify_place(function, data.place, "address-of");
+            if (!error_.empty()) return;
+            TypeId type = function.locals[data.place.local.value()].type;
+            for (const hir::HirProjection& projection : data.place.projections) {
+              (void)projection;
+              type = types_.info(type).element;
+            }
+            if (expr.type != types_.pointer_to(type)) fail("address-of: type mismatch");
+          } else if constexpr (std::is_same_v<T, hir::HirDeref>) {
+            const TypeId pointer = operand_type(data.pointer);
+            if (!error_.empty()) return;
+            if (types_.is_error(pointer) || types_.is_error(expr.type)) return;
+            if (!types_.is_pointer(pointer)) {
+              fail("deref: operand is not a pointer");
+              return;
+            }
+            if (expr.type != types_.info(pointer).element) fail("deref: type mismatch");
           } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
             const TypeId operand = operand_type(data.operand);
             if (!error_.empty() || types_.is_error(operand) || types_.is_error(expr.type)) return;
