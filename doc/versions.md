@@ -842,3 +842,13 @@ Run struct destructors at function exit.
 - Limitation: drops are function-scoped only (block exits, copies, and moves are not yet
   elaborated).
 - 2 new unit tests (282 total) and a struct_dtor fixture (71 CLI tests).
+
+#### build 375 — 2026-11-29
+
+Add interface constraints on generic parameters.
+
+- `T: I` parses on generic functions, structs, classes, and methods; instantiation validates
+  that the argument is a class/struct conforming to `I`.
+- Constraints are erased after validation (no runtime representation).
+- 3 new unit tests (284 total) and a constraint fixture (72 CLI tests).
+- Not yet: compound constraints, `Self` constraints, and constraint-driven member resolution.

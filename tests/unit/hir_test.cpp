@@ -908,6 +908,30 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, enforces_generic_constraints) {
+  Lowered lowered(
+      "interface Ident { int id() const; }\n"
+      "class Good : Ident { int v; Good(int x) { v = x; } "
+      "int id() const { return v; } }\n"
+      "T pass<T: Ident>(T x) { return x; }\n"
+      "class Wrap<T: Ident> { T v; Wrap(T x) { v = x; } T get() const { return v; } }\n"
+      "int main() { Good g = Good(1); Good h = pass(g); Wrap<Good> w = Wrap<Good>(g); "
+      "Good t = w.get(); return h.id() + t.id() - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("interface Ident { int id() const; }\n"
+                "class Bad { int v; Bad(int x) { v = x; } int id() const { return v; } }\n"
+                "T pass<T: Ident>(T x) { return x; }\n"
+                "int main() { Bad b = Bad(1); pass(b); return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("interface Ident { int id() const; }\n"
+                "class Bad { int v; Bad(int x) { v = x; } }\n"
+                "class Wrap<T: Ident> { T v; Wrap(T x) { v = x; } }\n"
+                "int main() { Bad b = Bad(1); Wrap<Bad> w = Wrap<Bad>(b); return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, drops_struct_locals_with_destructors) {
   Lowered lowered(
       "struct Guard { int* flag; ~Guard() { "

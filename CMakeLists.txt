@@ -461,6 +461,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRUCT_DTOR}" -o "${MUC_STRUCT_DTOR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_CONSTRAINT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
+  set(MUC_CONSTRAINT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/constraint${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_constraint
+    COMMAND muc build "${MUC_CONSTRAINT}" -o "${MUC_CONSTRAINT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

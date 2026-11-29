@@ -438,6 +438,18 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_generic_constraints) {
+  Parsed parsed(
+      "interface I { int f() const; }\n"
+      "T id<T: I>(T v) { return v; }\n"
+      "struct Box<T: I> { T value; }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.functions[0]->type_constraints.size(), 1u);
+  CHECK(parsed.program.functions[0]->type_constraints[0] != nullptr);
+  CHECK_EQ(parsed.program.structs[0]->type_constraints.size(), 1u);
+}
+
 MU_TEST(parser, parses_generic_methods) {
   Parsed parsed(
       "struct Adder { int add_one<T>(T v) const { return (v as int) + 1; } }\n"

@@ -507,6 +507,7 @@ struct StructDecl final : Node {
   bool is_class = false;
   std::vector<TypeExpr*> interfaces;
   std::vector<InternedString> type_params;
+  std::vector<TypeExpr*> type_constraints;
 };
 
 struct UnionDecl final : Node {
@@ -624,6 +625,7 @@ struct FuncDecl final : Node {
   InternedString name;
   std::vector<Param> params;
   std::vector<InternedString> type_params;
+  std::vector<TypeExpr*> type_constraints;
   BlockStmt* body = nullptr;  // nullptr for a declaration (`;`)
 };
 

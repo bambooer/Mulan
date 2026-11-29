@@ -1299,13 +1299,17 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
                                           : types_.void_type();
   std::string instance_key = std::string(interner_.view(member.field)) + "$";
   std::vector<std::pair<InternedString, TypeId>> bindings;
+  std::vector<TypeId> actual_arguments;
   for (InternedString parameter : declaration->type_params) {
     const auto bound = type_bindings_.find(parameter);
     const TypeId argument = bound != type_bindings_.end() ? bound->second
                                                          : types_.error_type();
     bindings.emplace_back(parameter, argument);
+    actual_arguments.push_back(argument);
     instance_key += std::to_string(argument.value()) + "_";
   }
+  check_type_constraints(declaration->type_params, declaration->type_constraints,
+                         actual_arguments, span);
   instance_key = std::string(types_.name(owner)) + "." + instance_key;
   if (const auto cached = generic_method_instances_.find(instance_key);
       cached != generic_method_instances_.end()) {
@@ -1399,13 +1403,17 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                                           : types_.void_type();
   std::string instance_key = std::string(interner_.view(name)) + "$";
   std::vector<std::pair<InternedString, TypeId>> bindings;
+  std::vector<TypeId> actual_arguments;
   for (InternedString parameter : declaration->type_params) {
     const auto bound = type_bindings_.find(parameter);
     const TypeId argument = bound != type_bindings_.end() ? bound->second
                                                          : types_.error_type();
     bindings.emplace_back(parameter, argument);
+    actual_arguments.push_back(argument);
     instance_key += std::to_string(argument.value()) + "_";
   }
+  check_type_constraints(declaration->type_params, declaration->type_constraints,
+                         actual_arguments, span);
   if (const auto cached = generic_func_instances_.find(instance_key);
       cached != generic_func_instances_.end()) {
     type_bindings_ = saved_bindings;
@@ -1431,6 +1439,34 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                      generic.unit, std::move(bindings)});
   type_bindings_ = saved_bindings;
   return id;
+}
+
+void HirBuilder::check_type_constraints(const std::vector<InternedString>& params,
+                                         const std::vector<ast::TypeExpr*>& constraints,
+                                         const std::vector<TypeId>& arguments, Span span) {
+  for (std::size_t i = 0; i < params.size() && i < arguments.size(); ++i) {
+    if (i >= constraints.size() || constraints[i] == nullptr) continue;
+    const TypeId constraint = lower_type(*constraints[i]);
+    if (types_.is_error(constraint)) continue;
+    if (!types_.is_interface(constraint)) {
+      error(span, DiagId::SemaTypeMismatch,
+            "a generic constraint must be an interface");
+      continue;
+    }
+    const TypeId argument = arguments[i];
+    if (!types_.is_class(argument) && !types_.is_interface(argument)) {
+      error(span, DiagId::SemaTypeMismatch,
+            "type argument '" + type_name(argument) + "' for '" +
+                std::string(interner_.view(params[i])) +
+                "' must be a class implementing '" + type_name(constraint) + "'");
+      continue;
+    }
+    if (types_.is_class(argument) && !class_conforms(argument, constraint)) {
+      error(span, DiagId::SemaTypeMismatch,
+            "type argument '" + type_name(argument) +
+                "' does not satisfy constraint '" + type_name(constraint) + "'");
+    }
+  }
 }
 
 TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
@@ -1471,6 +1507,8 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
     type_bindings_[declaration->type_params[i]] = arguments[i];
     bindings.emplace_back(declaration->type_params[i], arguments[i]);
   }
+  check_type_constraints(declaration->type_params, declaration->type_constraints,
+                         arguments, span);
   std::vector<StructFieldSpec> fields;
   for (const ast::FieldDecl& field : declaration->fields) {
     if (!field.name.valid()) continue;
@@ -1655,6 +1693,8 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
           type_bindings_[declaration->type_params[i]] = arguments[i];
         }
+        check_type_constraints(declaration->type_params, declaration->type_constraints,
+                               arguments, type.span);
         std::vector<StructFieldSpec> fields;
         for (const ast::FieldDecl& field : declaration->fields) {
           if (!field.name.valid()) continue;

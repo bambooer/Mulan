@@ -354,6 +354,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   const InternedString name = intern(advance());
 
   std::vector<InternedString> type_params;
+  std::vector<ast::TypeExpr*> type_constraints;
   if (match(TokenKind::Less)) {
     do {
       if (!at(TokenKind::Identifier)) {
@@ -361,6 +362,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
         break;
       }
       type_params.push_back(intern(advance()));
+      type_constraints.push_back(match(TokenKind::Colon) ? parse_type() : nullptr);
     } while (match(TokenKind::Comma));
     if (!consume_greater()) {
       error_expected("'>'");
@@ -402,6 +404,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   function->is_export = is_export;
   function->is_noexcept = is_noexcept;
   function->type_params = std::move(type_params);
+  function->type_constraints = std::move(type_constraints);
   program_.functions.push_back(function);
 }
 
@@ -419,6 +422,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   const InternedString name = intern(advance());
 
   std::vector<InternedString> type_params;
+  std::vector<ast::TypeExpr*> type_constraints;
   if (match(TokenKind::Less)) {
     do {
       if (!at(TokenKind::Identifier)) {
@@ -426,6 +430,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         break;
       }
       type_params.push_back(intern(advance()));
+      type_constraints.push_back(match(TokenKind::Colon) ? parse_type() : nullptr);
     } while (match(TokenKind::Comma));
     if (!expect(TokenKind::Greater, "'>'")) {
       skip_top_item();
@@ -544,6 +549,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     if (peek(1).kind == TokenKind::LParen || peek(1).kind == TokenKind::Less) {
       const InternedString method_name = intern(advance());
       std::vector<InternedString> method_type_params;
+      std::vector<ast::TypeExpr*> method_type_constraints;
       if (match(TokenKind::Less)) {
         do {
           if (!at(TokenKind::Identifier)) {
@@ -552,6 +558,8 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
             break;
           }
           method_type_params.push_back(intern(advance()));
+          method_type_constraints.push_back(
+              match(TokenKind::Colon) ? parse_type() : nullptr);
         } while (match(TokenKind::Comma));
         if (!consume_greater()) {
           error_expected("'>'");
@@ -581,6 +589,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           finish(member_start), ast::Visibility::None, false, false, type, method_name,
           std::move(params), body);
       method->type_params = std::move(method_type_params);
+      method->type_constraints = std::move(method_type_constraints);
       method->is_const_method = is_const_method;
       method->is_noexcept = method_noexcept;
       method->is_private = section_private;
@@ -610,6 +619,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   auto* declaration = program_.make<ast::StructDecl>(
       finish(start), visibility, name, std::move(fields), std::move(methods), layout,
       is_class, std::move(interfaces), std::move(type_params));
+  declaration->type_constraints = std::move(type_constraints);
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
