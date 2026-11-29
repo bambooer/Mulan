@@ -309,6 +309,28 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
   return program_.make<ast::FString>(token.span, std::move(parts));
 }
 
+bool Parser::lambda_ahead() const {
+  if (!at(TokenKind::LParen)) return false;
+  int depth = 0;
+  for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
+    const TokenKind kind = tokens_.tokens[i].kind;
+    if (kind == TokenKind::LParen || kind == TokenKind::LBracket ||
+        kind == TokenKind::LBrace) {
+      ++depth;
+    } else if (kind == TokenKind::RParen || kind == TokenKind::RBracket ||
+               kind == TokenKind::RBrace) {
+      --depth;
+      if (depth == 0) {
+        return i + 1 < tokens_.tokens.size() &&
+               tokens_.tokens[i + 1].kind == TokenKind::FatArrow;
+      }
+    } else if (kind == TokenKind::EndOfFile) {
+      return false;
+    }
+  }
+  return false;
+}
+
 bool Parser::at_greater() const {
   return pending_greater_ > 0 || at(TokenKind::Greater) || at(TokenKind::ShiftRight);
 }
@@ -1478,6 +1500,23 @@ bool Parser::has_safety_comment_before(const Token& token) const {
   return false;
 }
 
+ast::Expr* Parser::parse_lambda_expression() {
+  const Span start = peek().span;
+  if (!expect(TokenKind::LParen, "'('")) return nullptr;
+  std::vector<ast::Param> params = parse_params();
+  if (!expect(TokenKind::RParen, "')'")) return nullptr;
+  if (!expect(TokenKind::FatArrow, "'=>' in a lambda")) return nullptr;
+  if (at(TokenKind::LBrace)) {
+    error(peek(), DiagId::SemaUnsupported,
+          "block-bodied lambdas are not implemented yet");
+    skip_statement();
+    return nullptr;
+  }
+  ast::Expr* body = parse_expression();
+  if (body == nullptr) return nullptr;
+  return program_.make<ast::LambdaExpr>(finish(start), std::move(params), body);
+}
+
 ast::Expr* Parser::parse_para_expression() {
   const Span start = peek().span;
   advance();  // 'para'
@@ -2067,6 +2106,7 @@ ast::Expr* Parser::parse_primary() {
       return program_.make<ast::IdentifierExpr>(token.span, name);
     }
     case TokenKind::LParen: {
+      if (lambda_ahead()) return parse_lambda_expression();
       const Span start = token.span;
       advance();
       ast::Expr* inner = parse_expression();

@@ -438,6 +438,13 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_non_capturing_lambdas) {
+  Parsed parsed(
+      "int main() { auto inc = (int x) => x + 1; "
+      "auto f = apply((int y) => y * 2); return inc(1); }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_para_for) {
   Parsed parsed(
       "int main() { int[3] a = {1, 2, 3}; "

@@ -3036,6 +3036,70 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   return unit_.add_stmt(match_stmt.span, std::move(block));
 }
 
+HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
+                                            TypeId expected) {
+  const std::string name = "_mulan_lambda_" + std::to_string(lambda_counter_++);
+  hir::HirFunction lowered;
+  lowered.name = interner_.intern(name);
+  lowered.return_type = types_.error_type();
+  for (const ast::Param& param : lambda.params) {
+    const TypeId type = param.type != nullptr ? lower_type(*param.type)
+                                              : types_.error_type();
+    if (!param.name.valid()) continue;
+    const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+    lowered.locals.push_back({param.name, type, true, false, param.span, false});
+    lowered.params.push_back(local);
+  }
+  const FuncId id = unit_.add_function(std::move(lowered));
+
+  hir::HirFunction* saved_current = current_;
+  const FuncId saved_func = current_func_id_;
+  const LocalId saved_this = current_this_;
+  const TypeId saved_owner = current_method_owner_;
+  auto saved_scope = std::move(scope_);
+  auto saved_pending = std::move(pending_stmts_);
+  scope_.clear();
+  pending_stmts_.clear();
+  current_func_id_ = id;
+  current_ = &unit_.function(id);
+  current_this_ = LocalId{};
+  current_method_owner_ = TypeId{};
+  for (LocalId param : unit_.function(id).params) {
+    const hir::HirLocal& local = unit_.function(id).locals[param.value()];
+    scope_[local.name] = param;
+  }
+
+  const HirExprId body = build_expr(*lambda.body, TypeId{});
+  const TypeId return_type = unit_.expr(body).type;
+  const HirStmtId ret =
+      unit_.add_stmt(lambda.span, hir::HirReturn{body});
+  std::vector<HirStmtId> body_stmts = std::move(pending_stmts_);
+  pending_stmts_ = std::move(saved_pending);
+  body_stmts.push_back(ret);
+  hir::HirBlock block;
+  block.stmts = std::move(body_stmts);
+  const HirStmtId block_id = unit_.add_stmt(lambda.span, std::move(block));
+
+  unit_.function(id).return_type = return_type;
+  unit_.function(id).body = block_id;
+
+  current_ = saved_current;
+  current_func_id_ = saved_func;
+  current_this_ = saved_this;
+  current_method_owner_ = saved_owner;
+  scope_ = std::move(saved_scope);
+  if (saved_func.valid()) current_ = &unit_.function(saved_func);
+
+  std::vector<TypeId> params;
+  for (LocalId param : unit_.function(id).params) {
+    params.push_back(unit_.function(id).locals[param.value()].type);
+  }
+  const TypeId function_type =
+      types_.function_pointer_type(params, return_type);
+  return coerce(unit_.add_expr(function_type, lambda.span, hir::HirFunctionValue{id}),
+                expected, lambda.span);
+}
+
 HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
   const auto finish = [&](HirExprId id) { return coerce(id, expected, expr.span); };
   const auto add = [&](TypeId type, hir::HirExprData data) {
@@ -3147,6 +3211,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       return finish(result);
     }
+    case ast::NodeKind::LambdaExpr:
+      return build_lambda_expression(static_cast<const ast::LambdaExpr&>(expr), expected);
     case ast::NodeKind::ParaExpr: {
       const auto& para = static_cast<const ast::ParaExpr&>(expr);
       if (para.sections.empty()) {

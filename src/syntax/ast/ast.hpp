@@ -72,6 +72,7 @@ enum class NodeKind : std::uint8_t {
   ThrowStmt,
   ParaStmt,
   ParaExpr,
+  LambdaExpr,
 
   FuncDecl,
   ExternVarDecl,
@@ -502,6 +503,13 @@ struct Param {
   TypeExpr* type = nullptr;
   InternedString name;
   ParamMode mode = ParamMode::Value;
+};
+
+struct LambdaExpr final : Expr {
+  LambdaExpr(Span span, std::vector<Param> params, Expr* body)
+      : Expr(NodeKind::LambdaExpr, span), params(std::move(params)), body(body) {}
+  std::vector<Param> params;
+  Expr* body = nullptr;
 };
 
 struct FieldDecl {

@@ -607,6 +607,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_PARA_FOR}" -o "${MUC_PARA_FOR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_LAMBDA "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/lambda.mu")
+  set(MUC_LAMBDA_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/lambda${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_lambda
+    COMMAND muc build "${MUC_LAMBDA}" -o "${MUC_LAMBDA_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

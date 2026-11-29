@@ -85,6 +85,8 @@ class HirBuilder {
   // Conservative "all paths return": returns, or an `if/else` whose branches both do.
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected);
+  [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);
+  std::uint32_t lambda_counter_ = 0;
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);

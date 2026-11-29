@@ -90,6 +90,8 @@ class Parser {
   ast::Stmt* parse_throw_statement();
   ast::Stmt* parse_para_statement();
   ast::Expr* parse_para_expression();
+  [[nodiscard]] bool lambda_ahead() const;
+  ast::Expr* parse_lambda_expression();
   ast::Stmt* parse_match_statement();
   [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
   [[nodiscard]] bool at_decl_statement() const;

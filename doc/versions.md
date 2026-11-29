@@ -1025,3 +1025,12 @@ Accept the `para for x in <array>` statement form.
   locals for now.
 - 1 new unit test (310 total) and a para_for fixture (90 CLI tests).
 - Not yet: real parallel execution and the spec's capture-by-value rules.
+
+#### build 394 — 2026-11-30
+
+Add non-capturing lambdas.
+
+- `(T a) => expr` becomes a hidden function and a function value; parameter types are required and
+  captures are not allowed yet (outer locals are unknown names).
+- 3 new unit tests (312 total) and a lambda fixture (91 CLI tests).
+- Not yet: capturing lambdas, `delegate` types, block bodies, and nested capture rules.
