@@ -96,6 +96,8 @@ class HirBuilder {
   // True when some bit patterns of the type are not valid values (S03.4.R02).
   bool validate_layout(const std::vector<StructFieldSpec>& fields, ast::LayoutSpec layout,
                        Span span);
+  struct InterfaceSig;
+  [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
   void check_union_field_read(const hir::HirPlace& place, Span span);
 
@@ -132,6 +134,16 @@ class HirBuilder {
   std::unordered_map<std::uint32_t, FuncId> ctor_ids_;
   std::unordered_map<std::uint32_t, bool> ctor_private_;
   std::unordered_map<std::uint32_t, FuncId> dtor_ids_;
+  struct InterfaceSig {
+    InternedString name;
+    TypeId return_type;
+    std::vector<TypeId> params;
+    bool is_const = false;
+  };
+  std::unordered_map<std::string, std::pair<const ast::InterfaceDecl*, std::uint32_t>>
+      interface_decls_;
+  std::unordered_map<std::uint32_t, std::vector<InterfaceSig>> interface_sigs_;
+  std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;
   std::vector<BodyEntry> bodies_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {

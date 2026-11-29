@@ -8,6 +8,7 @@
 
 #include "hir/hir_builder.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -400,8 +401,38 @@ void HirBuilder::declare_interfaces() {
     const TypeId type =
         types_.interface_type(type_key(current_unit_, name, visibility), name);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    interface_decls_.emplace(name, std::pair<const ast::InterfaceDecl*, std::uint32_t>{
+                                       declaration, current_unit_});
     }
   }
+}
+
+const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
+    TypeId interface_type) {
+  const auto cached = interface_sigs_.find(interface_type.value());
+  if (cached != interface_sigs_.end()) return &cached->second;
+  const auto found = interface_decls_.find(std::string(types_.name(interface_type)));
+  if (found == interface_decls_.end()) return nullptr;
+
+  const std::uint32_t saved_unit = current_unit_;
+  current_unit_ = found->second.second;
+  std::vector<InterfaceSig> signatures;
+  for (const ast::InterfaceMethodDecl& method : found->second.first->methods) {
+    InterfaceSig signature;
+    signature.name = method.name;
+    signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
+                                                          : types_.void_type();
+    for (const ast::Param& param : method.params) {
+      signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
+                                                       : types_.error_type());
+    }
+    signature.is_const = method.is_const;
+    signatures.push_back(std::move(signature));
+  }
+  current_unit_ = saved_unit;
+  auto& entry = interface_sigs_[interface_type.value()];
+  entry = std::move(signatures);
+  return &entry;
 }
 
 void HirBuilder::check_conformance() {
@@ -410,6 +441,7 @@ void HirBuilder::check_conformance() {
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
       if (declaration->interfaces.empty()) continue;
       std::unordered_set<std::uint32_t> seen;
+      std::vector<TypeId> conformed;
       for (const ast::TypeExpr* interface_expr : declaration->interfaces) {
         if (interface_expr == nullptr) continue;
         const TypeId interface_type = lower_type(*interface_expr);
@@ -424,6 +456,7 @@ void HirBuilder::check_conformance() {
                 "duplicate conformance to '" + type_name(interface_type) + "'");
           continue;
         }
+        conformed.push_back(interface_type);
         const ast::InterfaceDecl* interface_decl = nullptr;
         for (const ast::InterfaceDecl* candidate : programs_[unit]->interfaces) {
           if (std::string(interner_.view(candidate->name)) ==
@@ -482,6 +515,16 @@ void HirBuilder::check_conformance() {
                   "implementation of interface method '" +
                       std::string(interner_.view(required.name)) +
                       "' has a mismatched signature");
+          }
+        }
+      }
+      if (!conformed.empty()) {
+        if (const auto symbols = type_symbols_.find(declaration->name);
+            symbols != type_symbols_.end()) {
+          for (const TypeSymbol& symbol : symbols->second) {
+            if (symbol.unit == current_unit_) {
+              class_interfaces_[symbol.type.value()] = conformed;
+            }
           }
         }
       }
@@ -774,9 +817,21 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
     case ast::NodeKind::NamedType: {
       const auto& named = static_cast<const ast::NamedType&>(type);
       const std::string_view name = interner_.view(named.name);
-      if (const auto builtin = types_.builtin_from(name)) return *builtin;
-      if (const auto user = find_type(name, type.span)) return *user;
-      return types_.error_type();
+      TypeId base = types_.error_type();
+      if (const auto builtin = types_.builtin_from(name)) {
+        base = *builtin;
+      } else if (const auto user = find_type(name, type.span)) {
+        base = *user;
+      } else {
+        return types_.error_type();
+      }
+      if (!type.is_dynamic) return base;
+      if (!types_.is_interface(base)) {
+        error(type.span, DiagId::SemaTypeMismatch,
+              "'dynamic' applies only to interface types");
+        return types_.error_type();
+      }
+      return types_.dynamic_interface_type(base);
     }
     case ast::NodeKind::PointerType: {
       const auto& pointer = static_cast<const ast::PointerType&>(type);
@@ -822,6 +877,27 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
   if (!value.valid() || !expected.valid()) return true;
   const TypeId actual = unit_.expr(value).type;
   if (actual == expected || types_.is_error(actual) || types_.is_error(expected)) return true;
+  if (types_.is_dynamic_interface(expected)) {
+    const TypeId interface_type = types_.info(expected).element;
+    const auto found = class_interfaces_.find(actual.value());
+    if (!types_.is_class(actual) || found == class_interfaces_.end() ||
+        std::find(found->second.begin(), found->second.end(), interface_type) ==
+            found->second.end()) {
+      return false;
+    }
+    const std::vector<InterfaceSig>* signatures = interface_signatures(interface_type);
+    if (signatures == nullptr) return false;
+    std::vector<FuncId> methods;
+    for (const InterfaceSig& signature : *signatures) {
+      const auto method = method_ids_.find(method_key(actual, signature.name));
+      if (method == method_ids_.end()) return false;
+      methods.push_back(method->second);
+    }
+    const Span span = unit_.expr(value).span;
+    value = unit_.add_expr(expected, span,
+                           hir::HirMakeDynamic{value, std::move(methods)});
+    return true;
+  }
   if (!types_.implicitly_convertible(actual, expected)) return false;
   const Span span = unit_.expr(value).span;
   value = unit_.add_expr(expected, span, hir::HirConvert{value});
@@ -1966,6 +2042,45 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           receiver = resolve_place(*member.base);
           if (!receiver) return make_error(expr.span);
           receiver_type = place_type(*receiver);
+        }
+        if (types_.is_dynamic_interface(receiver_type)) {
+          const TypeId interface_type = types_.info(receiver_type).element;
+          const std::vector<InterfaceSig>* signatures =
+              interface_signatures(interface_type);
+          std::optional<std::uint32_t> slot;
+          const InterfaceSig* signature = nullptr;
+          if (signatures != nullptr) {
+            for (std::size_t i = 0; i < signatures->size(); ++i) {
+              if ((*signatures)[i].name == member.field) {
+                slot = static_cast<std::uint32_t>(i);
+                signature = &(*signatures)[i];
+                break;
+              }
+            }
+          }
+          if (!slot.has_value() || signature == nullptr) {
+            error(expr.span, DiagId::SemaUnknownName,
+                  "interface '" + type_name(interface_type) + "' has no method '" +
+                      std::string(interner_.view(member.field)) + "'");
+            return make_error(expr.span);
+          }
+          if (call.args.size() != signature->params.size()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "method '" + std::string(interner_.view(member.field)) + "' expects " +
+                      std::to_string(signature->params.size()) + " argument(s), got " +
+                      std::to_string(call.args.size()));
+          }
+          std::vector<HirExprId> args;
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const TypeId expected_arg =
+                i < signature->params.size() ? signature->params[i] : types_.error_type();
+            args.push_back(build_expr(*call.args[i], expected_arg));
+          }
+          const HirExprId receiver_value = unit_.add_expr(
+              receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+          return finish(add(signature->return_type,
+                            hir::HirDynamicCall{receiver_value, interface_type, *slot,
+                                                std::move(args)}));
         }
         if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,

@@ -347,6 +347,19 @@ MU_TEST(mir, lowers_variant_match_to_tag_branches) {
   CHECK(dump.find("#payload[1,0]") != std::string::npos);
 }
 
+MU_TEST(mir, lowers_dynamic_interface_dispatch) {
+  LoweredMir lowered(
+      "interface Shape { int area() const; }\n"
+      "class R : Shape { int v; R(int x) { v = x; } int area() const { return v; } }\n"
+      "int apply(dynamic Shape s) { return s.area(); }\n"
+      "int main() { R r = R(7); return apply(r) - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("dynamic") != std::string::npos);
+  CHECK(dump.find("dcall") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_class_construction_to_allocation) {
   LoweredMir lowered(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"

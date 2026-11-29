@@ -187,6 +187,15 @@ MU_TEST(parser, reports_unsupported_top_level_declarations) {
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
 }
 
+MU_TEST(parser, parses_dynamic_interface_types) {
+  Parsed parsed(
+      "interface Shape { int area() const; }\n"
+      "class R : Shape { int area() const { return 1; } }\n"
+      "int apply(dynamic Shape s) { return s.area(); }\n"
+      "int main() { R r = R(); return apply(r); }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_interface_declarations) {
   Parsed parsed(
       "interface Shape { int area() const; void scale(int f); }\n"

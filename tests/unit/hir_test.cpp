@@ -688,6 +688,33 @@ MU_TEST(hir, checks_static_interface_conformance) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_dynamic_interface_dispatch) {
+  Lowered lowered(
+      "interface Shape { int area() const; void scale(int f); }\n"
+      "class Rect : Shape { int w, h; Rect(int a, int b) { w = a; h = b; } "
+      "int area() const { return w * h; } void scale(int f) { w = w * f; } }\n"
+      "int apply(dynamic Shape shape) { shape.scale(2); return shape.area(); }\n"
+      "int main() { Rect r = Rect(2, 3); return apply(r) - 12; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("make-dynamic") != std::string::npos);
+  CHECK(dump.find("dcall") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_dynamic_interface_misuse) {
+  CHECK(Lowered("interface Shape { int area() const; }\n"
+                "class Plain { int x; Plain() { x = 0; } }\n"
+                "int apply(dynamic Shape s) { return s.area(); }\n"
+                "int main() { Plain p = Plain(); return apply(p); }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("interface Shape { int area() const; }\n"
+                "class R : Shape { int area() const { return 1; } }\n"
+                "int apply(dynamic Shape s) { return s.scale(2); }\n"
+                "int main() { R r = R(); return apply(r); }\n")
+            .reports(muc::DiagId::SemaUnknownName));
+}
+
 MU_TEST(hir, rejects_bad_interface_conformance) {
   CHECK(Lowered("interface I { int f(int x) const; }\n"
                 "class C : I { int f(int x) { return x; } }\n"

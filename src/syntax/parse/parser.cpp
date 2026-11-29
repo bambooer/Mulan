@@ -800,11 +800,14 @@ ast::TypeExpr* Parser::parse_type() {
   const Span start = peek().span;
   bool is_const = false;
   bool is_weak = false;
+  bool is_dynamic = false;
   while (true) {
     if (match(TokenKind::KwConst)) {
       is_const = true;
     } else if (match(TokenKind::KwWeak)) {
       is_weak = true;
+    } else if (match(TokenKind::KwDynamic)) {
+      is_dynamic = true;
     } else {
       break;
     }
@@ -814,6 +817,7 @@ ast::TypeExpr* Parser::parse_type() {
   if (type == nullptr) return nullptr;
   type->is_const = is_const || type->is_const;
   type->is_weak = is_weak || type->is_weak;
+  type->is_dynamic = is_dynamic || type->is_dynamic;
 
   while (!at_end()) {
     if (match(TokenKind::Star)) {

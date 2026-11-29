@@ -45,7 +45,7 @@ multi-file unit graphs via `use a.b;` with `private`/`internal`/`public` visibil
 C-compatible unions, `packed`/`align(N)` layout modifiers, and variant declarations with
 construction (`V.Alt(...)`) and tag/payload `match`, plus reference-counted heap classes with
 constructors, destructors, fields, and methods, plus interface declarations with static
-conformance checks. Not yet supported:
+conformance checks and `dynamic I` virtual dispatch. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

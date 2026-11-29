@@ -154,6 +154,10 @@ class Generator {
       case TypeKind::Array:
         return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
       case TypeKind::Class: return llvm::PointerType::getUnqual(context_);
+      case TypeKind::DynamicInterface:
+        return llvm::StructType::get(context_,
+                                     {llvm::PointerType::getUnqual(context_),
+                                      llvm::PointerType::getUnqual(context_)});
       case TypeKind::Struct: {
         std::vector<llvm::Type*> fields;
         fields.reserve(info.fields.size());
@@ -738,6 +742,55 @@ class Generator {
             emit_guard(builder, failed, null_hook_,
                        {string_literal(path),
                         llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
+          } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
+            const TypeId dynamic_type =
+                current_function_->locals[data.destination.value()].type;
+            llvm::Value* address = slot(data.destination);
+            llvm::Value* data_value = operand(builder, data.value);
+            std::vector<llvm::Constant*> methods;
+            methods.reserve(data.methods.size());
+            for (FuncId method : data.methods) {
+              methods.push_back(llvm_functions_.at(method.value()));
+            }
+            auto* array_type =
+                llvm::ArrayType::get(llvm::PointerType::getUnqual(context_),
+                                     methods.size());
+            auto* table = new llvm::GlobalVariable(
+                *module_, array_type, true, llvm::GlobalValue::InternalLinkage,
+                llvm::ConstantArray::get(array_type, methods), ".vtable");
+            builder.CreateStore(data_value,
+                                builder.CreateStructGEP(type(dynamic_type), address, 0));
+            builder.CreateStore(table,
+                                builder.CreateStructGEP(type(dynamic_type), address, 1));
+          } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
+            const TypeId dynamic_type =
+                current_function_->locals[data.receiver.value()].type;
+            llvm::Value* address = slot(data.receiver);
+            llvm::Value* data_value = builder.CreateLoad(
+                llvm::PointerType::getUnqual(context_),
+                builder.CreateStructGEP(type(dynamic_type), address, 0));
+            llvm::Value* itable = builder.CreateLoad(
+                llvm::PointerType::getUnqual(context_),
+                builder.CreateStructGEP(type(dynamic_type), address, 1));
+            llvm::Value* entry =
+                builder.CreateLoad(llvm::PointerType::getUnqual(context_),
+                                   builder.CreateGEP(
+                                       llvm::PointerType::getUnqual(context_), itable,
+                                       llvm::ConstantInt::get(
+                                           llvm::Type::getInt64Ty(context_), data.slot)));
+            std::vector<llvm::Type*> params{llvm::PointerType::getUnqual(context_)};
+            std::vector<llvm::Value*> args{data_value};
+            for (const mir::Operand& arg : data.args) {
+              params.push_back(type(arg.type));
+              args.push_back(operand(builder, arg));
+            }
+            llvm::Type* return_type =
+                data.has_destination
+                    ? type(current_function_->locals[data.destination.value()].type)
+                    : llvm::Type::getVoidTy(context_);
+            llvm::Value* result = builder.CreateCall(
+                llvm::FunctionType::get(return_type, params, false), entry, args);
+            if (data.has_destination) builder.CreateStore(result, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             builder.CreateCall(retain_hook_, {operand(builder, data.value)});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {

@@ -419,6 +419,42 @@ class Verifier {
               if (data.bytes < (types_.info(type).object_bits + 7) / 8) {
                 fail("allocate: size is smaller than the object layout");
               }
+            } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("make-dynamic: destination out of range");
+                return;
+              }
+              const TypeId type = function.locals[data.destination.value()].type;
+              if (!types_.is_dynamic_interface(type)) {
+                fail("make-dynamic: destination is not a dynamic interface");
+                return;
+              }
+              if (!check_operand(function, data.value, "make-dynamic value")) return;
+              if (!types_.is_class(data.value.type) && !types_.is_struct(data.value.type)) {
+                fail("make-dynamic: value is not a class or struct");
+                return;
+              }
+              if (data.methods.empty()) fail("make-dynamic: empty itable");
+            } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
+              if (!data.receiver.valid() ||
+                  data.receiver.value() >= function.locals.size()) {
+                fail("dynamic call: receiver out of range");
+                return;
+              }
+              const TypeId receiver_type = function.locals[data.receiver.value()].type;
+              if (!types_.is_dynamic_interface(receiver_type)) {
+                fail("dynamic call: receiver is not a dynamic interface");
+                return;
+              }
+              if (data.has_destination) {
+                const auto destination =
+                    place_type(function, mir::Place{data.destination, {}}, "dynamic call");
+                if (!destination) return;
+              }
+              for (const mir::Operand& arg : data.args) {
+                if (!check_operand(function, arg, "dynamic call argument")) return;
+              }
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
@@ -557,6 +593,17 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.pointer, initialized);
               } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
                 if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+                if (data.destination.valid()) initialized[data.destination.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
+                for (const mir::Operand& arg : data.args) {
+                  check_operand_initialized(function, function_index, b, arg, initialized);
+                }
+                if (data.has_destination && data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||

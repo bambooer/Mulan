@@ -414,6 +414,42 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
           internal("array literal reached MIR lowering outside a local initializer");
+        } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::MakeDynamicStmt make;
+          make.destination = destination;
+          make.value = lower_expr(data.value);
+          make.interface_type = types_.info(expr.type).element;
+          make.methods = data.methods;
+          emit(mir::Stmt{expr.span, std::move(make)});
+          return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirDynamicCall>) {
+          // The receiver has its own dynamic type, not the call return type.
+          mir::Operand receiver_value = lower_expr(data.receiver);
+          const MirLocalId receiver = new_temp(receiver_value.type);
+          mir::AssignStmt store;
+          store.place = mir::Place{receiver, {}};
+          store.rvalue = std::move(receiver_value);
+          emit(mir::Stmt{expr.span, std::move(store)});
+
+          std::vector<mir::Operand> args;
+          args.reserve(data.args.size());
+          for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+
+          mir::DynamicCallStmt call;
+          call.receiver = receiver;
+          call.interface_type = data.interface_type;
+          call.slot = data.slot;
+          call.args = std::move(args);
+          if (types_.is_void(expr.type)) {
+            emit(mir::Stmt{expr.span, std::move(call)});
+            return void_operand(expr.type);
+          }
+          const MirLocalId destination = new_temp(expr.type);
+          call.has_destination = true;
+          call.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(call)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
           if (types_.is_class(expr.type)) {
             const MirLocalId destination = new_temp(expr.type);

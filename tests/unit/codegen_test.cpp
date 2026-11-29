@@ -146,6 +146,18 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_dynamic_interface_dispatch) {
+  Emitted emitted(
+      "interface Shape { int area() const; }\n"
+      "class R : Shape { int v; R(int x) { v = x; } int area() const { return v; } }\n"
+      "int apply(dynamic Shape s) { return s.area(); }\n"
+      "int main() { R r = R(7); return apply(r) - 7; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find(".vtable") != std::string::npos);
+  CHECK(emitted.result.ir.find("load ptr, ptr") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_classes) {
   Emitted emitted(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"

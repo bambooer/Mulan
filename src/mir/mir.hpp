@@ -136,6 +136,24 @@ struct AllocateStmt {
   std::uint32_t bytes = 0;
 };
 
+// Builds a dynamic interface value: data handle plus an itable of method pointers.
+struct MakeDynamicStmt {
+  MirLocalId destination;
+  Operand value;
+  TypeId interface_type;
+  std::vector<FuncId> methods;
+};
+
+// Virtual call through a dynamic interface value.
+struct DynamicCallStmt {
+  MirLocalId receiver;  // local holding the dynamic value
+  TypeId interface_type;
+  std::uint32_t slot = 0;
+  std::vector<Operand> args;  // excludes the data pointer
+  bool has_destination = false;
+  MirLocalId destination;
+};
+
 // Class reference counting; operands are handles (null is a no-op).
 struct RetainStmt {
   Operand value;
@@ -145,7 +163,8 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
-                              AllocateStmt, RetainStmt, ReleaseStmt>;
+                              AllocateStmt, MakeDynamicStmt, DynamicCallStmt, RetainStmt,
+                              ReleaseStmt>;
 
 struct Stmt {
   Span span;

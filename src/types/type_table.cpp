@@ -206,6 +206,18 @@ TypeId TypeTable::enum_type(
   return id;
 }
 
+TypeId TypeTable::dynamic_interface_type(TypeId interface_type) const {
+  TypeInfo info;
+  info.kind = TypeKind::DynamicInterface;
+  info.name = "dynamic " + std::string(types_[interface_type.value()].name);
+  info.element = interface_type;
+  info.bits = pointer_bits_ * 2;
+  info.align = pointer_align_;
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  return id;
+}
+
 TypeId TypeTable::interface_type(std::string key, std::string display_name) const {
   const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;

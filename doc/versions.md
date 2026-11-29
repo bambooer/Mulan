@@ -519,3 +519,17 @@ Add interface declarations and static conformance checks.
 - 4 new unit tests (222 total) and an interface build-run fixture (44 CLI tests).
 - Not yet: `dynamic I` values/vtables, default methods, interface inheritance, `is`/`as`
   downcasts, and cross-unit conformance.
+
+#### build 347 — 2026-11-29
+
+Add `dynamic I` values and virtual dispatch.
+
+- `dynamic I` is a two-pointer value (data handle + itable). A class/struct that declares
+  conformance to I converts implicitly; the itable stores the implementing method for each
+  interface slot and is emitted as a private constant table.
+- Method calls on `dynamic I` load the itable entry and call it with the data handle as `this`.
+- Dynamic values currently borrow their object: they do not retain/release it and must not
+  outlive the original class handle (RC integration is pending).
+- 5 new unit tests (227 total) and a dynamic build-run fixture (45 CLI tests).
+- Not yet: interface inheritance, default methods, `is`/`as` downcasts, dynamic-value RC, and
+  cross-unit conformance.

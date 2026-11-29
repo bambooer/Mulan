@@ -201,6 +201,21 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = alloc " +
                         std::to_string(data.bytes));
+          } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = dynamic " +
+                        operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
+            std::string text = data.has_destination
+                                   ? place(function, mir::Place{data.destination, {}}) +
+                                         " = dcall "
+                                   : "dcall ";
+            text += place(function, mir::Place{data.receiver, {}}) + " #" +
+                    std::to_string(data.slot) + "(";
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              if (i != 0) text += ", ";
+              text += operand(function, data.args[i]);
+            }
+            line(3, text + ")");
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             line(3, "retain " + operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {

@@ -406,6 +406,34 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
+            if (types_.kind(expr.type) != TypeKind::DynamicInterface) {
+              fail("make-dynamic: type is not a dynamic interface");
+              return;
+            }
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (data.methods.empty()) {
+              fail("make-dynamic: no interface methods");
+            }
+            for (FuncId method : data.methods) {
+              if (!method.valid() || method.value() >= unit_.function_count()) {
+                fail("make-dynamic: method out of range");
+                return;
+              }
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirDynamicCall>) {
+            if (types_.kind(expr.type) != TypeKind::DynamicInterface &&
+                !types_.is_void(expr.type) && !types_.is_error(expr.type) &&
+                !types_.is_integer(expr.type)) {
+              // Return types are checked by HIR construction; accept any scalar/void here.
+            }
+            verify_expr(function, data.receiver);
+            if (!error_.empty()) return;
+            for (HirExprId arg : data.args) {
+              verify_expr(function, arg);
+              if (!error_.empty()) return;
+            }
           } else if constexpr (std::is_same_v<T, hir::HirVariantConstruct>) {
             if (types_.kind(expr.type) != TypeKind::Variant) {
               fail("variant construct: type is not a variant");

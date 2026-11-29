@@ -75,6 +75,20 @@ struct HirStructLiteral {
   std::vector<HirExprId> fields;  // one per declared field; missing fields are zero
 };
 
+// Class value converted to `dynamic I`: data handle plus the interface table.
+struct HirMakeDynamic {
+  HirExprId value;
+  std::vector<FuncId> methods;  // one per interface method, in slot order
+};
+
+// Call through a dynamic interface value: load the itable entry `slot` and call it.
+struct HirDynamicCall {
+  HirExprId receiver;
+  TypeId interface_type;
+  std::uint32_t slot = 0;
+  std::vector<HirExprId> args;  // excludes the implicit data pointer
+};
+
 // `V.Alt(args...)`: one variant alternative with its payload written in declaration order.
 struct HirVariantConstruct {
   std::uint32_t alternative = 0;
@@ -138,8 +152,8 @@ struct HirCast {
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
-                 HirUnionLiteral, HirVariantConstruct, HirConstruct, HirZero, HirAddressOf,
-                 HirDeref, HirUnary,
+                 HirUnionLiteral, HirVariantConstruct, HirConstruct, HirMakeDynamic,
+                 HirDynamicCall, HirZero, HirAddressOf, HirDeref, HirUnary,
                  HirBinary,
                  HirConditional, HirCall, HirConvert, HirCast>;
 

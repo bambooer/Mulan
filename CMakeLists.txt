@@ -338,4 +338,9 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_interface
     COMMAND muc build "${MUC_INTERFACE}" -o "${MUC_INTERFACE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_DYNAMIC "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/dynamic.mu")
+  set(MUC_DYNAMIC_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/dynamic${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_dynamic
+    COMMAND muc build "${MUC_DYNAMIC}" -o "${MUC_DYNAMIC_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()
