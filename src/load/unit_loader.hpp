@@ -26,6 +26,7 @@ class StringInterner;
 struct UnitSource {
   std::filesystem::path path;
   std::string unit_name;
+  std::vector<std::size_t> used_units;  // indices into LoadedUnits::units
   ast::Program program;
 };
 

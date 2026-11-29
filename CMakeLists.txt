@@ -275,4 +275,10 @@ if(MUC_BUILD_TESTS)
   set(MUC_UNITS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/units${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_units
     COMMAND muc build "${MUC_UNITS}" -o "${MUC_UNITS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_UNITS_VIS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units_vis/main.mu")
+  set(MUC_UNITS_VIS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/units_vis${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_units_visibility
+    COMMAND muc build "${MUC_UNITS_VIS}" -o "${MUC_UNITS_VIS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

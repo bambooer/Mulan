@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -28,8 +29,9 @@ class HirBuilder {
  public:
   HirBuilder(const ast::Program& program, const SourceManager& sources, StringInterner& interner,
              TypeTable& types, DiagnosticSink& diag);
-  // Multi-unit form; declarations are merged into one flat namespace for now.
-  HirBuilder(std::vector<const ast::Program*> programs, const SourceManager& sources,
+  // Multi-unit form. `uses[i]` lists the unit indices that unit i directly uses.
+  HirBuilder(std::vector<const ast::Program*> programs,
+             std::vector<std::vector<std::size_t>> uses, const SourceManager& sources,
              StringInterner& interner, TypeTable& types, DiagnosticSink& diag);
 
   // Always returns a unit; user errors are reported to the sink. Pass functions are declared
@@ -43,6 +45,19 @@ class HirBuilder {
     TypeId owner;      // valid for methods
     LocalId this_local;
     bool is_const_method = false;
+    std::uint32_t unit = 0;
+  };
+
+  struct FunctionSymbol {
+    FuncId id;
+    std::uint32_t unit = 0;
+    ast::Visibility visibility = ast::Visibility::None;
+  };
+
+  struct TypeSymbol {
+    TypeId type;
+    std::uint32_t unit = 0;
+    ast::Visibility visibility = ast::Visibility::None;
   };
 
   void declare_enums();
@@ -70,22 +85,30 @@ class HirBuilder {
   [[nodiscard]] HirExprId build_index(const ast::Expr& index, Span span);
   LocalId add_local(InternedString name, TypeId type, bool is_param, bool is_const, Span span);
   [[nodiscard]] std::optional<LocalId> find_local(InternedString name) const;
-  [[nodiscard]] std::optional<FuncId> find_function(InternedString name) const;
+  [[nodiscard]] std::optional<FuncId> find_function(InternedString name, Span span);
+  [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
+  [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
+  [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;
+  [[nodiscard]] static ast::Visibility effective_visibility(ast::Visibility visibility) {
+    return visibility == ast::Visibility::None ? ast::Visibility::Internal : visibility;
+  }
+  [[nodiscard]] std::string type_key(std::uint32_t unit, std::string_view name,
+                                     ast::Visibility visibility) const;
 
   void error(Span span, DiagId id, std::string message);
   [[nodiscard]] std::string type_name(TypeId type) const;
 
   std::vector<const ast::Program*> programs_;
-  std::vector<const ast::EnumDecl*> enums_;
-  std::vector<const ast::StructDecl*> structs_;
-  std::vector<const ast::FuncDecl*> functions_;
+  std::vector<std::vector<std::size_t>> uses_;
+  std::uint32_t current_unit_ = 0;
+  std::unordered_map<InternedString, std::vector<FunctionSymbol>> function_symbols_;
+  std::unordered_map<InternedString, std::vector<TypeSymbol>> type_symbols_;
   const SourceManager& sources_;
   StringInterner& interner_;
   TypeTable& types_;
   DiagnosticSink& diag_;
 
   hir::HirUnit unit_;
-  std::unordered_map<InternedString, FuncId> function_ids_;
   std::unordered_map<InternedString, LocalId> scope_;
   hir::HirFunction* current_ = nullptr;
   TypeId current_method_owner_;

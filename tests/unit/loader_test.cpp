@@ -66,6 +66,8 @@ MU_TEST(loader, loads_dependencies_before_the_entry) {
   CHECK(loaded.units.ok);
   CHECK_EQ(loaded.units.units.size(), 2u);
   CHECK_EQ(loaded.units.entry_index, 1u);
+  CHECK_EQ(loaded.units.units[1].used_units.size(), 1u);
+  CHECK_EQ(loaded.units.units[1].used_units[0], 0u);
   CHECK(!loaded.diag.has_errors());
 }
 

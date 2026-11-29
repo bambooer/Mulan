@@ -364,3 +364,17 @@ Load multi-file unit graphs from `use` declarations.
 - Declarations from all units merge into one flat namespace; cross-unit visibility,
   duplicate-name rules, and unit identity are not enforced yet.
 - 5 new unit tests (184 total) and a multi-file build-run fixture (33 CLI tests).
+
+#### build 335 — 2026-11-29
+
+Enforce cross-unit visibility and duplicate-name rules.
+
+- Top-level declarations default to `internal`; `private` is unit-local; `public` behaves like
+  internal inside the single library. A unit sees its own symbols plus the internal/public
+  symbols of units it directly uses.
+- Private types register under a mangled key, so same-named private types in different units
+  coexist; duplicate internal/public names are errors.
+- The loader records use edges and the HIR builder resolves functions/types through the
+  per-unit visibility sets.
+- 2 new unit tests (186 total) and a visibility build-run fixture (34 CLI tests).
+- Not yet: transitive `use` closure, unit-name validation, and unit initialization order.

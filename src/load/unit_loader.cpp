@@ -103,6 +103,7 @@ class Loader {
 
     active_.insert(key);
     bool deps_ok = true;
+    std::vector<std::size_t> used_units;
     const std::filesystem::path from_dir = std::filesystem::absolute(path).parent_path();
     for (const std::string& use : program.uses) {
       // Toolchain-provided units have no source file in the user's tree.
@@ -120,7 +121,12 @@ class Loader {
           continue;
         }
       }
-      if (!load(candidate, false).has_value()) deps_ok = false;
+      const auto dependency = load(candidate, false);
+      if (!dependency.has_value()) {
+        deps_ok = false;
+      } else {
+        used_units.push_back(*dependency);
+      }
     }
     active_.erase(key);
     if (!deps_ok) return std::nullopt;
@@ -128,6 +134,7 @@ class Loader {
     std::error_code relative_ec;
     UnitSource unit;
     unit.path = path;
+    unit.used_units = std::move(used_units);
     unit.unit_name = program.unit_name.empty()
                          ? std::filesystem::relative(path, entry_dir_, relative_ec).string()
                          : program.unit_name;

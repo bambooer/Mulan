@@ -72,6 +72,49 @@ struct Lowered {
   [[nodiscard]] std::string dump() const { return muc::print_hir(unit, types, interner); }
 };
 
+struct MultiLowered {
+  muc::SourceManager sources;
+  muc::DiagnosticSink diag;
+  muc::StringInterner interner;
+  muc::TargetInfo target;
+  muc::TypeTable types;
+  muc::ast::Program first;
+  muc::ast::Program second;
+  muc::hir::HirUnit unit;
+
+  MultiLowered(std::string first_text, std::string second_text, bool use_first_in_second)
+      : target(muc::host_target()), types(target) {
+    first = parse("a.mu", std::move(first_text));
+    second = parse("b.mu", std::move(second_text));
+    std::vector<const muc::ast::Program*> programs{&first, &second};
+    std::vector<std::vector<std::size_t>> uses;
+    uses.push_back({});
+    uses.push_back(use_first_in_second ? std::vector<std::size_t>{0}
+                                       : std::vector<std::size_t>{});
+    muc::HirBuilder builder(programs, uses, sources, interner, types, diag);
+    unit = builder.build();
+  }
+
+  [[nodiscard]] bool reports(muc::DiagId id) const {
+    for (const muc::Diagnostic& diagnostic : diag.diagnostics()) {
+      if (diagnostic.id == id) return true;
+    }
+    return false;
+  }
+
+  [[nodiscard]] std::optional<std::string> verify() const {
+    return muc::verify_hir(unit, types);
+  }
+
+ private:
+  muc::ast::Program parse(const char* path, std::string text) {
+    const muc::FileId file = sources.add_file(path, std::move(text));
+    muc::TokenStream tokens = muc::Lexer(sources, file, diag).tokenize();
+    muc::Parser parser(tokens, sources, interner, diag);
+    return parser.parse_program();
+  }
+};
+
 }  // namespace
 
 MU_TEST(hir, lowers_minimal_main) {
@@ -541,6 +584,35 @@ MU_TEST(hir, rejects_pointer_arithmetic_outside_unsafe) {
   CHECK(Lowered("int f() { int[4] a = {1, 2, 3, 4}; int* p = &a[0]; "
                 "int* q = p + 1; return 0; }\n")
             .reports(muc::DiagId::SemaUnsafeRequired));
+}
+
+MU_TEST(hir, enforces_cross_unit_visibility) {
+  MultiLowered used("int visible() { return 2; }\n",
+                    "int main() { return visible(); }\n", true);
+  CHECK(!used.diag.has_errors());
+  CHECK(!used.verify().has_value());
+
+  MultiLowered unused("int visible() { return 2; }\n",
+                      "int main() { return visible(); }\n", false);
+  CHECK(unused.reports(muc::DiagId::SemaUnknownName));
+
+  MultiLowered priv("private int secret() { return 1; }\nint visible() { return 2; }\n",
+                    "int main() { return secret(); }\n", true);
+  CHECK(priv.reports(muc::DiagId::SemaUnknownName));
+}
+
+MU_TEST(hir, enforces_cross_unit_duplicate_rules) {
+  MultiLowered duplicate("int f() { return 1; }\n", "int f() { return 2; }\n", true);
+  CHECK(duplicate.reports(muc::DiagId::SemaDuplicateName));
+
+  MultiLowered private_ok("private int f() { return 1; }\n",
+                          "private int f() { return 2; }\n", true);
+  CHECK(!private_ok.reports(muc::DiagId::SemaDuplicateName));
+  CHECK(!private_ok.verify().has_value());
+
+  MultiLowered hidden("private struct Hidden { int x; }\n",
+                      "int main() { Hidden h = {1}; return 0; }\n", true);
+  CHECK(hidden.reports(muc::DiagId::SemaUnknownType));
 }
 
 MU_TEST(hir, verifier_rejects_a_mutated_type) {

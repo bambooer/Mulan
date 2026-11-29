@@ -86,12 +86,17 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
 
 TypeId TypeTable::struct_type(std::string name,
                               const std::vector<StructFieldSpec>& fields) const {
-  const auto found = named_types_.find(name);
+  return struct_type(name, name, fields);
+}
+
+TypeId TypeTable::struct_type(std::string key, std::string display_name,
+                              const std::vector<StructFieldSpec>& fields) const {
+  const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;
 
   TypeInfo info;
   info.kind = TypeKind::Struct;
-  info.name = name;
+  info.name = display_name;
   std::uint64_t offset = 0;
   std::uint32_t align = 1;
   for (const StructFieldSpec& spec : fields) {
@@ -109,18 +114,24 @@ TypeId TypeTable::struct_type(std::string name,
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
-  named_types_.emplace(std::move(name), id);
+  named_types_.emplace(std::move(key), id);
   return id;
 }
 
 TypeId TypeTable::enum_type(
     std::string name, const std::vector<std::pair<std::string, std::int64_t>>& variants) const {
-  const auto found = named_types_.find(name);
+  return enum_type(name, name, variants);
+}
+
+TypeId TypeTable::enum_type(
+    std::string key, std::string display_name,
+    const std::vector<std::pair<std::string, std::int64_t>>& variants) const {
+  const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;
 
   TypeInfo info;
   info.kind = TypeKind::Enum;
-  info.name = name;
+  info.name = display_name;
   info.bits = 32;  // underlying `int`
   info.align = 4;
   info.variants.reserve(variants.size());
@@ -130,7 +141,7 @@ TypeId TypeTable::enum_type(
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
-  named_types_.emplace(std::move(name), id);
+  named_types_.emplace(std::move(key), id);
   return id;
 }
 

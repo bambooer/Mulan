@@ -75,20 +75,19 @@ bool is_comparison(BinaryOp op) {
 
 HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources,
                        StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
-    : HirBuilder(std::vector<const ast::Program*>{&program}, sources, interner, types, diag) {}
+    : HirBuilder(std::vector<const ast::Program*>{&program}, {}, sources, interner, types,
+                 diag) {}
 
-HirBuilder::HirBuilder(std::vector<const ast::Program*> programs, const SourceManager& sources,
+HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
+                       std::vector<std::vector<std::size_t>> uses, const SourceManager& sources,
                        StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
     : programs_(std::move(programs)),
+      uses_(std::move(uses)),
       sources_(sources),
       interner_(interner),
       types_(types),
       diag_(diag) {
-  for (const ast::Program* program : programs_) {
-    enums_.insert(enums_.end(), program->enums.begin(), program->enums.end());
-    structs_.insert(structs_.end(), program->structs.begin(), program->structs.end());
-    functions_.insert(functions_.end(), program->functions.begin(), program->functions.end());
-  }
+  uses_.resize(programs_.size());
 }
 
 hir::HirUnit HirBuilder::build() {
@@ -109,10 +108,69 @@ std::string HirBuilder::type_name(TypeId type) const {
   return types_.valid(type) ? std::string(types_.name(type)) : std::string("<invalid>");
 }
 
+bool HirBuilder::can_see(std::uint32_t unit, ast::Visibility visibility) const {
+  if (unit == current_unit_) return true;
+  if (visibility == ast::Visibility::Private) return false;
+  for (std::size_t used : uses_[current_unit_]) {
+    if (used == unit) return true;
+  }
+  return false;
+}
+
+std::string HirBuilder::type_key(std::uint32_t unit, std::string_view name,
+                                 ast::Visibility visibility) const {
+  if (visibility != ast::Visibility::Private) return std::string(name);
+  return "$u" + std::to_string(unit) + "$" + std::string(name);
+}
+
+std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
+  const auto found = type_symbols_.find(interner_.intern(name));
+  if (found == type_symbols_.end()) return std::nullopt;
+  std::optional<TypeId> result;
+  for (const TypeSymbol& symbol : found->second) {
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    if (result.has_value()) return std::nullopt;  // ambiguous
+    result = symbol.type;
+  }
+  return result;
+}
+
+std::optional<TypeId> HirBuilder::find_type(std::string_view name, Span span) {
+  const auto found = type_symbols_.find(interner_.intern(name));
+  if (found != type_symbols_.end()) {
+    std::optional<TypeId> result;
+    for (const TypeSymbol& symbol : found->second) {
+      if (!can_see(symbol.unit, symbol.visibility)) continue;
+      if (result.has_value()) {
+        error(span, DiagId::SemaDuplicateName, "ambiguous type name '" + std::string(name) + "'");
+        return std::nullopt;
+      }
+      result = symbol.type;
+    }
+    if (result.has_value()) return result;
+  }
+  error(span, DiagId::SemaUnknownType, "unknown type '" + std::string(name) + "'");
+  return std::nullopt;
+}
+
 void HirBuilder::declare_enums() {
-  for (const ast::EnumDecl* declaration : enums_) {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::EnumDecl* declaration : programs_[unit]->enums) {
     const std::string name(interner_.view(declaration->name));
-    if (types_.named_type(name)) {
+    const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    bool duplicate = false;
+    if (const auto found = type_symbols_.find(declaration->name);
+        found != type_symbols_.end()) {
+      for (const TypeSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_ ||
+            (symbol.visibility != ast::Visibility::Private &&
+             visibility != ast::Visibility::Private)) {
+          duplicate = true;
+        }
+      }
+    }
+    if (duplicate) {
       error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
       continue;
     }
@@ -135,14 +193,31 @@ void HirBuilder::declare_enums() {
       variants.emplace_back(variant_name, value);
       next = value + 1;
     }
-    types_.enum_type(name, variants);
+    const TypeId type = types_.enum_type(type_key(current_unit_, name, visibility), name,
+                                         variants);
+    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
   }
 }
 
 void HirBuilder::declare_structs() {
-  for (const ast::StructDecl* declaration : structs_) {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::StructDecl* declaration : programs_[unit]->structs) {
     const std::string name(interner_.view(declaration->name));
-    if (types_.named_type(name)) {
+    const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    bool duplicate = false;
+    if (const auto found = type_symbols_.find(declaration->name);
+        found != type_symbols_.end()) {
+      for (const TypeSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_ ||
+            (symbol.visibility != ast::Visibility::Private &&
+             visibility != ast::Visibility::Private)) {
+          duplicate = true;
+        }
+      }
+    }
+    if (duplicate) {
       error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
       continue;
     }
@@ -163,14 +238,31 @@ void HirBuilder::declare_structs() {
       }
       fields.push_back({field_name, type, field.is_private});
     }
-    types_.struct_type(name, fields);
+    const TypeId type = types_.struct_type(type_key(current_unit_, name, visibility), name,
+                                           fields);
+    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
   }
 }
 
 void HirBuilder::declare_functions() {
-  for (const ast::FuncDecl* function : functions_) {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::FuncDecl* function : programs_[unit]->functions) {
     const std::string name(interner_.view(function->name));
-    if (function_ids_.contains(function->name)) {
+    const ast::Visibility visibility = effective_visibility(function->visibility);
+    bool duplicate = false;
+    if (const auto found = function_symbols_.find(function->name);
+        found != function_symbols_.end()) {
+      for (const FunctionSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_ ||
+            (symbol.visibility != ast::Visibility::Private &&
+             visibility != ast::Visibility::Private)) {
+          duplicate = true;
+        }
+      }
+    }
+    if (duplicate) {
       error(function->span, DiagId::SemaDuplicateName, "duplicate function '" + name + "'");
     }
 
@@ -200,15 +292,23 @@ void HirBuilder::declare_functions() {
     }
 
     const FuncId id = unit_.add_function(std::move(lowered));
-    if (!function_ids_.contains(function->name)) function_ids_.emplace(function->name, id);
-    if (function->body != nullptr) {
-      bodies_.push_back({id, function, TypeId{}, LocalId{}, false});
+    if (!duplicate) {
+      function_symbols_[function->name].push_back({id, current_unit_, visibility});
     }
-  }
+    if (function->body != nullptr) {
+      bodies_.push_back({id, function, TypeId{}, LocalId{}, false, current_unit_});
+    }
+    }
 
-  // Methods become ordinary unit functions whose first parameter is `this: T*`.
-  for (const ast::StructDecl* declaration : structs_) {
-    const auto owner = types_.named_type(interner_.view(declaration->name));
+    // Methods become ordinary unit functions whose first parameter is `this: T*`.
+    for (const ast::StructDecl* declaration : programs_[unit]->structs) {
+    std::optional<TypeId> owner;
+    if (const auto found = type_symbols_.find(declaration->name);
+        found != type_symbols_.end()) {
+      for (const TypeSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_) owner = symbol.type;
+      }
+    }
     if (!owner.has_value()) continue;
     const TypeId owner_type = *owner;
     const TypeId this_type = types_.pointer_to(owner_type);
@@ -272,14 +372,17 @@ void HirBuilder::declare_functions() {
         method_private_.emplace(key, method->is_private);
       }
       if (method->body != nullptr) {
-        bodies_.push_back({id, method, owner_type, this_local, method->is_const_method});
+        bodies_.push_back(
+            {id, method, owner_type, this_local, method->is_const_method, current_unit_});
       }
+    }
     }
   }
 }
 
 void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_ = &unit_.function(entry.id);
+  current_unit_ = entry.unit;
   current_method_owner_ = entry.owner;
   current_this_ = entry.this_local;
   current_method_is_const_ = entry.is_const_method;
@@ -341,10 +444,20 @@ std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
   return found->second;
 }
 
-std::optional<FuncId> HirBuilder::find_function(InternedString name) const {
-  const auto found = function_ids_.find(name);
-  if (found == function_ids_.end()) return std::nullopt;
-  return found->second;
+std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) {
+  const auto found = function_symbols_.find(name);
+  if (found == function_symbols_.end()) return std::nullopt;
+  std::optional<FuncId> result;
+  for (const FunctionSymbol& symbol : found->second) {
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    if (result.has_value()) {
+      error(span, DiagId::SemaDuplicateName,
+            "ambiguous function name '" + std::string(interner_.view(name)) + "'");
+      return std::nullopt;
+    }
+    result = symbol.id;
+  }
+  return result;
 }
 
 TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
@@ -356,8 +469,7 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
       const auto& named = static_cast<const ast::NamedType&>(type);
       const std::string_view name = interner_.view(named.name);
       if (const auto builtin = types_.builtin_from(name)) return *builtin;
-      if (const auto user = types_.named_type(name)) return *user;
-      error(type.span, DiagId::SemaUnknownType, "unknown type '" + std::string(name) + "'");
+      if (const auto user = find_type(name, type.span)) return *user;
       return types_.error_type();
     }
     case ast::NodeKind::PointerType: {
@@ -1399,7 +1511,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return make_error(expr.span);
       }
       const auto& callee_name = static_cast<const ast::IdentifierExpr&>(*call.callee).name;
-      if (const auto named = types_.named_type(interner_.view(callee_name));
+      if (const auto named = peek_type(interner_.view(callee_name));
           named.has_value() && types_.is_struct(*named)) {
         const TypeId struct_type = *named;
         const TypeInfo& info = types_.info(struct_type);
@@ -1450,7 +1562,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
       }
 
-      auto callee = find_function(callee_name);
+      auto callee = find_function(callee_name, expr.span);
       if (!callee && current_this_.valid()) {
         // Unqualified `method(...)` inside a method calls the method on `this`.
         const auto found = method_ids_.find(method_key(current_method_owner_, callee_name));
@@ -1512,7 +1624,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const auto& field_expr = static_cast<const ast::FieldExpr&>(expr);
       if (!field_expr.arrow && field_expr.base->kind == ast::NodeKind::Identifier) {
         const auto& base = static_cast<const ast::IdentifierExpr&>(*field_expr.base);
-        if (const auto enum_type = types_.named_type(interner_.view(base.name));
+        if (const auto enum_type = peek_type(interner_.view(base.name));
             enum_type.has_value() && types_.is_enum(*enum_type)) {
           const TypeInfo& info = types_.info(*enum_type);
           for (const EnumVariant& variant : info.variants) {

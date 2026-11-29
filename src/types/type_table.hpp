@@ -104,8 +104,13 @@ class TypeTable {
   // Registers a named struct type with C-style layout (natural alignment, padded size).
   // Re-declaring the same name returns the existing type.
   TypeId struct_type(std::string name, const std::vector<StructFieldSpec>& fields) const;
+  // `key` is unique per registered type; `display_name` is what diagnostics print.
+  TypeId struct_type(std::string key, std::string display_name,
+                     const std::vector<StructFieldSpec>& fields) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
+                   const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
+  TypeId enum_type(std::string key, std::string display_name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
   [[nodiscard]] std::optional<TypeId> named_type(std::string_view name) const;
 

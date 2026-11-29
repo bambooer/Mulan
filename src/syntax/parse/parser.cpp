@@ -184,11 +184,11 @@ void Parser::parse_top_item() {
   const bool is_unsafe = match(TokenKind::KwUnsafe);
 
   if (at(TokenKind::KwStruct)) {
-    parse_struct_decl();
+    parse_struct_decl(visibility);
     return;
   }
   if (at(TokenKind::KwEnum)) {
-    parse_enum_decl();
+    parse_enum_decl(visibility);
     return;
   }
 
@@ -255,7 +255,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
   program_.functions.push_back(function);
 }
 
-ast::StructDecl* Parser::parse_struct_decl() {
+ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility) {
   const Span start = peek().span;
   advance();  // 'struct'
 
@@ -379,14 +379,14 @@ ast::StructDecl* Parser::parse_struct_decl() {
   }
   match(TokenKind::Semicolon);  // tolerate an optional trailing semicolon
 
-  auto* declaration = program_.make<ast::StructDecl>(finish(start), name, std::move(fields),
-                                                     std::move(methods));
+  auto* declaration = program_.make<ast::StructDecl>(
+      finish(start), visibility, name, std::move(fields), std::move(methods));
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }
 
-ast::EnumDecl* Parser::parse_enum_decl() {
+ast::EnumDecl* Parser::parse_enum_decl(ast::Visibility visibility) {
   const Span start = peek().span;
   advance();  // 'enum'
 
@@ -440,7 +440,8 @@ ast::EnumDecl* Parser::parse_enum_decl() {
   }
   match(TokenKind::Semicolon);
 
-  auto* declaration = program_.make<ast::EnumDecl>(finish(start), name, std::move(variants));
+  auto* declaration = program_.make<ast::EnumDecl>(finish(start), visibility, name,
+                                                  std::move(variants));
   program_.enums.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;

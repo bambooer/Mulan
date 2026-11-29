@@ -421,12 +421,14 @@ struct FieldDecl {
 struct FuncDecl;  // defined below; struct methods reference it
 
 struct StructDecl final : Node {
-  StructDecl(Span span, InternedString name, std::vector<FieldDecl> fields,
-             std::vector<FuncDecl*> methods)
+  StructDecl(Span span, Visibility visibility, InternedString name,
+             std::vector<FieldDecl> fields, std::vector<FuncDecl*> methods)
       : Node(NodeKind::StructDecl, span),
+        visibility(visibility),
         name(name),
         fields(std::move(fields)),
         methods(std::move(methods)) {}
+  Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<FieldDecl> fields;
   std::vector<FuncDecl*> methods;
@@ -440,8 +442,13 @@ struct EnumVariantDecl {
 };
 
 struct EnumDecl final : Node {
-  EnumDecl(Span span, InternedString name, std::vector<EnumVariantDecl> variants)
-      : Node(NodeKind::EnumDecl, span), name(name), variants(std::move(variants)) {}
+  EnumDecl(Span span, Visibility visibility, InternedString name,
+           std::vector<EnumVariantDecl> variants)
+      : Node(NodeKind::EnumDecl, span),
+        visibility(visibility),
+        name(name),
+        variants(std::move(variants)) {}
+  Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<EnumVariantDecl> variants;
 };

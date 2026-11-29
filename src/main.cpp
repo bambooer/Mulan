@@ -166,10 +166,15 @@ struct FrontEnd {
     }
 
     std::vector<const muc::ast::Program*> programs;
+    std::vector<std::vector<std::size_t>> uses;
     programs.reserve(units.size());
-    for (const muc::UnitSource& unit : units) programs.push_back(&unit.program);
+    uses.reserve(units.size());
+    for (const muc::UnitSource& unit : units) {
+      programs.push_back(&unit.program);
+      uses.push_back(unit.used_units);
+    }
 
-    muc::HirBuilder builder(programs, sources, interner, types, diag);
+    muc::HirBuilder builder(programs, uses, sources, interner, types, diag);
     hir_unit = builder.build();
     if (report_user_errors()) return false;
     if (const auto error = muc::verify_hir(hir_unit, types)) {
