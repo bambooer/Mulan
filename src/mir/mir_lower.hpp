@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      HIR → MIR lowering (CFG, temporaries, explicit calls and conversions)
+// not:       safety plans, drop/guard/check insertion, or codegen
+// pass:      lower
+// concept:   MIR lowering
+
+#pragma once
+
+#include "hir/hir.hpp"
+#include "mir/mir.hpp"
+#include "types/type_table.hpp"
+
+namespace muc {
+
+class MirLowering {
+ public:
+  // Expects a HIR unit that passed verification: lowering trusts types and ids and treats
+  // inconsistencies as internal errors. TypeTable is only read for void-ness and types.
+  MirLowering(const hir::HirUnit& hir, const TypeTable& types);
+
+  mir::MirUnit lower();
+
+ private:
+  [[nodiscard]] mir::MirFunction lower_function(const hir::HirFunction& function,
+                                                std::size_t index);
+  void lower_stmt(const hir::HirStmt& statement);
+  [[nodiscard]] mir::Operand lower_expr(HirExprId id);
+
+  [[nodiscard]] BlockId new_block();
+  [[nodiscard]] MirLocalId new_temp(TypeId type);
+  [[nodiscard]] mir::BasicBlock& block(BlockId id);
+  [[nodiscard]] mir::Operand copy_of(MirLocalId local, TypeId type) const;
+  void emit(mir::Stmt statement);
+  void set_terminator(mir::Terminator terminator);
+
+  [[noreturn]] static void internal(const char* message);
+
+  const hir::HirUnit& hir_;
+  const TypeTable& types_;
+  mir::MirFunction* function_ = nullptr;
+  BlockId current_block_;
+};
+
+}  // namespace muc

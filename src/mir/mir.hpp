@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the MIR data model: places, operands, rvalues, statements, terminators, CFG
+// not:       lowering (mir/mir_lower.hpp), printing, verification, or codegen
+// pass:      mir onwards
+// concept:   MIR
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "base/id.hpp"
+#include "source/span.hpp"
+#include "syntax/operator.hpp"
+#include "types/type_table.hpp"
+
+namespace muc::mir {
+
+struct MirLocal {
+  InternedString name;  // invalid for compiler temporaries
+  TypeId type;
+  bool is_param = false;
+  bool is_temp = false;
+};
+
+struct Place {
+  MirLocalId local;
+  // Projections (field/index/deref) land with aggregates and pointers. A place with no
+  // projection names a whole local.
+};
+
+struct IntConstant {
+  std::uint64_t value = 0;
+};
+struct FloatConstant {
+  double value = 0.0;
+};
+struct BoolConstant {
+  bool value = false;
+};
+struct CharConstant {
+  std::uint8_t value = 0;
+};
+struct NullConstant {};
+struct VoidValue {};
+
+// An operand is always typed. Void is not a value: it only marks a call without a
+// destination and may not be stored anywhere. Constants are flattened into the operand so a
+// single visit sees them directly.
+using OperandValue =
+    std::variant<Place, IntConstant, FloatConstant, BoolConstant, CharConstant, NullConstant,
+                 VoidValue>;
+
+struct Operand {
+  TypeId type;
+  OperandValue value;
+};
+
+struct UnaryRvalue {
+  UnaryOp op = UnaryOp::Positive;
+  Operand operand;
+};
+
+struct BinaryRvalue {
+  BinaryOp op = BinaryOp::Add;
+  Operand lhs;
+  Operand rhs;
+};
+
+// An implicit (or later explicit) conversion; `to` is also the destination type.
+struct CastRvalue {
+  Operand operand;
+  TypeId to;
+};
+
+using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue>;
+
+struct AssignStmt {
+  Place place;
+  Rvalue rvalue;
+};
+
+struct CallStmt {
+  FuncId callee;
+  std::vector<Operand> args;
+  bool has_destination = false;
+  Place destination;
+};
+
+using StmtData = std::variant<AssignStmt, CallStmt>;
+
+struct Stmt {
+  Span span;
+  StmtData data;
+};
+
+struct GotoTerminator {
+  BlockId target;
+};
+
+struct BranchTerminator {
+  Operand condition;
+  BlockId then_block;
+  BlockId else_block;
+};
+
+struct ReturnTerminator {
+  bool has_value = false;
+  Operand value;
+};
+
+struct UnreachableTerminator {};
+
+using Terminator = std::variant<GotoTerminator, BranchTerminator, ReturnTerminator,
+                                UnreachableTerminator>;
+
+struct BasicBlock {
+  BlockId id;
+  std::vector<Stmt> stmts;
+  std::optional<Terminator> terminator;
+  Span span;
+};
+
+struct MirFunction {
+  FuncId id;  // index in MirUnit::functions; calls use the same index
+  InternedString name;
+  TypeId return_type;
+  bool returns_ref = false;
+  std::vector<MirLocalId> params;
+  std::vector<MirLocal> locals;
+  std::vector<BasicBlock> blocks;
+  BlockId entry;
+  Span span;
+};
+
+struct MirUnit {
+  std::vector<MirFunction> functions;
+};
+
+}  // namespace muc::mir

@@ -1,0 +1,506 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the MIR verifier
+// not:       see mir/mir_verify.hpp
+// pass:      mir
+// concept:   MIR verification
+
+#include "mir/mir_verify.hpp"
+
+#include <cstdint>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace muc {
+namespace {
+
+class Verifier {
+ public:
+  Verifier(const mir::MirUnit& unit, const TypeTable& types) : unit_(unit), types_(types) {}
+
+  std::optional<std::string> run() {
+    for (std::size_t i = 0; i < unit_.functions.size(); ++i) {
+      verify_function(unit_.functions[i], i);
+      if (!error_.empty()) return error_;
+    }
+    return std::nullopt;
+  }
+
+ private:
+  bool fail(std::string message) {
+    if (error_.empty()) error_ = std::move(message);
+    return false;
+  }
+
+  [[nodiscard]] std::optional<TypeId> local_type(const mir::MirFunction& function,
+                                                 MirLocalId id) const {
+    if (!id.valid() || id.value() >= function.locals.size()) return std::nullopt;
+    return function.locals[id.value()].type;
+  }
+
+  bool check_place(const mir::MirFunction& function, const mir::Place& place, const char* where) {
+    if (!local_type(function, place.local).has_value()) {
+      return fail(std::string(where) + ": place local out of range");
+    }
+    return true;
+  }
+
+  bool check_operand(const mir::MirFunction& function, const mir::Operand& operand,
+                     const char* where, bool allow_void = false) {
+    if (!types_.valid(operand.type)) return fail(std::string(where) + ": invalid operand type");
+    return std::visit(
+        [&](const auto& value) -> bool {
+          using T = std::decay_t<decltype(value)>;
+          if constexpr (std::is_same_v<T, mir::Place>) {
+            const auto type = local_type(function, value.local);
+            if (!type) return fail(std::string(where) + ": operand local out of range");
+            if (*type != operand.type) {
+              return fail(std::string(where) + ": operand type does not match its local");
+            }
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::IntConstant>) {
+            if (!types_.is_integer(operand.type)) {
+              return fail(std::string(where) + ": int constant with a non-integer type");
+            }
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::FloatConstant>) {
+            if (!types_.is_float(operand.type)) {
+              return fail(std::string(where) + ": float constant with a non-float type");
+            }
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::BoolConstant>) {
+            if (!types_.is_bool(operand.type)) {
+              return fail(std::string(where) + ": bool constant with a non-bool type");
+            }
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::CharConstant>) {
+            if (operand.type != types_.char_type()) {
+              return fail(std::string(where) + ": char constant with a non-char type");
+            }
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
+            if (!types_.is_null(operand.type) && !types_.is_pointer(operand.type)) {
+              return fail(std::string(where) + ": null constant with a non-pointer type");
+            }
+            return true;
+          } else {
+            if (!allow_void || !types_.is_void(operand.type)) {
+              return fail(std::string(where) + ": void value used as an operand");
+            }
+            return true;
+          }
+        },
+        operand.value);
+  }
+
+  bool rvalue_type(const mir::MirFunction& function, const mir::Rvalue& rvalue, TypeId* out,
+                   const char* where) {
+    return std::visit(
+        [&](const auto& value) -> bool {
+          using T = std::decay_t<decltype(value)>;
+          if constexpr (std::is_same_v<T, mir::Operand>) {
+            if (!check_operand(function, value, where)) return false;
+            *out = value.type;
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::UnaryRvalue>) {
+            if (!check_operand(function, value.operand, where)) return false;
+            const TypeId operand = value.operand.type;
+            if (value.op == UnaryOp::LogicalNot) {
+              if (!types_.is_bool(operand)) return fail(std::string(where) + ": 'not' needs a bool");
+              *out = operand;
+              return true;
+            }
+            if (value.op == UnaryOp::BitNot) {
+              if (!types_.is_integer(operand)) {
+                return fail(std::string(where) + ": '~' needs an integer");
+              }
+              *out = operand;
+              return true;
+            }
+            if (!types_.is_numeric(operand)) {
+              return fail(std::string(where) + ": unary arithmetic needs a number");
+            }
+            *out = operand;
+            return true;
+          } else if constexpr (std::is_same_v<T, mir::BinaryRvalue>) {
+            if (!check_operand(function, value.lhs, where)) return false;
+            if (!check_operand(function, value.rhs, where)) return false;
+            const TypeId lhs = value.lhs.type;
+            const TypeId rhs = value.rhs.type;
+            switch (value.op) {
+              case BinaryOp::LogicalAnd:
+              case BinaryOp::LogicalOr:
+                if (!types_.is_bool(lhs) || !types_.is_bool(rhs)) {
+                  return fail(std::string(where) + ": logical operator needs bool operands");
+                }
+                *out = types_.bool_type();
+                return true;
+              case BinaryOp::Less:
+              case BinaryOp::LessEqual:
+              case BinaryOp::Greater:
+              case BinaryOp::GreaterEqual:
+              case BinaryOp::Equal:
+              case BinaryOp::NotEqual:
+                if (lhs != rhs) {
+                  return fail(std::string(where) + ": comparison operands have different types");
+                }
+                *out = types_.bool_type();
+                return true;
+              default: break;
+            }
+            if (lhs != rhs) {
+              return fail(std::string(where) + ": binary operands have different types");
+            }
+            const bool bitwise = value.op == BinaryOp::BitOr || value.op == BinaryOp::BitXor ||
+                                 value.op == BinaryOp::BitAnd ||
+                                 value.op == BinaryOp::ShiftLeft ||
+                                 value.op == BinaryOp::ShiftRight;
+            if (bitwise ? !types_.is_integer(lhs) : !types_.is_numeric(lhs)) {
+              return fail(std::string(where) + ": binary operand type is not allowed");
+            }
+            *out = lhs;
+            return true;
+          } else {
+            if (!check_operand(function, value.operand, where)) return false;
+            if (!types_.valid(value.to)) return fail(std::string(where) + ": invalid cast target");
+            if (!types_.implicitly_convertible(value.operand.type, value.to)) {
+              return fail(std::string(where) + ": cast is not an implicit conversion");
+            }
+            *out = value.to;
+            return true;
+          }
+        },
+        rvalue);
+  }
+
+  void verify_function(const mir::MirFunction& function, std::size_t index) {
+    if (function.id != FuncId{static_cast<std::uint32_t>(index)}) {
+      fail("function " + std::to_string(index) + ": id does not match its index");
+      return;
+    }
+    if (!types_.valid(function.return_type)) {
+      fail("function " + std::to_string(index) + ": invalid return type");
+      return;
+    }
+    for (std::size_t i = 0; i < function.locals.size(); ++i) {
+      const mir::MirLocal& local = function.locals[i];
+      if (!types_.valid(local.type)) {
+        fail("function " + std::to_string(index) + ": local " + std::to_string(i) +
+             " has an invalid type");
+        return;
+      }
+      if (types_.is_void(local.type)) {
+        fail("function " + std::to_string(index) + ": local " + std::to_string(i) +
+             " has type void");
+        return;
+      }
+    }
+    std::vector<bool> is_param(function.locals.size(), false);
+    for (MirLocalId param : function.params) {
+      if (!param.valid() || param.value() >= function.locals.size()) {
+        fail("function " + std::to_string(index) + ": parameter id out of range");
+        return;
+      }
+      if (is_param[param.value()]) {
+        fail("function " + std::to_string(index) + ": duplicate parameter");
+        return;
+      }
+      is_param[param.value()] = true;
+      if (!function.locals[param.value()].is_param) {
+        fail("function " + std::to_string(index) + ": parameter local is not marked");
+        return;
+      }
+    }
+
+    if (!function.entry.valid()) {
+      if (!function.blocks.empty()) {
+        fail("function " + std::to_string(index) + ": declaration has blocks");
+      }
+      return;
+    }
+    if (function.blocks.empty() || function.entry.value() >= function.blocks.size()) {
+      fail("function " + std::to_string(index) + ": invalid entry block");
+      return;
+    }
+
+    for (std::size_t b = 0; b < function.blocks.size(); ++b) {
+      const mir::BasicBlock& block = function.blocks[b];
+      if (block.id != BlockId{static_cast<std::uint32_t>(b)}) {
+        fail("function " + std::to_string(index) + ": block id does not match its index");
+        return;
+      }
+      if (!block.span.valid()) {
+        fail("function " + std::to_string(index) + ": block " + std::to_string(b) +
+             " has no source span");
+        return;
+      }
+      if (!block.terminator) {
+        fail("function " + std::to_string(index) + ": block " + std::to_string(b) +
+             " has no terminator");
+        return;
+      }
+      verify_block(function, index, block);
+      if (!error_.empty()) return;
+    }
+
+    verify_initialization(function, index, is_param);
+  }
+
+  void verify_block(const mir::MirFunction& function, std::size_t function_index,
+                    const mir::BasicBlock& block) {
+    for (const mir::Stmt& statement : block.stmts) {
+      if (!statement.span.valid()) {
+        fail("function " + std::to_string(function_index) + ": statement has no source span");
+        return;
+      }
+      std::visit(
+          [&](const auto& data) {
+            using T = std::decay_t<decltype(data)>;
+            if constexpr (std::is_same_v<T, mir::AssignStmt>) {
+              if (!check_place(function, data.place, "assign")) return;
+              const auto destination = local_type(function, data.place.local);
+              if (!destination) return;
+              TypeId value = types_.error_type();
+              if (!rvalue_type(function, data.rvalue, &value, "assign")) return;
+              if (!types_.implicitly_convertible(value, *destination)) {
+                fail("assign: rvalue type does not match the destination");
+              }
+            } else {
+              if (!data.callee.valid() || data.callee.value() >= unit_.functions.size()) {
+                fail("call: callee index out of range");
+                return;
+              }
+              const mir::MirFunction& callee = unit_.functions[data.callee.value()];
+              if (data.args.size() != callee.params.size()) {
+                fail("call: argument count mismatch");
+                return;
+              }
+              for (std::size_t i = 0; i < data.args.size(); ++i) {
+                if (!check_operand(function, data.args[i], "call argument")) return;
+                const TypeId param = callee.locals[callee.params[i].value()].type;
+                if (!types_.implicitly_convertible(data.args[i].type, param)) {
+                  fail("call: argument type mismatch");
+                  return;
+                }
+              }
+              const bool returns_void = types_.is_void(callee.return_type);
+              if (returns_void == data.has_destination) {
+                fail("call: destination presence does not match the return type");
+                return;
+              }
+              if (data.has_destination) {
+                if (!check_place(function, data.destination, "call destination")) return;
+                const auto destination = local_type(function, data.destination.local);
+                if (!destination) return;
+                if (*destination != callee.return_type) {
+                  fail("call: destination type is not the return type");
+                }
+              }
+            }
+          },
+          statement.data);
+      if (!error_.empty()) return;
+    }
+
+    std::visit(
+        [&](const auto& terminator) {
+          using T = std::decay_t<decltype(terminator)>;
+          if constexpr (std::is_same_v<T, mir::GotoTerminator>) {
+            if (!terminator.target.valid() || terminator.target.value() >= function.blocks.size()) {
+              fail("goto: target out of range");
+            }
+          } else if constexpr (std::is_same_v<T, mir::BranchTerminator>) {
+            if (!check_operand(function, terminator.condition, "branch condition")) return;
+            if (!types_.is_bool(terminator.condition.type)) {
+              fail("branch: condition is not bool");
+              return;
+            }
+            if (!terminator.then_block.valid() ||
+                terminator.then_block.value() >= function.blocks.size() ||
+                !terminator.else_block.valid() ||
+                terminator.else_block.value() >= function.blocks.size()) {
+              fail("branch: target out of range");
+            }
+          } else if constexpr (std::is_same_v<T, mir::ReturnTerminator>) {
+            const bool returns_void = types_.is_void(function.return_type);
+            if (returns_void) {
+              if (terminator.has_value) fail("return: void function returns a value");
+              return;
+            }
+            if (!terminator.has_value) {
+              fail("return: non-void function has no value");
+              return;
+            }
+            if (!check_operand(function, terminator.value, "return value")) return;
+            if (!types_.implicitly_convertible(terminator.value.type, function.return_type)) {
+              fail("return: value type does not match the return type");
+            }
+          }
+        },
+        *block.terminator);
+  }
+
+  void verify_initialization(const mir::MirFunction& function, std::size_t function_index,
+                             const std::vector<bool>& is_param) {
+    const std::size_t locals = function.locals.size();
+    const std::size_t blocks = function.blocks.size();
+    std::vector<std::vector<BlockId>> predecessors(blocks);
+    for (std::size_t b = 0; b < blocks; ++b) {
+      const mir::BasicBlock& block = function.blocks[b];
+      if (!block.terminator) continue;
+      std::visit(
+          [&](const auto& terminator) {
+            using T = std::decay_t<decltype(terminator)>;
+            if constexpr (std::is_same_v<T, mir::GotoTerminator>) {
+              predecessors[terminator.target.value()].push_back(BlockId{static_cast<std::uint32_t>(b)});
+            } else if constexpr (std::is_same_v<T, mir::BranchTerminator>) {
+              predecessors[terminator.then_block.value()].push_back(
+                  BlockId{static_cast<std::uint32_t>(b)});
+              predecessors[terminator.else_block.value()].push_back(
+                  BlockId{static_cast<std::uint32_t>(b)});
+            }
+          },
+          *block.terminator);
+    }
+
+    std::vector<std::vector<bool>> in_sets(blocks, std::vector<bool>(locals, false));
+    std::vector<std::vector<bool>> out_sets(blocks, std::vector<bool>(locals, false));
+    bool changed = true;
+    std::size_t iterations = 0;
+    while (changed) {
+      changed = false;
+      for (std::size_t b = 0; b < blocks; ++b) {
+        std::vector<bool> in(locals, false);
+        if (function.entry.value() == b) {
+          for (std::size_t i = 0; i < locals; ++i) in[i] = is_param[i];
+        } else if (!predecessors[b].empty()) {
+          in.assign(locals, true);
+          for (BlockId pred : predecessors[b]) {
+            for (std::size_t i = 0; i < locals; ++i) {
+              in[i] = in[i] && out_sets[pred.value()][i];
+            }
+          }
+        }
+        in_sets[b] = in;
+
+        std::vector<bool> out = in;
+        for (const mir::Stmt& statement : function.blocks[b].stmts) {
+          std::visit(
+              [&](const auto& data) {
+                using T = std::decay_t<decltype(data)>;
+                if constexpr (std::is_same_v<T, mir::AssignStmt>) {
+                  if (data.place.local.valid()) out[data.place.local.value()] = true;
+                } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
+                  if (data.has_destination && data.destination.local.valid()) {
+                    out[data.destination.local.value()] = true;
+                  }
+                }
+              },
+              statement.data);
+        }
+        if (out != out_sets[b]) {
+          out_sets[b] = out;
+          changed = true;
+        }
+      }
+      if (++iterations > blocks * 2 + 8) {
+        fail("function " + std::to_string(function_index) +
+             ": initialization analysis did not converge");
+        return;
+      }
+    }
+
+    for (std::size_t b = 0; b < blocks; ++b) {
+      std::vector<bool> initialized = in_sets[b];
+      const mir::BasicBlock& block = function.blocks[b];
+      for (const mir::Stmt& statement : block.stmts) {
+        std::visit(
+            [&](const auto& data) {
+              using T = std::decay_t<decltype(data)>;
+              if constexpr (std::is_same_v<T, mir::AssignStmt>) {
+                check_rvalue_initialized(function, function_index, b, data.rvalue, initialized);
+                if (data.place.local.valid()) initialized[data.place.local.value()] = true;
+              } else {
+                for (const mir::Operand& arg : data.args) {
+                  check_operand_initialized(function, function_index, b, arg, initialized);
+                }
+                if (data.has_destination && data.destination.local.valid()) {
+                  initialized[data.destination.local.value()] = true;
+                }
+              }
+            },
+            statement.data);
+        if (!error_.empty()) return;
+      }
+
+      std::visit(
+          [&](const auto& terminator) {
+            using T = std::decay_t<decltype(terminator)>;
+            if constexpr (std::is_same_v<T, mir::BranchTerminator>) {
+              check_operand_initialized(function, function_index, b, terminator.condition,
+                                        initialized);
+            } else if constexpr (std::is_same_v<T, mir::ReturnTerminator>) {
+              if (terminator.has_value) {
+                check_operand_initialized(function, function_index, b, terminator.value,
+                                          initialized);
+              }
+            }
+          },
+          *block.terminator);
+      if (!error_.empty()) return;
+    }
+  }
+
+  void check_operand_initialized(const mir::MirFunction& /*function*/, std::size_t function_index,
+                                 std::size_t block_index, const mir::Operand& operand,
+                                 const std::vector<bool>& initialized) {
+    const auto* place = std::get_if<mir::Place>(&operand.value);
+    if (place == nullptr) return;
+    if (!place->local.valid() || place->local.value() >= initialized.size()) return;
+    if (!initialized[place->local.value()]) {
+      fail("function " + std::to_string(function_index) + ", block " +
+           std::to_string(block_index) + ": read of uninitialized local " +
+           std::to_string(place->local.value()));
+    }
+  }
+
+  void check_rvalue_initialized(const mir::MirFunction& function, std::size_t function_index,
+                                std::size_t block_index, const mir::Rvalue& rvalue,
+                                const std::vector<bool>& initialized) {
+    std::visit(
+        [&](const auto& value) {
+          using T = std::decay_t<decltype(value)>;
+          if constexpr (std::is_same_v<T, mir::Operand>) {
+            check_operand_initialized(function, function_index, block_index, value, initialized);
+          } else if constexpr (std::is_same_v<T, mir::UnaryRvalue>) {
+            check_operand_initialized(function, function_index, block_index, value.operand,
+                                      initialized);
+          } else if constexpr (std::is_same_v<T, mir::BinaryRvalue>) {
+            check_operand_initialized(function, function_index, block_index, value.lhs,
+                                      initialized);
+            check_operand_initialized(function, function_index, block_index, value.rhs,
+                                      initialized);
+          } else {
+            check_operand_initialized(function, function_index, block_index, value.operand,
+                                      initialized);
+          }
+        },
+        rvalue);
+  }
+
+  const mir::MirUnit& unit_;
+  const TypeTable& types_;
+  std::string error_;
+};
+
+}  // namespace
+
+std::optional<std::string> verify_mir(const mir::MirUnit& unit, const TypeTable& types) {
+  return Verifier(unit, types).run();
+}
+
+}  // namespace muc

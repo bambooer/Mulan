@@ -19,6 +19,9 @@
 #include "hir/hir_builder.hpp"
 #include "hir/hir_printer.hpp"
 #include "hir/hir_verify.hpp"
+#include "mir/mir_lower.hpp"
+#include "mir/mir_printer.hpp"
+#include "mir/mir_verify.hpp"
 #include "source/source_manager.hpp"
 #include "syntax/ast/ast.hpp"
 #include "syntax/lex/lexer.hpp"
@@ -46,6 +49,8 @@ constexpr char kUsage[] =
     "  --check FILE           lex, parse, and lower FILE to HIR; report diagnostics\n"
     "  --dump-hir FILE        print the HIR of FILE\n"
     "  --verify-hir FILE      lower FILE to HIR and verify it\n"
+    "  --dump-mir FILE        print the MIR of FILE\n"
+    "  --verify-mir FILE      lower FILE to MIR and verify it\n"
     "  --help                  print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
@@ -120,9 +125,9 @@ int dump_tokens(const char* path) {
   return kExitOk;
 }
 
-enum class HirOutput { Check, Dump, Verify };
+enum class OutputMode { Check, DumpHir, VerifyHir, DumpMir, VerifyMir };
 
-int run_hir(const char* path, HirOutput output) {
+int run_hir(const char* path, OutputMode mode) {
   muc::SourceManager sources;
   muc::DiagnosticSink diag;
   muc::StringInterner interner;
@@ -152,12 +157,28 @@ int run_hir(const char* path, HirOutput output) {
     return kExitFailure;
   }
 
-  if (output == HirOutput::Dump) {
+  if (mode == OutputMode::DumpHir) {
     std::cout << muc::print_hir(unit, types, interner);
     return kExitOk;
   }
-  if (output == HirOutput::Verify) {
+  if (mode == OutputMode::VerifyHir) {
     std::cout << "ok: HIR verified (" << unit.function_count() << " functions)\n";
+    return kExitOk;
+  }
+
+  muc::MirLowering lowering(unit, types);
+  muc::mir::MirUnit mir_unit = lowering.lower();
+  if (const auto error = muc::verify_mir(mir_unit, types)) {
+    std::cerr << "muc: internal error: MIR verifier: " << *error << '\n';
+    return kExitFailure;
+  }
+
+  if (mode == OutputMode::DumpMir) {
+    std::cout << muc::print_mir(mir_unit, types, interner);
+    return kExitOk;
+  }
+  if (mode == OutputMode::VerifyMir) {
+    std::cout << "ok: MIR verified (" << mir_unit.functions.size() << " functions)\n";
     return kExitOk;
   }
   const std::size_t token_count = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
@@ -211,15 +232,23 @@ int run(int argc, char** argv) {
     }
     return dump_tokens(argv[2]);
   }
-  if (command == "--check" || command == "--dump-hir" || command == "--verify-hir") {
+  if (command == "--check" || command == "--dump-hir" || command == "--verify-hir" ||
+      command == "--dump-mir" || command == "--verify-mir") {
     if (argc < 3) {
       std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
       return kExitUsage;
     }
-    const HirOutput output = command == "--dump-hir"   ? HirOutput::Dump
-                             : command == "--verify-hir" ? HirOutput::Verify
-                                                          : HirOutput::Check;
-    return run_hir(argv[2], output);
+    OutputMode mode = OutputMode::Check;
+    if (command == "--dump-hir") {
+      mode = OutputMode::DumpHir;
+    } else if (command == "--verify-hir") {
+      mode = OutputMode::VerifyHir;
+    } else if (command == "--dump-mir") {
+      mode = OutputMode::DumpMir;
+    } else if (command == "--verify-mir") {
+      mode = OutputMode::VerifyMir;
+    }
+    return run_hir(argv[2], mode);
   }
 
   std::cerr << "muc: unknown command '" << command << "'\n" << kUsage;

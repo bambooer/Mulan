@@ -57,3 +57,21 @@ Add the type table and typed HIR.
 
 Not yet lowered: fields/indexing, casts, strings, `if`/loops, aggregates, generics, and
 postfix `?`.
+
+#### build 311 — 2026-11-29
+
+Add MIR: CFG lowering, printing, and verification.
+
+- `src/mir`: `MirUnit` with functions, basic blocks, typed operands (place, constant, void
+  call result), rvalues (use, unary, binary, cast), statements (assign, call), and
+  terminators (goto, branch, return, unreachable).
+- HIR→MIR lowering materializes temporaries, turns short-circuit `and`/`or` and `?:` into
+  explicit CFG branches, gives calls a destination, and lowers implicit conversions to casts.
+- MIR verifier: block/terminator completeness, place/local/type consistency, call
+  signatures, return types, and definite initialization over the CFG (params start
+  initialized; joins intersect predecessors).
+- `muc --dump-mir FILE` and `--verify-mir FILE`; `--check` now runs through MIR verification.
+- 11 new unit tests (87 total) and two CLI smoke tests.
+
+Drop/guard/check/EH/unsafe statements are not represented yet; they arrive with the safety
+passes.

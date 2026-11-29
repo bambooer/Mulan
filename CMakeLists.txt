@@ -52,6 +52,9 @@ add_library(muc_core STATIC
   src/hir/hir_builder.cpp
   src/hir/hir_printer.cpp
   src/hir/hir_verify.cpp
+  src/mir/mir_lower.cpp
+  src/mir/mir_printer.cpp
+  src/mir/mir_verify.cpp
 )
 target_include_directories(muc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(muc_core PUBLIC
@@ -76,6 +79,7 @@ if(MUC_BUILD_TESTS)
     tests/unit/parser_test.cpp
     tests/unit/type_table_test.cpp
     tests/unit/hir_test.cpp
+    tests/unit/mir_test.cpp
   )
   target_link_libraries(muc_unit_tests PRIVATE muc_core)
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
@@ -104,4 +108,10 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_verify_hir COMMAND muc --verify-hir "${MUC_MINIMAL}")
   set_tests_properties(cli_verify_hir PROPERTIES
     PASS_REGULAR_EXPRESSION "HIR verified")
+  add_test(NAME cli_dump_mir COMMAND muc --dump-mir "${MUC_MINIMAL}")
+  set_tests_properties(cli_dump_mir PROPERTIES
+    PASS_REGULAR_EXPRESSION "fn main\\(\\) -> int")
+  add_test(NAME cli_verify_mir COMMAND muc --verify-mir "${MUC_MINIMAL}")
+  set_tests_properties(cli_verify_mir PROPERTIES
+    PASS_REGULAR_EXPRESSION "MIR verified")
 endif()

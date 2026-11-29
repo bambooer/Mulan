@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      MIR printer
+// not:       see mir/mir_printer.hpp
+// pass:      mir
+// concept:   MIR dump
+
+#include "mir/mir_printer.hpp"
+
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <variant>
+
+#include "base/string_interner.hpp"
+
+namespace muc {
+namespace {
+
+std::string_view unary_op_name(UnaryOp op) {
+  switch (op) {
+    case UnaryOp::Negate: return "-";
+    case UnaryOp::Positive: return "+";
+    case UnaryOp::BitNot: return "~";
+    case UnaryOp::LogicalNot: return "not";
+    case UnaryOp::AddressOf: return "&";
+    case UnaryOp::Deref: return "*";
+    case UnaryOp::Move: return "move";
+  }
+  return "?";
+}
+
+std::string_view binary_op_name(BinaryOp op) {
+  switch (op) {
+    case BinaryOp::LogicalOr: return "or";
+    case BinaryOp::LogicalAnd: return "and";
+    case BinaryOp::BitOr: return "|";
+    case BinaryOp::BitXor: return "^";
+    case BinaryOp::BitAnd: return "&";
+    case BinaryOp::ShiftLeft: return "<<";
+    case BinaryOp::ShiftRight: return ">>";
+    case BinaryOp::Add: return "+";
+    case BinaryOp::Subtract: return "-";
+    case BinaryOp::Multiply: return "*";
+    case BinaryOp::Divide: return "/";
+    case BinaryOp::Remainder: return "%";
+    case BinaryOp::Less: return "<";
+    case BinaryOp::LessEqual: return "<=";
+    case BinaryOp::Greater: return ">";
+    case BinaryOp::GreaterEqual: return ">=";
+    case BinaryOp::Equal: return "==";
+    case BinaryOp::NotEqual: return "!=";
+  }
+  return "?";
+}
+
+class Printer {
+ public:
+  Printer(const mir::MirUnit& unit, const TypeTable& types, const StringInterner& interner)
+      : unit_(unit), types_(types), interner_(interner) {}
+
+  std::string run() {
+    out_ << "mir\n";
+    for (const mir::MirFunction& function : unit_.functions) {
+      print_function(function);
+    }
+    return out_.str();
+  }
+
+ private:
+  void line(int indent, std::string_view text) {
+    out_ << std::string(static_cast<std::size_t>(indent) * 2, ' ') << text << '\n';
+  }
+
+  std::string type(TypeId id) const {
+    return types_.valid(id) ? std::string(types_.name(id)) : std::string("<invalid>");
+  }
+
+  std::string local_name(const mir::MirFunction& function, MirLocalId id) const {
+    const mir::MirLocal& local = function.locals.at(id.value());
+    if (local.is_temp) return "%t" + std::to_string(id.value());
+    return std::string(interner_.view(local.name));
+  }
+
+  std::string place(const mir::MirFunction& function, const mir::Place& place) const {
+    return local_name(function, place.local);
+  }
+
+  std::string operand(const mir::MirFunction& function, const mir::Operand& operand) const {
+    return std::visit(
+        [&](const auto& value) -> std::string {
+          using T = std::decay_t<decltype(value)>;
+          if constexpr (std::is_same_v<T, mir::Place>) {
+            return place(function, value);
+          } else if constexpr (std::is_same_v<T, mir::IntConstant>) {
+            return std::to_string(value.value);
+          } else if constexpr (std::is_same_v<T, mir::FloatConstant>) {
+            std::ostringstream text;
+            text << value.value;
+            return text.str();
+          } else if constexpr (std::is_same_v<T, mir::BoolConstant>) {
+            return value.value ? "true" : "false";
+          } else if constexpr (std::is_same_v<T, mir::CharConstant>) {
+            return std::to_string(static_cast<unsigned>(value.value));
+          } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
+            return "null";
+          } else {
+            return "void";
+          }
+        },
+        operand.value);
+  }
+
+  std::string rvalue(const mir::MirFunction& function, const mir::Rvalue& rvalue) const {
+    return std::visit(
+        [&](const auto& value) -> std::string {
+          using T = std::decay_t<decltype(value)>;
+          if constexpr (std::is_same_v<T, mir::Operand>) {
+            return operand(function, value);
+          } else if constexpr (std::is_same_v<T, mir::UnaryRvalue>) {
+            return "(" + std::string(unary_op_name(value.op)) + " " +
+                   operand(function, value.operand) + ")";
+          } else if constexpr (std::is_same_v<T, mir::BinaryRvalue>) {
+            return "(" + operand(function, value.lhs) + " " +
+                   std::string(binary_op_name(value.op)) + " " +
+                   operand(function, value.rhs) + ")";
+          } else {
+            return "(" + operand(function, value.operand) + " as " + type(value.to) + ")";
+          }
+        },
+        rvalue);
+  }
+
+  void print_function(const mir::MirFunction& function) {
+    std::string header = "fn " + std::string(interner_.view(function.name)) + "() -> " +
+                         type(function.return_type);
+    if (!function.entry.valid()) {
+      line(1, header + ";");
+      return;
+    }
+    line(1, header);
+    for (std::size_t i = 0; i < function.locals.size(); ++i) {
+      const mir::MirLocal& local = function.locals[i];
+      line(2, "local " + local_name(function, MirLocalId{static_cast<std::uint32_t>(i)}) + " : " +
+                  type(local.type));
+    }
+    for (const mir::BasicBlock& block : function.blocks) {
+      line(2, "bb" + std::to_string(block.id.value()) + ":");
+      for (const mir::Stmt& statement : block.stmts) print_stmt(function, statement);
+      print_terminator(function, block);
+    }
+  }
+
+  void print_stmt(const mir::MirFunction& function, const mir::Stmt& statement) {
+    std::visit(
+        [&](const auto& data) {
+          using T = std::decay_t<decltype(data)>;
+          if constexpr (std::is_same_v<T, mir::AssignStmt>) {
+            line(3, place(function, data.place) + " = " + rvalue(function, data.rvalue));
+          } else {
+            std::string text = data.has_destination
+                                   ? place(function, data.destination) + " = call "
+                                   : "call ";
+            text += std::string(interner_.view(unit_.functions.at(data.callee.value()).name)) + "(";
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              if (i != 0) text += ", ";
+              text += operand(function, data.args[i]);
+            }
+            text += ")";
+            line(3, text);
+          }
+        },
+        statement.data);
+  }
+
+  void print_terminator(const mir::MirFunction& function, const mir::BasicBlock& block) {
+    if (!block.terminator) {
+      line(3, "unterminated");
+      return;
+    }
+    std::visit(
+        [&](const auto& term) {
+          using T = std::decay_t<decltype(term)>;
+          if constexpr (std::is_same_v<T, mir::GotoTerminator>) {
+            line(3, "goto bb" + std::to_string(term.target.value()));
+          } else if constexpr (std::is_same_v<T, mir::BranchTerminator>) {
+            line(3, "branch " + operand(function, term.condition) + ", bb" +
+                        std::to_string(term.then_block.value()) + ", bb" +
+                        std::to_string(term.else_block.value()));
+          } else if constexpr (std::is_same_v<T, mir::ReturnTerminator>) {
+            line(3, term.has_value ? "return " + operand(function, term.value) : "return");
+          } else {
+            line(3, "unreachable");
+          }
+        },
+        *block.terminator);
+  }
+
+  const mir::MirUnit& unit_;
+  const TypeTable& types_;
+  const StringInterner& interner_;
+  std::ostringstream out_;
+};
+
+}  // namespace
+
+std::string print_mir(const mir::MirUnit& unit, const TypeTable& types,
+                      const StringInterner& interner) {
+  return Printer(unit, types, interner).run();
+}
+
+}  // namespace muc

@@ -46,6 +46,8 @@ struct ExprTag;
 struct StmtTag;
 struct LocalTag;
 struct FuncTag;
+struct BlockTag;
+struct MirLocalTag;
 struct PlaceTag;
 struct RootTag;
 struct InternedStringTag;
@@ -58,7 +60,9 @@ using HirId = Id<HirTag>;
 using HirExprId = Id<ExprTag>;
 using HirStmtId = Id<StmtTag>;
 using LocalId = Id<LocalTag>;  // index into one function's local table
-using FuncId = Id<FuncTag>;
+using FuncId = Id<FuncTag>;    // unit-level function index (HIR and MIR share the order)
+using BlockId = Id<BlockTag>;  // index into one MIR function's block table
+using MirLocalId = Id<MirLocalTag>;
 using PlaceId = Id<PlaceTag>;
 using RootId = Id<RootTag>;
 using InternedString = Id<InternedStringTag>;

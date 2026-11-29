@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      unit tests for HIR→MIR lowering, verification, and printing
+// not:       parsing, HIR typing, or codegen
+// pass:      tests
+// concept:   MIR
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+#include "base/string_interner.hpp"
+#include "config/target_info.hpp"
+#include "diag/diagnostic_sink.hpp"
+#include "hir/hir_builder.hpp"
+#include "hir/hir_verify.hpp"
+#include "mir/mir_lower.hpp"
+#include "mir/mir_printer.hpp"
+#include "mir/mir_verify.hpp"
+#include "source/source_manager.hpp"
+#include "syntax/ast/ast.hpp"
+#include "syntax/lex/lexer.hpp"
+#include "syntax/parse/parser.hpp"
+#include "test_framework.hpp"
+#include "types/type_table.hpp"
+
+namespace {
+
+struct LoweredMir {
+  muc::SourceManager sources;
+  muc::DiagnosticSink diag;
+  muc::StringInterner interner;
+  muc::TargetInfo target;
+  muc::TypeTable types;
+  muc::FileId file;
+  muc::TokenStream tokens;
+  muc::ast::Program program;
+  muc::hir::HirUnit hir_unit;
+  muc::mir::MirUnit unit;
+
+  explicit LoweredMir(std::string text) : target(muc::host_target()), types(target) {
+    file = sources.add_file("test.mu", std::move(text));
+    tokens = muc::Lexer(sources, file, diag).tokenize();
+    muc::Parser parser(tokens, sources, interner, diag);
+    program = parser.parse_program();
+    muc::HirBuilder builder(program, sources, interner, types, diag);
+    hir_unit = builder.build();
+    muc::MirLowering lowering(hir_unit, types);
+    unit = lowering.lower();
+  }
+
+  [[nodiscard]] const muc::mir::MirFunction& function(std::size_t index = 0) const {
+    return unit.functions.at(index);
+  }
+
+  [[nodiscard]] std::optional<std::string> verify() const {
+    return muc::verify_mir(unit, types);
+  }
+
+  [[nodiscard]] std::string dump() const { return muc::print_mir(unit, types, interner); }
+};
+
+}  // namespace
+
+MU_TEST(mir, lowers_minimal_main) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK_EQ(lowered.unit.functions.size(), 1u);
+
+  const muc::mir::MirFunction& main_fn = lowered.function();
+  CHECK(main_fn.entry.valid());
+  CHECK_EQ(main_fn.blocks.size(), 1u);
+  const muc::mir::BasicBlock& entry = main_fn.blocks[0];
+  // A constant return needs no temporaries: the constant is the operand.
+  CHECK_EQ(entry.stmts.size(), 0u);
+  CHECK(entry.terminator.has_value());
+
+  const auto* ret = std::get_if<muc::mir::ReturnTerminator>(&*entry.terminator);
+  CHECK(ret != nullptr);
+  if (ret != nullptr) {
+    CHECK(ret->has_value);
+    const auto* constant = std::get_if<muc::mir::IntConstant>(&ret->value.value);
+    CHECK(constant != nullptr);
+    if (constant != nullptr) CHECK_EQ(constant->value, 0u);
+  }
+
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("fn main() -> int") != std::string::npos);
+  CHECK(dump.find("bb0:") != std::string::npos);
+  CHECK(dump.find("return") != std::string::npos);
+}
+
+MU_TEST(mir, lowers_local_declaration) {
+  LoweredMir lowered("int f() { int x = 1; return x; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::mir::MirFunction& function = lowered.function();
+  CHECK_EQ(function.locals.size(), 1u);
+  CHECK_EQ(function.locals[0].name.valid(), true);
+
+  const muc::mir::BasicBlock& entry = function.blocks[0];
+  CHECK_EQ(entry.stmts.size(), 1u);  // the local declaration
+  CHECK(std::holds_alternative<muc::mir::AssignStmt>(entry.stmts[0].data));
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(mir, lowers_conditional_to_a_cfg) {
+  LoweredMir lowered("int f(bool c) { return c ? 1 : 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::mir::MirFunction& function = lowered.function();
+  CHECK_EQ(function.blocks.size(), 4u);  // entry, then, else, join
+
+  const auto* branch =
+      std::get_if<muc::mir::BranchTerminator>(&*function.blocks[function.entry.value()].terminator);
+  CHECK(branch != nullptr);
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("branch") != std::string::npos);
+}
+
+MU_TEST(mir, lowers_short_circuit_logic) {
+  LoweredMir lowered("bool f(bool a, bool b) { return a and b; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::mir::MirFunction& function = lowered.function();
+  CHECK_EQ(function.blocks.size(), 4u);  // entry, short, rhs, join
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(mir, lowers_calls_with_a_destination) {
+  LoweredMir lowered("int g(int a) { return a; }\nint f() { return g(1); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK_EQ(lowered.unit.functions.size(), 2u);
+
+  const muc::mir::MirFunction& f = lowered.function(1);
+  const muc::mir::BasicBlock& entry = f.blocks[0];
+  const auto* call = std::get_if<muc::mir::CallStmt>(&entry.stmts[0].data);
+  CHECK(call != nullptr);
+  if (call != nullptr) {
+    CHECK(call->has_destination);
+    CHECK_EQ(call->args.size(), 1u);
+    CHECK_EQ(call->callee.value(), 0u);
+  }
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(mir, lowers_widening_as_a_cast) {
+  LoweredMir lowered("long f(int x) { return x; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::mir::BasicBlock& entry = lowered.function().blocks[0];
+  const auto* assign = std::get_if<muc::mir::AssignStmt>(&entry.stmts[0].data);
+  CHECK(assign != nullptr);
+  if (assign != nullptr) {
+    const auto* cast = std::get_if<muc::mir::CastRvalue>(&assign->rvalue);
+    CHECK(cast != nullptr);
+    if (cast != nullptr) {
+      CHECK(cast->to == lowered.types.long_type());
+      CHECK(lowered.types.info(cast->operand.type).bits == 32u);
+    }
+  }
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("as long") != std::string::npos);
+}
+
+MU_TEST(mir, void_call_has_no_destination) {
+  LoweredMir lowered("void g();\nvoid f() { g(); }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::mir::MirFunction& f = lowered.function(1);
+  const auto* call = std::get_if<muc::mir::CallStmt>(&f.blocks[0].stmts[0].data);
+  CHECK(call != nullptr);
+  if (call != nullptr) CHECK(!call->has_destination);
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(mir, declaration_functions_have_no_blocks) {
+  LoweredMir lowered("int g(int a);\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::mir::MirFunction& g = lowered.function();
+  CHECK(!g.entry.valid());
+  CHECK(g.blocks.empty());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(mir, verifier_rejects_use_before_initialization) {
+  LoweredMir lowered("int f() { int x = 1; return x; }\n");
+  CHECK(!lowered.verify().has_value());
+
+  // Drop the initializing assignment; the return now reads an uninitialized local.
+  lowered.unit.functions[0].blocks[0].stmts.clear();
+  CHECK(lowered.verify().has_value());
+}
+
+MU_TEST(mir, verifier_rejects_invalid_branch_targets) {
+  LoweredMir lowered("int f(bool c) { return c ? 1 : 2; }\n");
+  CHECK(!lowered.verify().has_value());
+
+  auto& entry = lowered.unit.functions[0].blocks[0];
+  auto* branch = std::get_if<muc::mir::BranchTerminator>(&*entry.terminator);
+  CHECK(branch != nullptr);
+  if (branch != nullptr) branch->then_block = muc::BlockId{99};
+  CHECK(lowered.verify().has_value());
+}
+
+MU_TEST(mir, verifier_rejects_a_missing_terminator) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  lowered.unit.functions[0].blocks[0].terminator.reset();
+  CHECK(lowered.verify().has_value());
+}
