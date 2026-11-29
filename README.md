@@ -46,7 +46,7 @@ functions/globals.
 
 Not yet supported: interface `Self` typing, explicit generic arguments/constraints, generic
 classes/methods, struct destructors and copy/move hooks, concurrency, C varargs/function
-pointers/`export`, String methods and interpolation, and borrow checking.
+pointers/exported variables, String methods and interpolation, and borrow checking.
 
 ## Build
 

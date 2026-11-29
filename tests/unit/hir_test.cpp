@@ -908,6 +908,21 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, validates_export_functions) {
+  Lowered lowered(
+      "export int add(int a, int b) noexcept { return a + b; }\n"
+      "int main() { return add(2, 3) - 5; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("export int add(int a, int b) { return a + b; }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+  CHECK(Lowered("export String f() noexcept { return \"x\"; }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, lowers_extern_variables) {
   Lowered lowered(
       "extern int _commode;\n"

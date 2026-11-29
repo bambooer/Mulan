@@ -438,6 +438,13 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_export_functions) {
+  Parsed parsed("export int add(int a, int b) noexcept { return a + b; }\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(parsed.program.functions[0]->is_export);
+  CHECK(parsed.program.functions[0]->is_noexcept);
+}
+
 MU_TEST(parser, parses_extern_variables) {
   Parsed parsed("extern int _commode;\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

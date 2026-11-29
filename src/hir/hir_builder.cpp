@@ -942,7 +942,7 @@ void HirBuilder::declare_functions() {
       lowered.params.push_back(local);
     }
 
-    if (function->is_extern) {
+    if (function->is_extern || function->is_export) {
       const auto c_compatible = [&](TypeId type) {
         switch (types_.kind(type)) {
           case TypeKind::Void:
@@ -972,6 +972,16 @@ void HirBuilder::declare_functions() {
         if (!c_compatible(lowered.locals[param.value()].type)) {
           error(function->span, DiagId::SemaTypeMismatch,
                 "extern parameter type is not C-compatible");
+        }
+      }
+      if (function->is_export) {
+        if (function->body == nullptr) {
+          error(function->span, DiagId::SemaUnsupported,
+                "an export function requires a body");
+        }
+        if (!function->is_noexcept) {
+          error(function->span, DiagId::SemaUnsupported,
+                "export functions must be noexcept until catch-all boundaries exist");
         }
       }
     }

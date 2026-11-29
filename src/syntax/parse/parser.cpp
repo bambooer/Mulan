@@ -274,6 +274,10 @@ void Parser::parse_top_item() {
     return;
   }
 
+  if (match(TokenKind::KwExport)) {
+    parse_function(visibility, is_unsafe, false, true);
+    return;
+  }
   if (match(TokenKind::KwExtern)) {
     const std::size_t saved = pos_;
     ast::TypeExpr* type = parse_type();
@@ -304,7 +308,7 @@ void Parser::parse_top_item() {
 }
 
 void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
-                            bool is_extern) {
+                            bool is_extern, bool is_export) {
   const Span start = peek().span;
 
   bool returns_ref = false;
@@ -375,6 +379,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   auto* function = program_.make<ast::FuncDecl>(finish(start), visibility, is_unsafe, returns_ref,
                                                 return_type, name, std::move(params), body);
   function->is_extern = is_extern;
+  function->is_export = is_export;
   function->is_noexcept = is_noexcept;
   function->type_params = std::move(type_params);
   program_.functions.push_back(function);

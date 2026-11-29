@@ -767,3 +767,16 @@ Validate interface `virtual`/`override`/`final`.
 - Own overrides now replace the inherited signature entry (previously the parent's entry won).
 - 2 new unit tests (272 total) and an interface_modifiers fixture (64 CLI tests).
 - Not yet: `Self` typing.
+
+#### build 368 — 2026-11-29
+
+Add `export` functions.
+
+- `export ret name(params) noexcept { ... }` marks a function as C-ABI exported with the exact
+  symbol name; signatures must be C-compatible and functions must be `noexcept` until
+  catch-all boundaries exist.
+- Exported functions are callable from Mulan through the normal path and emitted with external
+  linkage.
+- 3 new unit tests (274 total) and an export fixture (65 CLI tests).
+- Not yet: exported variables, C callers exercising exported symbols, varargs, and function
+  pointers.

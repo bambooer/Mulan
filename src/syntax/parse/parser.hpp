@@ -51,7 +51,7 @@ class Parser {
   // declarations
   void parse_top_item();
   void parse_function(ast::Visibility visibility, bool is_unsafe,
-                      bool is_extern = false);
+                      bool is_extern = false, bool is_export = false);
   ast::StructDecl* parse_struct_decl(ast::Visibility visibility, ast::LayoutSpec layout,
                                      bool is_class = false);
   ast::EnumDecl* parse_enum_decl(ast::Visibility visibility);
