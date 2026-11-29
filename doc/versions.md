@@ -948,3 +948,13 @@ Add f-string interpolation.
 - Integers use a generated `muc_rt_i64_to_string` helper (`snprintf("%lld")`).
 - 3 new unit tests (300 total) and an fstring fixture (82 CLI tests).
 - Not yet: `{expr:spec}` format specifiers, float/char formatting, and multi-line f-strings.
+
+#### build 386 — 2026-11-30
+
+Allow methods on generic structs.
+
+- Instantiating `Name<T>` specializes each method with the bound type parameters; struct
+  receivers use their address as `this`.
+- Generic struct constructors/destructors stay rejected (structs have no constructors in 0.1).
+- 1 new unit test (301 total) and a generic_struct_method fixture (83 CLI tests).
+- Not yet: generic interfaces and compound/`Self` constraints.

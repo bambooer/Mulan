@@ -892,9 +892,9 @@ MU_TEST(hir, instantiates_user_generic_structs) {
   CHECK(Lowered("struct Box<T> { T value; }\n"
                 "int f() { Box<int, long> b = {1}; return 0; }\n")
             .reports(muc::DiagId::SemaArgumentCount));
-  CHECK(Lowered("struct G<T> { T value; int get() { return 1; } }\n"
-                "int main() { return 0; }\n")
-            .reports(muc::DiagId::SemaUnsupported));
+  CHECK(!Lowered("struct G<T> { T value; int get() { return 1; } }\n"
+                 "int main() { G<int> g = {7}; return g.get() - 1; }\n")
+             .diag.has_errors());
 }
 
 MU_TEST(hir, enforces_noexcept_functions) {
@@ -906,6 +906,14 @@ MU_TEST(hir, enforces_noexcept_functions) {
                 "int f() noexcept { throw E(); }\n"
                 "int main() { return 0; }\n")
             .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, lowers_generic_struct_methods) {
+  Lowered lowered(
+      "struct Box<T> { T value; T get() const { return this->value; } }\n"
+      "int main() { Box<int> b = {7}; return b.get() - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
 }
 
 MU_TEST(hir, checks_unsafe_and_noexcept_function_types) {

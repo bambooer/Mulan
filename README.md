@@ -41,11 +41,11 @@ conformance, reference-counted heap classes with constructors/destructors, class
 `throw`/`try`/`catch` with `Error`/`Exception` roots, catchable
 `IndexError`/`NullReferenceError`/`TypeCastError`, `noexcept`, builtin `Option<T>`/`Result<T, E>`
 with postfix `?`, user-defined generic structs/functions, builtin `String` literals,
-multi-file unit graphs via `use` with visibility, comptime directives, and `extern` C
-functions/globals.
+multi-file unit graphs via `use` with visibility, comptime directives, `extern` C
+functions/globals, and methods on generic structs.
 
 Not yet supported: `Self`-typed dynamic dispatch, compound/`Self` generic constraints,
-generic interfaces, methods on generic structs, scoped struct drop elaboration and copy/move
+generic interfaces, scoped struct drop elaboration and copy/move
 hooks, parallel
 `para` execution (sections currently run sequentially), global-variable initializers,
 delegates and lambdas, f-string format specifiers, and borrow checking.

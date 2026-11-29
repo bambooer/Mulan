@@ -912,8 +912,8 @@ void HirBuilder::declare_structs() {
               "generic conformance is not implemented yet");
       }
       if (!declaration->is_class && !declaration->methods.empty()) {
-        error(declaration->span, DiagId::SemaUnsupported,
-              "methods on generic structs are not implemented yet");
+        // Instantiation declares the per-instance methods; keep the declaration registered
+        // so `Name<T>` can reach them through instantiate_generic_class.
       }
       generic_decls_.emplace(name, GenericDecl{declaration, current_unit_});
       continue;
@@ -1576,13 +1576,25 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
     fields.push_back({std::string(interner_.view(field.name)), field_type,
                       field.is_private});
   }
-  const TypeId instance =
-      types_.class_type(instance_key, display, fields);
+  TypeId instance;
+  if (declaration->is_class) {
+    instance = types_.class_type(instance_key, display, fields);
+  } else {
+    validate_layout(fields, declaration->layout, declaration->span);
+    instance = types_.struct_type(instance_key, display, fields,
+                                  declaration->layout.packed,
+                                  declaration->layout.align);
+  }
   generic_instances_[instance_key] = instance;
   for (const ast::FuncDecl* method : declaration->methods) {
     if (!method->type_params.empty()) {
       error(method->span, DiagId::SemaUnsupported,
-            "methods of a generic class cannot declare their own type parameters yet");
+            "methods of a generic type cannot declare their own type parameters yet");
+      continue;
+    }
+    if (!declaration->is_class && (method->is_constructor || method->is_destructor)) {
+      error(method->span, DiagId::SemaUnsupported,
+            "generic structs do not support constructors or destructors");
       continue;
     }
     std::string method_display;
@@ -1606,8 +1618,10 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
       lowered.returns_ref = method->returns_ref;
     }
     const LocalId this_local{0};
+    const TypeId this_type =
+        declaration->is_class ? instance : types_.pointer_to(instance);
     lowered.locals.push_back(
-        {interner_.intern("this"), instance, true, false, method->span, false});
+        {interner_.intern("this"), this_type, true, false, method->span, false});
     lowered.params.push_back(this_local);
     for (const ast::Param& param : method->params) {
       TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
@@ -1716,7 +1730,8 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
       } else if (const auto generic_decl = generic_decls_.find(std::string(name));
                  generic_decl != generic_decls_.end()) {
         const ast::StructDecl* declaration = generic_decl->second.declaration;
-        if (declaration->is_class) {
+        if (declaration->is_class ||
+            !declaration->methods.empty()) {
           return instantiate_generic_class(generic_decl->second, arguments, type.span);
         }
         if (arguments.size() != declaration->type_params.size()) {
