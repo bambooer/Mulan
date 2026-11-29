@@ -4186,7 +4186,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           const TypeInfo& info = types_.info(receiver_type);
           for (std::size_t i = 0; i < info.fields.size(); ++i) {
             if (info.fields[i].name != interner_.view(member.field)) continue;
-            if (!types_.is_function_pointer(info.fields[i].type)) break;
+            if (!types_.is_function_pointer(info.fields[i].type) &&
+                !types_.is_delegate(info.fields[i].type)) {
+              break;
+            }
             if (info.fields[i].is_private && current_method_owner_ != receiver_type) {
               error(expr.span, DiagId::SemaPrivateAccess,
                     "field '" + std::string(interner_.view(member.field)) + "' of '" +

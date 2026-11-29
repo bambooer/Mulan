@@ -759,6 +759,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_DELEGATE_EQUALS}" -o "${MUC_DELEGATE_EQUALS_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_DELEGATE_FIELD
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/delegate_field.mu")
+  set(MUC_DELEGATE_FIELD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/delegate_field${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_delegate_field
+    COMMAND muc build "${MUC_DELEGATE_FIELD}" -o "${MUC_DELEGATE_FIELD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

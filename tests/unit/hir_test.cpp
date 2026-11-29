@@ -1017,6 +1017,15 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, calls_delegate_fields) {
+  Lowered lowered(
+      "int triple(int x) { return x * 3; }\n"
+      "struct Ops { delegate (int) => int apply; }\n"
+      "int main() { Ops ops = {triple}; return ops.apply(4) - 12; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, compares_two_delegates) {
   Lowered lowered(
       "int triple(int x) { return x * 3; }\n"

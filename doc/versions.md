@@ -1196,6 +1196,14 @@ Detect nested `Self` in interface method signatures.
 - 334 tests and 109 CLI tests still pass.
 - Not yet: `Self`-returning default-method body analysis and capturing delegates.
 
+#### build 414 — 2026-11-30
+
+Call delegates stored in struct/class fields.
+
+- `obj.apply(args)` now accepts delegate-typed fields in addition to function-pointer fields.
+- 1 new unit test (335 total) and a delegate_field fixture (110 CLI tests).
+- Not yet: capturing delegates and delegate ordering.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.
