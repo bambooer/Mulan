@@ -259,6 +259,19 @@ MU_TEST(parser, parses_array_literals_and_indexing) {
   CHECK(ret->value->kind == muc::ast::NodeKind::Index);
 }
 
+MU_TEST(parser, parses_sizeof_and_alignof_types) {
+  Parsed parsed("isize f() { return sizeof(int) + alignof(long); }\n");
+  CHECK(!parsed.diag.has_errors());
+  const auto* ret = static_cast<const muc::ast::ReturnStmt*>(
+      parsed.program.functions[0]->body->stmts[0]);
+  CHECK(ret->value->kind == muc::ast::NodeKind::Binary);
+  const auto* add = static_cast<const muc::ast::BinaryExpr*>(ret->value);
+  CHECK(add->lhs->kind == muc::ast::NodeKind::SizeofType);
+  CHECK(add->rhs->kind == muc::ast::NodeKind::SizeofType);
+  CHECK(!static_cast<const muc::ast::SizeofTypeExpr*>(add->lhs)->is_alignof);
+  CHECK(static_cast<const muc::ast::SizeofTypeExpr*>(add->rhs)->is_alignof);
+}
+
 MU_TEST(parser, parses_compound_assignment) {
   Parsed parsed("int f() { int x = 0; x += 2; x <<= 1; return x; }\n");
   CHECK(!parsed.diag.has_errors());

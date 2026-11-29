@@ -87,6 +87,13 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, folds_sizeof_to_a_constant) {
+  Emitted emitted("isize f() { return sizeof(int); }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("ret i64 4") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_array_access_and_bounds) {
   Emitted emitted("int f() { int[3] a = {1, 2, 3}; return a[1]; }\n");
   CHECK(emitted.result.ok);

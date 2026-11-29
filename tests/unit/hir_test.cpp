@@ -291,6 +291,22 @@ MU_TEST(hir, rejects_bad_array_access) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, evaluates_sizeof_and_alignof) {
+  Lowered lowered(
+      "isize f() { return sizeof(int) + sizeof(long) + sizeof(int[3]) + alignof(long); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  // 4 + 8 + 12 + 8 folded into the literal leaves of the additions.
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("(int 4 : isize)") != std::string::npos);
+  CHECK(dump.find("(int 8 : isize)") != std::string::npos);
+  CHECK(dump.find("(int 12 : isize)") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_sizeof_void) {
+  CHECK(Lowered("isize f() { return sizeof(void); }\n").reports(muc::DiagId::SemaVoidValue));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

@@ -148,3 +148,13 @@ Add static arrays, indexing, and always-on bounds checks (the first safety slice
 - 5 new unit tests (116 total) and an arrays build-run fixture (16 CLI tests).
 - Not yet: array parameters/returns across the ABI, nested array literals, compound assignment
   to elements, for-in, and const arrays.
+
+#### build 317 — 2026-11-29
+
+Add the `sizeof(T)` / `alignof(T)` compile-time builtins.
+
+- Accepted in expression position with a type operand; the result is an `isize` literal
+  folded during HIR construction (S02.3.R09), so no MIR or codegen changes are needed.
+- `sizeof(void)` / `alignof(void)` are rejected; array and pointer sizes follow the type table.
+- 4 new unit tests (120 total) and a sizeof build-run fixture (17 CLI tests).
+- Not yet: `sizeof expr`, `offsetof`, and `packed`/`align(N)` layout modifiers.

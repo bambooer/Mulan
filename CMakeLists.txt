@@ -184,4 +184,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_ARRAYS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/arrays${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_arrays
     COMMAND muc build "${MUC_ARRAYS}" -o "${MUC_ARRAYS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_SIZE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/size.mu")
+  set(MUC_SIZE_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/size${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_sizeof
+    COMMAND muc build "${MUC_SIZE}" -o "${MUC_SIZE_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

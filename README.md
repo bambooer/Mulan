@@ -32,8 +32,8 @@ Supported today: functions, parameters, local declarations, assignment (includin
 operators), `if`/`else if`/`else`, `while`, `return`, integer/float/char/bool literals, unary
 and binary operators, `?:`, short-circuit `and`/`or`, direct calls, implicit numeric widening,
 explicit `as` conversions, C-style `for`, `break`/`continue`, static arrays with literals,
-indexing, and always-on bounds checks. Not yet supported: `match`/`try` statements,
-aggregates, generics, strings, pointers, fields, and postfix `?`.
+indexing, always-on bounds checks, and `sizeof`/`alignof`. Not yet supported: `match`/`try`
+statements, aggregates, generics, strings, pointers, fields, and postfix `?`.
 
 ## Build
 

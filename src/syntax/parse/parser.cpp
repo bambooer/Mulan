@@ -789,6 +789,16 @@ ast::Expr* Parser::parse_primary() {
       advance();
       return program_.make<ast::ThisExpr>(token.span);
     case TokenKind::Identifier: {
+      const std::string_view text = token_text(token);
+      if ((text == "sizeof" || text == "alignof") && peek(1).kind == TokenKind::LParen) {
+        const Span start = token.span;
+        advance();  // sizeof / alignof
+        advance();  // '('
+        ast::TypeExpr* type = parse_type();
+        if (type == nullptr) return nullptr;
+        if (!expect(TokenKind::RParen, "')'")) return nullptr;
+        return program_.make<ast::SizeofTypeExpr>(finish(start), text == "alignof", type);
+      }
       const InternedString name = intern(token);
       advance();
       return program_.make<ast::IdentifierExpr>(token.span, name);

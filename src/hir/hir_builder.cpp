@@ -578,6 +578,26 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     case ast::NodeKind::This:
       error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
       return make_error(expr.span);
+    case ast::NodeKind::SizeofType: {
+      const auto& sizeof_expr = static_cast<const ast::SizeofTypeExpr&>(expr);
+      const TypeId operand_type =
+          sizeof_expr.type != nullptr ? lower_type(*sizeof_expr.type) : types_.error_type();
+      if (types_.is_void(operand_type)) {
+        error(expr.span, DiagId::SemaVoidValue,
+              std::string("'") + (sizeof_expr.is_alignof ? "alignof" : "sizeof") +
+                  "(void)' is not allowed");
+        return make_error(expr.span);
+      }
+      if (types_.is_error(operand_type)) return make_error(expr.span);
+      const TypeInfo& info = types_.info(operand_type);
+      std::uint64_t value = 0;
+      if (sizeof_expr.is_alignof) {
+        value = info.align;
+      } else {
+        value = (info.bits + 7) / 8;
+      }
+      return finish(add(types_.isize_type(), hir::HirIntLiteral{value}));
+    }
     case ast::NodeKind::Identifier: {
       const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
       const auto local = find_local(identifier.name);
