@@ -433,4 +433,12 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_interface_inherit
     COMMAND muc build "${MUC_IFACE_INHERIT}" -o "${MUC_IFACE_INHERIT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_UNITS_IFACE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units_iface/main.mu")
+  set(MUC_UNITS_IFACE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/units_iface${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_units_iface
+    COMMAND muc build "${MUC_UNITS_IFACE}" -o "${MUC_UNITS_IFACE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

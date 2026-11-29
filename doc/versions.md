@@ -699,3 +699,15 @@ Add interface inheritance.
 - Fixed a use-after-reallocation when a generic instantiation happened while a function body
   was being built (snapshot body-entry ids and declaration pointers).
 - 1 new unit test (262 total) and an interface_inherit fixture (58 CLI tests).
+
+#### build 362 — 2026-11-29
+
+Allow cross-unit interface conformance.
+
+- Conformance lookup now uses the global interface declaration table, so a class can
+  implement an interface imported through `use`; private interfaces stay invisible and are
+  diagnosed.
+- Inherited super-interface closure and dynamic/catch conformance work across units.
+- 1 new unit test (263 total) and a two-file units_iface fixture (59 CLI tests).
+- Not yet: interface default methods, dynamic interface upcasts, and cross-unit duplicate-name
+  disambiguation.

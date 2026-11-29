@@ -764,6 +764,25 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, checks_cross_unit_conformance) {
+  MultiLowered lowered(
+      "interface Shape { int area() const; }\n",
+      "class Square : Shape { int s; Square(int x) { s = x; } "
+      "int area() const { return s * s; } }\n"
+      "int apply(dynamic Shape x) { return x.area(); }\n"
+      "int main() { Square q = Square(3); return apply(q) - 9; }\n",
+      true);
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  MultiLowered hidden(
+      "private interface Secret { int value() const; }\n",
+      "class C : Secret { int value() const { return 1; } }\n"
+      "int main() { return 0; }\n",
+      true);
+  CHECK(hidden.diag.has_errors());
+}
+
 MU_TEST(hir, inherits_interface_methods_and_conformance) {
   Lowered lowered(
       "interface Named { int id() const; }\n"

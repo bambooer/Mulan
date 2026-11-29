@@ -548,16 +548,21 @@ void HirBuilder::check_conformance() {
                                   interface_type == types_.exception_interface_type();
         if (builtin_root) continue;
         const ast::InterfaceDecl* interface_decl = nullptr;
-        for (const ast::InterfaceDecl* candidate : programs_[unit]->interfaces) {
-          if (std::string(interner_.view(candidate->name)) ==
-              type_name(interface_type)) {
-            interface_decl = candidate;
-            break;
+        if (const auto found =
+                interface_decls_.find(std::string(types_.name(interface_type)));
+            found != interface_decls_.end()) {
+          interface_decl = found->second.first;
+          if (!can_see(found->second.second,
+                       effective_visibility(interface_decl->visibility))) {
+            error(interface_expr->span, DiagId::SemaPrivateAccess,
+                  "interface '" + type_name(interface_type) + "' is not visible here");
+            interface_decl = nullptr;
           }
         }
         if (interface_decl == nullptr) {
-          error(interface_expr->span, DiagId::SemaUnsupported,
-                "conformance to an interface from another unit is not implemented yet");
+          error(interface_expr->span, DiagId::SemaUnknownName,
+                "missing interface declaration for '" +
+                    type_name(interface_type) + "'");
           continue;
         }
         const std::vector<InterfaceSig>* required_sigs =
