@@ -362,4 +362,10 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_safety_errors
     COMMAND muc build "${MUC_SAFETY}" -o "${MUC_SAFETY_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_FOR_REF "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/for_ref.mu")
+  set(MUC_FOR_REF_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/for_ref${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_for_ref
+    COMMAND muc build "${MUC_FOR_REF}" -o "${MUC_FOR_REF_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

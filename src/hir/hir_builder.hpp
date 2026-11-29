@@ -87,7 +87,8 @@ class HirBuilder {
   [[nodiscard]] TypeId place_type(const hir::HirPlace& place);
   [[nodiscard]] std::optional<hir::HirPlace> resolve_place(const ast::Expr& target);
   [[nodiscard]] HirExprId build_index(const ast::Expr& index, Span span);
-  LocalId add_local(InternedString name, TypeId type, bool is_param, bool is_const, Span span);
+  LocalId add_local(InternedString name, TypeId type, bool is_param, bool is_const, Span span,
+                    bool is_ref = false);
   [[nodiscard]] std::optional<LocalId> find_local(InternedString name) const;
   [[nodiscard]] std::optional<FuncId> find_function(InternedString name, Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);

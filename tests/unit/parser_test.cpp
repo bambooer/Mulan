@@ -297,8 +297,17 @@ MU_TEST(parser, parses_for_in_statements) {
   CHECK(loop->step != nullptr);
 
   Parsed by_ref(
-      "int f() { int[3] a = {1, 2, 3}; for ref v in a { } return 0; }\n");
-  CHECK(by_ref.reports(muc::DiagId::SemaUnsupported));
+      "int f() { int[3] a = {1, 2, 3}; for ref v in a { } "
+      "for const ref w in a { } return 0; }\n");
+  CHECK(!by_ref.diag.has_errors());
+  const auto* ref_loop = static_cast<const muc::ast::ForInStmt*>(
+      by_ref.program.functions[0]->body->stmts[1]);
+  CHECK(ref_loop->by_reference);
+  CHECK(!ref_loop->is_const_ref);
+  const auto* const_ref_loop = static_cast<const muc::ast::ForInStmt*>(
+      by_ref.program.functions[0]->body->stmts[2]);
+  CHECK(const_ref_loop->by_reference);
+  CHECK(const_ref_loop->is_const_ref);
 }
 
 MU_TEST(parser, parses_match_statements) {

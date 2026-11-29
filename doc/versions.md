@@ -571,3 +571,14 @@ Raise catchable `IndexError` / `NullReferenceError` instead of terminating.
 - 4 new unit tests (238 total) and a safety_errors build-run fixture (48 CLI tests).
 - Not yet: `Error`/`Exception` root interfaces, error detail fields, exception-object release
   at the outermost boundary, and `noexcept`.
+
+#### build 351 — 2026-11-29
+
+Add `for ref` / `for const ref` iteration.
+
+- `for ref x in a` binds a mutable reference to each array element; the binding is a
+  per-iteration pointer and name access dereferences it. `for const ref` rejects writes with
+  the usual const-assignment diagnostic.
+- Reference bindings compose with the existing projections (fields, nested indexing).
+- 3 new unit tests (240 total) and a for_ref build-run fixture (49 CLI tests).
+- Not yet: user-defined cursors and borrow-conflict checks during iteration.

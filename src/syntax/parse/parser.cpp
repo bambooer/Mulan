@@ -1138,16 +1138,14 @@ ast::Stmt* Parser::parse_for_in_statement() {
   advance();  // 'for'
 
   bool by_reference = false;
+  bool is_const_ref = false;
   if (match(TokenKind::KwRef)) {
     by_reference = true;
   } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
     advance();
     advance();
     by_reference = true;
-  }
-  if (by_reference) {
-    error(peek(), DiagId::SemaUnsupported,
-          "by-reference for-in bindings are not implemented yet");
+    is_const_ref = true;
   }
 
   InternedString index_name;
@@ -1185,7 +1183,7 @@ ast::Stmt* Parser::parse_for_in_statement() {
   ast::BlockStmt* body = parse_block();
   if (body == nullptr) return nullptr;
   return program_.make<ast::ForInStmt>(finish(start), index_name, value_name, iterable, step,
-                                       body);
+                                       body, by_reference, is_const_ref);
 }
 
 ast::Stmt* Parser::parse_match_statement() {

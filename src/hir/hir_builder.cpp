@@ -622,8 +622,8 @@ void HirBuilder::declare_functions() {
         continue;
       }
       const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-      lowered.locals.push_back({param.name, type, true, param.mode == ast::ParamMode::Const,
-                                param.span});
+      lowered.locals.push_back({param.name, type, true,
+                                param.mode == ast::ParamMode::Const, param.span, false});
       lowered.params.push_back(local);
     }
 
@@ -688,7 +688,8 @@ void HirBuilder::declare_functions() {
       }
 
       const LocalId this_local{0};
-      lowered.locals.push_back({interner_.intern("this"), this_type, true, false, method->span});
+      lowered.locals.push_back(
+          {interner_.intern("this"), this_type, true, false, method->span, false});
       lowered.params.push_back(this_local);
 
       std::unordered_map<InternedString, bool> seen_params;
@@ -706,7 +707,7 @@ void HirBuilder::declare_functions() {
         }
         const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
         lowered.locals.push_back({param.name, type, true,
-                                  param.mode == ast::ParamMode::Const, param.span});
+                                  param.mode == ast::ParamMode::Const, param.span, false});
         lowered.params.push_back(local);
       }
 
@@ -788,9 +789,9 @@ bool HirBuilder::always_returns(HirStmtId id) const {
 }
 
 LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, bool is_const,
-                              Span span) {
+                              Span span, bool is_ref) {
   const LocalId id{static_cast<std::uint32_t>(current_->locals.size())};
-  current_->locals.push_back({name, type, is_param, is_const, span});
+  current_->locals.push_back({name, type, is_param, is_const, span, is_ref});
   scope_.emplace(name, id);
   return id;
 }
@@ -1187,7 +1188,13 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
   if (target.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
     const auto local = find_local(identifier.name);
-    if (local) return hir::HirPlace{*local, {}};
+    if (local) {
+      if (current_->locals[local->value()].is_ref) {
+        return hir::HirPlace{
+            *local, {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+      }
+      return hir::HirPlace{*local, {}};
+    }
     // Implicit `this.field` inside a struct or class method.
     if (current_this_.valid() && (types_.is_struct(current_method_owner_) ||
                                   types_.is_class(current_method_owner_))) {
@@ -1442,8 +1449,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   const std::string hidden_name = "$iter" + std::to_string(match_counter_++);
   const LocalId hidden_index =
       add_local(interner_.intern(hidden_name), isize, false, false, span);
+  const TypeId value_type =
+      for_in.by_reference ? types_.pointer_to(element_type) : element_type;
   const LocalId value_local =
-      add_local(for_in.value_name, element_type, false, false, span);
+      add_local(for_in.value_name, value_type, false, for_in.is_const_ref, span,
+                for_in.by_reference);
   scope_[for_in.value_name] = value_local;
   LocalId index_local;
   if (for_in.index_name.valid()) {
@@ -1457,8 +1467,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
       hir::HirProjection::Kind::Index, read(hidden_index, isize), 0});
   body_block.stmts.push_back(unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{value_local, {}},
-                           unit_.add_expr(element_type, span,
-                                          hir::HirPlaceRead{element_place})}));
+                           for_in.by_reference
+                               ? unit_.add_expr(value_type, span,
+                                                hir::HirAddressOf{element_place})
+                               : unit_.add_expr(element_type, span,
+                                                hir::HirPlaceRead{element_place})}));
   if (index_local.valid()) {
     body_block.stmts.push_back(unit_.add_stmt(
         span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));

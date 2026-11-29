@@ -248,6 +248,7 @@ struct HirLocal {
   bool is_param = false;
   bool is_const = false;
   Span span;
+  bool is_ref = false;  // the local holds a pointer; name access dereferences it
 };
 
 struct HirFunction {

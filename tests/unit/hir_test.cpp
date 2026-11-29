@@ -741,6 +741,18 @@ MU_TEST(hir, rejects_bad_interface_conformance) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_for_reference_bindings) {
+  Lowered lowered(
+      "int main() { int[3] a = {1, 2, 3}; for ref x in a { x = x * 2; } "
+      "int s = 0; for const ref y in a { s = s + y; } return s - 12; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("int main() { int[2] a = {1, 2}; for const ref y in a { y = 1; } "
+                "return 0; }\n")
+            .reports(muc::DiagId::SemaConstAssignment));
+}
+
 MU_TEST(hir, lowers_increment_and_compound_assignment) {
   Lowered lowered(
       "struct P { int x; }\n"

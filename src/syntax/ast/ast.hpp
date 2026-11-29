@@ -378,18 +378,23 @@ struct UnsafeStmt final : Stmt {
 
 struct ForInStmt final : Stmt {
   ForInStmt(Span span, InternedString index_name, InternedString value_name, Expr* iterable,
-            Expr* step, BlockStmt* body)
+            Expr* step, BlockStmt* body, bool by_reference = false,
+            bool is_const_ref = false)
       : Stmt(NodeKind::ForInStmt, span),
         index_name(index_name),
         value_name(value_name),
         iterable(iterable),
         step(step),
-        body(body) {}
+        body(body),
+        by_reference(by_reference),
+        is_const_ref(is_const_ref) {}
   InternedString index_name;  // invalid when only the value binding is written
   InternedString value_name;
   Expr* iterable = nullptr;
   Expr* step = nullptr;
   BlockStmt* body = nullptr;
+  bool by_reference = false;  // `for ref x in ...`
+  bool is_const_ref = false;  // `for const ref x in ...`
 };
 
 struct BreakStmt final : Stmt {

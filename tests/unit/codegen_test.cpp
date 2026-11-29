@@ -234,6 +234,15 @@ MU_TEST(codegen, lowers_variants) {
   CHECK(emitted.result.ir.find("[12 x i8]") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_for_reference_bindings) {
+  Emitted emitted(
+      "int main() { int[3] a = {1, 2, 3}; for ref x in a { x = x * 2; } "
+      "return a[0] - 2; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_layout_modifiers) {
   Emitted emitted(
       "packed struct P { byte a; int b; }\n"

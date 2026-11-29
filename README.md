@@ -46,7 +46,8 @@ C-compatible unions, `packed`/`align(N)` layout modifiers, and variant declarati
 construction (`V.Alt(...)`) and tag/payload `match`, plus reference-counted heap classes with
 constructors, destructors, fields, and methods, plus interface declarations with static
 conformance checks, `dynamic I` virtual dispatch, class-based `throw`/`try`/`catch`, and
-catchable `IndexError`/`NullReferenceError` safety failures. Not yet supported:
+catchable `IndexError`/`NullReferenceError` safety failures, and `for ref`/`for const ref`
+iteration. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

@@ -168,7 +168,10 @@ class Verifier {
     if (const auto* assign = std::get_if<hir::HirAssign>(&statement.data)) {
       const std::optional<TypeId> target = verify_place(function, assign->place, "assignment");
       if (!target) return;
-      if (function.locals[assign->place.local.value()].is_const) {
+      const hir::HirLocal& target_local = function.locals[assign->place.local.value()];
+      // Ref bindings hold a pointer; const-ref enforcement happens in the builder so the
+      // compiler's own per-iteration pointer initialization stays legal.
+      if (target_local.is_const && !target_local.is_ref) {
         fail("assignment: local is const");
         return;
       }
