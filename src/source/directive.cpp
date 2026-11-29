@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      directive splicing and the constant-condition evaluator
+// not:       see source/directive.hpp
+// pass:      source (before parse)
+// concept:   conditional compilation
+
+#include "source/directive.hpp"
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace muc {
+namespace {
+
+struct Value {
+  enum class Kind { Int, Bool, String } kind = Kind::Int;
+  std::int64_t integer = 0;
+  bool boolean = false;
+  std::string text;
+};
+
+class Evaluator {
+ public:
+  Evaluator(const TokenStream& tokens, const SourceManager& sources, std::size_t begin,
+            std::size_t end, DiagnosticSink& diag)
+      : tokens_(tokens),
+        sources_(sources),
+        end_(end),
+        diag_(diag),
+        begin_(begin),
+        index_(begin) {}
+
+  bool evaluate(Value& out) {
+    ok_ = true;
+    out = parse_or();
+    if (index_ != end_) {
+      fail(peek().span, "unexpected token in directive condition");
+    }
+    return ok_;
+  }
+
+ private:
+  [[nodiscard]] bool at_end() const { return index_ >= end_; }
+  [[nodiscard]] const Token& peek() const {
+    return index_ < end_ ? tokens_.tokens[index_] : tokens_.tokens[end_];
+  }
+  const Token& advance() { return tokens_.tokens[index_++]; }
+
+  [[nodiscard]] bool at(TokenKind kind) const { return !at_end() && peek().kind == kind; }
+  bool match(TokenKind kind) {
+    if (!at(kind)) return false;
+    ++index_;
+    return true;
+  }
+  [[nodiscard]] bool at_keyword(std::string_view text) const {
+    if (at_end()) return false;
+    const Token& token = peek();
+    return token.kind == TokenKind::KwAnd ? text == "and"
+           : token.kind == TokenKind::KwOr ? text == "or"
+           : token.kind == TokenKind::KwNot ? text == "not"
+                                            : token.kind == TokenKind::KwTrue
+                                                ? text == "true"
+                                                : token.kind == TokenKind::KwFalse
+                                                      ? text == "false"
+                                                      : false;
+  }
+
+  void fail(Span span, std::string message) {
+    if (ok_) {
+      Diagnostic diagnostic = make_diagnostic(DiagId::DirectiveError, std::move(message));
+      diagnostic.primary = span;
+      diag_.report(std::move(diagnostic));
+    }
+    ok_ = false;
+  }
+
+  Value parse_or() {
+    Value lhs = parse_and();
+    while (at_keyword("or")) {
+      const Span span = advance().span;
+      Value rhs = parse_and();
+      if (lhs.kind != Value::Kind::Bool || rhs.kind != Value::Kind::Bool) {
+        fail(span, "'or' requires bool operands");
+        return Value{Value::Kind::Bool, 0, false, {}};
+      }
+      lhs.boolean = lhs.boolean || rhs.boolean;
+    }
+    return lhs;
+  }
+
+  Value parse_and() {
+    Value lhs = parse_not();
+    while (at_keyword("and")) {
+      const Span span = advance().span;
+      Value rhs = parse_not();
+      if (lhs.kind != Value::Kind::Bool || rhs.kind != Value::Kind::Bool) {
+        fail(span, "'and' requires bool operands");
+        return Value{Value::Kind::Bool, 0, false, {}};
+      }
+      lhs.boolean = lhs.boolean && rhs.boolean;
+    }
+    return lhs;
+  }
+
+  Value parse_not() {
+    if (at_keyword("not")) {
+      const Span span = advance().span;
+      Value operand = parse_not();
+      if (operand.kind != Value::Kind::Bool) {
+        fail(span, "'not' requires a bool operand");
+        return Value{Value::Kind::Bool, 0, false, {}};
+      }
+      operand.boolean = !operand.boolean;
+      return operand;
+    }
+    return parse_comparison();
+  }
+
+  Value parse_comparison() {
+    Value lhs = parse_additive();
+    while (!at_end()) {
+      const TokenKind kind = peek().kind;
+      if (kind != TokenKind::EqualEqual && kind != TokenKind::BangEqual &&
+          kind != TokenKind::Less && kind != TokenKind::LessEqual &&
+          kind != TokenKind::Greater && kind != TokenKind::GreaterEqual) {
+        break;
+      }
+      const Span span = advance().span;
+      Value rhs = parse_additive();
+      if (lhs.kind != rhs.kind) {
+        fail(span, "comparison operands have different types");
+        return Value{Value::Kind::Bool, 0, false, {}};
+      }
+      bool result = false;
+      if (lhs.kind == Value::Kind::Int) {
+        if (kind == TokenKind::EqualEqual) result = lhs.integer == rhs.integer;
+        if (kind == TokenKind::BangEqual) result = lhs.integer != rhs.integer;
+        if (kind == TokenKind::Less) result = lhs.integer < rhs.integer;
+        if (kind == TokenKind::LessEqual) result = lhs.integer <= rhs.integer;
+        if (kind == TokenKind::Greater) result = lhs.integer > rhs.integer;
+        if (kind == TokenKind::GreaterEqual) result = lhs.integer >= rhs.integer;
+      } else if (lhs.kind == Value::Kind::String) {
+        if (kind == TokenKind::EqualEqual) result = lhs.text == rhs.text;
+        if (kind == TokenKind::BangEqual) result = lhs.text != rhs.text;
+        if (kind == TokenKind::Less) result = lhs.text < rhs.text;
+        if (kind == TokenKind::LessEqual) result = lhs.text <= rhs.text;
+        if (kind == TokenKind::Greater) result = lhs.text > rhs.text;
+        if (kind == TokenKind::GreaterEqual) result = lhs.text >= rhs.text;
+      } else {
+        if (kind == TokenKind::EqualEqual) result = lhs.boolean == rhs.boolean;
+        if (kind == TokenKind::BangEqual) result = lhs.boolean != rhs.boolean;
+        if (kind != TokenKind::EqualEqual && kind != TokenKind::BangEqual) {
+          fail(span, "bool values are not ordered");
+        }
+      }
+      lhs = Value{Value::Kind::Bool, 0, result, {}};
+    }
+    return lhs;
+  }
+
+  Value parse_additive() {
+    Value lhs = parse_multiplicative();
+    while (at(TokenKind::Plus) || at(TokenKind::Minus)) {
+      const TokenKind kind = peek().kind;
+      const Span span = advance().span;
+      Value rhs = parse_multiplicative();
+      if (lhs.kind != Value::Kind::Int || rhs.kind != Value::Kind::Int) {
+        fail(span, "arithmetic requires integer operands");
+        return Value{};
+      }
+      lhs.integer = kind == TokenKind::Plus ? lhs.integer + rhs.integer
+                                            : lhs.integer - rhs.integer;
+    }
+    return lhs;
+  }
+
+  Value parse_multiplicative() {
+    Value lhs = parse_unary();
+    while (at(TokenKind::Star) || at(TokenKind::Slash) || at(TokenKind::Percent)) {
+      const TokenKind kind = peek().kind;
+      const Span span = advance().span;
+      Value rhs = parse_unary();
+      if (lhs.kind != Value::Kind::Int || rhs.kind != Value::Kind::Int) {
+        fail(span, "arithmetic requires integer operands");
+        return Value{};
+      }
+      if ((kind == TokenKind::Slash || kind == TokenKind::Percent) && rhs.integer == 0) {
+        fail(span, "division by zero in directive condition");
+        return Value{};
+      }
+      if (kind == TokenKind::Star) lhs.integer *= rhs.integer;
+      if (kind == TokenKind::Slash) lhs.integer /= rhs.integer;
+      if (kind == TokenKind::Percent) lhs.integer %= rhs.integer;
+    }
+    return lhs;
+  }
+
+  Value parse_unary() {
+    if (at(TokenKind::Minus)) {
+      const Span span = advance().span;
+      Value operand = parse_unary();
+      if (operand.kind != Value::Kind::Int) {
+        fail(span, "unary '-' requires an integer");
+        return Value{};
+      }
+      operand.integer = -operand.integer;
+      return operand;
+    }
+    if (at(TokenKind::Plus)) {
+      advance();
+      return parse_unary();
+    }
+    return parse_primary();
+  }
+
+  Value parse_primary() {
+    if (at_end()) {
+      fail(tokens_.tokens[begin_].span, "expected a value in directive condition");
+      return Value{};
+    }
+    const Token& token = advance();
+    if (token.kind == TokenKind::IntegerLiteral) {
+      Value value;
+      value.kind = Value::Kind::Int;
+      value.integer = static_cast<std::int64_t>(token.int_value);
+      return value;
+    }
+    if (token.kind == TokenKind::KwTrue || token.kind == TokenKind::KwFalse) {
+      Value value;
+      value.kind = Value::Kind::Bool;
+      value.boolean = token.kind == TokenKind::KwTrue;
+      return value;
+    }
+    if (token.kind == TokenKind::StringLiteral) {
+      std::string_view text = sources_.text(token.span);
+      if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        text = text.substr(1, text.size() - 2);
+      }
+      Value value;
+      value.kind = Value::Kind::String;
+      value.text = std::string(text);
+      return value;
+    }
+    if (token.kind == TokenKind::LParen) {
+      Value value = parse_or();
+      if (!match(TokenKind::RParen)) fail(token.span, "expected ')' in directive condition");
+      return value;
+    }
+    fail(token.span, "expected a literal, 'true', 'false', or '(' in directive condition");
+    return Value{};
+  }
+
+  const TokenStream& tokens_;
+  const SourceManager& sources_;
+  std::size_t end_ = 0;
+  DiagnosticSink& diag_;
+  std::size_t begin_ = 0;
+  std::size_t index_ = 0;
+  bool ok_ = true;
+};
+
+struct Frame {
+  bool parent_active = true;
+  bool active = true;
+  bool taken = false;
+  bool seen_else = false;
+};
+
+bool all_active(const std::vector<Frame>& stack) {
+  for (const Frame& frame : stack) {
+    if (!frame.active) return false;
+  }
+  return true;
+}
+
+void report(DiagnosticSink& diag, DiagId id, Span span, std::string message) {
+  Diagnostic diagnostic = make_diagnostic(id, std::move(message));
+  diagnostic.primary = span;
+  diag.report(std::move(diagnostic));
+}
+
+std::string directive_message(const TokenStream& tokens, const SourceManager& sources,
+                              std::size_t begin, std::size_t end) {
+  for (std::size_t i = begin; i < end; ++i) {
+    if (tokens.tokens[i].kind == TokenKind::StringLiteral) {
+      std::string_view text = sources.text(tokens.tokens[i].span);
+      if (text.size() >= 2) text = text.substr(1, text.size() - 2);
+      return std::string(text);
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+TokenStream splice_directives(const TokenStream& tokens, const SourceManager& sources,
+                              DiagnosticSink& diag) {
+  TokenStream out;
+  out.file = tokens.file;
+  out.trivia = tokens.trivia;
+
+  std::vector<Frame> stack;
+  std::size_t index = 0;
+  while (index < tokens.tokens.size()) {
+    const Token& token = tokens.tokens[index];
+    if (token.kind == TokenKind::EndOfFile) {
+      out.tokens.push_back(token);
+      break;
+    }
+    const std::uint32_t line = sources.line_of(tokens.file, token.span.begin);
+    std::size_t end = index + 1;
+    while (end < tokens.tokens.size() &&
+           tokens.tokens[end].kind != TokenKind::EndOfFile &&
+           sources.line_of(tokens.file, tokens.tokens[end].span.begin) == line) {
+      ++end;
+    }
+
+    if (token.kind != TokenKind::Hash) {
+      if (all_active(stack)) {
+        for (std::size_t i = index; i < end; ++i) out.tokens.push_back(tokens.tokens[i]);
+      }
+      index = end;
+      continue;
+    }
+
+    const bool active = all_active(stack);
+    if (index + 1 >= end) {
+      report(diag, DiagId::DirectiveError, token.span, "empty directive");
+      index = end;
+      continue;
+    }
+    const Token& name = tokens.tokens[index + 1];
+    const std::size_t body = index + 2;
+    const Span name_span = name.span;
+    const std::string_view text = name.kind == TokenKind::Identifier ||
+                                          name.kind == TokenKind::KwIf ||
+                                          name.kind == TokenKind::KwElse
+                                      ? sources.text(name.span)
+                                      : std::string_view{};
+
+    if (name.kind == TokenKind::KwIf) {
+      const bool parent = active;
+      bool condition = false;
+      if (parent) {
+        Evaluator evaluator(tokens, sources, body, end, diag);
+        Value value;
+        if (evaluator.evaluate(value)) {
+          if (value.kind != Value::Kind::Bool) {
+            report(diag, DiagId::DirectiveError, name_span,
+                   "'#if' condition must be bool");
+          } else {
+            condition = value.boolean;
+          }
+        }
+      }
+      Frame frame;
+      frame.parent_active = parent;
+      frame.active = parent && condition;
+      frame.taken = frame.active;
+      stack.push_back(frame);
+      index = end;
+      continue;
+    }
+
+    if (text == "elif") {
+      if (stack.empty()) {
+        report(diag, DiagId::DirectiveError, name_span, "'#elif' without '#if'");
+      } else {
+        Frame& frame = stack.back();
+        if (frame.seen_else) {
+          report(diag, DiagId::DirectiveError, name_span, "'#elif' after '#else'");
+        }
+        bool condition = false;
+        if (frame.parent_active && !frame.taken) {
+          Evaluator evaluator(tokens, sources, body, end, diag);
+          Value value;
+          if (evaluator.evaluate(value)) {
+            if (value.kind != Value::Kind::Bool) {
+              report(diag, DiagId::DirectiveError, name_span,
+                     "'#elif' condition must be bool");
+            } else {
+              condition = value.boolean;
+            }
+          }
+        }
+        frame.active = frame.parent_active && !frame.taken && condition;
+        frame.taken = frame.taken || frame.active;
+      }
+      index = end;
+      continue;
+    }
+
+    if (name.kind == TokenKind::KwElse) {
+      if (stack.empty()) {
+        report(diag, DiagId::DirectiveError, name_span, "'#else' without '#if'");
+      } else {
+        Frame& frame = stack.back();
+        if (frame.seen_else) {
+          report(diag, DiagId::DirectiveError, name_span, "duplicate '#else'");
+        }
+        frame.seen_else = true;
+        frame.active = frame.parent_active && !frame.taken;
+        frame.taken = true;
+      }
+      index = end;
+      continue;
+    }
+
+    if (text == "endif") {
+      if (stack.empty()) {
+        report(diag, DiagId::DirectiveError, name_span, "'#endif' without '#if'");
+      } else {
+        stack.pop_back();
+      }
+      index = end;
+      continue;
+    }
+
+    if (text == "error" || text == "warning" || text == "hint") {
+      if (active) {
+        std::string message = directive_message(tokens, sources, body, end);
+        if (message.empty()) message = std::string("#") + std::string(text);
+        if (text == "error") {
+          report(diag, DiagId::DirectiveError, name_span, message);
+        } else if (text == "warning") {
+          report(diag, DiagId::WarningDirective, name_span, message);
+        } else {
+          report(diag, DiagId::HintDirective, name_span, message);
+        }
+      }
+      index = end;
+      continue;
+    }
+
+    if (text == "assert") {
+      if (active) {
+        std::size_t colon = end;
+        for (std::size_t i = body; i < end; ++i) {
+          if (tokens.tokens[i].kind == TokenKind::Colon) {
+            colon = i;
+            break;
+          }
+        }
+        Evaluator evaluator(tokens, sources, body, colon, diag);
+        Value value;
+        if (evaluator.evaluate(value)) {
+          bool truth = false;
+          if (value.kind == Value::Kind::Bool) {
+            truth = value.boolean;
+          } else {
+            report(diag, DiagId::DirectiveError, name_span, "'#assert' condition must be bool");
+          }
+          if (!truth) {
+            std::string message = directive_message(tokens, sources, colon + 1, end);
+            if (message.empty()) message = "#assert failed";
+            report(diag, DiagId::AssertFailed, name_span, message);
+          }
+        }
+      }
+      index = end;
+      continue;
+    }
+
+    report(diag, DiagId::DirectiveError, name_span, "unknown directive '#" + std::string(text) + "'");
+    index = end;
+  }
+
+  if (!stack.empty()) {
+    report(diag, DiagId::DirectiveError, tokens.tokens.front().span, "unterminated '#if'");
+  }
+  if (out.tokens.empty() || out.tokens.back().kind != TokenKind::EndOfFile) {
+    Token eof;
+    eof.kind = TokenKind::EndOfFile;
+    if (!tokens.tokens.empty()) eof.span = tokens.tokens.back().span;
+    out.tokens.push_back(eof);
+  }
+  return out;
+}
+
+}  // namespace muc

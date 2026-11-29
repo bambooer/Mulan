@@ -306,3 +306,16 @@ Add pointer arithmetic.
   result keeps the pointer type.
 - 3 new unit tests (169 total) and a pointer-arithmetic build-run fixture (29 CLI tests).
 - Not yet: pointer difference (`p - q`) and comparisons beyond equality.
+
+#### build 330 — 2026-11-29
+
+Add comptime directives.
+
+- `#if` / `#elif` / `#else` / `#endif` splice the token stream before parsing. Conditions are
+  constant expressions over bool/int/string literals with arithmetic, comparisons, `and`/`or`/
+  `not`, and parentheses.
+- `#error`, `#warning`, `#hint`, and `#assert cond [: "message"]` report through the normal
+  diagnostic sink from active regions only.
+- 7 new unit tests (176 total) and a directives build-run fixture (30 CLI tests).
+- Not yet: target/build/user-define query constants in conditions (`target.os`, `build.debug`,
+  `std.comptime` predicates), and source maps for the spliced regions.

@@ -64,6 +64,7 @@ endif()
 add_library(muc_core STATIC
   src/base/string_interner.cpp
   src/source/source_manager.cpp
+  src/source/directive.cpp
   src/config/target_info.cpp
   src/diag/diagnostic.cpp
   src/diag/diagnostic_sink.cpp
@@ -114,6 +115,7 @@ if(MUC_BUILD_TESTS)
     tests/unit/test_main.cpp
     tests/unit/base_test.cpp
     tests/unit/source_test.cpp
+    tests/unit/directive_test.cpp
     tests/unit/target_info_test.cpp
     tests/unit/diagnostic_test.cpp
     tests/unit/lexer_test.cpp
@@ -251,4 +253,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_PTRARITH_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ptrarith${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ptrarith
     COMMAND muc build "${MUC_PTRARITH}" -o "${MUC_PTRARITH_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_DIRECTIVES "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/directives.mu")
+  set(MUC_DIRECTIVES_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/directives${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_directives
+    COMMAND muc build "${MUC_DIRECTIVES}" -o "${MUC_DIRECTIVES_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

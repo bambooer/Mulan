@@ -81,6 +81,7 @@ constexpr DiagInfo kDiagnostics[] = {
      "const method cannot modify the receiver"},
     {DiagId::SemaPrivateAccess, Severity::Error, "E_SEMA_PRIVATE_ACCESS",
      "cannot access a private member"},
+    {DiagId::DirectiveError, Severity::Error, "E_DIRECTIVE", "invalid directive"},
 };
 
 static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==

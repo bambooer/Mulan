@@ -25,6 +25,7 @@
 #include "mir/mir_lower.hpp"
 #include "mir/mir_printer.hpp"
 #include "mir/mir_verify.hpp"
+#include "source/directive.hpp"
 #include "source/source_manager.hpp"
 #include "syntax/ast/ast.hpp"
 #include "syntax/lex/lexer.hpp"
@@ -154,6 +155,8 @@ struct FrontEnd {
     if (!load_source(path, sources, diag, file)) return false;
 
     tokens = muc::Lexer(sources, file, diag).tokenize();
+    tokens = muc::splice_directives(tokens, sources, diag);
+    if (report_user_errors()) return false;
     muc::Parser parser(tokens, sources, interner, diag);
     program = parser.parse_program();
     if (report_user_errors()) return false;
