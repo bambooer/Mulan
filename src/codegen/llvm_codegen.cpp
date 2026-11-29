@@ -175,6 +175,7 @@ class Generator {
       case TypeKind::Variant:
         return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
                                     (info.bits + 7) / 8);
+      case TypeKind::Interface:
       case TypeKind::Error: break;
     }
     fail("internal: cannot lower type '" + std::string(types_.name(id)) + "' to LLVM");

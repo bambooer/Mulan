@@ -94,8 +94,10 @@ hir::HirUnit HirBuilder::build() {
   declare_enums();
   declare_unions();
   declare_variants();
+  declare_interfaces();
   declare_structs();
   declare_functions();
+  check_conformance();
   for (const BodyEntry& entry : bodies_) build_function_body(entry);
   return std::move(unit_);
 }
@@ -370,6 +372,119 @@ void HirBuilder::declare_variants() {
     const TypeId type =
         types_.variant_type(type_key(current_unit_, name, visibility), name, alternatives);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+void HirBuilder::declare_interfaces() {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::InterfaceDecl* declaration : programs_[unit]->interfaces) {
+    const std::string name(interner_.view(declaration->name));
+    const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    bool duplicate = false;
+    if (const auto found = type_symbols_.find(declaration->name);
+        found != type_symbols_.end()) {
+      for (const TypeSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_ ||
+            (symbol.visibility != ast::Visibility::Private &&
+             visibility != ast::Visibility::Private)) {
+          duplicate = true;
+        }
+      }
+    }
+    if (duplicate) {
+      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
+      continue;
+    }
+    const TypeId type =
+        types_.interface_type(type_key(current_unit_, name, visibility), name);
+    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+void HirBuilder::check_conformance() {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::StructDecl* declaration : programs_[unit]->structs) {
+      if (declaration->interfaces.empty()) continue;
+      std::unordered_set<std::uint32_t> seen;
+      for (const ast::TypeExpr* interface_expr : declaration->interfaces) {
+        if (interface_expr == nullptr) continue;
+        const TypeId interface_type = lower_type(*interface_expr);
+        if (types_.is_error(interface_type)) continue;
+        if (!types_.is_interface(interface_type)) {
+          error(interface_expr->span, DiagId::SemaTypeMismatch,
+                "'" + type_name(interface_type) + "' is not an interface");
+          continue;
+        }
+        if (!seen.insert(interface_type.value()).second) {
+          error(interface_expr->span, DiagId::SemaDuplicateName,
+                "duplicate conformance to '" + type_name(interface_type) + "'");
+          continue;
+        }
+        const ast::InterfaceDecl* interface_decl = nullptr;
+        for (const ast::InterfaceDecl* candidate : programs_[unit]->interfaces) {
+          if (std::string(interner_.view(candidate->name)) ==
+              type_name(interface_type)) {
+            interface_decl = candidate;
+            break;
+          }
+        }
+        if (interface_decl == nullptr) {
+          error(interface_expr->span, DiagId::SemaUnsupported,
+                "conformance to an interface from another unit is not implemented yet");
+          continue;
+        }
+        for (const ast::InterfaceMethodDecl& required : interface_decl->methods) {
+          const TypeId required_return =
+              required.return_type != nullptr ? lower_type(*required.return_type)
+                                              : types_.error_type();
+          std::vector<TypeId> required_params;
+          for (const ast::Param& param : required.params) {
+            required_params.push_back(param.type != nullptr ? lower_type(*param.type)
+                                                            : types_.error_type());
+          }
+          const ast::FuncDecl* implementation = nullptr;
+          for (const ast::FuncDecl* method : declaration->methods) {
+            if (!method->is_constructor && !method->is_destructor &&
+                method->name == required.name) {
+              implementation = method;
+              break;
+            }
+          }
+          if (implementation == nullptr) {
+            error(declaration->span, DiagId::SemaTypeMismatch,
+                  "type '" + std::string(interner_.view(declaration->name)) +
+                      "' does not implement interface method '" +
+                      std::string(interner_.view(required.name)) + "'");
+            continue;
+          }
+          const TypeId actual_return =
+              implementation->return_type != nullptr
+                  ? lower_type(*implementation->return_type)
+                  : types_.void_type();
+          bool matches = actual_return == required_return &&
+                         implementation->is_const_method == required.is_const &&
+                         implementation->params.size() == required.params.size();
+          if (matches) {
+            for (std::size_t i = 0; i < required.params.size(); ++i) {
+              const TypeId actual =
+                  implementation->params[i].type != nullptr
+                      ? lower_type(*implementation->params[i].type)
+                      : types_.error_type();
+              if (actual != required_params[i]) matches = false;
+            }
+          }
+          if (!matches) {
+            error(implementation->span, DiagId::SemaTypeMismatch,
+                  "implementation of interface method '" +
+                      std::string(interner_.view(required.name)) +
+                      "' has a mismatched signature");
+          }
+        }
+      }
     }
   }
 }

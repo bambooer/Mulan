@@ -44,6 +44,7 @@ enum class TypeKind : std::uint8_t {
   Union,
   Variant,
   Class,
+  Interface,
 };
 
 struct VariantAlt {
@@ -139,6 +140,7 @@ class TypeTable {
   TypeId class_type(std::string name, const std::vector<StructFieldSpec>& fields) const;
   TypeId class_type(std::string key, std::string display_name,
                     const std::vector<StructFieldSpec>& fields) const;
+  TypeId interface_type(std::string key, std::string display_name) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
@@ -165,6 +167,9 @@ class TypeTable {
   [[nodiscard]] bool is_union(TypeId id) const { return kind(id) == TypeKind::Union; }
   [[nodiscard]] bool is_variant(TypeId id) const { return kind(id) == TypeKind::Variant; }
   [[nodiscard]] bool is_class(TypeId id) const { return kind(id) == TypeKind::Class; }
+  [[nodiscard]] bool is_interface(TypeId id) const {
+    return kind(id) == TypeKind::Interface;
+  }
   [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
 

@@ -505,3 +505,17 @@ Support `++`/`--` statements and compound assignment through fields and derefs.
 - Compound assignment through an array/pointer index is still rejected because the index
   place would be evaluated twice.
 - 2 new unit tests (219 total) and an incdec build-run fixture (43 CLI tests).
+
+#### build 346 — 2026-11-29
+
+Add interface declarations and static conformance checks.
+
+- `interface I { ret name(params) const?; ... }` is a top-level declaration; default bodies,
+  inheritance, and `dynamic I` are not implemented yet.
+- Class/struct declarations may list interfaces after `:`; every interface method must have a
+  matching method with the same name, parameter types, return type, and const qualification.
+- Interfaces register as types; a non-interface in the conformance list or a missing/mismatched
+  method is a compile error.
+- 4 new unit tests (222 total) and an interface build-run fixture (44 CLI tests).
+- Not yet: `dynamic I` values/vtables, default methods, interface inheritance, `is`/`as`
+  downcasts, and cross-unit conformance.

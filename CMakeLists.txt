@@ -332,4 +332,10 @@ if(MUC_BUILD_TESTS)
   set(MUC_INCDEC_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/incdec${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_incdec
     COMMAND muc build "${MUC_INCDEC}" -o "${MUC_INCDEC_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface.mu")
+  set(MUC_INTERFACE_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/interface${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface
+    COMMAND muc build "${MUC_INTERFACE}" -o "${MUC_INTERFACE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

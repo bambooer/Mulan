@@ -206,6 +206,20 @@ TypeId TypeTable::enum_type(
   return id;
 }
 
+TypeId TypeTable::interface_type(std::string key, std::string display_name) const {
+  const auto found = named_types_.find(key);
+  if (found != named_types_.end()) return found->second;
+  TypeInfo info;
+  info.kind = TypeKind::Interface;
+  info.name = display_name;
+  info.bits = 0;
+  info.align = 1;
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
 TypeId TypeTable::class_type(std::string name,
                              const std::vector<StructFieldSpec>& fields) const {
   return class_type(name, name, fields);

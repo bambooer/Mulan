@@ -678,6 +678,29 @@ MU_TEST(hir, rejects_bad_variant_constructions) {
             .reports(muc::DiagId::SemaArgumentCount));
 }
 
+MU_TEST(hir, checks_static_interface_conformance) {
+  Lowered lowered(
+      "interface Shape { int area() const; void scale(int f); }\n"
+      "class Rect : Shape { int w, h; Rect(int a, int b) { w = a; h = b; } "
+      "int area() const { return w * h; } void scale(int f) { w = w * f; } }\n"
+      "int main() { Rect r = Rect(2, 3); r.scale(2); return r.area() - 24; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_bad_interface_conformance) {
+  CHECK(Lowered("interface I { int f(int x) const; }\n"
+                "class C : I { int f(int x) { return x; } }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("interface I { int f(); }\n"
+                "class C : I { int g() { return 1; } }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("class C : int { int x; }\nint main() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, lowers_increment_and_compound_assignment) {
   Lowered lowered(
       "struct P { int x; }\n"

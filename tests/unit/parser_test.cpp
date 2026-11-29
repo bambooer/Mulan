@@ -183,8 +183,24 @@ MU_TEST(parser, reports_missing_semicolon) {
 }
 
 MU_TEST(parser, reports_unsupported_top_level_declarations) {
-  Parsed parsed("interface I { int x; };\n");
+  Parsed parsed("extend Point with I;\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
+}
+
+MU_TEST(parser, parses_interface_declarations) {
+  Parsed parsed(
+      "interface Shape { int area() const; void scale(int f); }\n"
+      "class Rect : Shape { int w, h; int area() const { return w * h; } "
+      "void scale(int f) { w = w * f; } }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.interfaces.size(), 1u);
+  CHECK_EQ(parsed.program.interfaces[0]->methods.size(), 2u);
+  CHECK(parsed.program.interfaces[0]->methods[0].is_const);
+  CHECK_EQ(parsed.program.structs[0]->interfaces.size(), 1u);
+
+  Parsed inherited("interface J : I { int f(); }\nint main() { return 0; }\n");
+  CHECK(inherited.reports(muc::DiagId::SemaUnsupported));
 }
 
 MU_TEST(parser, reports_unsupported_statements) {

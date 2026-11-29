@@ -241,6 +241,14 @@ void Parser::parse_top_item() {
     parse_variant_decl(visibility, layout);
     return;
   }
+  if (at(TokenKind::KwInterface)) {
+    if (layout.packed || layout.align != 0) {
+      error(peek(), DiagId::SemaUnsupported,
+            "layout modifiers are not allowed on interfaces");
+    }
+    parse_interface_decl(visibility);
+    return;
+  }
   if (layout.packed || layout.align != 0) {
     error(peek(), DiagId::SemaUnsupported,
           "layout modifiers apply only to struct or union declarations");
@@ -323,6 +331,15 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     return nullptr;
   }
   const InternedString name = intern(advance());
+
+  std::vector<ast::TypeExpr*> interfaces;
+  if (match(TokenKind::Colon)) {
+    do {
+      ast::TypeExpr* interface = parse_type();
+      if (interface == nullptr) break;
+      interfaces.push_back(interface);
+    } while (match(TokenKind::Comma));
+  }
 
   if (!expect(TokenKind::LBrace, "'{'")) {
     skip_top_item();
@@ -471,9 +488,80 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
 
   auto* declaration = program_.make<ast::StructDecl>(
       finish(start), visibility, name, std::move(fields), std::move(methods), layout,
-      is_class);
+      is_class, std::move(interfaces));
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
+  return declaration;
+}
+
+ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
+  const Span start = peek().span;
+  advance();  // 'interface'
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken, "expected an interface name");
+    skip_top_item();
+    return nullptr;
+  }
+  const InternedString name = intern(advance());
+
+  if (match(TokenKind::Colon)) {
+    error(peek(), DiagId::SemaUnsupported,
+          "interface inheritance is not implemented yet");
+    while (!at(TokenKind::LBrace) && !at_end()) advance();
+  }
+  if (!expect(TokenKind::LBrace, "'{'")) {
+    skip_top_item();
+    return nullptr;
+  }
+
+  std::vector<ast::InterfaceMethodDecl> methods;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    while (at(TokenKind::KwVirtual) || at(TokenKind::KwOverride) ||
+           at(TokenKind::KwFinal)) {
+      advance();
+    }
+    ast::InterfaceMethodDecl method;
+    method.span = peek().span;
+    method.return_type = parse_type();
+    if (method.return_type == nullptr) {
+      skip_statement();
+      continue;
+    }
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected an interface method name");
+      skip_statement();
+      continue;
+    }
+    method.name = intern(advance());
+    if (!expect(TokenKind::LParen, "'('")) {
+      skip_statement();
+      continue;
+    }
+    method.params = parse_params();
+    if (!expect(TokenKind::RParen, "')'")) {
+      skip_statement();
+      continue;
+    }
+    method.is_const = match(TokenKind::KwConst);
+    if (at(TokenKind::LBrace)) {
+      error(peek(), DiagId::SemaUnsupported,
+            "interface default methods are not implemented yet");
+      ast::BlockStmt* body = parse_block();
+      (void)body;
+    } else if (!expect(TokenKind::Semicolon, "';'")) {
+      skip_statement();
+    }
+    methods.push_back(method);
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_top_item();
+    return nullptr;
+  }
+  match(TokenKind::Semicolon);
+
+  auto* declaration = program_.make<ast::InterfaceDecl>(finish(start), visibility, name,
+                                                        std::move(methods));
+  program_.interfaces.push_back(declaration);
   return declaration;
 }
 

@@ -63,7 +63,9 @@ class HirBuilder {
   void declare_enums();
   void declare_unions();
   void declare_variants();
+  void declare_interfaces();
   void declare_structs();
+  void check_conformance();
   void declare_functions();
   void build_function_body(const BodyEntry& entry);
 

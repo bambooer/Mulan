@@ -70,6 +70,7 @@ enum class NodeKind : std::uint8_t {
   EnumDecl,
   UnionDecl,
   VariantDecl,
+  InterfaceDecl,
 };
 
 // Nodes are owned by Program and never copied; passes use the stable addresses the arena hands
@@ -432,20 +433,23 @@ struct LayoutSpec {
 struct StructDecl final : Node {
   StructDecl(Span span, Visibility visibility, InternedString name,
              std::vector<FieldDecl> fields, std::vector<FuncDecl*> methods,
-             LayoutSpec layout, bool is_class = false)
+             LayoutSpec layout, bool is_class = false,
+             std::vector<TypeExpr*> interfaces = {})
       : Node(NodeKind::StructDecl, span),
         visibility(visibility),
         name(name),
         fields(std::move(fields)),
         methods(std::move(methods)),
         layout(layout),
-        is_class(is_class) {}
+        is_class(is_class),
+        interfaces(std::move(interfaces)) {}
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<FieldDecl> fields;
   std::vector<FuncDecl*> methods;
   LayoutSpec layout;
   bool is_class = false;
+  std::vector<TypeExpr*> interfaces;
 };
 
 struct UnionDecl final : Node {
@@ -479,6 +483,26 @@ struct EnumDecl final : Node {
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<EnumVariantDecl> variants;
+};
+
+struct InterfaceMethodDecl {
+  Span span;
+  InternedString name;
+  TypeExpr* return_type = nullptr;
+  std::vector<Param> params;
+  bool is_const = false;
+};
+
+struct InterfaceDecl final : Node {
+  InterfaceDecl(Span span, Visibility visibility, InternedString name,
+                std::vector<InterfaceMethodDecl> methods)
+      : Node(NodeKind::InterfaceDecl, span),
+        visibility(visibility),
+        name(name),
+        methods(std::move(methods)) {}
+  Visibility visibility = Visibility::None;
+  InternedString name;
+  std::vector<InterfaceMethodDecl> methods;
 };
 
 struct VariantAltDecl {
@@ -549,6 +573,7 @@ class Program {
   std::vector<EnumDecl*> enums;
   std::vector<UnionDecl*> unions;
   std::vector<VariantDecl*> variants;
+  std::vector<InterfaceDecl*> interfaces;
   std::vector<FuncDecl*> functions;
 
  private:
