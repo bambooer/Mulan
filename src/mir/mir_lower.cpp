@@ -535,7 +535,24 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           emit(mir::Stmt{expr.span, std::move(store)});
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
-          internal("array literal reached MIR lowering outside a local initializer");
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt zero;
+          zero.place = mir::Place{destination, {}};
+          zero.rvalue = mir::ZeroRvalue{expr.type};
+          emit(mir::Stmt{expr.span, std::move(zero)});
+          for (std::size_t i = 0; i < data.elements.size(); ++i) {
+            const MirLocalId index = new_temp(types_.isize_type());
+            mir::AssignStmt store_index;
+            store_index.place = mir::Place{index, {}};
+            store_index.rvalue = mir::Operand{types_.isize_type(), mir::IntConstant{i}};
+            emit(mir::Stmt{expr.span, std::move(store_index)});
+            mir::AssignStmt store;
+            store.place = mir::Place{destination,
+                                     {mir::Projection{mir::Projection::Kind::Index, index}}};
+            store.rvalue = lower_expr(data.elements[i]);
+            emit(mir::Stmt{expr.span, std::move(store)});
+          }
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::MakeDynamicStmt make;

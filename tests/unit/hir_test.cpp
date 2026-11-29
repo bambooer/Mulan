@@ -908,6 +908,15 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_nested_aggregate_initializers) {
+  Lowered lowered(
+      "struct Grid { int[2] row; int[2][2] rows; }\n"
+      "int main() { Grid g = {{1, 2}, {{3, 4}, {5, 6}}}; "
+      "return g.row[0] + g.row[1] + g.rows[0][0] + g.rows[1][1] - 12; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_block_bodied_lambdas) {
   Lowered lowered(
       "int apply((int) => int f, int x) { return f(x); }\n"

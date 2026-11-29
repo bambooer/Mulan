@@ -1043,3 +1043,12 @@ Allow block-bodied lambdas.
   `return` found in the block, and a block with no return is rejected.
 - 2 new unit tests (314 total) and a lambda_block fixture (92 CLI tests).
 - Not yet: capturing lambdas/delegate types and lambdas whose block has no return.
+
+#### build 396 — 2026-11-30
+
+Allow nested aggregate initializers.
+
+- Array/struct literals can nest `{...}` for array fields and array elements; nested literals
+  lower to temps with element-wise stores.
+- 1 new unit test (315 total) and a nested_init fixture (93 CLI tests).
+- Not yet: named constructor/struct arguments and array literals outside initializers.

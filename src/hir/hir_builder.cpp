@@ -4239,13 +4239,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           const TypeId field_type = info.fields[i].type;
           if (i < literal.elements.size()) {
-            if (types_.kind(field_type) == TypeKind::Array) {
-              error(expr.span, DiagId::SemaUnsupported,
-                    "nested aggregate initializers are not implemented yet");
-              values.push_back(zero_expr(field_type, expr.span));
-            } else {
-              values.push_back(build_expr(*literal.elements[i], field_type));
-            }
+            values.push_back(build_expr(*literal.elements[i], field_type));
           } else {
             values.push_back(zero_expr(field_type, expr.span));
           }
@@ -4264,13 +4258,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         elements.reserve(static_cast<std::size_t>(array.length));
         for (std::uint64_t i = 0; i < array.length; ++i) {
           if (i < literal.elements.size()) {
-            if (types_.kind(array.element) == TypeKind::Array) {
-              error(expr.span, DiagId::SemaUnsupported,
-                    "nested aggregate initializers are not implemented yet");
-              elements.push_back(zero_expr(array.element, expr.span));
-            } else {
-              elements.push_back(build_expr(*literal.elements[i], array.element));
-            }
+            elements.push_back(build_expr(*literal.elements[i], array.element));
           } else {
             elements.push_back(zero_expr(array.element, expr.span));
           }
