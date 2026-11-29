@@ -401,6 +401,15 @@ MU_TEST(parser, parses_increment_and_compound_assignment) {
   CHECK(!pointer.diag.has_errors());
 }
 
+MU_TEST(parser, parses_interface_default_methods) {
+  Parsed parsed(
+      "interface Base { int get() const; int twice() const { return get() * 2; } }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(parsed.program.interfaces[0]->methods[1].body != nullptr);
+  CHECK(parsed.program.interfaces[0]->methods[0].body == nullptr);
+}
+
 MU_TEST(parser, parses_generic_functions) {
   Parsed parsed(
       "T max<T>(T a, T b) { return a if a > b else b; }\n"

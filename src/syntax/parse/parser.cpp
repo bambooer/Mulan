@@ -612,10 +612,7 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
     }
     method.is_const = match(TokenKind::KwConst);
     if (at(TokenKind::LBrace)) {
-      error(peek(), DiagId::SemaUnsupported,
-            "interface default methods are not implemented yet");
-      ast::BlockStmt* body = parse_block();
-      (void)body;
+      method.body = parse_block();
     } else if (!expect(TokenKind::Semicolon, "';'")) {
       skip_statement();
     }

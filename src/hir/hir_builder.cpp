@@ -506,7 +506,11 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
       signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
                                                        : types_.error_type());
     }
+    for (const ast::Param& param : method.params) {
+      signature.param_names.push_back(param.name);
+    }
     signature.is_const = method.is_const;
+    signature.declaration = &method;
     signatures.push_back(std::move(signature));
   }
   current_unit_ = saved_unit;
@@ -522,6 +526,13 @@ void HirBuilder::check_conformance() {
       if (declaration->interfaces.empty()) continue;
       std::unordered_set<std::uint32_t> seen;
       std::vector<TypeId> conformed;
+      TypeId owner_type = types_.error_type();
+      if (const auto symbols = type_symbols_.find(declaration->name);
+          symbols != type_symbols_.end()) {
+        for (const TypeSymbol& symbol : symbols->second) {
+          if (symbol.unit == current_unit_) owner_type = symbol.type;
+        }
+      }
       for (const ast::TypeExpr* interface_expr : declaration->interfaces) {
         if (interface_expr == nullptr) continue;
         const TypeId interface_type = lower_type(*interface_expr);
@@ -578,6 +589,44 @@ void HirBuilder::check_conformance() {
             }
           }
           if (implementation == nullptr) {
+            const bool has_default = required.declaration != nullptr &&
+                                     required.declaration->body != nullptr;
+            const std::uint64_t key = method_key(owner_type, required.name);
+            if (has_default && !types_.is_error(owner_type)) {
+              if (!method_ids_.contains(key)) {
+                hir::HirFunction synthesized;
+                synthesized.name = interner_.intern(
+                    std::string(interner_.view(declaration->name)) + "." +
+                    std::string(interner_.view(required.name)));
+                synthesized.return_type = required.return_type;
+                synthesized.is_const_method = required.is_const;
+                const LocalId this_local{0};
+                synthesized.locals.push_back({interner_.intern("this"), owner_type,
+                                              true, false, required.declaration->span,
+                                              false});
+                synthesized.params.push_back(this_local);
+                for (std::size_t i = 0; i < required.params.size(); ++i) {
+                  InternedString param_name =
+                      i < required.param_names.size() ? required.param_names[i]
+                                                      : InternedString{};
+                  if (!param_name.valid()) {
+                    param_name = interner_.intern("$p" + std::to_string(i));
+                  }
+                  const LocalId local{
+                      static_cast<std::uint32_t>(synthesized.locals.size())};
+                  synthesized.locals.push_back(
+                      {param_name, required.params[i], true, false,
+                       required.declaration->span, false});
+                  synthesized.params.push_back(local);
+                }
+                const FuncId id = unit_.add_function(std::move(synthesized));
+                method_ids_.emplace(key, id);
+                method_private_.emplace(key, false);
+                bodies_.push_back({id, nullptr, required.declaration->body, owner_type,
+                                   this_local, required.is_const, current_unit_, {}});
+              }
+              continue;
+            }
             error(declaration->span, DiagId::SemaTypeMismatch,
                   "type '" + std::string(interner_.view(declaration->name)) +
                       "' does not implement interface method '" +
@@ -808,7 +857,7 @@ void HirBuilder::declare_functions() {
     }
     if (function->body != nullptr) {
       bodies_.push_back(
-          {id, function, TypeId{}, LocalId{}, false, current_unit_, {}});
+          {id, function, nullptr, TypeId{}, LocalId{}, false, current_unit_, {}});
     }
     }
 
@@ -900,8 +949,8 @@ void HirBuilder::declare_functions() {
       }
       if (method->body != nullptr) {
         bodies_.push_back(
-            {id, method, owner_type, this_local, method->is_const_method, current_unit_,
-             {}});
+            {id, method, nullptr, owner_type, this_local, method->is_const_method,
+             current_unit_, {}});
       }
     }
     }
@@ -912,7 +961,9 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   // Building the body may append generic instantiations and reallocate both the function
   // table and the body queue, so snapshot everything needed first.
   const FuncId entry_id = entry.id;
-  const ast::FuncDecl* entry_function = entry.function;
+  const ast::BlockStmt* entry_body =
+      entry.body != nullptr ? entry.body
+                            : (entry.function != nullptr ? entry.function->body : nullptr);
   const std::uint32_t entry_unit = entry.unit;
   const TypeId entry_owner = entry.owner;
   const LocalId entry_this = entry.this_local;
@@ -934,7 +985,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
     const hir::HirLocal& local = current_->locals[local_id.value()];
     scope_.emplace(local.name, local_id);
   }
-  const HirStmtId body = build_block(*entry_function->body);
+  const HirStmtId body = entry_body != nullptr ? build_block(*entry_body) : HirStmtId{};
   // Generic instantiation may have appended functions and reallocated the vector.
   current_ = &unit_.function(entry_id);
   current_->body = body;
@@ -1090,8 +1141,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   const FuncId id = unit_.add_function(std::move(lowered));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_func_instances_.emplace(instance_key, id);
-  bodies_.push_back({id, declaration, TypeId{}, LocalId{}, false, generic.unit,
-                     std::move(bindings)});
+  bodies_.push_back({id, declaration, nullptr, TypeId{}, LocalId{}, false,
+                     generic.unit, std::move(bindings)});
   type_bindings_ = saved_bindings;
   return id;
 }

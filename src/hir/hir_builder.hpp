@@ -43,6 +43,7 @@ class HirBuilder {
   struct BodyEntry {
     FuncId id;
     const ast::FuncDecl* function = nullptr;
+    const ast::BlockStmt* body = nullptr;  // overrides function->body when set
     TypeId owner;      // valid for methods
     LocalId this_local;
     bool is_const_method = false;
@@ -152,7 +153,9 @@ class HirBuilder {
     InternedString name;
     TypeId return_type;
     std::vector<TypeId> params;
+    std::vector<InternedString> param_names;
     bool is_const = false;
+    const ast::InterfaceMethodDecl* declaration = nullptr;
   };
   std::unordered_map<std::string, std::pair<const ast::InterfaceDecl*, std::uint32_t>>
       interface_decls_;

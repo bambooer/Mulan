@@ -711,3 +711,16 @@ Allow cross-unit interface conformance.
 - 1 new unit test (263 total) and a two-file units_iface fixture (59 CLI tests).
 - Not yet: interface default methods, dynamic interface upcasts, and cross-unit duplicate-name
   disambiguation.
+
+#### build 363 — 2026-11-29
+
+Add interface default methods.
+
+- Interface methods may carry bodies. A conforming class that omits the method gets a
+  synthesized implementation with `this` typed as the class, so default bodies can call
+  implemented interface methods and participate in dynamic dispatch.
+- Default-method dispatch across units and inherited interfaces works through the existing
+  conformance closure.
+- 3 new unit tests (265 total) and an interface_default fixture (60 CLI tests).
+- Not yet: explicit `virtual`/`override`/`final`, `Self` typing, and borrow/const restrictions
+  in default bodies.

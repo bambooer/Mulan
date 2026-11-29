@@ -764,6 +764,16 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, synthesizes_interface_default_methods) {
+  Lowered lowered(
+      "interface Base { int get() const; int twice() const { return get() * 2; } }\n"
+      "class Box : Base { int v; Box(int x) { v = x; } int get() const { return v; } }\n"
+      "int apply(dynamic Base b) { return b.twice(); }\n"
+      "int main() { Box b = Box(4); return apply(b) - 8; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, checks_cross_unit_conformance) {
   MultiLowered lowered(
       "interface Shape { int area() const; }\n",

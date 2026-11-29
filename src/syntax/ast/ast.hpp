@@ -539,6 +539,7 @@ struct InterfaceMethodDecl {
   TypeExpr* return_type = nullptr;
   std::vector<Param> params;
   bool is_const = false;
+  BlockStmt* body = nullptr;  // default method body, if any
 };
 
 struct InterfaceDecl final : Node {
