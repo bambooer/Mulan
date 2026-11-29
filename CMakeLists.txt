@@ -241,4 +241,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_PTRACCESS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ptraccess${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ptraccess
     COMMAND muc build "${MUC_PTRACCESS}" -o "${MUC_PTRACCESS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_DEREFASSIGN "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/derefassign.mu")
+  set(MUC_DEREFASSIGN_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/derefassign${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_derefassign
+    COMMAND muc build "${MUC_DEREFASSIGN}" -o "${MUC_DEREFASSIGN_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

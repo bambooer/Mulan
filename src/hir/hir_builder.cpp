@@ -635,6 +635,32 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     return hir::HirPlace{current_this_,
                          {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
   }
+  if (target.kind == ast::NodeKind::Unary) {
+    const auto& unary = static_cast<const ast::UnaryExpr&>(target);
+    if (unary.op != UnaryOp::Deref) {
+      error(target.span, DiagId::SemaUnsupported,
+            "this unary expression is not a valid assignment target");
+      return std::nullopt;
+    }
+    if (unsafe_depth_ == 0) {
+      error(target.span, DiagId::SemaUnsafeRequired,
+            "dereferencing a pointer requires an 'unsafe' block");
+    }
+    std::optional<hir::HirPlace> pointer = resolve_place(*unary.operand);
+    if (!pointer) {
+      error(target.span, DiagId::SemaUnsupported,
+            "this pointer expression is not a supported assignment target");
+      return std::nullopt;
+    }
+    const TypeId pointer_type = place_type(*pointer);
+    if (!types_.is_pointer(pointer_type)) {
+      error(target.span, DiagId::SemaTypeMismatch, "'*' requires a pointer operand");
+      return std::nullopt;
+    }
+    pointer->projections.push_back(
+        hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
+    return pointer;
+  }
   if (target.kind == ast::NodeKind::Index) {
     const auto& index = static_cast<const ast::IndexExpr&>(target);
     std::optional<hir::HirPlace> base = resolve_place(*index.base);

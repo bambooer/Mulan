@@ -288,3 +288,12 @@ Add pointer member access, pointer method calls, and pointer indexing.
   `a * b` stays a multiplication.
 - 5 new unit tests (163 total) and a pointer-access build-run fixture (27 CLI tests).
 - Not yet: pointer arithmetic and multi-level pointer dereference through projection chains.
+
+#### build 328 — 2026-11-29
+
+Add dereference assignment and multi-level pointer places.
+
+- `*p = v`, `**pp = v`, and arbitrary deref chains are valid assignment targets inside
+  `unsafe`; each deref emits a null check.
+- 3 new unit tests (166 total) and a deref-assignment build-run fixture (28 CLI tests).
+- Not yet: pointer arithmetic.

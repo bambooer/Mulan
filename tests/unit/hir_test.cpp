@@ -513,6 +513,22 @@ MU_TEST(hir, rejects_pointer_index_outside_unsafe) {
             .reports(muc::DiagId::SemaUnsafeRequired));
 }
 
+MU_TEST(hir, lowers_deref_assignment_and_multi_level_pointers) {
+  Lowered lowered(
+      "int f() { int x = 1; int* p = &x; int** pp = &p; // SAFETY: p and pp are live\n"
+      " unsafe { *p = 5; **pp = *p + 1; return x - 6; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("p.* =") != std::string::npos);
+  CHECK(dump.find("pp.*.* =") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_deref_assignment_outside_unsafe) {
+  CHECK(Lowered("int f() { int x = 1; int* p = &x; *p = 2; return x; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

@@ -87,6 +87,16 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_deref_assignment) {
+  Emitted emitted(
+      "int f() { int x = 1; int* p = &x; // SAFETY: p is live\n"
+      " unsafe { *p = 5; return x; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("load ptr") != std::string::npos);
+  CHECK(emitted.result.ir.find("store i32 5") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_pointer_member_access_and_indexing) {
   Emitted emitted(
       "struct P { int x, y; }\n"
