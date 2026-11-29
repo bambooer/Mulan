@@ -96,6 +96,8 @@ class Parser {
   [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
   [[nodiscard]] bool at_decl_statement() const;
   std::vector<ast::Param> parse_params(bool* variadic = nullptr);
+  ast::ConstraintExpr* parse_constraint();
+  ast::ConstraintExpr* parse_constraint_term();
   ast::FString* parse_fstring(const Token& token, std::string_view source);
 
   // expressions

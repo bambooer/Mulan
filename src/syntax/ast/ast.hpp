@@ -27,6 +27,7 @@ using BinaryOp = muc::BinaryOp;
 enum class NodeKind : std::uint8_t {
   NamedType,
   GenericType,
+  Constraint,
   FunctionType,
   PointerType,
   ArrayType,
@@ -116,6 +117,23 @@ enum class AssignOp : std::uint8_t {
 };
 
 // ---------------------------------------------------------------------------- types
+
+struct TypeExpr;
+
+struct ConstraintExpr final : Node {
+  enum class Kind : std::uint8_t { Atom, And, Or };
+  ConstraintExpr(Span span, Kind kind, TypeExpr* atom, ConstraintExpr* lhs,
+                 ConstraintExpr* rhs)
+      : Node(NodeKind::Constraint, span),
+        kind(kind),
+        atom(atom),
+        lhs(lhs),
+        rhs(rhs) {}
+  Kind kind = Kind::Atom;
+  TypeExpr* atom = nullptr;
+  ConstraintExpr* lhs = nullptr;
+  ConstraintExpr* rhs = nullptr;
+};
 
 struct TypeExpr : Node {
   bool is_const = false;   // `const T`
@@ -570,7 +588,7 @@ struct StructDecl final : Node {
   bool is_class = false;
   std::vector<TypeExpr*> interfaces;
   std::vector<InternedString> type_params;
-  std::vector<TypeExpr*> type_constraints;
+  std::vector<ConstraintExpr*> type_constraints;
 };
 
 struct UnionDecl final : Node {
@@ -704,7 +722,7 @@ struct FuncDecl final : Node {
   InternedString name;
   std::vector<Param> params;
   std::vector<InternedString> type_params;
-  std::vector<TypeExpr*> type_constraints;
+  std::vector<ConstraintExpr*> type_constraints;
   BlockStmt* body = nullptr;  // nullptr for a declaration (`;`)
 };
 

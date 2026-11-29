@@ -1017,6 +1017,30 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, checks_compound_generic_constraints) {
+  Lowered lowered(
+      "interface Add { int add(int x); }\n"
+      "interface Mul { int mul(int x); }\n"
+      "class Calc : Add, Mul { int base; Calc(int b) { this.base = b; } "
+      "int add(int x) { return this.base + x; } "
+      "int mul(int x) { return this.base * x; } }\n"
+      "int combine<T: Add & Mul>(T value, int x) { "
+      "return value.add(x) + value.mul(x); }\n"
+      "int twice<T: int | long>(T x) { return x * 2; }\n"
+      "int main() { Calc calc = new Calc(3); "
+      "return combine(calc, 2) - 11 + twice(4) - 8; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered(
+            "interface Add { int add(int x); }\n"
+            "interface Mul { int mul(int x); }\n"
+            "class OnlyAdd : Add { int add(int x) { return x; } }\n"
+            "int combine<T: Add & Mul>(T value, int x) { return value.add(x); }\n"
+            "int main() { OnlyAdd a = new OnlyAdd(); return combine(a, 1); }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, stores_interface_values_in_arrays) {
   Lowered lowered(
       "interface Getter { int get(); }\n"

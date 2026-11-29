@@ -575,7 +575,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   const InternedString name = intern(advance());
 
   std::vector<InternedString> type_params;
-  std::vector<ast::TypeExpr*> type_constraints;
+  std::vector<ast::ConstraintExpr*> type_constraints;
   if (match(TokenKind::Less)) {
     do {
       if (!at(TokenKind::Identifier)) {
@@ -583,7 +583,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
         break;
       }
       type_params.push_back(intern(advance()));
-      type_constraints.push_back(match(TokenKind::Colon) ? parse_type() : nullptr);
+      type_constraints.push_back(match(TokenKind::Colon) ? parse_constraint() : nullptr);
     } while (match(TokenKind::Comma));
     if (!consume_greater()) {
       error_expected("'>'");
@@ -649,7 +649,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   const InternedString name = intern(advance());
 
   std::vector<InternedString> type_params;
-  std::vector<ast::TypeExpr*> type_constraints;
+  std::vector<ast::ConstraintExpr*> type_constraints;
   if (match(TokenKind::Less)) {
     do {
       if (!at(TokenKind::Identifier)) {
@@ -657,7 +657,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         break;
       }
       type_params.push_back(intern(advance()));
-      type_constraints.push_back(match(TokenKind::Colon) ? parse_type() : nullptr);
+      type_constraints.push_back(match(TokenKind::Colon) ? parse_constraint() : nullptr);
     } while (match(TokenKind::Comma));
     if (!expect(TokenKind::Greater, "'>'")) {
       skip_top_item();
@@ -776,7 +776,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     if (peek(1).kind == TokenKind::LParen || peek(1).kind == TokenKind::Less) {
       const InternedString method_name = intern(advance());
       std::vector<InternedString> method_type_params;
-      std::vector<ast::TypeExpr*> method_type_constraints;
+      std::vector<ast::ConstraintExpr*> method_type_constraints;
       if (match(TokenKind::Less)) {
         do {
           if (!at(TokenKind::Identifier)) {
@@ -786,7 +786,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           }
           method_type_params.push_back(intern(advance()));
           method_type_constraints.push_back(
-              match(TokenKind::Colon) ? parse_type() : nullptr);
+              match(TokenKind::Colon) ? parse_constraint() : nullptr);
         } while (match(TokenKind::Comma));
         if (!consume_greater()) {
           error_expected("'>'");
@@ -1180,6 +1180,38 @@ void Parser::skip_statement() {
 }
 
 bool Parser::at_primitive_type() const { return is_primitive_kind(peek().kind); }
+
+ast::ConstraintExpr* Parser::parse_constraint() {
+  ast::ConstraintExpr* left = parse_constraint_term();
+  while (left != nullptr && match(TokenKind::Pipe)) {
+    ast::ConstraintExpr* right = parse_constraint_term();
+    if (right == nullptr) return nullptr;
+    left = program_.make<ast::ConstraintExpr>(
+        finish(left->span), ast::ConstraintExpr::Kind::Or, nullptr, left, right);
+  }
+  return left;
+}
+
+ast::ConstraintExpr* Parser::parse_constraint_term() {
+  ast::ConstraintExpr* left = nullptr;
+  if (match(TokenKind::LParen)) {
+    left = parse_constraint();
+    if (left == nullptr) return nullptr;
+    if (!expect(TokenKind::RParen, "')'")) return nullptr;
+  } else {
+    ast::TypeExpr* atom = parse_type();
+    if (atom == nullptr) return nullptr;
+    left = program_.make<ast::ConstraintExpr>(
+        atom->span, ast::ConstraintExpr::Kind::Atom, atom, nullptr, nullptr);
+  }
+  while (left != nullptr && match(TokenKind::Ampersand)) {
+    ast::ConstraintExpr* right = parse_constraint_term();
+    if (right == nullptr) return nullptr;
+    left = program_.make<ast::ConstraintExpr>(
+        left->span, ast::ConstraintExpr::Kind::And, nullptr, left, right);
+  }
+  return left;
+}
 
 ast::TypeExpr* Parser::parse_type() {
   const Span start = peek().span;

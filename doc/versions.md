@@ -1102,6 +1102,17 @@ Store interface values in static arrays.
 - 1 new unit test (324 total) and an interface_array fixture (100 CLI tests).
 - Not yet: dynamically sized interface slices and `Self`-typed interface members.
 
+#### build 404 — 2026-11-30
+
+Support compound generic constraints.
+
+- `T: A & B`, `T: A | B`, parentheses, and concrete-type atoms like `T: int | long` parse as a
+  constraint expression and are checked by conjunction/disjunction at instantiation; interface
+  atoms use conformance.
+- 2 new unit tests (325 total) and a compound_constraint fixture (101 CLI tests).
+- Not yet: compile-time predicate atoms (`copyable(T)`, `is_class(T)`, ...) and `Self`
+  constraints.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

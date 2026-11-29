@@ -116,7 +116,7 @@ class HirBuilder {
       std::vector<HirExprId>& args,
       const std::vector<TypeId>* explicit_types = nullptr);
   void check_type_constraints(const std::vector<InternedString>& params,
-                              const std::vector<ast::TypeExpr*>& constraints,
+                              const std::vector<ast::ConstraintExpr*>& constraints,
                               const std::vector<TypeId>& arguments, Span span);
   [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
                                                  const std::vector<TypeId>& arguments,

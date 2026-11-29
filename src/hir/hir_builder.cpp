@@ -1560,29 +1560,36 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
 }
 
 void HirBuilder::check_type_constraints(const std::vector<InternedString>& params,
-                                         const std::vector<ast::TypeExpr*>& constraints,
+                                         const std::vector<ast::ConstraintExpr*>& constraints,
                                          const std::vector<TypeId>& arguments, Span span) {
+  const auto satisfies = [&](const auto& self, TypeId argument,
+                             const ast::ConstraintExpr& constraint) -> bool {
+    switch (constraint.kind) {
+      case ast::ConstraintExpr::Kind::And:
+        return constraint.lhs != nullptr && constraint.rhs != nullptr &&
+               self(self, argument, *constraint.lhs) &&
+               self(self, argument, *constraint.rhs);
+      case ast::ConstraintExpr::Kind::Or:
+        return (constraint.lhs != nullptr && self(self, argument, *constraint.lhs)) ||
+               (constraint.rhs != nullptr && self(self, argument, *constraint.rhs));
+      case ast::ConstraintExpr::Kind::Atom: break;
+    }
+    if (constraint.atom == nullptr) return true;
+    const TypeId target = lower_type(*constraint.atom);
+    if (types_.is_error(target) || types_.is_error(argument)) return true;
+    if (types_.is_interface(target)) {
+      if (argument == target) return true;
+      if (!types_.is_class(argument)) return false;
+      return class_conforms(argument, target);
+    }
+    return argument == target;
+  };
   for (std::size_t i = 0; i < params.size() && i < arguments.size(); ++i) {
     if (i >= constraints.size() || constraints[i] == nullptr) continue;
-    const TypeId constraint = lower_type(*constraints[i]);
-    if (types_.is_error(constraint)) continue;
-    if (!types_.is_interface(constraint)) {
+    if (!satisfies(satisfies, arguments[i], *constraints[i])) {
       error(span, DiagId::SemaTypeMismatch,
-            "a generic constraint must be an interface");
-      continue;
-    }
-    const TypeId argument = arguments[i];
-    if (!types_.is_class(argument) && !types_.is_interface(argument)) {
-      error(span, DiagId::SemaTypeMismatch,
-            "type argument '" + type_name(argument) + "' for '" +
-                std::string(interner_.view(params[i])) +
-                "' must be a class implementing '" + type_name(constraint) + "'");
-      continue;
-    }
-    if (types_.is_class(argument) && !class_conforms(argument, constraint)) {
-      error(span, DiagId::SemaTypeMismatch,
-            "type argument '" + type_name(argument) +
-                "' does not satisfy constraint '" + type_name(constraint) + "'");
+            "type argument '" + type_name(arguments[i]) + "' for '" +
+                std::string(interner_.view(params[i])) + "' does not satisfy its constraint");
     }
   }
 }
