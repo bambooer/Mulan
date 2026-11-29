@@ -139,6 +139,7 @@ struct FrontEnd {
   muc::StringInterner interner;
   muc::TargetInfo target;
   muc::TypeTable types;
+  muc::BuildConfig build;
   muc::TokenStream tokens;
   muc::ast::Program program;
   muc::hir::HirUnit hir_unit;
@@ -155,7 +156,7 @@ struct FrontEnd {
     if (!load_source(path, sources, diag, file)) return false;
 
     tokens = muc::Lexer(sources, file, diag).tokenize();
-    tokens = muc::splice_directives(tokens, sources, diag);
+    tokens = muc::splice_directives(tokens, sources, target, build, diag);
     if (report_user_errors()) return false;
     muc::Parser parser(tokens, sources, interner, diag);
     program = parser.parse_program();

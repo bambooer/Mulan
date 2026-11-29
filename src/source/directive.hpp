@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "config/build_config.hpp"
+#include "config/target_info.hpp"
 #include "diag/diagnostic_sink.hpp"
 #include "source/source_manager.hpp"
 #include "syntax/lex/token.hpp"
@@ -15,9 +17,11 @@
 namespace muc {
 
 // Removes directive lines and inactive regions from a token stream. Directive conditions are
-// constant expressions over bool/int/string literals and the usual operators; target/build
-// query constants are not wired up yet. Errors are reported to the sink.
+// constant expressions over bool/int/string literals and the usual operators plus the
+// target/build constants of S18.5.R07. Errors are reported to the sink.
 [[nodiscard]] TokenStream splice_directives(const TokenStream& tokens,
-                                            const SourceManager& sources, DiagnosticSink& diag);
+                                            const SourceManager& sources,
+                                            const TargetInfo& target, const BuildConfig& build,
+                                            DiagnosticSink& diag);
 
 }  // namespace muc

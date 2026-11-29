@@ -10,6 +10,8 @@
 #include <string_view>
 #include <utility>
 
+#include "config/build_config.hpp"
+#include "config/target_info.hpp"
 #include "diag/diagnostic_sink.hpp"
 #include "source/directive.hpp"
 #include "source/source_manager.hpp"
@@ -24,10 +26,13 @@ struct Spliced {
   muc::FileId file;
   muc::TokenStream tokens;
 
-  explicit Spliced(std::string text) {
+  explicit Spliced(std::string text)
+      : Spliced(std::move(text), muc::host_target(), muc::BuildConfig{}) {}
+
+  Spliced(std::string text, muc::TargetInfo target, muc::BuildConfig build) {
     file = sources.add_file("test.mu", std::move(text));
     muc::TokenStream raw = muc::Lexer(sources, file, diag).tokenize();
-    tokens = muc::splice_directives(raw, sources, diag);
+    tokens = muc::splice_directives(raw, sources, target, build, diag);
   }
 
   [[nodiscard]] bool has(std::string_view text) const {
@@ -105,6 +110,38 @@ MU_TEST(directives, assert_checks_the_condition) {
   Spliced failed("#assert false : \"boom\"\n");
   CHECK(failed.diag.has_errors());
   CHECK(failed.diag.diagnostics()[0].message.find("boom") != std::string::npos);
+}
+
+MU_TEST(directives, uses_target_and_build_constants) {
+  const muc::TargetInfo windows = muc::parse_target("x86_64-pc-windows-msvc").value();
+  const muc::TargetInfo linux = muc::parse_target("aarch64-unknown-linux-gnu").value();
+  const muc::BuildConfig debug = muc::BuildConfig::debug();
+  const muc::BuildConfig release = muc::BuildConfig::release();
+
+  const std::string condition =
+      "#if target_os == TargetOS.Windows and target_arch == TargetArch.X86_64 "
+      "and target_pointer_bits == 64 and is_debug_build\nint win;\n#endif\n";
+  Spliced on_windows(condition, windows, debug);
+  CHECK(!on_windows.diag.has_errors());
+  CHECK(on_windows.has("win"));
+
+  Spliced on_linux(condition, linux, release);
+  CHECK(!on_linux.diag.has_errors());
+  CHECK(!on_linux.has("win"));
+
+  Spliced release_only(
+      "#if is_debug_build\nint dbg;\n#else\nint rel;\n#endif\n", windows, release);
+  CHECK(!release_only.diag.has_errors());
+  CHECK(release_only.has("rel"));
+
+  muc::BuildConfig single_thread = muc::BuildConfig::debug();
+  single_thread.single_thread = true;
+  Spliced single("#if is_single_threaded\nint st;\n#endif\n", windows, single_thread);
+  CHECK(!single.diag.has_errors());
+  CHECK(single.has("st"));
+
+  Spliced bad("#if TargetOS.Plan9 == target_os\n#endif\n", windows, debug);
+  CHECK(bad.diag.has_errors());
 }
 
 MU_TEST(directives, rejects_malformed_directives) {

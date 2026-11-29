@@ -17,18 +17,21 @@ namespace muc {
 namespace {
 
 struct Value {
-  enum class Kind { Int, Bool, String } kind = Kind::Int;
+  enum class Kind { Int, Bool, String, Enum } kind = Kind::Int;
   std::int64_t integer = 0;
   bool boolean = false;
   std::string text;
+  std::string enum_type;  // Enum only
 };
 
 class Evaluator {
  public:
-  Evaluator(const TokenStream& tokens, const SourceManager& sources, std::size_t begin,
-            std::size_t end, DiagnosticSink& diag)
+  Evaluator(const TokenStream& tokens, const SourceManager& sources, const TargetInfo& target,
+            const BuildConfig& build, std::size_t begin, std::size_t end, DiagnosticSink& diag)
       : tokens_(tokens),
         sources_(sources),
+        target_(target),
+        build_(build),
         end_(end),
         diag_(diag),
         begin_(begin),
@@ -85,7 +88,7 @@ class Evaluator {
       Value rhs = parse_and();
       if (lhs.kind != Value::Kind::Bool || rhs.kind != Value::Kind::Bool) {
         fail(span, "'or' requires bool operands");
-        return Value{Value::Kind::Bool, 0, false, {}};
+        return Value{Value::Kind::Bool, 0, false, {}, {}};
       }
       lhs.boolean = lhs.boolean || rhs.boolean;
     }
@@ -99,7 +102,7 @@ class Evaluator {
       Value rhs = parse_not();
       if (lhs.kind != Value::Kind::Bool || rhs.kind != Value::Kind::Bool) {
         fail(span, "'and' requires bool operands");
-        return Value{Value::Kind::Bool, 0, false, {}};
+        return Value{Value::Kind::Bool, 0, false, {}, {}};
       }
       lhs.boolean = lhs.boolean && rhs.boolean;
     }
@@ -112,7 +115,7 @@ class Evaluator {
       Value operand = parse_not();
       if (operand.kind != Value::Kind::Bool) {
         fail(span, "'not' requires a bool operand");
-        return Value{Value::Kind::Bool, 0, false, {}};
+        return Value{Value::Kind::Bool, 0, false, {}, {}};
       }
       operand.boolean = !operand.boolean;
       return operand;
@@ -133,7 +136,7 @@ class Evaluator {
       Value rhs = parse_additive();
       if (lhs.kind != rhs.kind) {
         fail(span, "comparison operands have different types");
-        return Value{Value::Kind::Bool, 0, false, {}};
+        return Value{Value::Kind::Bool, 0, false, {}, {}};
       }
       bool result = false;
       if (lhs.kind == Value::Kind::Int) {
@@ -150,6 +153,14 @@ class Evaluator {
         if (kind == TokenKind::LessEqual) result = lhs.text <= rhs.text;
         if (kind == TokenKind::Greater) result = lhs.text > rhs.text;
         if (kind == TokenKind::GreaterEqual) result = lhs.text >= rhs.text;
+      } else if (lhs.kind == Value::Kind::Enum) {
+        if (kind == TokenKind::EqualEqual) {
+          result = lhs.enum_type == rhs.enum_type && lhs.text == rhs.text;
+        } else if (kind == TokenKind::BangEqual) {
+          result = lhs.enum_type != rhs.enum_type || lhs.text != rhs.text;
+        } else {
+          fail(span, "enum values are not ordered");
+        }
       } else {
         if (kind == TokenKind::EqualEqual) result = lhs.boolean == rhs.boolean;
         if (kind == TokenKind::BangEqual) result = lhs.boolean != rhs.boolean;
@@ -157,7 +168,7 @@ class Evaluator {
           fail(span, "bool values are not ordered");
         }
       }
-      lhs = Value{Value::Kind::Bool, 0, result, {}};
+      lhs = Value{Value::Kind::Bool, 0, result, {}, {}};
     }
     return lhs;
   }
@@ -235,6 +246,28 @@ class Evaluator {
       value.boolean = token.kind == TokenKind::KwTrue;
       return value;
     }
+    if (token.kind == TokenKind::Identifier) {
+      const std::string_view name = sources_.text(token.span);
+      Value builtin;
+      if (builtin_constant(name, builtin)) return builtin;
+      if (at(TokenKind::Dot)) {
+        advance();
+        if (at_end() || peek().kind != TokenKind::Identifier) {
+          fail(token.span, "expected an enum member after '.'");
+          return Value{};
+        }
+        Value value;
+        value.kind = Value::Kind::Enum;
+        value.enum_type = std::string(name);
+        value.text = std::string(sources_.text(advance().span));
+        if (!known_comptime_enum(value.enum_type, value.text)) {
+          fail(token.span, "unknown comptime enum '" + value.enum_type + "." + value.text + "'");
+        }
+        return value;
+      }
+      fail(token.span, "unknown identifier '" + std::string(name) + "' in directive condition");
+      return Value{};
+    }
     if (token.kind == TokenKind::StringLiteral) {
       std::string_view text = sources_.text(token.span);
       if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
@@ -254,8 +287,77 @@ class Evaluator {
     return Value{};
   }
 
+  [[nodiscard]] static bool known_comptime_enum(std::string_view type,
+                                                std::string_view member) {
+    if (type == "TargetOS") {
+      return member == "Windows" || member == "Linux" || member == "MacOS";
+    }
+    if (type == "TargetArch") return member == "X86_64" || member == "AArch64";
+    if (type == "TargetABI") {
+      return member == "MSVC" || member == "UCRT" || member == "GNU" || member == "Musl" ||
+             member == "None";
+    }
+    if (type == "Endianness") return member == "Little" || member == "Big";
+    return false;
+  }
+
+  bool builtin_constant(std::string_view name, Value& out) {
+    const auto enum_value = [&](std::string_view type, std::string_view member) {
+      out.kind = Value::Kind::Enum;
+      out.enum_type = std::string(type);
+      out.text = std::string(member);
+      return true;
+    };
+    if (name == "target_os") {
+      switch (target_.os) {
+        case Os::Windows: return enum_value("TargetOS", "Windows");
+        case Os::Linux: return enum_value("TargetOS", "Linux");
+        case Os::MacOS: return enum_value("TargetOS", "MacOS");
+        case Os::Freestanding: break;
+      }
+      fail(tokens_.tokens[begin_].span, "target_os has no comptime member for freestanding");
+      return false;
+    }
+    if (name == "target_arch") {
+      return target_.arch == Arch::X86_64 ? enum_value("TargetArch", "X86_64")
+                                          : enum_value("TargetArch", "AArch64");
+    }
+    if (name == "target_abi") {
+      switch (target_.abi) {
+        case Abi::Msvc: return enum_value("TargetABI", "MSVC");
+        case Abi::Ucrt: return enum_value("TargetABI", "UCRT");
+        case Abi::Gnu: return enum_value("TargetABI", "GNU");
+        case Abi::Musl: return enum_value("TargetABI", "Musl");
+        case Abi::Darwin:
+        case Abi::None: return enum_value("TargetABI", "None");
+      }
+    }
+    if (name == "target_endianness") {
+      return target_.endianness == Endianness::Little ? enum_value("Endianness", "Little")
+                                                      : enum_value("Endianness", "Big");
+    }
+    if (name == "target_pointer_bits") {
+      out.kind = Value::Kind::Int;
+      out.integer = target_.pointer_bits;
+      return true;
+    }
+    if (name == "is_debug_build") {
+      out.kind = Value::Kind::Bool;
+      out.boolean = build_.mode == BuildMode::Debug;
+      return true;
+    }
+    if (name == "is_single_threaded") {
+      out.kind = Value::Kind::Bool;
+      out.boolean = build_.single_thread;
+      return true;
+    }
+    return false;
+  }
+
   const TokenStream& tokens_;
   const SourceManager& sources_;
+  const TargetInfo& target_;
+  const BuildConfig& build_;
   std::size_t end_ = 0;
   DiagnosticSink& diag_;
   std::size_t begin_ = 0;
@@ -298,6 +400,7 @@ std::string directive_message(const TokenStream& tokens, const SourceManager& so
 }  // namespace
 
 TokenStream splice_directives(const TokenStream& tokens, const SourceManager& sources,
+                              const TargetInfo& target, const BuildConfig& build,
                               DiagnosticSink& diag) {
   TokenStream out;
   out.file = tokens.file;
@@ -346,7 +449,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       const bool parent = active;
       bool condition = false;
       if (parent) {
-        Evaluator evaluator(tokens, sources, body, end, diag);
+        Evaluator evaluator(tokens, sources, target, build, body, end, diag);
         Value value;
         if (evaluator.evaluate(value)) {
           if (value.kind != Value::Kind::Bool) {
@@ -376,7 +479,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         }
         bool condition = false;
         if (frame.parent_active && !frame.taken) {
-          Evaluator evaluator(tokens, sources, body, end, diag);
+          Evaluator evaluator(tokens, sources, target, build, body, end, diag);
           Value value;
           if (evaluator.evaluate(value)) {
             if (value.kind != Value::Kind::Bool) {
@@ -445,7 +548,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
             break;
           }
         }
-        Evaluator evaluator(tokens, sources, body, colon, diag);
+        Evaluator evaluator(tokens, sources, target, build, body, colon, diag);
         Value value;
         if (evaluator.evaluate(value)) {
           bool truth = false;

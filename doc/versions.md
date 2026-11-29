@@ -319,3 +319,15 @@ Add comptime directives.
 - 7 new unit tests (176 total) and a directives build-run fixture (30 CLI tests).
 - Not yet: target/build/user-define query constants in conditions (`target.os`, `build.debug`,
   `std.comptime` predicates), and source maps for the spliced regions.
+
+#### build 331 — 2026-11-29
+
+Add the target/build comptime constants to directive conditions.
+
+- `target_os`, `target_arch`, `target_abi`, `target_pointer_bits`, `target_endianness`,
+  `is_debug_build`, and `is_single_threaded` evaluate from `TargetInfo`/`BuildConfig`
+  (S18.5.R07); target enums compare as `TargetOS.Windows`, etc., and unknown members are
+  rejected.
+- 1 new unit test (177 total).
+- Not yet: the `use std.comptime` visibility requirement, user defines
+  (`is_defined`/`get_define_*`), and `--dump-config`.
