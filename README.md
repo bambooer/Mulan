@@ -48,7 +48,7 @@ constructors, destructors, fields, and methods, plus interface declarations with
 conformance checks, `dynamic I` virtual dispatch, class-based `throw`/`try`/`catch`, and
 catchable `IndexError`/`NullReferenceError` safety failures, `, `for ref`/`for const ref`
 iteration, , `Error`/`Exception` root interfaces with interface catch, and `is`/`as` downcasts on
-`dynamic I` values, and builtin `Option<T>`/`Result<T, E>` with postfix `?`, , builtin `String` literals, and `extern` C declarations/calls. Not yet supported:
+`dynamic I` values, and builtin `Option<T>`/`Result<T, E>` with postfix `?`, , builtin `String` literals, , `extern` C declarations/calls, and `noexcept`. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

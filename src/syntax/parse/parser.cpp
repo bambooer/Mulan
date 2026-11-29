@@ -306,7 +306,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
     skip_top_item();
     return;
   }
-  match(TokenKind::KwNoexcept);
+  const bool is_noexcept = match(TokenKind::KwNoexcept);
 
   ast::BlockStmt* body = nullptr;
   if (match(TokenKind::Semicolon)) {
@@ -327,6 +327,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   auto* function = program_.make<ast::FuncDecl>(finish(start), visibility, is_unsafe, returns_ref,
                                                 return_type, name, std::move(params), body);
   function->is_extern = is_extern;
+  function->is_noexcept = is_noexcept;
   program_.functions.push_back(function);
 }
 
@@ -391,7 +392,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         while (!at(TokenKind::RParen) && !at_end()) advance();
       }
       advance();  // ')'
-      match(TokenKind::KwNoexcept);
+      const bool dtor_noexcept = match(TokenKind::KwNoexcept);
       if (!at(TokenKind::LBrace)) {
         error_expected("'{' for a destructor body");
         skip_statement();
@@ -403,6 +404,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           finish(dtor_start), ast::Visibility::None, false, false, nullptr, name,
           std::vector<ast::Param>{}, body);
       dtor->is_destructor = true;
+      dtor->is_noexcept = dtor_noexcept;
       dtor->is_private = section_private;
       methods.push_back(dtor);
       continue;
@@ -421,7 +423,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         skip_statement();
         continue;
       }
-      match(TokenKind::KwNoexcept);
+      const bool ctor_noexcept = match(TokenKind::KwNoexcept);
       if (!at(TokenKind::LBrace)) {
         error_expected("'{' for a constructor body");
         skip_statement();
@@ -433,6 +435,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           finish(ctor_start), ast::Visibility::None, false, false, nullptr, name,
           std::move(params), body);
       ctor->is_constructor = true;
+      ctor->is_noexcept = ctor_noexcept;
       ctor->is_private = section_private;
       methods.push_back(ctor);
       continue;
@@ -461,7 +464,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         continue;
       }
       const bool is_const_method = match(TokenKind::KwConst);
-      match(TokenKind::KwNoexcept);
+      const bool method_noexcept = match(TokenKind::KwNoexcept);
       if (!at(TokenKind::LBrace)) {
         error_expected("'{' for a method body");
         skip_statement();
@@ -473,6 +476,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           finish(member_start), ast::Visibility::None, false, false, type, method_name,
           std::move(params), body);
       method->is_const_method = is_const_method;
+      method->is_noexcept = method_noexcept;
       method->is_private = section_private;
       methods.push_back(method);
       continue;

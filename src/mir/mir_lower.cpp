@@ -155,6 +155,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   lowered.name = function.name;
   lowered.return_type = function.return_type;
   lowered.returns_ref = function.returns_ref;
+  lowered.is_noexcept = function.is_noexcept;
   lowered.span = function.body.valid() ? hir_.stmt(function.body).span : function.locals.empty()
                                                     ? Span{}
                                                     : function.locals.front().span;
@@ -186,7 +187,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
       current_block_ = function_unwind_;
       // Only the entry point reports an uncaught exception; other functions return a default
       // value with the pending flag set so callers can continue unwinding.
-      if (interner_.view(function.name) == "main") {
+      if (interner_.view(function.name) == "main" || lowered.is_noexcept) {
         mir::Stmt uncaught{lowered.span, mir::UncaughtCheckStmt{}};
         block(current_block_).stmts.push_back(std::move(uncaught));
       }

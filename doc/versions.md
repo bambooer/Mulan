@@ -653,3 +653,14 @@ Add `extern` C declarations and calls.
 - 4 new unit tests (254 total) and an extern build-run fixture (54 CLI tests).
 - Not yet: extern variables, varargs, `export`, callbacks/function pointers, and ABI
   layout/exception-boundary rules.
+
+#### build 358 — 2026-11-29
+
+Add `noexcept` functions and methods.
+
+- `noexcept` is recorded on free functions, constructors, methods, and destructors; `throw`
+  or `throw;` inside a `noexcept` body is a compile error.
+- If an exception still reaches a `noexcept` function's unwind path, it terminates instead of
+  propagating.
+- 2 new unit tests (256 total) and a noexcept build-run fixture (55 CLI tests).
+- Not yet: `noexcept` in overload signatures/callbacks and extern exception-boundary checks.

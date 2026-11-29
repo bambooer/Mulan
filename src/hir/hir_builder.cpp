@@ -668,6 +668,7 @@ void HirBuilder::declare_functions() {
         function->return_type ? lower_type(*function->return_type) : types_.error_type();
     lowered.returns_ref = function->returns_ref;
     lowered.is_extern = function->is_extern;
+    lowered.is_noexcept = function->is_noexcept;
 
     std::unordered_map<InternedString, bool> seen_params;
     for (const ast::Param& param : function->params) {
@@ -779,6 +780,7 @@ void HirBuilder::declare_functions() {
         lowered.return_type =
             method->return_type ? lower_type(*method->return_type) : types_.error_type();
         lowered.returns_ref = method->returns_ref;
+        lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
       }
 
@@ -1174,6 +1176,10 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
     }
     case ast::NodeKind::ThrowStmt: {
       const auto& thrown = static_cast<const ast::ThrowStmt&>(statement);
+      if (current_->is_noexcept) {
+        error(thrown.span, DiagId::SemaUnsupported,
+              "cannot throw from a noexcept function");
+      }
       if (thrown.rethrow) {
         if (catch_depth_ == 0) {
           error(thrown.span, DiagId::SemaUnsupported,

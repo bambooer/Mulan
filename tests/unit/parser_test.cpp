@@ -400,6 +400,16 @@ MU_TEST(parser, parses_increment_and_compound_assignment) {
   CHECK(!pointer.diag.has_errors());
 }
 
+MU_TEST(parser, parses_noexcept_functions) {
+  Parsed parsed(
+      "int f() noexcept { return 0; }\n"
+      "struct S { int g() noexcept { return 1; } };\n"
+      "int main() { return f(); }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(parsed.program.functions[0]->is_noexcept);
+  CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
+}
+
 MU_TEST(parser, parses_extern_declarations) {
   Parsed parsed("extern int abs(int x);\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

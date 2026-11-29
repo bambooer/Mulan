@@ -764,6 +764,17 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, enforces_noexcept_functions) {
+  Lowered lowered("int f() noexcept { return 3; }\nint main() { return f() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("class E : Error { int x; E() { x = 0; } }\n"
+                "int f() noexcept { throw E(); }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, lowers_extern_calls) {
   Lowered lowered(
       "extern int abs(int x);\n"

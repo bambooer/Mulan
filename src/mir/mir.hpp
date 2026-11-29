@@ -259,6 +259,7 @@ struct MirFunction {
   InternedString name;
   TypeId return_type;
   bool returns_ref = false;
+  bool is_noexcept = false;
   std::vector<MirLocalId> params;
   std::vector<MirLocal> locals;
   std::vector<BasicBlock> blocks;

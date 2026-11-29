@@ -403,4 +403,11 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_extern
     COMMAND muc build "${MUC_EXTERN}" -o "${MUC_EXTERN_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
+  set(MUC_NOEXCEPT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_noexcept
+    COMMAND muc build "${MUC_NOEXCEPT}" -o "${MUC_NOEXCEPT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()
