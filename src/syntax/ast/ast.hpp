@@ -73,6 +73,7 @@ enum class NodeKind : std::uint8_t {
   ParaStmt,
   ParaExpr,
   LambdaExpr,
+  New,
 
   FuncDecl,
   ExternVarDecl,
@@ -275,6 +276,18 @@ struct CallExpr final : Expr {
   std::vector<Expr*> args;
   std::vector<InternedString> arg_names;  // invalid entries are positional arguments
   std::vector<TypeExpr*> type_args;  // explicit generic arguments `f<T>(...)`
+};
+
+struct NewExpr final : Expr {
+  NewExpr(Span span, TypeExpr* type, std::vector<Expr*> args,
+          std::vector<InternedString> arg_names)
+      : Expr(NodeKind::New, span),
+        type(type),
+        args(std::move(args)),
+        arg_names(std::move(arg_names)) {}
+  TypeExpr* type = nullptr;
+  std::vector<Expr*> args;
+  std::vector<InternedString> arg_names;
 };
 
 struct FieldExpr final : Expr {

@@ -438,6 +438,13 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_new_expressions) {
+  Parsed parsed(
+      "class P { int x; P(int a) { this.x = a; } }\n"
+      "int main() { P p = new P(3); P q = new P(x = 4); return p.x; }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_block_lambdas) {
   Parsed parsed(
       "int main() { auto twice = (int x) => { int y = x * 2; return y; }; "

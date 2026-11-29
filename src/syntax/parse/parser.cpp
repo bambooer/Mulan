@@ -2071,6 +2071,32 @@ ast::Expr* Parser::parse_primary() {
                                                token.block_string);
     case TokenKind::KwPara:
       return parse_para_expression();
+    case TokenKind::KwNew: {
+      const Span start = peek().span;
+      advance();
+      ast::TypeExpr* type = parse_type();
+      if (type == nullptr) return nullptr;
+      std::vector<ast::Expr*> args;
+      std::vector<InternedString> arg_names;
+      if (match(TokenKind::LParen)) {
+        if (!at(TokenKind::RParen)) {
+          do {
+            InternedString name;
+            if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::Equal) {
+              name = intern(advance());
+              advance();
+            }
+            ast::Expr* arg = parse_expression();
+            if (arg == nullptr) break;
+            args.push_back(arg);
+            arg_names.push_back(name);
+          } while (match(TokenKind::Comma));
+        }
+        if (!expect(TokenKind::RParen, "')'")) return nullptr;
+      }
+      return program_.make<ast::NewExpr>(finish(start), type, std::move(args),
+                                         std::move(arg_names));
+    }
     case TokenKind::KwTrue:
     case TokenKind::KwFalse: {
       const bool value = token.kind == TokenKind::KwTrue;

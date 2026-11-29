@@ -638,6 +638,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_NAMED_ARGS}" -o "${MUC_NAMED_ARGS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_NEW_EXPR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/new_expr.mu")
+  set(MUC_NEW_EXPR_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/new_expr${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_new_expr
+    COMMAND muc build "${MUC_NEW_EXPR}" -o "${MUC_NEW_EXPR_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

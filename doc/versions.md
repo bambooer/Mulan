@@ -1062,3 +1062,12 @@ Allow named arguments in struct/class construction.
 - Named arguments on ordinary functions are rejected.
 - 2 new unit tests (316 total) and a named_args fixture (94 CLI tests).
 - Not yet: `new C(...)` constructor syntax and overload selection.
+
+#### build 398 — 2026-11-30
+
+Add `new C(...)` class construction.
+
+- `new C(args)` and `new C` map to the class constructor (named arguments supported); value types
+  still use `T(...)`/literals, and the older `C(...)` spelling remains accepted.
+- 2 new unit tests (318 total) and a new_expr fixture (95 CLI tests).
+- Not yet: constructor overload selection and `delegate` construction.

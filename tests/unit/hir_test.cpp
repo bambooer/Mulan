@@ -908,6 +908,16 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_new_expressions) {
+  Lowered lowered(
+      "class P { int x; int y; P(int a, int b) { this.x = a; this.y = b; } "
+      "int sum() { return this.x + this.y; } }\n"
+      "int main() { P p = new P(3, 4); P q = new P(b = 6, a = 1); "
+      "return p.sum() + q.sum() - 14; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, accepts_named_construction_arguments) {
   Lowered lowered(
       "struct Point { int x; int y; }\n"

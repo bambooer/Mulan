@@ -3276,6 +3276,88 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     }
     case ast::NodeKind::LambdaExpr:
       return build_lambda_expression(static_cast<const ast::LambdaExpr&>(expr), expected);
+    case ast::NodeKind::New: {
+      const auto& new_expr = static_cast<const ast::NewExpr&>(expr);
+      const TypeId class_type =
+          new_expr.type != nullptr ? lower_type(*new_expr.type) : types_.error_type();
+      if (types_.is_error(class_type)) return make_error(expr.span);
+      if (!types_.is_class(class_type)) {
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "'new' requires a class type");
+        return make_error(expr.span);
+      }
+      const auto ctor = ctor_ids_.find(class_type.value());
+      if (ctor == ctor_ids_.end()) {
+        error(expr.span, DiagId::SemaUnsupported,
+              "class '" + std::string(types_.name(class_type)) +
+                  "' must declare a constructor before construction");
+        return make_error(expr.span);
+      }
+      if (ctor_private_[class_type.value()] && current_method_owner_ != class_type) {
+        error(expr.span, DiagId::SemaPrivateAccess,
+              "constructor of '" + std::string(types_.name(class_type)) + "' is private");
+      }
+      const hir::HirFunction& function = unit_.function(ctor->second);
+      bool any_named = false;
+      bool any_positional = false;
+      for (std::size_t i = 0; i < new_expr.args.size(); ++i) {
+        const bool named_arg =
+            i < new_expr.arg_names.size() && new_expr.arg_names[i].valid();
+        any_named = any_named || named_arg;
+        any_positional = any_positional || !named_arg;
+      }
+      if (any_named && any_positional) {
+        error(expr.span, DiagId::SemaArgumentCount,
+              "named arguments cannot be mixed with positional arguments");
+      }
+      std::vector<HirExprId> args;
+      if (any_named) {
+        args.assign(function.params.size() > 0 ? function.params.size() - 1 : 0,
+                    HirExprId{});
+        std::vector<bool> seen(args.size(), false);
+        for (std::size_t i = 0; i < new_expr.args.size(); ++i) {
+          if (i >= new_expr.arg_names.size() || !new_expr.arg_names[i].valid()) continue;
+          const std::string_view name = interner_.view(new_expr.arg_names[i]);
+          std::optional<std::size_t> slot;
+          for (std::size_t p = 0; p + 1 < function.params.size(); ++p) {
+            if (interner_.view(function.locals[function.params[p + 1].value()].name) ==
+                name) {
+              slot = p;
+              break;
+            }
+          }
+          if (!slot.has_value() || seen[*slot]) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "constructor for '" + std::string(types_.name(class_type)) +
+                      "' has no unique parameter named '" + std::string(name) + "'");
+            continue;
+          }
+          seen[*slot] = true;
+          const TypeId expected_arg =
+              function.locals[function.params[*slot + 1].value()].type;
+          args[*slot] = build_expr(*new_expr.args[i], expected_arg);
+        }
+        if (args.size() != new_expr.args.size()) {
+          error(expr.span, DiagId::SemaArgumentCount,
+                "constructor named arguments must cover every parameter");
+        }
+      } else {
+        if (new_expr.args.size() + 1 != function.params.size()) {
+          error(expr.span, DiagId::SemaArgumentCount,
+                "constructor for '" + std::string(types_.name(class_type)) +
+                    "' expects " + std::to_string(function.params.size() - 1) +
+                    " argument(s), got " + std::to_string(new_expr.args.size()));
+        }
+        for (std::size_t i = 0; i < new_expr.args.size(); ++i) {
+          const TypeId expected_arg =
+              i + 1 < function.params.size()
+                  ? function.locals[function.params[i + 1].value()].type
+                  : types_.error_type();
+          args.push_back(build_expr(*new_expr.args[i], expected_arg));
+        }
+      }
+      return finish(add(class_type, hir::HirConstruct{ctor->second, std::move(args)}));
+    }
     case ast::NodeKind::ParaExpr: {
       const auto& para = static_cast<const ast::ParaExpr&>(expr);
       if (para.sections.empty()) {
