@@ -188,6 +188,41 @@ MU_TEST(parser, reports_unsupported_top_level_declarations) {
 }
 
 MU_TEST(parser, reports_unsupported_statements) {
-  Parsed parsed("int main() { if (1) { } return 0; }\n");
+  Parsed parsed("int main() { for (;;) { } return 0; }\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
+}
+
+MU_TEST(parser, parses_if_else_chain) {
+  Parsed parsed("int f(bool c) { if (c) { return 1; } else if (c) { return 2; } else { return 3; } }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::BlockStmt* body = parsed.program.functions[0]->body;
+  CHECK_EQ(body->stmts.size(), 1u);
+  CHECK(body->stmts[0]->kind == muc::ast::NodeKind::IfStmt);
+  const auto* first = static_cast<const muc::ast::IfStmt*>(body->stmts[0]);
+  CHECK(first->then_branch != nullptr);
+  CHECK(first->else_branch != nullptr);
+  CHECK(first->else_branch->kind == muc::ast::NodeKind::IfStmt);
+}
+
+MU_TEST(parser, parses_while_and_assignment) {
+  Parsed parsed("int f() { int x = 0; while (x < 3) { x = x + 1; } return x; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::BlockStmt* body = parsed.program.functions[0]->body;
+  CHECK_EQ(body->stmts.size(), 3u);
+  CHECK(body->stmts[1]->kind == muc::ast::NodeKind::WhileStmt);
+  const auto* loop = static_cast<const muc::ast::WhileStmt*>(body->stmts[1]);
+  CHECK_EQ(loop->body->stmts.size(), 1u);
+  CHECK(loop->body->stmts[0]->kind == muc::ast::NodeKind::AssignStmt);
+  const auto* assign = static_cast<const muc::ast::AssignStmt*>(loop->body->stmts[0]);
+  CHECK(assign->op == muc::ast::AssignOp::Assign);
+}
+
+MU_TEST(parser, parses_compound_assignment) {
+  Parsed parsed("int f() { int x = 0; x += 2; x <<= 1; return x; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::BlockStmt* body = parsed.program.functions[0]->body;
+  CHECK(static_cast<const muc::ast::AssignStmt*>(body->stmts[1])->op ==
+        muc::ast::AssignOp::Add);
+  CHECK(static_cast<const muc::ast::AssignStmt*>(body->stmts[2])->op ==
+        muc::ast::AssignOp::ShiftLeft);
 }

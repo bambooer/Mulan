@@ -95,6 +95,66 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           assign.place = mir::Place{MirLocalId{data.local.value()}};
           assign.rvalue = std::move(init);
           emit(mir::Stmt{statement.span, std::move(assign)});
+        } else if constexpr (std::is_same_v<T, hir::HirAssign>) {
+          mir::Operand value = lower_expr(data.value);
+          if (std::holds_alternative<mir::VoidValue>(value.value)) {
+            internal("assignment of a void value");
+          }
+          mir::AssignStmt assign;
+          assign.place = mir::Place{MirLocalId{data.local.value()}};
+          assign.rvalue = std::move(value);
+          emit(mir::Stmt{statement.span, std::move(assign)});
+        } else if constexpr (std::is_same_v<T, hir::HirIf>) {
+          mir::Operand condition = lower_expr(data.condition);
+          const BlockId then_block = new_block();
+          const bool has_else = data.else_branch.valid();
+          const BlockId else_block = has_else ? new_block() : BlockId{};
+          const BlockId join_block = new_block();
+
+          mir::BranchTerminator branch;
+          branch.condition = std::move(condition);
+          branch.then_block = then_block;
+          branch.else_block = has_else ? else_block : join_block;
+          set_terminator(std::move(branch));
+
+          current_block_ = then_block;
+          lower_stmt(hir_.stmt(data.then_branch));
+          const bool then_falls = current_block_.valid();
+          if (then_falls) set_terminator(mir::GotoTerminator{join_block});
+
+          bool else_falls = true;  // without an `else`, the branch edge reaches the join
+          if (has_else) {
+            current_block_ = else_block;
+            lower_stmt(hir_.stmt(data.else_branch));
+            else_falls = current_block_.valid();
+            if (else_falls) set_terminator(mir::GotoTerminator{join_block});
+          }
+
+          current_block_ = join_block;
+          if (!then_falls && has_else && !else_falls) {
+            // Every path returned: the join is unreachable and later statements are dead.
+            set_terminator(mir::UnreachableTerminator{});
+            current_block_ = BlockId{};
+          }
+        } else if constexpr (std::is_same_v<T, hir::HirWhile>) {
+          const BlockId header = new_block();
+          const BlockId body = new_block();
+          const BlockId exit_block = new_block();
+          set_terminator(mir::GotoTerminator{header});
+
+          current_block_ = header;
+          mir::Operand condition = lower_expr(data.condition);
+          mir::BranchTerminator branch;
+          branch.condition = std::move(condition);
+          branch.then_block = body;
+          branch.else_block = exit_block;
+          set_terminator(std::move(branch));
+
+          current_block_ = body;
+          lower_stmt(hir_.stmt(data.body));
+          if (current_block_.valid()) set_terminator(mir::GotoTerminator{header});
+
+          current_block_ = exit_block;
         }
       },
       statement.data);

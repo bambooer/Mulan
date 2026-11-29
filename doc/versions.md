@@ -96,3 +96,17 @@ the supported subset.
 
 Known limits: no optimization pipeline (O0 codegen only), no safety checks/drop/RC/EH yet,
 C by-value ABI only, and no cross-target object emission.
+
+#### build 313 — 2026-11-29
+
+Add statement control flow and assignment.
+
+- `if` / `else if` / `else` and `while` statements through every stage.
+- Assignment statements, including compound operators (`+=`, `<<=`, ...); the HIR lowers a
+  compound assignment to a read-op-write. Assignment targets are locals only for now.
+- HIR rejects assignment to a const local, non-bool conditions, and functions with a path
+  that falls off the end (conservative rule: a `return`, or an `if/else` whose branches both
+  return).
+- MIR lowers `if`/`while` to CFG joins and back edges. Definite initialization is a must
+  analysis and now starts from the universal set, so loop headers converge correctly.
+- 10 new unit tests (101 total) and 1 new CLI test (13 total).

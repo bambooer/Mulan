@@ -204,6 +204,36 @@ MU_TEST(hir, reports_call_and_unsupported_errors) {
   CHECK(Lowered("int f() { return g(); }\n").reports(muc::DiagId::SemaUnknownName));
 }
 
+MU_TEST(hir, lowers_if_while_and_assignment) {
+  Lowered lowered(
+      "int f(int n) {\n"
+      "    int s = 0;\n"
+      "    int i = 0;\n"
+      "    while (i < n) { s += i; i = i + 1; }\n"
+      "    if (s > 3) { return s; } else { return 0; }\n"
+      "}\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("while") != std::string::npos);
+  CHECK(dump.find("if") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_a_missing_return_path) {
+  CHECK(Lowered("int f(bool c) { if (c) { return 1; } }\n")
+            .reports(muc::DiagId::SemaReturnType));
+}
+
+MU_TEST(hir, rejects_assignment_to_a_const_local) {
+  CHECK(Lowered("int f() { const int x = 1; x = 2; return x; }\n")
+            .reports(muc::DiagId::SemaConstAssignment));
+}
+
+MU_TEST(hir, rejects_a_non_bool_condition) {
+  CHECK(Lowered("int f(int x) { if (x) { return 1; } return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

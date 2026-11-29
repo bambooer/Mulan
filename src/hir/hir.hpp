@@ -102,7 +102,24 @@ struct HirLocalDecl {
   HirExprId init;
 };
 
-using HirStmtData = std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl>;
+struct HirAssign {
+  LocalId local;
+  HirExprId value;  // already typed to the local (conversions are explicit)
+};
+
+struct HirIf {
+  HirExprId condition;
+  HirStmtId then_branch;
+  HirStmtId else_branch;  // invalid when there is no `else`
+};
+
+struct HirWhile {
+  HirExprId condition;
+  HirStmtId body;
+};
+
+using HirStmtData =
+    std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile>;
 
 struct HirStmt {
   HirId id;

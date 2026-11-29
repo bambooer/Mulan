@@ -52,6 +52,9 @@ enum class NodeKind : std::uint8_t {
   ExprStmt,
   DeclStmt,
   EmptyStmt,
+  IfStmt,
+  WhileStmt,
+  AssignStmt,
 
   FuncDecl,
 };
@@ -71,6 +74,20 @@ struct Node {
 enum class Visibility : std::uint8_t { None, Public, Private, Internal };
 
 enum class ParamMode : std::uint8_t { Value, Ref, ConstRef, MoveRef, Move, Const };
+
+enum class AssignOp : std::uint8_t {
+  Assign,
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Remainder,
+  ShiftLeft,
+  ShiftRight,
+  BitAnd,
+  BitOr,
+  BitXor,
+};
 
 // ---------------------------------------------------------------------------- types
 
@@ -266,6 +283,32 @@ struct DeclStmt final : Stmt {
 
 struct EmptyStmt final : Stmt {
   explicit EmptyStmt(Span span) : Stmt(NodeKind::EmptyStmt, span) {}
+};
+
+struct IfStmt final : Stmt {
+  IfStmt(Span span, Expr* condition, BlockStmt* then_branch, Stmt* else_branch)
+      : Stmt(NodeKind::IfStmt, span),
+        condition(condition),
+        then_branch(then_branch),
+        else_branch(else_branch) {}
+  Expr* condition = nullptr;
+  BlockStmt* then_branch = nullptr;
+  Stmt* else_branch = nullptr;  // nullptr, another IfStmt (`else if`), or a BlockStmt
+};
+
+struct WhileStmt final : Stmt {
+  WhileStmt(Span span, Expr* condition, BlockStmt* body)
+      : Stmt(NodeKind::WhileStmt, span), condition(condition), body(body) {}
+  Expr* condition = nullptr;
+  BlockStmt* body = nullptr;
+};
+
+struct AssignStmt final : Stmt {
+  AssignStmt(Span span, Expr* target, AssignOp op, Expr* value)
+      : Stmt(NodeKind::AssignStmt, span), target(target), op(op), value(value) {}
+  Expr* target = nullptr;  // only a local identifier for now
+  AssignOp op = AssignOp::Assign;
+  Expr* value = nullptr;
 };
 
 // ---------------------------------------------------------------------------- declarations

@@ -40,6 +40,23 @@ bool is_bitwise_or_shift(BinaryOp op) {
   }
 }
 
+std::optional<BinaryOp> compound_op(ast::AssignOp op) {
+  switch (op) {
+    case ast::AssignOp::Add: return BinaryOp::Add;
+    case ast::AssignOp::Subtract: return BinaryOp::Subtract;
+    case ast::AssignOp::Multiply: return BinaryOp::Multiply;
+    case ast::AssignOp::Divide: return BinaryOp::Divide;
+    case ast::AssignOp::Remainder: return BinaryOp::Remainder;
+    case ast::AssignOp::ShiftLeft: return BinaryOp::ShiftLeft;
+    case ast::AssignOp::ShiftRight: return BinaryOp::ShiftRight;
+    case ast::AssignOp::BitAnd: return BinaryOp::BitAnd;
+    case ast::AssignOp::BitOr: return BinaryOp::BitOr;
+    case ast::AssignOp::BitXor: return BinaryOp::BitXor;
+    case ast::AssignOp::Assign: return std::nullopt;
+  }
+  return std::nullopt;
+}
+
 bool is_comparison(BinaryOp op) {
   switch (op) {
     case BinaryOp::Less:
@@ -120,7 +137,35 @@ void HirBuilder::build_function_body(FuncId id, const ast::FuncDecl& function) {
     scope_.emplace(local.name, local_id);
   }
   current_->body = build_block(*function.body);
+  if (!types_.is_void(current_->return_type) && !types_.is_error(current_->return_type) &&
+      !always_returns(current_->body)) {
+    error(unit_.stmt(current_->body).span, DiagId::SemaReturnType,
+          "not all paths return a value");
+  }
   current_ = nullptr;
+}
+
+bool HirBuilder::always_returns(HirStmtId id) const {
+  if (!id.valid()) return false;
+  const hir::HirStmt& statement = unit_.stmt(id);
+  return std::visit(
+      [&](const auto& data) -> bool {
+        using T = std::decay_t<decltype(data)>;
+        if constexpr (std::is_same_v<T, hir::HirBlock>) {
+          for (HirStmtId child : data.stmts) {
+            if (always_returns(child)) return true;
+          }
+          return false;
+        } else if constexpr (std::is_same_v<T, hir::HirReturn>) {
+          return true;
+        } else if constexpr (std::is_same_v<T, hir::HirIf>) {
+          return data.else_branch.valid() && always_returns(data.then_branch) &&
+                 always_returns(data.else_branch);
+        } else {
+          return false;
+        }
+      },
+      statement.data);
 }
 
 LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, bool is_const,
@@ -247,6 +292,37 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
       const HirExprId expr = build_expr(*expr_stmt.expr, TypeId{});
       return unit_.add_stmt(expr_stmt.span, hir::HirExprStmt{expr});
     }
+    case ast::NodeKind::IfStmt: {
+      const auto& if_statement = static_cast<const ast::IfStmt&>(statement);
+      const HirExprId condition = build_expr(*if_statement.condition, types_.bool_type());
+      if (!types_.is_bool(unit_.expr(condition).type) &&
+          !types_.is_error(unit_.expr(condition).type)) {
+        error(if_statement.condition->span, DiagId::SemaTypeMismatch,
+              "'if' condition must be bool");
+      }
+      const HirStmtId then_branch =
+          if_statement.then_branch ? build_block(*if_statement.then_branch) : HirStmtId{};
+      HirStmtId else_branch;
+      if (if_statement.else_branch != nullptr) {
+        else_branch = build_stmt(*if_statement.else_branch);
+      }
+      return unit_.add_stmt(if_statement.span, hir::HirIf{condition, then_branch, else_branch});
+    }
+    case ast::NodeKind::WhileStmt: {
+      const auto& while_statement = static_cast<const ast::WhileStmt&>(statement);
+      const HirExprId condition = build_expr(*while_statement.condition, types_.bool_type());
+      if (!types_.is_bool(unit_.expr(condition).type) &&
+          !types_.is_error(unit_.expr(condition).type)) {
+        error(while_statement.condition->span, DiagId::SemaTypeMismatch,
+              "'while' condition must be bool");
+      }
+      const HirStmtId body =
+          while_statement.body ? build_block(*while_statement.body) : HirStmtId{};
+      return unit_.add_stmt(while_statement.span, hir::HirWhile{condition, body});
+    }
+    case ast::NodeKind::AssignStmt: {
+      return build_assignment(static_cast<const ast::AssignStmt&>(statement));
+    }
     case ast::NodeKind::DeclStmt: {
       const auto& decl = static_cast<const ast::DeclStmt&>(statement);
       const std::string name(interner_.view(decl.name));
@@ -285,6 +361,62 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
       error(statement.span, DiagId::SemaUnsupported, "this statement is not implemented yet");
       return {};
   }
+}
+
+HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
+  if (assign.target == nullptr || assign.target->kind != ast::NodeKind::Identifier) {
+    error(assign.span, DiagId::SemaUnsupported, "only assignment to a local is implemented yet");
+    return {};
+  }
+  const auto& target = static_cast<const ast::IdentifierExpr&>(*assign.target);
+  const auto local = find_local(target.name);
+  if (!local) {
+    error(target.span, DiagId::SemaUnknownName,
+          "unknown name '" + std::string(interner_.view(target.name)) + "'");
+    return {};
+  }
+  const hir::HirLocal& local_info = current_->locals[local->value()];
+  if (local_info.is_const) {
+    error(assign.span, DiagId::SemaConstAssignment,
+          "cannot assign to const local '" + std::string(interner_.view(target.name)) + "'");
+  }
+  const TypeId local_type = local_info.type;
+
+  if (assign.op == ast::AssignOp::Assign) {
+    const HirExprId value = build_expr(*assign.value, local_type);
+    return unit_.add_stmt(assign.span, hir::HirAssign{*local, value});
+  }
+
+  const BinaryOp op = *compound_op(assign.op);
+  HirExprId lhs = unit_.add_expr(local_type, target.span, hir::HirLocalRef{*local});
+  HirExprId rhs = build_expr(*assign.value, TypeId{});
+  TypeId lhs_type = local_type;
+  const TypeId rhs_type = unit_.expr(rhs).type;
+  if (lhs_type != rhs_type) {
+    if (convert_to(rhs, lhs_type)) {
+      // rhs now has the local's type
+    } else if (convert_to(lhs, rhs_type)) {
+      lhs_type = unit_.expr(lhs).type;
+    } else {
+      error(assign.span, DiagId::SemaTypeMismatch,
+            "operand types do not match: '" + type_name(lhs_type) + "' and '" +
+                type_name(rhs_type) + "'");
+      lhs_type = types_.error_type();
+    }
+  }
+
+  const bool allowed = (is_arithmetic(op) ? types_.is_numeric(lhs_type)
+                                          : types_.is_integer(lhs_type)) ||
+                       types_.is_error(lhs_type);
+  if (!allowed) {
+    error(assign.span, DiagId::SemaInvalidOperand,
+          "compound assignment operand type is not allowed");
+  }
+  const HirExprId combined = unit_.add_expr(
+      types_.is_error(lhs_type) ? types_.error_type() : lhs_type, assign.span,
+      hir::HirBinary{op, lhs, rhs});
+  const HirExprId value = coerce(combined, local_type, assign.span);
+  return unit_.add_stmt(assign.span, hir::HirAssign{*local, value});
 }
 
 HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {

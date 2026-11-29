@@ -182,6 +182,38 @@ MU_TEST(mir, declaration_functions_have_no_blocks) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(mir, lowers_if_and_while_to_a_cfg) {
+  LoweredMir lowered(
+      "int f(bool c, int n) {\n"
+      "    int x = 0;\n"
+      "    if (c) { x = 1; } else { x = 2; }\n"
+      "    while (x < n) { x = x + 1; }\n"
+      "    return x;\n"
+      "}\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t branches = 0;
+  std::size_t gotos = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    if (!block.terminator) continue;
+    if (std::holds_alternative<muc::mir::BranchTerminator>(*block.terminator)) ++branches;
+    if (std::holds_alternative<muc::mir::GotoTerminator>(*block.terminator)) ++gotos;
+  }
+  CHECK(branches >= 2u);  // the if and the loop header
+  CHECK(gotos >= 2u);     // branch joins plus the loop back edge
+}
+
+MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
+  LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
+  CHECK(!lowered.verify().has_value());
+
+  // Drop the initialization; only the `if` branch assigns x now.
+  auto& entry = lowered.unit.functions[0].blocks[0];
+  entry.stmts.erase(entry.stmts.begin());
+  CHECK(lowered.verify().has_value());
+}
+
 MU_TEST(mir, verifier_rejects_use_before_initialization) {
   LoweredMir lowered("int f() { int x = 1; return x; }\n");
   CHECK(!lowered.verify().has_value());

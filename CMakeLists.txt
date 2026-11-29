@@ -164,4 +164,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_TEST_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/minimal${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run
     COMMAND muc build "${MUC_MINIMAL}" -o "${MUC_TEST_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_LOOP "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/loop.mu")
+  set(MUC_LOOP_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/loop${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_loop
+    COMMAND muc build "${MUC_LOOP}" -o "${MUC_LOOP_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

@@ -165,6 +165,51 @@ class Verifier {
       }
       return;
     }
+    if (const auto* assign = std::get_if<hir::HirAssign>(&statement.data)) {
+      if (!assign->local.valid() || assign->local.value() >= function.locals.size()) {
+        fail("assignment: LocalId out of range");
+        return;
+      }
+      if (function.locals[assign->local.value()].is_const) {
+        fail("assignment: local is const");
+        return;
+      }
+      if (!assign->value.valid()) {
+        fail("assignment: missing value");
+        return;
+      }
+      verify_expr(function, assign->value);
+      if (!error_.empty()) return;
+      if (!types_.implicitly_convertible(unit_.expr(assign->value).type,
+                                         function.locals[assign->local.value()].type)) {
+        fail("assignment: value type does not match the local");
+      }
+      return;
+    }
+    if (const auto* if_statement = std::get_if<hir::HirIf>(&statement.data)) {
+      verify_expr(function, if_statement->condition);
+      if (!error_.empty()) return;
+      if (!types_.is_bool(unit_.expr(if_statement->condition).type)) {
+        fail("if: condition is not bool");
+        return;
+      }
+      verify_stmt(function, if_statement->then_branch);
+      if (!error_.empty()) return;
+      if (if_statement->else_branch.valid()) {
+        verify_stmt(function, if_statement->else_branch);
+      }
+      return;
+    }
+    if (const auto* while_statement = std::get_if<hir::HirWhile>(&statement.data)) {
+      verify_expr(function, while_statement->condition);
+      if (!error_.empty()) return;
+      if (!types_.is_bool(unit_.expr(while_statement->condition).type)) {
+        fail("while: condition is not bool");
+        return;
+      }
+      verify_stmt(function, while_statement->body);
+      return;
+    }
     fail("statement: unknown node kind");
   }
 

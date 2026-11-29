@@ -38,6 +38,9 @@ class HirBuilder {
 
   [[nodiscard]] HirStmtId build_block(const ast::BlockStmt& block);
   [[nodiscard]] HirStmtId build_stmt(const ast::Stmt& stmt);
+  [[nodiscard]] HirStmtId build_assignment(const ast::AssignStmt& assign);
+  // Conservative "all paths return": returns, or an `if/else` whose branches both do.
+  [[nodiscard]] bool always_returns(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected);
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.

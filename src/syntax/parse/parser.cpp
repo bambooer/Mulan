@@ -36,6 +36,23 @@ bool is_primitive_kind(TokenKind kind) noexcept {
   }
 }
 
+std::optional<ast::AssignOp> assign_op(TokenKind kind) {
+  switch (kind) {
+    case TokenKind::Equal: return ast::AssignOp::Assign;
+    case TokenKind::PlusEqual: return ast::AssignOp::Add;
+    case TokenKind::MinusEqual: return ast::AssignOp::Subtract;
+    case TokenKind::StarEqual: return ast::AssignOp::Multiply;
+    case TokenKind::SlashEqual: return ast::AssignOp::Divide;
+    case TokenKind::PercentEqual: return ast::AssignOp::Remainder;
+    case TokenKind::ShiftLeftEqual: return ast::AssignOp::ShiftLeft;
+    case TokenKind::ShiftRightEqual: return ast::AssignOp::ShiftRight;
+    case TokenKind::AmpersandEqual: return ast::AssignOp::BitAnd;
+    case TokenKind::PipeEqual: return ast::AssignOp::BitOr;
+    case TokenKind::CaretEqual: return ast::AssignOp::BitXor;
+    default: return std::nullopt;
+  }
+}
+
 std::optional<ast::BinaryOp> comparison_op(TokenKind kind) {
   switch (kind) {
     case TokenKind::Less: return ast::BinaryOp::Less;
@@ -368,8 +385,8 @@ ast::Stmt* Parser::parse_statement() {
       return program_.make<ast::EmptyStmt>(token.span);
     }
     case TokenKind::KwReturn: return parse_return_statement();
-    case TokenKind::KwIf:
-    case TokenKind::KwWhile:
+    case TokenKind::KwIf: return parse_if_statement();
+    case TokenKind::KwWhile: return parse_while_statement();
     case TokenKind::KwFor:
     case TokenKind::KwMatch:
     case TokenKind::KwBreak:
@@ -439,8 +456,59 @@ ast::Stmt* Parser::parse_expr_statement() {
     skip_statement();
     return nullptr;
   }
+  if (const auto op = assign_op(peek().kind)) {
+    advance();
+    ast::Expr* value = parse_expression();
+    if (value == nullptr) {
+      skip_statement();
+      return nullptr;
+    }
+    if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+    return program_.make<ast::AssignStmt>(finish(start), expr, *op, value);
+  }
   if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
   return program_.make<ast::ExprStmt>(finish(start), expr);
+}
+
+ast::Stmt* Parser::parse_if_statement() {
+  const Span start = peek().span;
+  advance();  // 'if'
+  ast::Expr* condition = parse_expression();
+  if (!at(TokenKind::LBrace)) {
+    error_expected("'{' after the 'if' condition");
+    skip_statement();
+    return nullptr;
+  }
+  ast::BlockStmt* then_branch = parse_block();
+
+  ast::Stmt* else_branch = nullptr;
+  if (match(TokenKind::KwElse)) {
+    if (at(TokenKind::KwIf)) {
+      else_branch = parse_if_statement();
+    } else if (at(TokenKind::LBrace)) {
+      else_branch = parse_block();
+    } else {
+      error_expected("'if' or '{' after 'else'");
+      skip_statement();
+    }
+  }
+
+  if (condition == nullptr || then_branch == nullptr) return nullptr;
+  return program_.make<ast::IfStmt>(finish(start), condition, then_branch, else_branch);
+}
+
+ast::Stmt* Parser::parse_while_statement() {
+  const Span start = peek().span;
+  advance();  // 'while'
+  ast::Expr* condition = parse_expression();
+  if (!at(TokenKind::LBrace)) {
+    error_expected("'{' after the 'while' condition");
+    skip_statement();
+    return nullptr;
+  }
+  ast::BlockStmt* body = parse_block();
+  if (condition == nullptr || body == nullptr) return nullptr;
+  return program_.make<ast::WhileStmt>(finish(start), condition, body);
 }
 
 ast::Expr* Parser::parse_expression() { return parse_conditional(); }

@@ -59,6 +59,7 @@ enum class DiagId : std::uint16_t {
   SemaLiteralRange,
   SemaNotConstant,
   SemaVoidValue,
+  SemaConstAssignment,
   Count,
 };
 

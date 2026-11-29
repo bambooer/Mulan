@@ -28,10 +28,11 @@ int main() {
 - `src/mir` — CFG MIR, lowering, printer, verifier (definite initialization)
 - `src/codegen` — LLVM IR and object emission
 
-Supported today: functions, parameters, local declarations, `return`, integer/float/char/bool
-literals, unary and binary operators, `?:`, short-circuit `and`/`or`, direct calls, and
-implicit numeric widening. Not yet supported: `if`/`while`/`for`/`match`/`try` statements,
-aggregates, generics, strings, fields/indexing, casts, and postfix `?`.
+Supported today: functions, parameters, local declarations, assignment (including compound
+operators), `if`/`else if`/`else`, `while`, `return`, integer/float/char/bool literals, unary
+and binary operators, `?:`, short-circuit `and`/`or`, direct calls, and implicit numeric
+widening. Not yet supported: `for`/`match`/`try` statements, aggregates, generics, strings,
+pointers/arrays as values, fields/indexing, casts, and postfix `?`.
 
 ## Build
 

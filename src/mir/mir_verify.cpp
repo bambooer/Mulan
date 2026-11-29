@@ -367,8 +367,10 @@ class Verifier {
           *block.terminator);
     }
 
+    // Must-analysis: start from the universal set (everything initialized) and intersect down.
+    // Starting from false would compute the wrong (least) fixpoint at loop headers.
     std::vector<std::vector<bool>> in_sets(blocks, std::vector<bool>(locals, false));
-    std::vector<std::vector<bool>> out_sets(blocks, std::vector<bool>(locals, false));
+    std::vector<std::vector<bool>> out_sets(blocks, std::vector<bool>(locals, true));
     bool changed = true;
     std::size_t iterations = 0;
     while (changed) {

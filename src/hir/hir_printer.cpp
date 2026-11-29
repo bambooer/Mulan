@@ -124,6 +124,25 @@ class Printer {
       line(indent, text);
       return;
     }
+    if (const auto* assign = std::get_if<hir::HirAssign>(&statement.data)) {
+      const hir::HirLocal& local = function.locals[assign->local.value()];
+      line(indent, name(local.name) + " = " + expr(assign->value));
+      return;
+    }
+    if (const auto* if_statement = std::get_if<hir::HirIf>(&statement.data)) {
+      line(indent, "if " + expr(if_statement->condition));
+      print_stmt(function, if_statement->then_branch, indent + 1);
+      if (if_statement->else_branch.valid()) {
+        line(indent, "else");
+        print_stmt(function, if_statement->else_branch, indent + 1);
+      }
+      return;
+    }
+    if (const auto* while_statement = std::get_if<hir::HirWhile>(&statement.data)) {
+      line(indent, "while " + expr(while_statement->condition));
+      print_stmt(function, while_statement->body, indent + 1);
+      return;
+    }
   }
 
   std::string expr(HirExprId id) const {

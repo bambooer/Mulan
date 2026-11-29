@@ -65,6 +65,8 @@ class Parser {
   ast::Stmt* parse_return_statement();
   ast::Stmt* parse_decl_statement();
   ast::Stmt* parse_expr_statement();
+  ast::Stmt* parse_if_statement();
+  ast::Stmt* parse_while_statement();
   [[nodiscard]] bool at_decl_statement() const;
   std::vector<ast::Param> parse_params();
 

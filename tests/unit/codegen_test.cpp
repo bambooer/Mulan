@@ -75,6 +75,20 @@ MU_TEST(codegen, lowers_locals_and_control_flow) {
   CHECK(emitted.result.ir.find("define i32 @f(i8") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_loops) {
+  Emitted emitted(
+      "int sum(int n) {\n"
+      "    int s = 0;\n"
+      "    int i = 0;\n"
+      "    while (i < n) { s = s + i; i = i + 1; }\n"
+      "    return s;\n"
+      "}\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp slt i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("br label %bb") != std::string::npos);  // the back edge
+}
+
 MU_TEST(codegen, lowers_calls_and_widening) {
   Emitted emitted("int g(int a) { return a; }\nlong f(int x) { return x; }\nint h() { return g(3); }\n");
   CHECK(emitted.result.ok);

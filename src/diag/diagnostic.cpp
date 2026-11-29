@@ -67,6 +67,8 @@ constexpr DiagInfo kDiagnostics[] = {
     {DiagId::SemaNotConstant, Severity::Error, "E_SEMA_NOT_CONSTANT",
      "expected a constant expression"},
     {DiagId::SemaVoidValue, Severity::Error, "E_SEMA_VOID_VALUE", "void cannot be used here"},
+    {DiagId::SemaConstAssignment, Severity::Error, "E_SEMA_CONST_ASSIGNMENT",
+     "cannot assign to a const local"},
 };
 
 static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==
