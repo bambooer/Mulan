@@ -344,6 +344,26 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
+            if (!data.ctor.valid() || data.ctor.value() >= unit_.function_count()) {
+              fail("construct: constructor index out of range");
+              return;
+            }
+            const hir::HirFunction& ctor = unit_.function(data.ctor);
+            if (data.args.size() + 1 != ctor.params.size()) {
+              fail("construct: argument count mismatch");
+              return;
+            }
+            if (!types_.is_struct(expr.type)) fail("construct: result is not a struct");
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              verify_expr(function, data.args[i]);
+              if (!error_.empty()) return;
+              const TypeId param = ctor.locals[ctor.params[i + 1].value()].type;
+              if (!types_.implicitly_convertible(unit_.expr(data.args[i]).type, param)) {
+                fail("construct: argument type mismatch");
+                return;
+              }
+            }
           } else if constexpr (std::is_same_v<T, hir::HirZero>) {
             if (!types_.valid(expr.type) || types_.is_void(expr.type)) {
               fail("zero: invalid type");

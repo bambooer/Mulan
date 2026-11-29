@@ -221,4 +221,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_METHOD_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/method${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_method
     COMMAND muc build "${MUC_METHOD}" -o "${MUC_METHOD_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_CTOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ctor.mu")
+  set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_ctor
+    COMMAND muc build "${MUC_CTOR}" -o "${MUC_CTOR_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

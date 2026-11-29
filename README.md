@@ -34,10 +34,9 @@ and binary operators, `?:`, short-circuit `and`/`or`, direct calls, implicit num
 explicit `as` conversions, C-style `for`, `break`/`continue`, static arrays with literals,
 indexing, always-on bounds checks, `sizeof`/`alignof`, address-of, pointer deref inside
 `unsafe` blocks with mandatory SAFETY comments, null checks, and struct value types with
-fields, aggregate initializers, `offsetof`, struct methods with `this`, payload-free `enum`
+fields, aggregate initializers, `offsetof`, struct methods/constructors, payload-free `enum`
 types, and `match` statements over integer/bool/enum constants. Not yet supported:
-`try`/`throw`, constructors/destructors, class/union/variant, generics, strings, and postfix
-`?`.
+`try`/`throw`, destructors, class/union/variant, generics, strings, and postfix `?`.
 
 ## Build
 

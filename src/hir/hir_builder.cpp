@@ -198,19 +198,30 @@ void HirBuilder::declare_functions() {
     const TypeId this_type = types_.pointer_to(owner_type);
 
     for (const ast::FuncDecl* method : declaration->methods) {
-      const std::string display = std::string(interner_.view(declaration->name)) + "." +
-                                  std::string(interner_.view(method->name));
+      const std::string owner_name(interner_.view(declaration->name));
+      const std::string display =
+          method->is_constructor ? owner_name + ".__ctor"
+                                 : owner_name + "." + std::string(interner_.view(method->name));
       const std::uint64_t key = method_key(owner_type, method->name);
-      if (method_ids_.contains(key)) {
-        error(method->span, DiagId::SemaDuplicateName, "duplicate method '" + display + "'");
-        continue;
-      }
 
       hir::HirFunction lowered;
       lowered.name = interner_.intern(display);
-      lowered.return_type =
-          method->return_type ? lower_type(*method->return_type) : types_.error_type();
-      lowered.returns_ref = method->returns_ref;
+      if (method->is_constructor) {
+        if (ctor_ids_.contains(owner_type.value())) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate constructor for '" + owner_name + "'");
+          continue;
+        }
+        lowered.return_type = types_.void_type();
+      } else {
+        if (method_ids_.contains(key)) {
+          error(method->span, DiagId::SemaDuplicateName, "duplicate method '" + display + "'");
+          continue;
+        }
+        lowered.return_type =
+            method->return_type ? lower_type(*method->return_type) : types_.error_type();
+        lowered.returns_ref = method->returns_ref;
+      }
 
       const LocalId this_local{0};
       lowered.locals.push_back({interner_.intern("this"), this_type, true, false, method->span});
@@ -236,7 +247,11 @@ void HirBuilder::declare_functions() {
       }
 
       const FuncId id = unit_.add_function(std::move(lowered));
-      method_ids_.emplace(key, id);
+      if (method->is_constructor) {
+        ctor_ids_.emplace(owner_type.value(), id);
+      } else {
+        method_ids_.emplace(key, id);
+      }
       if (method->body != nullptr) {
         bodies_.push_back({id, method, owner_type, this_local});
       }
@@ -1124,6 +1139,49 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return make_error(expr.span);
       }
       const auto& callee_name = static_cast<const ast::IdentifierExpr&>(*call.callee).name;
+      if (const auto named = types_.named_type(interner_.view(callee_name));
+          named.has_value() && types_.is_struct(*named)) {
+        const TypeId struct_type = *named;
+        const TypeInfo& info = types_.info(struct_type);
+        const auto ctor = ctor_ids_.find(struct_type.value());
+        if (ctor != ctor_ids_.end()) {
+          const hir::HirFunction& function = unit_.function(ctor->second);
+          if (call.args.size() + 1 != function.params.size()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "constructor for '" + std::string(info.name) + "' expects " +
+                      std::to_string(function.params.size() - 1) + " argument(s), got " +
+                      std::to_string(call.args.size()));
+          }
+          std::vector<HirExprId> args;
+          args.reserve(call.args.size());
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const TypeId expected_arg =
+                i + 1 < function.params.size()
+                    ? function.locals[function.params[i + 1].value()].type
+                    : types_.error_type();
+            args.push_back(build_expr(*call.args[i], expected_arg));
+          }
+          return finish(add(struct_type, hir::HirConstruct{ctor->second, std::move(args)}));
+        }
+
+        if (call.args.size() > info.fields.size()) {
+          error(expr.span, DiagId::SemaArgumentCount,
+                "'" + std::string(info.name) + "' has " + std::to_string(info.fields.size()) +
+                    " field(s), got " + std::to_string(call.args.size()) + " value(s)");
+        }
+        std::vector<HirExprId> values;
+        values.reserve(info.fields.size());
+        for (std::size_t i = 0; i < info.fields.size(); ++i) {
+          const TypeId field_type = info.fields[i].type;
+          if (i < call.args.size()) {
+            values.push_back(build_expr(*call.args[i], field_type));
+          } else {
+            values.push_back(zero_expr(field_type, expr.span));
+          }
+        }
+        return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
+      }
+
       const auto callee = find_function(callee_name);
       if (!callee) {
         if (find_local(callee_name)) {

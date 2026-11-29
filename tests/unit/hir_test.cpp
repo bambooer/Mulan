@@ -422,6 +422,28 @@ MU_TEST(hir, rejects_bad_methods) {
             .reports(muc::DiagId::SemaUnknownName));
 }
 
+MU_TEST(hir, lowers_constructors_and_aggregate_construction) {
+  Lowered lowered(
+      "struct Point { int x, y; Point(int a, int b) { x = a; y = b; } "
+      "int sum() const { return x + y; } }\n"
+      "struct Pair { int a, b; }\n"
+      "int f() { Point p = Point(4, 5); Pair q = Pair(1); "
+      "return p.sum() + q.a + q.b - 10; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("Point.__ctor") != std::string::npos);
+  CHECK(dump.find("(construct") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_bad_constructors) {
+  CHECK(Lowered("struct P { int x; P() { } P() { } }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("struct P { int x; P(int v) { x = v; } }\n"
+                "int f() { P p = P(1, 2); return 0; }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

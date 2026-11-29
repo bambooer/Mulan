@@ -87,6 +87,16 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_struct_constructors) {
+  Emitted emitted(
+      "struct Point { int x, y; Point(int a, int b) { x = a; y = b; } }\n"
+      "int f() { Point p = Point(4, 5); return p.x; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("Point.__ctor") != std::string::npos);
+  CHECK(emitted.result.ir.find("call void @Point.__ctor") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_struct_methods) {
   Emitted emitted(
       "struct Point { int x, y; int sum() const { return x + y; } }\n"

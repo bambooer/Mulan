@@ -86,6 +86,7 @@ class HirBuilder {
   int unsafe_depth_ = 0;
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
+  std::unordered_map<std::uint32_t, FuncId> ctor_ids_;
   std::vector<BodyEntry> bodies_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {

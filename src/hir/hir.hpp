@@ -67,6 +67,12 @@ struct HirStructLiteral {
   std::vector<HirExprId> fields;  // one per declared field; missing fields are zero
 };
 
+// `Type(args...)` through a user constructor; the result is the struct value.
+struct HirConstruct {
+  FuncId ctor;
+  std::vector<HirExprId> args;  // excludes `this`
+};
+
 // A zero value of the expression's type (used for omitted aggregate elements).
 struct HirZero {};
 
@@ -112,9 +118,9 @@ struct HirCast {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral, HirZero,
-                 HirAddressOf, HirDeref, HirUnary, HirBinary, HirConditional, HirCall,
-                 HirConvert, HirCast>;
+                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
+                 HirConstruct, HirZero, HirAddressOf, HirDeref, HirUnary, HirBinary,
+                 HirConditional, HirCall, HirConvert, HirCast>;
 
 struct HirExpr {
   HirId id;

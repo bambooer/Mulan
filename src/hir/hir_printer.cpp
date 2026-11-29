@@ -233,6 +233,10 @@ class Printer {
               text += expr(data.fields[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
+            std::string text = "(construct " + name(unit_.function(data.ctor).name);
+            for (HirExprId arg : data.args) text += " " + expr(arg);
+            return text + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirZero>) {
             return "(zero" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {

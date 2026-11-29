@@ -263,9 +263,44 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);
           return mir::Operand{expr.type, std::move(place)};
-        } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral> ||
-                             std::is_same_v<T, hir::HirStructLiteral>) {
-          internal("aggregate literal reached MIR lowering outside a local initializer");
+        } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
+          const MirLocalId destination = new_temp(expr.type);
+          for (std::size_t i = 0; i < data.fields.size(); ++i) {
+            mir::Place place{destination,
+                             {mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
+                                              static_cast<std::uint32_t>(i)}}};
+            mir::AssignStmt store;
+            store.place = std::move(place);
+            store.rvalue = lower_expr(data.fields[i]);
+            emit(mir::Stmt{expr.span, std::move(store)});
+          }
+          return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
+          internal("array literal reached MIR lowering outside a local initializer");
+        } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt zero;
+          zero.place = mir::Place{destination, {}};
+          zero.rvalue = mir::ZeroRvalue{expr.type};
+          emit(mir::Stmt{expr.span, std::move(zero)});
+
+          const TypeId pointer_type = types_.pointer_to(expr.type);
+          const MirLocalId this_pointer = new_temp(pointer_type);
+          mir::AssignStmt address;
+          address.place = mir::Place{this_pointer, {}};
+          address.rvalue = mir::AddressRvalue{mir::Place{destination, {}}};
+          emit(mir::Stmt{expr.span, std::move(address)});
+
+          std::vector<mir::Operand> args;
+          args.reserve(data.args.size() + 1);
+          args.push_back(copy_of(this_pointer, pointer_type));
+          for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+
+          mir::CallStmt call;
+          call.callee = data.ctor;
+          call.args = std::move(args);
+          emit(mir::Stmt{expr.span, std::move(call)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirZero>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;

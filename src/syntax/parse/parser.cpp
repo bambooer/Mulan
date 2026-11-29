@@ -256,8 +256,30 @@ ast::StructDecl* Parser::parse_struct_decl() {
     // `Name(...)` at member position is a constructor.
     if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::LParen &&
         token_text(peek()) == interner_.view(name)) {
-      error(peek(), DiagId::SemaUnsupported, "constructors are not implemented yet");
-      skip_statement();
+      const Span ctor_start = peek().span;
+      advance();  // the type name
+      if (!expect(TokenKind::LParen, "'('")) {
+        skip_statement();
+        continue;
+      }
+      std::vector<ast::Param> params = parse_params();
+      if (!expect(TokenKind::RParen, "')'")) {
+        skip_statement();
+        continue;
+      }
+      match(TokenKind::KwNoexcept);
+      if (!at(TokenKind::LBrace)) {
+        error_expected("'{' for a constructor body");
+        skip_statement();
+        continue;
+      }
+      ast::BlockStmt* body = parse_block();
+      if (body == nullptr) continue;
+      ast::FuncDecl* ctor = program_.make<ast::FuncDecl>(
+          finish(ctor_start), ast::Visibility::None, false, false, nullptr, name,
+          std::move(params), body);
+      ctor->is_constructor = true;
+      methods.push_back(ctor);
       continue;
     }
 

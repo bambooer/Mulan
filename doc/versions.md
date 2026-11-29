@@ -228,3 +228,16 @@ Add struct methods: `this`, implicit field access, and `p.method()` calls.
 - 6 new unit tests (147 total) and a method build-run fixture (23 CLI tests).
 - Not yet: constructors/destructors, `const` method enforcement, visibility, method calls on
   non-place receivers, and `->` calls.
+
+#### build 323 — 2026-11-29
+
+Add struct constructors and positional aggregate construction.
+
+- `Type(args...)` calls a user constructor when one is declared: the value is built in a
+  zero-initialized temporary, `&temp` is passed as `this`, and the constructor body fills
+  the fields. Without a constructor, `Type(args...)` is positional aggregate construction
+  (missing fields zero-filled).
+- HIR `HirConstruct`; MIR lowers it to a zeroed temp, an address operand, and a call.
+- Duplicate constructors and argument-count mismatches are rejected.
+- 4 new unit tests (151 total) and a constructor build-run fixture (24 CLI tests).
+- Not yet: constructor overloads, destructors, and default member initializers.

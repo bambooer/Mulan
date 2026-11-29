@@ -281,8 +281,10 @@ MU_TEST(parser, parses_struct_methods) {
   CHECK_EQ(parsed.name(decl->methods[1]->name), std::string_view("set"));
   CHECK_EQ(decl->methods[1]->params.size(), 1u);
 
-  Parsed ctor("struct P { P(int v) { } }\n");
-  CHECK(ctor.reports(muc::DiagId::SemaUnsupported));
+  Parsed ctor("struct P { int x; P(int v) { x = v; } }\n");
+  CHECK(!ctor.diag.has_errors());
+  CHECK_EQ(ctor.program.structs[0]->methods.size(), 1u);
+  CHECK(ctor.program.structs[0]->methods[0]->is_constructor);
 }
 
 MU_TEST(parser, parses_enum_declarations) {

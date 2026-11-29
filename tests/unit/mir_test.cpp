@@ -350,6 +350,25 @@ MU_TEST(mir, lowers_method_calls_with_a_receiver_address) {
   CHECK(saw_receiver_address);
 }
 
+MU_TEST(mir, lowers_constructor_calls_with_a_this_pointer) {
+  LoweredMir lowered(
+      "struct Point { int x, y; Point(int a, int b) { x = a; y = b; } }\n"
+      "int f() { Point p = Point(4, 5); return p.x; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  bool saw_address = false;
+  for (const muc::mir::BasicBlock& block : lowered.function(0).blocks) {
+    for (const muc::mir::Stmt& statement : block.stmts) {
+      const auto* assign = std::get_if<muc::mir::AssignStmt>(&statement.data);
+      if (assign != nullptr && std::holds_alternative<muc::mir::AddressRvalue>(assign->rvalue)) {
+        saw_address = true;
+      }
+    }
+  }
+  CHECK(saw_address);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());
