@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -3474,7 +3475,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       return finish(add(types_.bool_type(),
                         hir::HirBoolLiteral{static_cast<const ast::BoolLiteral&>(expr).value}));
     case ast::NodeKind::NullLiteral: {
-      const TypeId type = types_.is_pointer(expected) ? expected : types_.null_type();
+      const TypeId type = types_.valid(expected) &&
+                                  (types_.is_pointer(expected) ||
+                                   types_.is_function_pointer(expected) ||
+                                   types_.is_delegate(expected))
+                              ? expected
+                              : types_.null_type();
       return finish(add(type, hir::HirNullLiteral{}));
     }
     case ast::NodeKind::FString: {
@@ -3871,10 +3877,65 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                           hir::HirBinary{binary.op, lhs, rhs}));
       }
 
-      HirExprId lhs = build_expr(*binary.lhs, TypeId{});
-      HirExprId rhs = build_expr(*binary.rhs, TypeId{});
+      HirExprId lhs{};
+      HirExprId rhs{};
+      const bool equality =
+          binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual;
+      const bool null_on_left =
+          equality && binary.lhs->kind == ast::NodeKind::NullLiteral;
+      const bool null_on_right =
+          equality && binary.rhs->kind == ast::NodeKind::NullLiteral;
+      if (null_on_left || null_on_right) {
+        // Build only the delegate side; the null literal is a compile-time probe.
+        HirExprId other = build_expr(*(null_on_right ? binary.lhs : binary.rhs),
+                                     TypeId{});
+        if (types_.is_delegate(unit_.expr(other).type)) {
+          HirExprId result = unit_.add_expr(
+              types_.bool_type(), expr.span, hir::HirDelegateIsNull{other});
+          if (binary.op == BinaryOp::NotEqual) {
+            const HirExprId truth = unit_.add_expr(
+                types_.bool_type(), expr.span, hir::HirBoolLiteral{true});
+            result = unit_.add_expr(types_.bool_type(), expr.span,
+                                    hir::HirBinary{BinaryOp::NotEqual, result, truth});
+          }
+          return finish(result);
+        }
+        if (null_on_right) {
+          lhs = other;
+          rhs = build_expr(*binary.rhs, TypeId{});
+        } else {
+          rhs = other;
+          lhs = build_expr(*binary.lhs, TypeId{});
+        }
+      } else {
+        lhs = build_expr(*binary.lhs, TypeId{});
+        rhs = build_expr(*binary.rhs, TypeId{});
+      }
       const TypeId raw_lhs = unit_.expr(lhs).type;
       const TypeId raw_rhs = unit_.expr(rhs).type;
+      if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
+          (types_.is_delegate(raw_lhs) || types_.is_delegate(raw_rhs))) {
+        HirExprId delegate = lhs;
+        TypeId other_type = raw_rhs;
+        if (!types_.is_delegate(raw_lhs)) {
+          delegate = rhs;
+          other_type = raw_lhs;
+        }
+        if (!types_.is_null(other_type)) {
+          error(expr.span, DiagId::SemaInvalidOperand,
+                "delegates can only be compared with null");
+          return make_error(expr.span);
+        }
+        HirExprId result = unit_.add_expr(
+            types_.bool_type(), expr.span, hir::HirDelegateIsNull{delegate});
+        if (binary.op == BinaryOp::NotEqual) {
+          const HirExprId truth = unit_.add_expr(
+              types_.bool_type(), expr.span, hir::HirBoolLiteral{true});
+          result = unit_.add_expr(types_.bool_type(), expr.span,
+                                  hir::HirBinary{BinaryOp::NotEqual, result, truth});
+        }
+        return finish(result);
+      }
       if (binary.op == BinaryOp::Add && raw_lhs == types_.string_type() &&
           raw_rhs == types_.string_type()) {
         return finish(add(types_.string_type(), hir::HirStringConcat{lhs, rhs}));

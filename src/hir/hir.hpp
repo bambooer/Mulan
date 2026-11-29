@@ -117,6 +117,11 @@ struct HirFunctionValue {
   FuncId function;
 };
 
+// `delegate == null`: true when the code word is null.
+struct HirDelegateIsNull {
+  HirExprId value;
+};
+
 // Wrap a function-pointer value as a delegate (null environment, no captures).
 struct HirMakeDelegate {
   HirExprId value;
@@ -236,7 +241,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeDelegate, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeDelegate, HirDelegateIsNull, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

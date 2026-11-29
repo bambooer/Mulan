@@ -1170,6 +1170,14 @@ Check null delegates before calls.
 - 1 new unit test (332 total) and a delegate_null fixture (107 CLI tests).
 - Not yet: delegate equality comparisons and capturing delegates.
 
+#### build 411 — 2026-11-30
+
+Compare delegates with null.
+
+- `d == null` / `d != null` check the code word; comparing two delegates is still rejected.
+- 1 new unit test (333 total) and a delegate_eq fixture (108 CLI tests).
+- Not yet: capturing delegates and delegate-to-delegate equality.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

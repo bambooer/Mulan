@@ -411,7 +411,9 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, hir::HirBoolLiteral>) {
             if (!types_.is_bool(expr.type)) fail("bool literal: type is not bool");
           } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
-            if (!types_.is_null(expr.type) && !types_.is_pointer(expr.type)) {
+            if (!types_.is_null(expr.type) && !types_.is_pointer(expr.type) &&
+                !types_.is_function_pointer(expr.type) &&
+                !types_.is_delegate(expr.type)) {
               fail("null literal: type is not null or a pointer");
             }
           } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
@@ -480,6 +482,13 @@ class Verifier {
               fail("int to string: value is not an integer");
             }
             if (expr.type != types_.string_type()) fail("int to string: result is not String");
+          } else if constexpr (std::is_same_v<T, hir::HirDelegateIsNull>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (!types_.is_delegate(unit_.expr(data.value).type)) {
+              fail("delegate is-null: value is not delegate");
+            }
+            if (!types_.is_bool(expr.type)) fail("delegate is-null: result is not bool");
           } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;

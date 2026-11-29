@@ -808,6 +808,13 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirDelegateIsNull>) {
+          const MirLocalId destination = new_temp(types_.bool_type());
+          mir::DelegateIsNullStmt check;
+          check.value = lower_expr(data.value);
+          check.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(check)});
+          return copy_of(destination, types_.bool_type());
         } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::MakeDelegateStmt make;

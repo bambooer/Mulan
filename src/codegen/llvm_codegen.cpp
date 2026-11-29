@@ -775,7 +775,7 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::CharConstant>) {
             return llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), data.value);
           } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
-            return llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_));
+            return llvm::Constant::getNullValue(type(value.type));
           } else {
             fail("internal: void operand reached codegen");
             return nullptr;
@@ -1323,6 +1323,14 @@ class Generator {
                 copy_hook_,
                 {builder.CreateGEP(i8, buffer, left_len), right_data, right_len});
             builder.CreateStore(object, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::DelegateIsNullStmt>) {
+            llvm::Value* value = operand(builder, data.value);
+            llvm::Value* code = builder.CreateExtractValue(value, {0});
+            builder.CreateStore(
+                builder.CreateICmpEQ(
+                    code, llvm::ConstantPointerNull::get(
+                              llvm::PointerType::getUnqual(context_))),
+                slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             const TypeId delegate = current_function_->locals[data.destination.value()].type;

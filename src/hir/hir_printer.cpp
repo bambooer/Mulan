@@ -268,6 +268,8 @@ class Printer {
             return "(concat " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirIntToString>) {
             return "(int->str " + expr(data.value) + ")" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirDelegateIsNull>) {
+            return "(delegate-null " + expr(data.value) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
             return "(delegate " + expr(data.value) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
