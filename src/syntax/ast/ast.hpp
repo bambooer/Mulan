@@ -273,6 +273,7 @@ struct CallExpr final : Expr {
       : Expr(NodeKind::Call, span), callee(callee), args(std::move(args)) {}
   Expr* callee = nullptr;
   std::vector<Expr*> args;
+  std::vector<InternedString> arg_names;  // invalid entries are positional arguments
   std::vector<TypeExpr*> type_args;  // explicit generic arguments `f<T>(...)`
 };
 

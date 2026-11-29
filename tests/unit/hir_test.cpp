@@ -908,6 +908,18 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, accepts_named_construction_arguments) {
+  Lowered lowered(
+      "struct Point { int x; int y; }\n"
+      "class Box { int width; int height; "
+      "Box(int w, int h) { this.width = w; this.height = h; } "
+      "int area() { return this.width * this.height; } }\n"
+      "int main() { Point p = Point(y = 4, x = 3); Box b = Box(h = 5, w = 2); "
+      "return p.x + p.y + b.area() - 17; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_nested_aggregate_initializers) {
   Lowered lowered(
       "struct Grid { int[2] row; int[2][2] rows; }\n"

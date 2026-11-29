@@ -1052,3 +1052,13 @@ Allow nested aggregate initializers.
   lower to temps with element-wise stores.
 - 1 new unit test (315 total) and a nested_init fixture (93 CLI tests).
 - Not yet: named constructor/struct arguments and array literals outside initializers.
+
+#### build 397 — 2026-11-30
+
+Allow named arguments in struct/class construction.
+
+- `Point(y = 4, x = 3)` and `Box(h = 5, w = 2)` map arguments by field/parameter name; named and
+  positional cannot be mixed and every field/parameter must be covered.
+- Named arguments on ordinary functions are rejected.
+- 2 new unit tests (316 total) and a named_args fixture (94 CLI tests).
+- Not yet: `new C(...)` constructor syntax and overload selection.

@@ -630,6 +630,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_NESTED_INIT}" -o "${MUC_NESTED_INIT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_NAMED_ARGS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/named_args.mu")
+  set(MUC_NAMED_ARGS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/named_args${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_named_args
+    COMMAND muc build "${MUC_NAMED_ARGS}" -o "${MUC_NAMED_ARGS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

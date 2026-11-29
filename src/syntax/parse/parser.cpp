@@ -1993,15 +1993,23 @@ ast::Expr* Parser::parse_postfix() {
     }
     if (match(TokenKind::LParen)) {
       std::vector<ast::Expr*> args;
+      std::vector<InternedString> arg_names;
       if (!at(TokenKind::RParen)) {
         do {
+          InternedString name;
+          if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::Equal) {
+            name = intern(advance());
+            advance();  // '='
+          }
           ast::Expr* arg = parse_expression();
           if (arg == nullptr) break;
           args.push_back(arg);
+          arg_names.push_back(name);
         } while (match(TokenKind::Comma));
       }
       if (!expect(TokenKind::RParen, "')'")) return nullptr;
       auto* call = program_.make<ast::CallExpr>(finish(start), expr, std::move(args));
+      call->arg_names = std::move(arg_names);
       call->type_args = std::move(pending_type_args);
       pending_type_args.clear();
       expr = call;
