@@ -419,6 +419,12 @@ class Verifier {
               if (data.bytes < (types_.info(type).object_bits + 7) / 8) {
                 fail("allocate: size is smaller than the object layout");
               }
+            } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
+                                 std::is_same_v<T, mir::ReleaseStmt>) {
+              if (!check_operand(function, data.value, "reference count")) return;
+              if (!types_.is_class(data.value.type)) {
+                fail("reference count: operand is not a class handle");
+              }
             }
           },
           statement.data);
@@ -553,6 +559,10 @@ class Verifier {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
+              } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
+                                   std::is_same_v<T, mir::ReleaseStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
               } else {
                 for (const mir::Operand& arg : data.args) {
                   check_operand_initialized(function, function_index, b, arg, initialized);

@@ -323,6 +323,8 @@ class Generator {
   // Toolchain runtime hooks: they report the failure and terminate. Replacing terminate with
   // Mulan Error handling waits on the exception model.
   void create_runtime() {
+    llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+    llvm::Type* void_type = llvm::Type::getVoidTy(context_);
     auto* printf_type =
         llvm::FunctionType::get(llvm::Type::getInt32Ty(context_),
                                 {llvm::PointerType::getUnqual(context_)}, true);
@@ -332,11 +334,67 @@ class Generator {
     malloc_ = module_->getOrInsertFunction(
         "malloc", llvm::FunctionType::get(llvm::PointerType::getUnqual(context_),
                                           {llvm::Type::getInt64Ty(context_)}, false));
+    calloc_ = module_->getOrInsertFunction(
+        "calloc", llvm::FunctionType::get(llvm::PointerType::getUnqual(context_),
+                                          {llvm::Type::getInt64Ty(context_),
+                                           llvm::Type::getInt64Ty(context_)},
+                                          false));
+    free_ = module_->getOrInsertFunction(
+        "free", llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                        {llvm::PointerType::getUnqual(context_)}, false));
 
-    llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+    llvm::Type* i64_type = llvm::Type::getInt64Ty(context_);
+    retain_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {ptr}, false),
+        llvm::Function::ExternalLinkage, "muc_rt_retain", *module_);
+    {
+      llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", retain_hook_);
+      llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", retain_hook_);
+      llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", retain_hook_);
+      llvm::IRBuilder<> builder(entry);
+      llvm::Value* null =
+          builder.CreateICmpEQ(retain_hook_->getArg(0),
+                               llvm::ConstantPointerNull::get(
+                                   llvm::PointerType::getUnqual(context_)));
+      builder.CreateCondBr(null, done, body);
+      builder.SetInsertPoint(body);
+      llvm::Value* count = builder.CreateLoad(i64_type, retain_hook_->getArg(0));
+      builder.CreateStore(builder.CreateAdd(count, llvm::ConstantInt::get(i64_type, 1)),
+                          retain_hook_->getArg(0));
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
+    release_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {ptr}, false),
+        llvm::Function::ExternalLinkage, "muc_rt_release", *module_);
+    {
+      llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", release_hook_);
+      llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", release_hook_);
+      llvm::BasicBlock* drop = llvm::BasicBlock::Create(context_, "drop", release_hook_);
+      llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", release_hook_);
+      llvm::IRBuilder<> builder(entry);
+      llvm::Value* pointer = release_hook_->getArg(0);
+      llvm::Value* null = builder.CreateICmpEQ(
+          pointer, llvm::ConstantPointerNull::get(
+                       llvm::PointerType::getUnqual(context_)));
+      builder.CreateCondBr(null, done, body);
+      builder.SetInsertPoint(body);
+      llvm::Value* count = builder.CreateLoad(i64_type, pointer);
+      llvm::Value* next = builder.CreateSub(count, llvm::ConstantInt::get(i64_type, 1));
+      builder.CreateStore(next, pointer);
+      builder.CreateCondBr(builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64_type, 0)),
+                           drop, done);
+      builder.SetInsertPoint(drop);
+      builder.CreateCall(free_, {pointer});
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
     llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
     llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
-    llvm::Type* void_type = llvm::Type::getVoidTy(context_);
 
     bounds_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(void_type, {i64, i64, ptr, i32}, false),
@@ -623,9 +681,14 @@ class Generator {
             emit_guard(builder, failed, null_hook_,
                        {string_literal(path),
                         llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
+          } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
+            builder.CreateCall(retain_hook_, {operand(builder, data.value)});
+          } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
+            builder.CreateCall(release_hook_, {operand(builder, data.value)});
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             llvm::Value* raw = builder.CreateCall(
-                malloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                calloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
+                          llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
                                                  data.bytes)});
             // The object header stores the reference count; automatic retain/release is not
             // implemented yet, so objects currently live until process exit.
@@ -687,6 +750,10 @@ class Generator {
   llvm::FunctionCallee printf_;
   llvm::FunctionCallee abort_;
   llvm::FunctionCallee malloc_;
+  llvm::FunctionCallee calloc_;
+  llvm::FunctionCallee free_;
+  llvm::Function* retain_hook_ = nullptr;
+  llvm::Function* release_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;

@@ -201,6 +201,10 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = alloc " +
                         std::to_string(data.bytes));
+          } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
+            line(3, "retain " + operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
+            line(3, "release " + operand(function, data.value));
           } else {
             std::string text = data.has_destination
                                    ? place(function, data.destination) + " = call "

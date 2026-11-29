@@ -314,4 +314,10 @@ if(MUC_BUILD_TESTS)
   set(MUC_CLASS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/class${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_class
     COMMAND muc build "${MUC_CLASS}" -o "${MUC_CLASS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_CLASS_RC "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/class_rc.mu")
+  set(MUC_CLASS_RC_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/class_rc${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_class_rc
+    COMMAND muc build "${MUC_CLASS_RC}" -o "${MUC_CLASS_RC_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

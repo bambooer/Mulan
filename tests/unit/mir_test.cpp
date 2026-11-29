@@ -364,6 +364,31 @@ MU_TEST(mir, lowers_class_construction_to_allocation) {
   CHECK(lowered.dump().find("alloc") != std::string::npos);
 }
 
+MU_TEST(mir, inserts_class_reference_counting) {
+  LoweredMir lowered(
+      "class C { int x; C(int v) { x = v; } }\n"
+      "C make() { return C(1); }\n"
+      "int f() { C a = C(1); C b = a; b = C(2); C c = make(); return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t retains = 0;
+  std::size_t releases = 0;
+  for (const muc::mir::MirFunction& function : lowered.unit.functions) {
+    for (const muc::mir::BasicBlock& block : function.blocks) {
+      for (const muc::mir::Stmt& statement : block.stmts) {
+        if (std::holds_alternative<muc::mir::RetainStmt>(statement.data)) ++retains;
+        if (std::holds_alternative<muc::mir::ReleaseStmt>(statement.data)) ++releases;
+      }
+    }
+  }
+  CHECK(retains >= 4u);
+  CHECK(releases >= 4u);
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("retain") != std::string::npos);
+  CHECK(dump.find("release") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_method_calls_with_a_receiver_address) {
   LoweredMir lowered(
       "struct Point { int x, y; int sum() const { return x + y; } }\n"

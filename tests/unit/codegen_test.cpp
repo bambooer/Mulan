@@ -152,8 +152,20 @@ MU_TEST(codegen, lowers_classes) {
       "int f() { C c = C(5); return c.get(); }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
-  CHECK(emitted.result.ir.find("call ptr @malloc") != std::string::npos);
+  CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
   CHECK(emitted.result.ir.find("{ i64, i32") != std::string::npos);
+}
+
+MU_TEST(codegen, emits_class_reference_counting_hooks) {
+  Emitted emitted(
+      "class C { int x; C(int v) { x = v; } }\n"
+      "int f() { C a = C(1); C b = a; b = C(2); return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("@muc_rt_retain") != std::string::npos);
+  CHECK(emitted.result.ir.find("@muc_rt_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
+  CHECK(emitted.result.ir.find("call void @free") != std::string::npos);
 }
 
 MU_TEST(codegen, lowers_variant_match) {

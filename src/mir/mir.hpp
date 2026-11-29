@@ -136,8 +136,16 @@ struct AllocateStmt {
   std::uint32_t bytes = 0;
 };
 
-using StmtData =
-    std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt, AllocateStmt>;
+// Class reference counting; operands are handles (null is a no-op).
+struct RetainStmt {
+  Operand value;
+};
+struct ReleaseStmt {
+  Operand value;
+};
+
+using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
+                              AllocateStmt, RetainStmt, ReleaseStmt>;
 
 struct Stmt {
   Span span;

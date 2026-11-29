@@ -468,3 +468,16 @@ Add heap-allocated classes with methods and constructors.
 - 6 new unit tests (212 total) and a class build-run fixture (40 CLI tests).
 - Not yet: automatic retain/release (objects currently leak until process exit), destructors,
   interfaces/`dynamic`, inheritance, and move semantics.
+
+#### build 343 — 2026-11-29
+
+Add automatic class reference counting.
+
+- Objects are allocated zeroed (`calloc`) with the i64 refcount header;
+  `muc_rt_retain`/`muc_rt_release` adjust the count and call `free` at zero.
+- MIR lowering zero-initializes class locals, retains the RHS and releases the old value on
+  class assignments, retains class return values, and releases every class local before each
+  return.
+- 2 new unit tests (214 total) and a class_rc build-run fixture (41 CLI tests).
+- Not yet: releasing class-typed fields when an object is freed, destructors, and full
+  ownership rules for parameters and fields.

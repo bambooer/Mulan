@@ -27,6 +27,7 @@ class MirLowering {
  private:
   [[nodiscard]] mir::MirFunction lower_function(const hir::HirFunction& function,
                                                 std::size_t index);
+  void insert_class_rc(mir::MirUnit& unit);
   void lower_stmt(const hir::HirStmt& statement);
   [[nodiscard]] mir::Operand lower_expr(HirExprId id);
   [[nodiscard]] mir::Place lower_place(const hir::HirPlace& place, TypeId* out_type, Span span);

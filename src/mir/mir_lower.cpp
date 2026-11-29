@@ -31,7 +31,106 @@ mir::MirUnit MirLowering::lower() {
   for (std::size_t i = 0; i < hir_.function_count(); ++i) {
     unit.functions.push_back(lower_function(hir_.function(FuncId{static_cast<std::uint32_t>(i)}), i));
   }
+  insert_class_rc(unit);
   return unit;
+}
+
+namespace {
+
+TypeId mirror_place_type(const TypeTable& types, const mir::MirFunction& function,
+                         const mir::Place& place) {
+  TypeId type = function.locals.at(place.local.value()).type;
+  for (const mir::Projection& projection : place.projections) {
+    switch (projection.kind) {
+      case mir::Projection::Kind::Index:
+      case mir::Projection::Kind::PtrIndex:
+        if (types.kind(type) == TypeKind::Array || types.is_pointer(type)) {
+          type = types.info(type).element;
+        }
+        break;
+      case mir::Projection::Kind::Deref:
+        if (!types.is_class(type)) type = types.info(type).element;
+        break;
+      case mir::Projection::Kind::Field:
+        if (projection.field < types.info(type).fields.size()) {
+          type = types.info(type).fields[projection.field].type;
+        }
+        break;
+      case mir::Projection::Kind::VariantTag: type = types.int_type(); break;
+      case mir::Projection::Kind::VariantPayload: {
+        const TypeInfo& info = types.info(type);
+        if (projection.field < info.alternatives.size() &&
+            projection.payload_index <
+                info.alternatives[projection.field].payload.size()) {
+          type = info.alternatives[projection.field].payload[projection.payload_index];
+        }
+        break;
+      }
+    }
+  }
+  return type;
+}
+
+}  // namespace
+
+void MirLowering::insert_class_rc(mir::MirUnit& unit) {
+  for (mir::MirFunction& function : unit.functions) {
+    if (!function.entry.valid()) continue;
+    mir::BasicBlock& entry = function.blocks[function.entry.value()];
+    // Zero-initialize class locals so releases are safe on every path.
+    std::vector<mir::Stmt> zero_init;
+    for (std::size_t i = 0; i < function.locals.size(); ++i) {
+      const mir::MirLocal& local = function.locals[i];
+      if (types_.is_class(local.type) && !local.is_param) {
+        mir::AssignStmt assign;
+        assign.place = mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}};
+        assign.rvalue = mir::ZeroRvalue{local.type};
+        zero_init.push_back(mir::Stmt{function.span, std::move(assign)});
+      }
+    }
+    entry.stmts.insert(entry.stmts.begin(), zero_init.begin(), zero_init.end());
+
+    for (mir::BasicBlock& block : function.blocks) {
+      std::vector<mir::Stmt> rewritten;
+      rewritten.reserve(block.stmts.size() + 4);
+      for (mir::Stmt& stmt : block.stmts) {
+        if (auto* assign = std::get_if<mir::AssignStmt>(&stmt.data)) {
+          const TypeId destination =
+              mirror_place_type(types_, function, assign->place);
+          const bool zero_initialization =
+              std::holds_alternative<mir::ZeroRvalue>(assign->rvalue) ||
+              (std::get_if<mir::Operand>(&assign->rvalue) != nullptr &&
+               std::holds_alternative<mir::NullConstant>(
+                   std::get_if<mir::Operand>(&assign->rvalue)->value));
+          if (types_.is_class(destination) && !zero_initialization) {
+            if (const auto* operand = std::get_if<mir::Operand>(&assign->rvalue)) {
+              rewritten.push_back(mir::Stmt{stmt.span, mir::RetainStmt{*operand}});
+            }
+            rewritten.push_back(
+                mir::Stmt{stmt.span, mir::ReleaseStmt{mir::Operand{
+                                         destination, assign->place}}});
+          }
+        }
+        rewritten.push_back(std::move(stmt));
+      }
+      block.stmts = std::move(rewritten);
+
+      if (!block.terminator) continue;
+      auto* ret = std::get_if<mir::ReturnTerminator>(&*block.terminator);
+      if (ret == nullptr) continue;
+      if (ret->has_value && types_.is_class(ret->value.type)) {
+        block.stmts.push_back(
+            mir::Stmt{function.span, mir::RetainStmt{ret->value}});
+      }
+      for (std::size_t i = 0; i < function.locals.size(); ++i) {
+        const mir::MirLocal& local = function.locals[i];
+        if (!types_.is_class(local.type) || local.is_param) continue;
+        mir::Operand handle{local.type,
+                            mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}}};
+        block.stmts.push_back(mir::Stmt{function.span, mir::ReleaseStmt{handle}});
+      }
+    }
+  }
 }
 
 mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, std::size_t index) {
