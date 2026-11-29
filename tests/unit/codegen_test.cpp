@@ -187,6 +187,19 @@ MU_TEST(codegen, lowers_option_result) {
   CHECK(emitted.result.ir.find("@add_one") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_dynamic_upcasts) {
+  Emitted emitted(
+      "interface I { int id() const; }\n"
+      "interface J : I { int size() const; }\n"
+      "class Box : J { int v; Box(int x) { v = x; } int id() const { return v; } "
+      "int size() const { return 1; } }\n"
+      "int main() { Box b = Box(6); dynamic J j = b; dynamic I i = j; "
+      "return i.id() - 6; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("muc_iface_") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_dynamic_is_and_as) {
   Emitted emitted(
       "interface I { int get() const; }\n"

@@ -462,6 +462,12 @@ class Verifier {
             if (expr.type != info.alternatives[0].payload[0]) {
               fail("question: result type is not the success payload");
             }
+          } else if constexpr (std::is_same_v<T, hir::HirDynamicUpcast>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (types_.kind(expr.type) != TypeKind::DynamicInterface) {
+              fail("dynamic upcast: result is not a dynamic interface");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;

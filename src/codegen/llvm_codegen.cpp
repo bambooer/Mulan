@@ -870,6 +870,31 @@ class Generator {
                 llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
                                        static_cast<std::uint64_t>(data.concrete.value())),
                 builder.CreateStructGEP(type(dynamic_type), address, 2));
+          } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
+            const TypeId source_type =
+                current_function_->locals[data.receiver.value()].type;
+            const TypeId target_type =
+                current_function_->locals[data.destination.value()].type;
+            llvm::Value* source_address = slot(data.receiver);
+            llvm::Value* data_value = builder.CreateLoad(
+                llvm::PointerType::getUnqual(context_),
+                builder.CreateStructGEP(type(source_type), source_address, 0));
+            llvm::Value* tag = builder.CreateLoad(
+                llvm::Type::getInt64Ty(context_),
+                builder.CreateStructGEP(type(source_type), source_address, 2));
+            llvm::Value* table =
+                builder.CreateCall(iface_table(data.target_interface), {tag});
+            builder.CreateCall(retain_hook_, {data_value});
+            llvm::Value* target_address = slot(data.destination);
+            builder.CreateStore(
+                data_value,
+                builder.CreateStructGEP(type(target_type), target_address, 0));
+            builder.CreateStore(
+                table,
+                builder.CreateStructGEP(type(target_type), target_address, 1));
+            builder.CreateStore(
+                tag,
+                builder.CreateStructGEP(type(target_type), target_address, 2));
           } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
             const TypeId dynamic_type =
                 current_function_->locals[data.receiver.value()].type;

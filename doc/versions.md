@@ -724,3 +724,14 @@ Add interface default methods.
 - 3 new unit tests (265 total) and an interface_default fixture (60 CLI tests).
 - Not yet: explicit `virtual`/`override`/`final`, `Self` typing, and borrow/const restrictions
   in default bodies.
+
+#### build 364 — 2026-11-29
+
+Add dynamic interface upcasts.
+
+- `dynamic J` implicitly converts to `dynamic I` when `J` inherits `I`; the value keeps its
+  data handle and class tag and rebuilds the itable for `I` via a runtime table lookup. The
+  object is retained.
+- 3 new unit tests (267 total) and an interface_upcast fixture (61 CLI tests).
+- Not yet: dynamic interface downcasts (`as`/`is` with interface targets),
+  `virtual`/`override`/`final`, and `Self` typing.

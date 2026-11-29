@@ -484,6 +484,20 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           make.methods = data.methods;
           emit(mir::Stmt{expr.span, std::move(make)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirDynamicUpcast>) {
+          mir::Operand receiver_value = lower_expr(data.value);
+          const MirLocalId receiver = new_temp(receiver_value.type);
+          mir::AssignStmt store;
+          store.place = mir::Place{receiver, {}};
+          store.rvalue = std::move(receiver_value);
+          emit(mir::Stmt{expr.span, std::move(store)});
+          const MirLocalId destination = new_temp(expr.type);
+          mir::DynamicUpcastStmt upcast;
+          upcast.receiver = receiver;
+          upcast.destination = destination;
+          upcast.target_interface = data.target_interface;
+          emit(mir::Stmt{expr.span, std::move(upcast)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
           mir::Operand receiver_value = lower_expr(data.value);
           const MirLocalId receiver = new_temp(receiver_value.type);

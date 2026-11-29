@@ -211,6 +211,9 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = string \"" +
                         std::string(interner_.view(data.value)) + "\"");
+          } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = upcast " +
+                        type(data.target_interface));
           } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = is " +
                         type(data.concrete));

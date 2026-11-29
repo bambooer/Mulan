@@ -158,6 +158,13 @@ struct MakeStringStmt {
   InternedString value;
 };
 
+// dynamic J -> dynamic I: rebuild the itable for the target interface.
+struct DynamicUpcastStmt {
+  MirLocalId receiver;
+  MirLocalId destination;
+  TypeId target_interface;
+};
+
 // Runtime type tests/downcasts on dynamic interface values.
 struct DynamicIsStmt {
   MirLocalId receiver;     // dynamic interface value
@@ -215,7 +222,8 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
-                              AllocateStmt, MakeDynamicStmt, MakeStringStmt, DynamicIsStmt,
+                              AllocateStmt, MakeDynamicStmt, MakeStringStmt,
+                              DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
                               DynamicCallStmt, RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,

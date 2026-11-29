@@ -1324,6 +1324,19 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
   if (!value.valid() || !expected.valid()) return true;
   const TypeId actual = unit_.expr(value).type;
   if (actual == expected || types_.is_error(actual) || types_.is_error(expected)) return true;
+  if (types_.is_dynamic_interface(expected) && types_.is_dynamic_interface(actual)) {
+    const TypeId target = types_.info(expected).element;
+    const TypeId source = types_.info(actual).element;
+    std::vector<TypeId> supers;
+    collect_supers(source, supers);
+    if (source != target &&
+        std::find(supers.begin(), supers.end(), target) == supers.end()) {
+      return false;
+    }
+    const Span span = unit_.expr(value).span;
+    value = unit_.add_expr(expected, span, hir::HirDynamicUpcast{value, target});
+    return true;
+  }
   if (types_.is_dynamic_interface(expected)) {
     const TypeId interface_type = types_.info(expected).element;
     const auto found = class_interfaces_.find(actual.value());

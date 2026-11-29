@@ -93,6 +93,10 @@ struct HirQuestion {
 };
 
 // `dynamic I is C` / `dynamic I as C`: compare the dynamic value's class tag with C.
+struct HirDynamicUpcast {
+  HirExprId value;
+  TypeId target_interface;
+};
 struct HirDynamicIs {
   HirExprId value;
   TypeId concrete;
@@ -175,7 +179,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirQuestion, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
+                 HirQuestion, HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,
                  HirBinary,

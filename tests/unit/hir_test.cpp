@@ -764,6 +764,20 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, upcasts_dynamic_interfaces) {
+  Lowered lowered(
+      "interface I { int id() const; }\n"
+      "interface J : I { int size() const; }\n"
+      "class Box : J { int v; Box(int x) { v = x; } int id() const { return v; } "
+      "int size() const { return 1; } }\n"
+      "int use_i(dynamic I i) { return i.id(); }\n"
+      "int main() { Box b = Box(6); dynamic J j = b; dynamic I i = j; "
+      "return use_i(i) - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(upcast ") != std::string::npos);
+}
+
 MU_TEST(hir, synthesizes_interface_default_methods) {
   Lowered lowered(
       "interface Base { int get() const; int twice() const { return get() * 2; } }\n"

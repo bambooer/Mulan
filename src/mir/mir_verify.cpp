@@ -421,6 +421,23 @@ class Verifier {
               if (!types_.is_class(function.locals[data.destination.value()].type)) {
                 fail("make-string: destination is not a class handle");
               }
+            } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
+              if (!data.receiver.valid() ||
+                  data.receiver.value() >= function.locals.size() ||
+                  !types_.is_dynamic_interface(
+                      function.locals[data.receiver.value()].type)) {
+                fail("dynamic upcast: invalid receiver");
+                return;
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  !types_.is_dynamic_interface(
+                      function.locals[data.destination.value()].type)) {
+                fail("dynamic upcast: invalid destination");
+              }
+              if (!types_.is_interface(data.target_interface)) {
+                fail("dynamic upcast: target is not an interface");
+              }
             } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
               if (!data.receiver.valid() ||
                   data.receiver.value() >= function.locals.size()) {
@@ -732,6 +749,10 @@ class Verifier {
                   if (data.has_destination && data.destination.valid()) {
                     out[data.destination.value()] = true;
                   }
+                } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
+                  if (data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
                 } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt> ||
                                      std::is_same_v<T, mir::DynamicCastStmt>) {
                   if (data.destination.valid()) {
@@ -783,6 +804,10 @@ class Verifier {
                                           initialized);
                 if (data.destination.valid()) initialized[data.destination.value()] = true;
               } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
