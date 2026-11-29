@@ -49,8 +49,8 @@ statement/expression forms.
 Not yet supported: `Self` generic constraints,
 scoped struct drop elaboration and copy/move
 hooks, parallel
-`para` execution (sections currently run sequentially), general global initializer
-expressions, delegates and capturing lambdas, f-string width/precision specifiers, and borrow checking.
+`para` execution (sections currently run sequentially), delegates and capturing lambdas,
+f-string width/precision specifiers, and borrow checking.
 
 ## Build
 
