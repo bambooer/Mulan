@@ -87,6 +87,12 @@ struct HirStringConcat {
   HirExprId right;
 };
 
+// UTF-8 code point at a code-point index, used by `String.char_at`.
+struct HirStringCharAt {
+  HirExprId string;
+  HirExprId index;
+};
+
 // Bounds-checked byte read from a String, used by `String.at`.
 struct HirStringAt {
   HirExprId string;
@@ -212,7 +218,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirStringConcat, HirStringAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

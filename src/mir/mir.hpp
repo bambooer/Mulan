@@ -115,6 +115,12 @@ struct StringConcatStmt {
   Operand right;
   MirLocalId destination;
 };
+struct StringCharAtStmt {
+  Operand string;
+  Operand index;
+  MirLocalId destination;
+  BlockId fail;
+};
 struct StringAtStmt {
   Operand string;
   Operand index;
@@ -256,7 +262,7 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
                               DynamicCallStmt, ExternStoreStmt, StringConcatStmt,
-                              StringAtStmt,
+                              StringAtStmt, StringCharAtStmt,
                               IndirectCallStmt,
                               RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,

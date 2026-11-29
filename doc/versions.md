@@ -929,3 +929,12 @@ Allow `+` on two String values.
 - `a + b` lowers to the same concat operation as `a.concat(b)`.
 - 1 new unit test (297 total) and a string_add fixture (80 CLI tests).
 - Not yet: `char_at` UTF-8 decoding and interpolation.
+
+#### build 384 — 2026-11-30
+
+Add `String.char_at(isize)`.
+
+- Decodes the requested UTF-8 code point by walking the byte buffer; negative or past-the-end
+  indexes raise `IndexError`, and malformed truncation also fails safely.
+- 1 new unit test (298 total) and a string_char_at fixture (81 CLI tests).
+- Not yet: interpolation and encoding-aware slicing.

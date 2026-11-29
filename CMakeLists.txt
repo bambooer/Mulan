@@ -529,6 +529,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_ADD}" -o "${MUC_STRING_ADD_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STRING_CHAR_AT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/string_char_at.mu")
+  set(MUC_STRING_CHAR_AT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/string_char_at${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_string_char_at
+    COMMAND muc build "${MUC_STRING_CHAR_AT}" -o "${MUC_STRING_CHAR_AT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

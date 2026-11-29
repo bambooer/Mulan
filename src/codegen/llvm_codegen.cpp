@@ -1197,6 +1197,150 @@ class Generator {
                 copy_hook_,
                 {builder.CreateGEP(i8, buffer, left_len), right_data, right_len});
             builder.CreateStore(object, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
+            llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+            llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+            const TypeId string_type = types_.string_type();
+            llvm::Value* string_value = operand(builder, data.string);
+            llvm::Value* data_pointer = builder.CreateLoad(
+                ptr, builder.CreateStructGEP(object_type(string_type), string_value, 2));
+            llvm::Value* length = builder.CreateLoad(
+                i64, builder.CreateStructGEP(object_type(string_type), string_value, 1));
+            llvm::Value* index = operand(builder, data.index);
+            if (index->getType() != i64) {
+              index = builder.CreateSExtOrTrunc(index, i64);
+            }
+            llvm::BasicBlock* fail = current_blocks_->at(data.fail.value());
+            llvm::BasicBlock* begin =
+                llvm::BasicBlock::Create(context_, "char.begin", current_llvm_function_);
+            llvm::BasicBlock* cond =
+                llvm::BasicBlock::Create(context_, "char.cond", current_llvm_function_);
+            llvm::BasicBlock* decode =
+                llvm::BasicBlock::Create(context_, "char.decode", current_llvm_function_);
+            llvm::BasicBlock* one =
+                llvm::BasicBlock::Create(context_, "char.one", current_llvm_function_);
+            llvm::BasicBlock* check2 =
+                llvm::BasicBlock::Create(context_, "char.check2", current_llvm_function_);
+            llvm::BasicBlock* two =
+                llvm::BasicBlock::Create(context_, "char.two", current_llvm_function_);
+            llvm::BasicBlock* check3 =
+                llvm::BasicBlock::Create(context_, "char.check3", current_llvm_function_);
+            llvm::BasicBlock* three =
+                llvm::BasicBlock::Create(context_, "char.three", current_llvm_function_);
+            llvm::BasicBlock* four =
+                llvm::BasicBlock::Create(context_, "char.four", current_llvm_function_);
+            llvm::BasicBlock* match =
+                llvm::BasicBlock::Create(context_, "char.match", current_llvm_function_);
+            llvm::BasicBlock* test =
+                llvm::BasicBlock::Create(context_, "char.test", current_llvm_function_);
+            llvm::BasicBlock* advance =
+                llvm::BasicBlock::Create(context_, "char.advance", current_llvm_function_);
+            llvm::BasicBlock* ok =
+                llvm::BasicBlock::Create(context_, "char.ok", current_llvm_function_);
+            builder.CreateCondBr(
+                builder.CreateICmpSLT(index, llvm::ConstantInt::get(i64, 0)), fail, begin);
+
+            builder.SetInsertPoint(begin);
+            builder.CreateBr(cond);
+            builder.SetInsertPoint(cond);
+            llvm::PHINode* offset = builder.CreatePHI(i64, 2);
+            offset->addIncoming(llvm::ConstantInt::get(i64, 0), begin);
+            llvm::PHINode* count = builder.CreatePHI(i64, 2);
+            count->addIncoming(llvm::ConstantInt::get(i64, 0), begin);
+            builder.CreateCondBr(builder.CreateICmpSGE(offset, length), fail, decode);
+
+            builder.SetInsertPoint(decode);
+            llvm::Value* first = builder.CreateZExt(
+                builder.CreateLoad(
+                    i8, builder.CreateGEP(i8, data_pointer, offset)),
+                i32);
+            builder.CreateCondBr(
+                builder.CreateICmpULT(first, llvm::ConstantInt::get(i32, 0x80)), one,
+                check2);
+            builder.SetInsertPoint(one);
+            builder.CreateBr(match);
+
+            builder.SetInsertPoint(check2);
+            builder.CreateCondBr(
+                builder.CreateICmpULT(first, llvm::ConstantInt::get(i32, 0xE0)), two,
+                check3);
+
+            const auto continuation = [&](std::uint64_t at) {
+              return builder.CreateZExt(
+                  builder.CreateLoad(
+                      i8, builder.CreateGEP(i8, data_pointer,
+                                            builder.CreateAdd(
+                                                offset, llvm::ConstantInt::get(i64, at)))),
+                  i32);
+            };
+            builder.SetInsertPoint(two);
+            llvm::Value* second_two = continuation(1);
+            llvm::Value* two_cp = builder.CreateOr(
+                builder.CreateShl(
+                    builder.CreateAnd(first, llvm::ConstantInt::get(i32, 0x1F)), 6),
+                builder.CreateAnd(second_two, llvm::ConstantInt::get(i32, 0x3F)));
+            builder.CreateBr(match);
+
+            builder.SetInsertPoint(check3);
+            builder.CreateCondBr(
+                builder.CreateICmpULT(first, llvm::ConstantInt::get(i32, 0xF0)), three,
+                four);
+
+            builder.SetInsertPoint(three);
+            llvm::Value* second = continuation(1);
+            llvm::Value* third = continuation(2);
+            llvm::Value* three_cp = builder.CreateOr(
+                builder.CreateShl(
+                    builder.CreateAnd(first, llvm::ConstantInt::get(i32, 0x0F)), 12),
+                builder.CreateOr(
+                    builder.CreateShl(
+                        builder.CreateAnd(second, llvm::ConstantInt::get(i32, 0x3F)), 6),
+                    builder.CreateAnd(third, llvm::ConstantInt::get(i32, 0x3F))));
+            builder.CreateBr(match);
+
+            builder.SetInsertPoint(four);
+            llvm::Value* second4 = continuation(1);
+            llvm::Value* third4 = continuation(2);
+            llvm::Value* fourth = continuation(3);
+            llvm::Value* four_cp = builder.CreateOr(
+                builder.CreateShl(
+                    builder.CreateAnd(first, llvm::ConstantInt::get(i32, 0x07)), 18),
+                builder.CreateOr(
+                    builder.CreateShl(
+                        builder.CreateAnd(second4, llvm::ConstantInt::get(i32, 0x3F)), 12),
+                    builder.CreateOr(
+                        builder.CreateShl(
+                            builder.CreateAnd(third4, llvm::ConstantInt::get(i32, 0x3F)), 6),
+                        builder.CreateAnd(fourth, llvm::ConstantInt::get(i32, 0x3F)))));
+            builder.CreateBr(match);
+
+            builder.SetInsertPoint(match);
+            llvm::PHINode* code_point = builder.CreatePHI(i32, 4);
+            code_point->addIncoming(first, one);
+            code_point->addIncoming(two_cp, two);
+            code_point->addIncoming(three_cp, three);
+            code_point->addIncoming(four_cp, four);
+            llvm::PHINode* width = builder.CreatePHI(i64, 4);
+            width->addIncoming(llvm::ConstantInt::get(i64, 1), one);
+            width->addIncoming(llvm::ConstantInt::get(i64, 2), two);
+            width->addIncoming(llvm::ConstantInt::get(i64, 3), three);
+            width->addIncoming(llvm::ConstantInt::get(i64, 4), four);
+            llvm::Value* next_offset = builder.CreateAdd(offset, width);
+            builder.CreateCondBr(builder.CreateICmpUGT(next_offset, length), fail, test);
+
+            builder.SetInsertPoint(test);
+            builder.CreateCondBr(builder.CreateICmpEQ(count, index), ok, advance);
+            builder.SetInsertPoint(advance);
+            llvm::Value* next_count = builder.CreateAdd(
+                count, llvm::ConstantInt::get(i64, 1));
+            count->addIncoming(next_count, advance);
+            offset->addIncoming(next_offset, advance);
+            builder.CreateBr(cond);
+
+            builder.SetInsertPoint(ok);
+            builder.CreateStore(code_point, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);

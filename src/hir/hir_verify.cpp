@@ -467,6 +467,18 @@ class Verifier {
               fail("string concat: operands are not String");
             }
             if (expr.type != types_.string_type()) fail("string concat: result is not String");
+          } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {
+            verify_expr(function, data.string);
+            if (!error_.empty()) return;
+            verify_expr(function, data.index);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.string).type != types_.string_type()) {
+              fail("string char_at: receiver is not String");
+            }
+            if (unit_.expr(data.index).type != types_.isize_type()) {
+              fail("string char_at: index is not isize");
+            }
+            if (expr.type != types_.int_type()) fail("string char_at: result is not int");
           } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
             verify_expr(function, data.string);
             if (!error_.empty()) return;

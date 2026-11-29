@@ -660,6 +660,23 @@ class Verifier {
               } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
               }
+            } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
+              if (!check_operand(function, data.string, "string char_at")) return;
+              if (data.string.type != types_.string_type()) {
+                fail("string char_at: receiver is not String");
+              }
+              if (!check_operand(function, data.index, "string char_at index")) return;
+              if (data.index.type != types_.isize_type()) {
+                fail("string char_at: index is not isize");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.int_type()) {
+                fail("string char_at: destination is not int");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("string char_at: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
               if (!check_operand(function, data.left, "string concat")) return;
               if (!check_operand(function, data.right, "string concat")) return;
@@ -789,6 +806,12 @@ class Verifier {
         if (const auto* check = std::get_if<mir::CheckBoundsStmt>(&statement.data)) {
           if (check->fail.valid() && check->fail.value() < blocks) {
             predecessors[check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
+        } else if (const auto* at =
+                       std::get_if<mir::StringCharAtStmt>(&statement.data)) {
+          if (at->fail.valid() && at->fail.value() < blocks) {
+            predecessors[at->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
         } else if (const auto* at = std::get_if<mir::StringAtStmt>(&statement.data)) {
@@ -974,6 +997,14 @@ class Verifier {
                 }
               } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt> ||
                                    std::is_same_v<T, mir::CatchBindStmt>) {
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
+                check_operand_initialized(function, function_index, b, data.string,
+                                          initialized);
+                check_operand_initialized(function, function_index, b, data.index,
+                                          initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }

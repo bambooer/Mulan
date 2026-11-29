@@ -777,6 +777,17 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {
+          mir::Operand string_value = lower_expr(data.string);
+          mir::Operand index = lower_expr(data.index);
+          const MirLocalId destination = new_temp(types_.int_type());
+          mir::StringCharAtStmt at;
+          at.string = std::move(string_value);
+          at.index = std::move(index);
+          at.destination = destination;
+          at.fail = emit_raise(types_.index_error_type(), expr.span);
+          emit(mir::Stmt{expr.span, std::move(at)});
+          return copy_of(destination, types_.int_type());
         } else if constexpr (std::is_same_v<T, hir::HirStringConcat>) {
           mir::Operand left = lower_expr(data.left);
           mir::Operand right = lower_expr(data.right);

@@ -1070,6 +1070,19 @@ MU_TEST(hir, validates_export_functions) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_string_char_at_utf8) {
+  Lowered lowered(
+      "int main() { String s = \"aé中\"; int r = 0; "
+      "r = r + s.char_at(0) - 97; "
+      "r = r + s.char_at(1) - 233; "
+      "r = r + s.char_at(2) - 20013; "
+      "try { int missing = s.char_at(3); r = 100; } "
+      "catch (IndexError e) { r = r + 1; } "
+      "return r - 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_string_plus) {
   Lowered lowered(
       "int main() { String a = \"ab\"; String b = \"cd\"; String c = a + b; "
