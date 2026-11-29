@@ -476,6 +476,14 @@ MU_TEST(parser, parses_para_statements) {
   CHECK_EQ(para->sections.size(), 2u);
 }
 
+MU_TEST(parser, parses_export_variables) {
+  Parsed parsed("export int counter;\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.export_vars.size(), 1u);
+  CHECK_EQ(parsed.name(parsed.program.export_vars[0]->name),
+           std::string_view("counter"));
+}
+
 MU_TEST(parser, parses_export_functions) {
   Parsed parsed("export int add(int a, int b) noexcept { return a + b; }\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

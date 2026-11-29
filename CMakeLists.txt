@@ -490,6 +490,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FN_TYPE_FLAGS}" -o "${MUC_FN_TYPE_FLAGS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_EXPORT_VAR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/export_var.mu")
+  set(MUC_EXPORT_VAR_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/export_var${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_export_var
+    COMMAND muc build "${MUC_EXPORT_VAR}" -o "${MUC_EXPORT_VAR_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

@@ -34,6 +34,7 @@ mir::MirUnit MirLowering::lower() {
   }
   insert_class_rc(unit);
   unit.destructors = hir_.destructors;
+  unit.defined_globals = hir_.defined_globals;
   for (const hir::HirUnit::Conformance& conformance : hir_.conformances) {
     mir::MirUnit::Conformance lowered;
     lowered.concrete = conformance.concrete;

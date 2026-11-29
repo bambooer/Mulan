@@ -68,6 +68,7 @@ class HirBuilder {
   void declare_variants();
   void declare_interfaces();
   void declare_extern_vars();
+  void declare_export_vars();
   void declare_structs();
   void check_conformance();
   void declare_functions();

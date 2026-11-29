@@ -295,6 +295,20 @@ void Parser::parse_top_item() {
   }
 
   if (match(TokenKind::KwExport)) {
+    const std::size_t saved = pos_;
+    ast::TypeExpr* type = parse_type();
+    if (type != nullptr && at(TokenKind::Identifier)) {
+      const Token& name_token = peek();
+      const InternedString name = intern(advance());
+      if (match(TokenKind::Semicolon)) {
+        auto* declaration = program_.make<ast::ExportVarDecl>(
+            finish(name_token.span), visibility, name, type);
+        program_.export_vars.push_back(declaration);
+        return;
+      }
+    }
+    pos_ = saved;
+    pending_greater_ = 0;
     parse_function(visibility, is_unsafe, false, true);
     return;
   }

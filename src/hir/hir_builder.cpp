@@ -98,6 +98,7 @@ hir::HirUnit HirBuilder::build() {
   declare_interfaces();
   declare_structs();
   declare_extern_vars();
+  declare_export_vars();
   declare_functions();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
@@ -826,6 +827,61 @@ void HirBuilder::declare_extern_vars() {
               "extern variable type is not C-compatible");
       }
       extern_vars_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+void HirBuilder::declare_export_vars() {
+  const auto c_compatible = [&](TypeId type) {
+    switch (types_.kind(type)) {
+      case TypeKind::Bool:
+      case TypeKind::Byte:
+      case TypeKind::Char:
+      case TypeKind::Short:
+      case TypeKind::UShort:
+      case TypeKind::Int:
+      case TypeKind::UInt:
+      case TypeKind::Long:
+      case TypeKind::ULong:
+      case TypeKind::Float:
+      case TypeKind::Double:
+      case TypeKind::USize:
+      case TypeKind::ISize:
+      case TypeKind::Pointer:
+      case TypeKind::FunctionPointer:
+      case TypeKind::Enum: return true;
+      default: return false;
+    }
+  };
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::ExportVarDecl* declaration : programs_[unit]->export_vars) {
+      const ast::Visibility visibility = effective_visibility(declaration->visibility);
+      bool duplicate = false;
+      if (const auto found = extern_vars_.find(declaration->name);
+          found != extern_vars_.end()) {
+        for (const ExternVarSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_ ||
+              (symbol.visibility != ast::Visibility::Private &&
+               visibility != ast::Visibility::Private)) {
+            duplicate = true;
+          }
+        }
+      }
+      if (duplicate) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate global variable '" +
+                  std::string(interner_.view(declaration->name)) + "'");
+        continue;
+      }
+      const TypeId type = declaration->type != nullptr ? lower_type(*declaration->type)
+                                                       : types_.error_type();
+      if (!types_.is_error(type) && !c_compatible(type)) {
+        error(declaration->span, DiagId::SemaTypeMismatch,
+              "export variable type is not C-compatible");
+      }
+      extern_vars_[declaration->name].push_back({type, current_unit_, visibility});
+      unit_.defined_globals.emplace_back(declaration->name, type);
     }
   }
 }

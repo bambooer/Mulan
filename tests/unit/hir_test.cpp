@@ -1070,6 +1070,15 @@ MU_TEST(hir, validates_export_functions) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_export_variables) {
+  Lowered lowered(
+      "export int counter;\n"
+      "int main() { // SAFETY: single-threaded access\n"
+      " unsafe { counter = 5; return counter - 5; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_extern_variables) {
   Lowered lowered(
       "extern int _commode;\n"

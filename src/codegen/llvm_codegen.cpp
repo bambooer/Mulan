@@ -74,6 +74,9 @@ class Generator {
     module_->setTargetTriple(triple);
     module_->setDataLayout(llvm_layout_);
     create_runtime();
+    for (const auto& [name, type_id] : unit_.defined_globals) {
+      extern_global(name, type_id);
+    }
 
     for (const mir::MirFunction& function : unit_.functions) build_function_declaration(function);
     for (const mir::MirFunction& function : unit_.functions) {
@@ -438,8 +441,16 @@ class Generator {
     if (const auto found = extern_globals_.find(key); found != extern_globals_.end()) {
       return found->second;
     }
+    // Exported variables are defined here (zero-initialized); extern imports stay external.
+    llvm::Constant* initializer = nullptr;
+    for (const auto& [defined_name, defined_type] : unit_.defined_globals) {
+      if (interner_.view(defined_name) == key) {
+        initializer = llvm::Constant::getNullValue(type(defined_type));
+        break;
+      }
+    }
     auto* global = new llvm::GlobalVariable(
-        *module_, type(type_id), false, llvm::GlobalValue::ExternalLinkage, nullptr,
+        *module_, type(type_id), false, llvm::GlobalValue::ExternalLinkage, initializer,
         key);
     extern_globals_[key] = global;
     return global;

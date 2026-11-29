@@ -158,6 +158,16 @@ MU_TEST(codegen, declares_variadic_extern_functions) {
         std::string::npos);
 }
 
+MU_TEST(codegen, defines_export_variables) {
+  Emitted emitted(
+      "export int counter;\n"
+      "int main() { // SAFETY: single-threaded access\n"
+      " unsafe { counter = 5; return counter - 5; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("@counter = global i32 0") != std::string::npos);
+}
+
 MU_TEST(codegen, reads_and_writes_extern_variables) {
   Emitted emitted(
       "extern int _commode;\n"

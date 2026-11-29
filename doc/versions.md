@@ -884,3 +884,13 @@ Add `unsafe` and `noexcept` to function types.
   reject assignment.
 - 3 new unit tests (290 total) and a fn_type_flags fixture (75 CLI tests).
 - Not yet: delegate/lambda types and function values in fields/returns.
+
+#### build 379 — 2026-11-30
+
+Add exported C global variables.
+
+- `export T name;` defines a zero-initialized global with the exact symbol name and a
+  C-compatible type; Mulan reads/writes go through the existing unsafe extern-global path.
+- Initializers are not supported.
+- 3 new unit tests (293 total) and an export_var fixture (76 CLI tests).
+- Not yet: initializers, exported arrays, and C callers exercising exported symbols.

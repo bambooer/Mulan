@@ -305,6 +305,7 @@ struct MirUnit {
   std::vector<MirFunction> functions;
   std::vector<Conformance> conformances;
   std::unordered_map<std::uint32_t, FuncId> destructors;
+  std::vector<std::pair<InternedString, TypeId>> defined_globals;
 };
 
 }  // namespace muc::mir
