@@ -234,6 +234,18 @@ bool HirBuilder::class_conforms(TypeId concrete, TypeId interface_type) const {
              found->second.end();
 }
 
+std::optional<std::uint32_t> HirBuilder::variant_alt(TypeId type,
+                                                    std::string_view name) const {
+  if (!types_.is_variant(type)) return std::nullopt;
+  const TypeInfo& info = types_.info(type);
+  for (std::size_t i = 0; i < info.alternatives.size(); ++i) {
+    if (info.alternatives[i].name == name) {
+      return static_cast<std::uint32_t>(i);
+    }
+  }
+  return std::nullopt;
+}
+
 bool HirBuilder::is_throwable(TypeId type) const {
   if (!types_.is_class(type)) return false;
   return class_conforms(type, types_.error_interface_type()) ||
@@ -899,6 +911,42 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         return types_.error_type();
       }
       return types_.dynamic_interface_type(base);
+    }
+    case ast::NodeKind::GenericType: {
+      const auto& generic = static_cast<const ast::GenericType&>(type);
+      const std::string_view name = interner_.view(generic.name);
+      std::vector<TypeId> arguments;
+      for (const ast::TypeExpr* argument : generic.args) {
+        TypeId lowered_arg = argument != nullptr ? lower_type(*argument)
+                                                 : types_.error_type();
+        if (types_.is_void(lowered_arg)) {
+          error(type.span, DiagId::SemaVoidValue,
+                "generic argument cannot be 'void'");
+          lowered_arg = types_.error_type();
+        }
+        arguments.push_back(lowered_arg);
+      }
+      std::vector<VariantAlt> alternatives;
+      std::string key;
+      std::string display;
+      if (name == "Option" && arguments.size() == 1) {
+        alternatives.push_back({"Some", {arguments[0]}, {}});
+        alternatives.push_back({"None", {}, {}});
+        key = "Option<" + std::to_string(arguments[0].value()) + ">";
+        display = "Option<" + type_name(arguments[0]) + ">";
+      } else if (name == "Result" && arguments.size() == 2) {
+        alternatives.push_back({"Ok", {arguments[0]}, {}});
+        alternatives.push_back({"Err", {arguments[1]}, {}});
+        key = "Result<" + std::to_string(arguments[0].value()) + "," +
+              std::to_string(arguments[1].value()) + ">";
+        display = "Result<" + type_name(arguments[0]) + ", " +
+                  type_name(arguments[1]) + ">";
+      } else {
+        error(type.span, DiagId::SemaUnsupported,
+              "only Option<T> and Result<T, E> generics are implemented yet");
+        return types_.error_type();
+      }
+      return types_.variant_type(std::move(key), std::move(display), alternatives);
     }
     case ast::NodeKind::PointerType: {
       const auto& pointer = static_cast<const ast::PointerType&>(type);
@@ -1635,38 +1683,59 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
       const ast::Expr* base = nullptr;
       const ast::FieldExpr* field_pattern = nullptr;
       const ast::CallExpr* call_pattern = nullptr;
+      InternedString alternative_name{};
+      bool have_name = false;
       if (arm.pattern->kind == ast::NodeKind::Field) {
         field_pattern = static_cast<const ast::FieldExpr*>(arm.pattern);
         base = field_pattern->base;
+        alternative_name = field_pattern->field;
+        have_name = true;
+      } else if (arm.pattern->kind == ast::NodeKind::Identifier) {
+        alternative_name = static_cast<const ast::IdentifierExpr&>(*arm.pattern).name;
+        have_name = true;
       } else if (arm.pattern->kind == ast::NodeKind::Call) {
         call_pattern = static_cast<const ast::CallExpr*>(arm.pattern);
         if (call_pattern->callee->kind == ast::NodeKind::Field) {
           field_pattern = static_cast<const ast::FieldExpr*>(call_pattern->callee);
           base = field_pattern->base;
+          alternative_name = field_pattern->field;
+          have_name = true;
+        } else if (call_pattern->callee->kind == ast::NodeKind::Identifier) {
+          alternative_name =
+              static_cast<const ast::IdentifierExpr&>(*call_pattern->callee).name;
+          have_name = true;
         }
       }
-      if (field_pattern == nullptr || field_pattern->arrow ||
-          base->kind != ast::NodeKind::Identifier) {
+      if (!have_name) {
         error(arm.span, DiagId::SemaUnsupported,
-              "variant patterns must name an alternative, e.g. 'V.Alt' or 'V.Alt(x)'");
+              "variant patterns must name an alternative, e.g. 'Some(x)' or 'V.Alt'");
       } else {
-        const auto& base_name = static_cast<const ast::IdentifierExpr&>(*base);
-        const auto pattern_type = peek_type(interner_.view(base_name.name));
-        if (!pattern_type.has_value() || *pattern_type != type) {
-          error(arm.span, DiagId::SemaTypeMismatch,
-                "variant pattern names a different variant type");
-        } else {
+        bool type_ok = true;
+        if (base != nullptr) {
+          if (base->kind != ast::NodeKind::Identifier) {
+            type_ok = false;
+          } else {
+            const auto& base_name = static_cast<const ast::IdentifierExpr&>(*base);
+            const auto pattern_type = peek_type(interner_.view(base_name.name));
+            if (!pattern_type.has_value() || *pattern_type != type) type_ok = false;
+          }
+          if (!type_ok) {
+            error(arm.span, DiagId::SemaTypeMismatch,
+                  "variant pattern names a different variant type");
+          }
+        }
+        if (type_ok) {
           for (std::size_t a = 0; a < info.alternatives.size(); ++a) {
-            if (info.alternatives[a].name == interner_.view(field_pattern->field)) {
+            if (info.alternatives[a].name == interner_.view(alternative_name)) {
               alternative = static_cast<std::uint32_t>(a);
               break;
             }
           }
         }
-        if (!alternative.has_value()) {
+        if (type_ok && !alternative.has_value()) {
           error(arm.span, DiagId::SemaUnknownName,
                 "variant '" + info.name + "' has no alternative '" +
-                    std::string(interner_.view(field_pattern->field)) + "'");
+                    std::string(interner_.view(alternative_name)) + "'");
         }
       }
 
@@ -1938,6 +2007,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       return make_error(expr.span);
     }
     case ast::NodeKind::Identifier: {
+      const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+      if (types_.valid(expected) && types_.is_variant(expected) &&
+          interner_.view(identifier.name) == "None") {
+        if (const auto alt = variant_alt(expected, "None"); alt.has_value()) {
+          return finish(add(expected, hir::HirVariantConstruct{*alt, {}}));
+        }
+      }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
       return finish(add(place_type(*place), hir::HirPlaceRead{*place}));
@@ -2116,6 +2192,29 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     }
     case ast::NodeKind::Call: {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
+      if (call.callee->kind == ast::NodeKind::Identifier && types_.valid(expected) &&
+          types_.is_variant(expected)) {
+        const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
+        const std::string_view callee_name = interner_.view(callee.name);
+        if (callee_name == "Some" || callee_name == "Ok" || callee_name == "Err") {
+          if (const auto alt = variant_alt(expected, callee_name);
+              alt.has_value() &&
+              types_.info(expected).alternatives[*alt].payload.size() == 1) {
+            const TypeId payload_type =
+                types_.info(expected).alternatives[*alt].payload[0];
+            std::vector<HirExprId> args;
+            if (call.args.size() != 1) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "'" + std::string(callee_name) + "' expects one value");
+            }
+            for (const ast::Expr* argument : call.args) {
+              args.push_back(build_expr(*argument, payload_type));
+            }
+            return finish(add(expected,
+                              hir::HirVariantConstruct{*alt, std::move(args)}));
+          }
+        }
+      }
       if (call.callee->kind == ast::NodeKind::Field) {
         const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
         // `V.Alt(args...)` constructs a variant alternative.
@@ -2562,9 +2661,38 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       return finish(add(target, hir::HirCast{value}));
     }
-    case ast::NodeKind::Question:
-      error(expr.span, DiagId::SemaUnsupported, "postfix '?' is not implemented yet");
+    case ast::NodeKind::Question: {
+      const auto& question = static_cast<const ast::QuestionExpr&>(expr);
+      const HirExprId value = build_expr(*question.value, TypeId{});
+      const TypeId source = unit_.expr(value).type;
+      const TypeId result = current_->return_type;
+      const auto source_some = variant_alt(source, "Some");
+      const auto source_ok = variant_alt(source, "Ok");
+      const auto target_some = variant_alt(result, "Some");
+      const auto target_ok = variant_alt(result, "Ok");
+      if (source_some.has_value() && target_some.has_value()) {
+        return finish(add(types_.info(source).alternatives[*source_some].payload[0],
+                          hir::HirQuestion{value, true}));
+      }
+      if (source_ok.has_value() && target_ok.has_value()) {
+        const TypeInfo& source_info = types_.info(source);
+        const TypeInfo& result_info = types_.info(result);
+        if (source_info.alternatives.size() != 2 ||
+            result_info.alternatives.size() != 2 ||
+            source_info.alternatives[1].payload.empty() ||
+            result_info.alternatives[1].payload.empty() ||
+            source_info.alternatives[1].payload[0] !=
+                result_info.alternatives[1].payload[0]) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "'?' requires the function to return Result with the same error type");
+        }
+        return finish(add(source_info.alternatives[*source_ok].payload[0],
+                          hir::HirQuestion{value, false}));
+      }
+      error(expr.span, DiagId::SemaTypeMismatch,
+            "'?' requires Option or Result values with a compatible return type");
       return make_error(expr.span);
+    }
     default: break;
   }
 

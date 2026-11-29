@@ -26,6 +26,7 @@ using BinaryOp = muc::BinaryOp;
 
 enum class NodeKind : std::uint8_t {
   NamedType,
+  GenericType,
   PointerType,
   ArrayType,
 
@@ -122,6 +123,13 @@ struct NamedType final : TypeExpr {
       : TypeExpr(NodeKind::NamedType, span), name(name), builtin(builtin) {}
   InternedString name;
   bool builtin = false;
+};
+
+struct GenericType final : TypeExpr {
+  GenericType(Span span, InternedString name, std::vector<TypeExpr*> args)
+      : TypeExpr(NodeKind::GenericType, span), name(name), args(std::move(args)) {}
+  InternedString name;
+  std::vector<TypeExpr*> args;
 };
 
 struct PointerType final : TypeExpr {

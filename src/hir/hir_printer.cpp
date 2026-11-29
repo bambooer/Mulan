@@ -259,6 +259,8 @@ class Printer {
               text += expr(data.fields[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {
+            return "(try " + expr(data.value) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
             return "(is " + expr(data.value) + " " + type(data.concrete) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirDynamicCast>) {

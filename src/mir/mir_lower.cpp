@@ -708,6 +708,87 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {
+          mir::Operand value = lower_expr(data.value);
+          const TypeId variant_type = value.type;
+          const MirLocalId temp = new_temp(variant_type);
+          mir::AssignStmt store_value;
+          store_value.place = mir::Place{temp, {}};
+          store_value.rvalue = std::move(value);
+          emit(mir::Stmt{expr.span, std::move(store_value)});
+
+          const MirLocalId tag = new_temp(types_.int_type());
+          mir::AssignStmt read_tag;
+          read_tag.place = mir::Place{tag, {}};
+          read_tag.rvalue = mir::Operand{
+              types_.int_type(),
+              mir::Place{temp,
+                         {mir::Projection{mir::Projection::Kind::VariantTag,
+                                          MirLocalId{}, 0, 0}}}};
+          emit(mir::Stmt{expr.span, std::move(read_tag)});
+
+          const MirLocalId success = new_temp(types_.bool_type());
+          mir::AssignStmt compare;
+          compare.place = mir::Place{success, {}};
+          compare.rvalue = mir::BinaryRvalue{
+              BinaryOp::Equal, mir::Operand{types_.int_type(), mir::Place{tag, {}}},
+              mir::Operand{types_.int_type(), mir::IntConstant{0}}};
+          emit(mir::Stmt{expr.span, std::move(compare)});
+
+          const BlockId success_block = new_block();
+          const BlockId fail_block = new_block();
+          const BlockId cont_block = new_block();
+          set_terminator(mir::BranchTerminator{
+              mir::Operand{types_.bool_type(), mir::Place{success, {}}}, success_block,
+              fail_block});
+
+          current_block_ = success_block;
+          const MirLocalId result = new_temp(expr.type);
+          mir::AssignStmt extract;
+          extract.place = mir::Place{result, {}};
+          extract.rvalue = mir::Operand{
+              expr.type,
+              mir::Place{temp,
+                         {mir::Projection{mir::Projection::Kind::VariantPayload,
+                                          MirLocalId{}, 0, 0}}}};
+          emit(mir::Stmt{expr.span, std::move(extract)});
+          set_terminator(mir::GotoTerminator{cont_block});
+
+          current_block_ = fail_block;
+          const MirLocalId fallback = new_temp(function_->return_type);
+          mir::AssignStmt zero;
+          zero.place = mir::Place{fallback, {}};
+          zero.rvalue = mir::ZeroRvalue{function_->return_type};
+          emit(mir::Stmt{expr.span, std::move(zero)});
+          mir::AssignStmt set_tag;
+          set_tag.place = mir::Place{fallback,
+                                     {mir::Projection{mir::Projection::Kind::VariantTag,
+                                                      MirLocalId{}, 0, 0}}};
+          set_tag.rvalue =
+              mir::Operand{types_.int_type(), mir::IntConstant{1}};
+          emit(mir::Stmt{expr.span, std::move(set_tag)});
+          if (!data.is_option) {
+            mir::AssignStmt set_error;
+            set_error.place = mir::Place{
+                fallback,
+                {mir::Projection{mir::Projection::Kind::VariantPayload,
+                                 MirLocalId{}, 1, 0}}};
+            set_error.rvalue = mir::Operand{
+                types_.info(function_->return_type).alternatives[1].payload[0],
+                mir::Place{temp,
+                           {mir::Projection{mir::Projection::Kind::VariantPayload,
+                                            MirLocalId{}, 1, 0}}}};
+            emit(mir::Stmt{expr.span, std::move(set_error)});
+          }
+          mir::ReturnTerminator ret;
+          ret.has_value = true;
+          ret.value = mir::Operand{function_->return_type,
+                                   mir::Place{fallback, {}}};
+          set_terminator(std::move(ret));
+          current_block_ = BlockId{};
+
+          current_block_ = cont_block;
+          return copy_of(result, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
           mir::Operand operand = lower_expr(data.value);
           const MirLocalId destination = new_temp(expr.type);

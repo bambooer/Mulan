@@ -146,6 +146,17 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_option_result) {
+  Emitted emitted(
+      "Option<int> add_one(Option<int> o) { int v = o?; return Some(v + 1); }\n"
+      "int main() { Option<int> a = add_one(Some(4)); "
+      "match a { Some(x): { return x - 5; } None: { return 1; } } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp eq i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("@add_one") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_dynamic_is_and_as) {
   Emitted emitted(
       "interface I { int get() const; }\n"

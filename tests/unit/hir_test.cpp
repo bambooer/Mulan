@@ -763,6 +763,32 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_option_result_and_question) {
+  Lowered lowered(
+      "Option<int> add_one(Option<int> o) { int v = o?; return Some(v + 1); }\n"
+      "Result<int, int> divide(int a, int b) { if (b == 0) { return Err(1); } "
+      "return Ok(a / b); }\n"
+      "Result<int, int> twice(Result<int, int> r) { int v = r?; return Ok(v * 2); }\n"
+      "int main() { Option<int> a = add_one(Some(4)); Option<int> b = add_one(None); "
+      "Result<int, int> c = twice(divide(8, 2)); Result<int, int> d = twice(Err(3)); "
+      "int r = 0; match a { Some(x): { r = r + x; } None: { r = r + 100; } } "
+      "match b { Some(x): { r = r + 1000; } None: { r = r + 1; } } "
+      "match c { Ok(x): { r = r + x; } Err(y): { r = r + 10000; } } "
+      "match d { Ok(x): { r = r + 100000; } Err(y): { r = r + y; } } "
+      "return r - 16; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(try ") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_question_outside_option_or_result) {
+  CHECK(Lowered("int f(Option<int> o) { return o?; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("Result<int, long> f(Result<int, int> r) { int v = r?; "
+                "return Ok(v); }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, lowers_dynamic_is_and_as) {
   Lowered lowered(
       "interface I { int get() const; }\n"

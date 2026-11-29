@@ -384,4 +384,11 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_dynamic_cast
     COMMAND muc build "${MUC_DYNAMIC_CAST}" -o "${MUC_DYNAMIC_CAST_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_OPTION "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/option_result.mu")
+  set(MUC_OPTION_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/option_result${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_option_result
+    COMMAND muc build "${MUC_OPTION}" -o "${MUC_OPTION_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

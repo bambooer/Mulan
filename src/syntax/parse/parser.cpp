@@ -847,6 +847,18 @@ ast::TypeExpr* Parser::parse_type_core() {
     const Token& token = peek();
     const InternedString name = intern(token);
     advance();
+    if (match(TokenKind::Less)) {
+      std::vector<ast::TypeExpr*> args;
+      if (!at(TokenKind::Greater)) {
+        do {
+          ast::TypeExpr* argument = parse_type();
+          if (argument == nullptr) break;
+          args.push_back(argument);
+        } while (match(TokenKind::Comma));
+      }
+      if (!expect(TokenKind::Greater, "'>'")) return nullptr;
+      return program_.make<ast::GenericType>(finish(token.span), name, std::move(args));
+    }
     return program_.make<ast::NamedType>(token.span, name, false);
   }
   error(peek(), DiagId::ParseExpectedToken,
@@ -920,6 +932,10 @@ bool Parser::at_decl_statement() const {
   if (kind != TokenKind::Identifier) return false;
   // A known user type starts a declaration, including pointer/array declarators (`P* q`).
   if (declared_types_.contains(std::string(token_text(peek())))) return true;
+  if (peek(1).kind == TokenKind::Less &&
+      (token_text(peek()) == "Option" || token_text(peek()) == "Result")) {
+    return true;
+  }
   return peek(1).kind == TokenKind::Identifier;
 }
 
@@ -1515,9 +1531,10 @@ ast::Expr* Parser::parse_postfix() {
       expr = program_.make<ast::CastExpr>(finish(start), expr, type);
       continue;
     }
-    // TODO: postfix `?` (Result early return) is grammatically ambiguous with the `?:`
-    // conditional below. It lands with the errors chapter, after the disambiguation rule is
-    // fixed in the spec.
+    if (match(TokenKind::Question)) {
+      expr = program_.make<ast::QuestionExpr>(finish(start), expr);
+      continue;
+    }
     break;
   }
   return expr;

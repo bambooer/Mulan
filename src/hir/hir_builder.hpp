@@ -101,6 +101,8 @@ class HirBuilder {
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
   [[nodiscard]] bool is_throwable(TypeId type) const;
+  [[nodiscard]] std::optional<std::uint32_t> variant_alt(TypeId type,
+                                                        std::string_view name) const;
   [[nodiscard]] bool class_conforms(TypeId concrete, TypeId interface_type) const;
   void check_union_field_read(const hir::HirPlace& place, Span span);
 

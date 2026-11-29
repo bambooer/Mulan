@@ -81,6 +81,12 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// `expr?`: unwrap an Option/Result or return its error/None from the current function.
+struct HirQuestion {
+  HirExprId value;
+  bool is_option = false;
+};
+
 // `dynamic I is C` / `dynamic I as C`: compare the dynamic value's class tag with C.
 struct HirDynamicIs {
   HirExprId value;
@@ -163,7 +169,8 @@ using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirMakeDynamic,
-                 HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero, HirAddressOf,
+                 HirQuestion, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
+                 HirAddressOf,
                  HirDeref, HirUnary,
                  HirBinary,
                  HirConditional, HirCall, HirConvert, HirCast>;

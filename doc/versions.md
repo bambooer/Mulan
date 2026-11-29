@@ -618,3 +618,17 @@ Add `is` and `as` for dynamic interface values.
 - 4 new unit tests (246 total) and a dynamic_cast build-run fixture (51 CLI tests).
 - Not yet: `is`/`as` for non-dynamic pointers and interfaces, interface inheritance, and
   generic casts.
+
+#### build 355 — 2026-11-29
+
+Add builtin `Option<T>`/`Result<T, E>` and postfix `?`.
+
+- Generic type syntax `Option<T>`/`Result<T, E>` instantiates variant layouts with
+  `Some`/`None` and `Ok`/`Err`; bare `Some(x)`, `Ok(x)`, `Err(x)`, and `None` construct from
+  the expected type.
+- Bare variant patterns in `match` (`Some(x)`, `None`, `Ok(x)`, `Err(y)`) work alongside the
+  qualified `V.Alt` form.
+- Postfix `?` unwraps `Some`/`Ok` and returns `None`/`Err` from the current function; the
+  function must return a compatible `Option`/`Result`.
+- 3 new unit tests (249 total) and an option_result build-run fixture (52 CLI tests).
+- Not yet: user-defined generics and constraints.

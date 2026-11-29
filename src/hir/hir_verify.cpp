@@ -442,6 +442,22 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            const TypeId source = unit_.expr(data.value).type;
+            const TypeInfo& info = types_.info(source);
+            if (info.kind != TypeKind::Variant || info.alternatives.size() != 2) {
+              fail("question: value is not an Option or Result");
+              return;
+            }
+            if (info.alternatives[0].payload.empty()) {
+              fail("question: success alternative has no payload");
+              return;
+            }
+            if (expr.type != info.alternatives[0].payload[0]) {
+              fail("question: result type is not the success payload");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;
