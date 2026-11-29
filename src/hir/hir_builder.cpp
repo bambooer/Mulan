@@ -735,13 +735,44 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::dispatchable_signatures
   }
   const std::vector<InterfaceSig>* all = interface_signatures(interface_type);
   if (all == nullptr) return nullptr;
+  const auto mentions_self = [&](const auto& self, TypeId type,
+                                 int depth) -> bool {
+    if (!types_.valid(type) || depth > 8) return false;
+    if (type == types_.self_type()) return true;
+    switch (types_.kind(type)) {
+      case TypeKind::Pointer:
+      case TypeKind::Array: return self(self, types_.info(type).element, depth + 1);
+      case TypeKind::Variant:
+        for (const VariantAlt& alt : types_.info(type).alternatives) {
+          for (TypeId payload : alt.payload) {
+            if (self(self, payload, depth + 1)) return true;
+          }
+        }
+        return false;
+      case TypeKind::FunctionPointer:
+      case TypeKind::Delegate:
+        if (self(self, types_.info(type).element, depth + 1)) return true;
+        for (const StructField& field : types_.info(type).fields) {
+          if (self(self, field.type, depth + 1)) return true;
+        }
+        return false;
+      case TypeKind::Struct:
+      case TypeKind::Union:
+      case TypeKind::Class:
+        for (const StructField& field : types_.info(type).fields) {
+          if (self(self, field.type, depth + 1)) return true;
+        }
+        return false;
+      default: return false;
+    }
+  };
   std::vector<InterfaceSig> filtered;
   for (const InterfaceSig& signature : *all) {
-    bool mentions_self = signature.return_type == types_.self_type();
+    bool mentions = mentions_self(mentions_self, signature.return_type, 0);
     for (TypeId param : signature.params) {
-      mentions_self = mentions_self || param == types_.self_type();
+      mentions = mentions || mentions_self(mentions_self, param, 0);
     }
-    if (!mentions_self) filtered.push_back(signature);
+    if (!mentions) filtered.push_back(signature);
   }
   auto& entry = dispatchable_sigs_[interface_type.value()];
   entry = std::move(filtered);

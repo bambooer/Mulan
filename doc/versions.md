@@ -1187,6 +1187,15 @@ Compare two delegate values.
 - 1 new unit test (334 total) and a delegate_equals fixture (109 CLI tests).
 - Not yet: capturing delegates and delegate ordering.
 
+#### build 413 — 2026-11-30
+
+Detect nested `Self` in interface method signatures.
+
+- Dispatchability now excludes members whose `Self` appears inside pointers, arrays, variants,
+  function/delegate types, or struct/class fields (depth-limited), not only directly.
+- 334 tests and 109 CLI tests still pass.
+- Not yet: `Self`-returning default-method body analysis and capturing delegates.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.
