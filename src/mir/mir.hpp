@@ -29,7 +29,7 @@ struct MirLocal {
 
 // Index is the only projection today; field/deref join with aggregates and pointers.
 struct Projection {
-  enum class Kind : std::uint8_t { Index, Deref, Field } kind = Kind::Index;
+  enum class Kind : std::uint8_t { Index, Deref, Field, PtrIndex } kind = Kind::Index;
   MirLocalId index;         // an isize-typed local holding the index (Index only)
   std::uint32_t field = 0;  // field index within a struct (Field only)
 };

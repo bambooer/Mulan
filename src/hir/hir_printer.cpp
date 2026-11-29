@@ -84,7 +84,8 @@ class Printer {
     std::string text = name(function.locals[place.local.value()].name);
     TypeId type = function.locals[place.local.value()].type;
     for (const hir::HirProjection& projection : place.projections) {
-      if (projection.kind == hir::HirProjection::Kind::Index) {
+      if (projection.kind == hir::HirProjection::Kind::Index ||
+          projection.kind == hir::HirProjection::Kind::PtrIndex) {
         text += "[" + expr(projection.index) + "]";
         type = types_.info(type).element;
       } else if (projection.kind == hir::HirProjection::Kind::Deref) {

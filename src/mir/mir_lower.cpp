@@ -473,10 +473,25 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
       lowered.projections.push_back(
           mir::Projection{mir::Projection::Kind::Index, index, 0});
       type = types_.info(type).element;
-    } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+    } else if (projection.kind == hir::HirProjection::Kind::Deref ||
+               projection.kind == hir::HirProjection::Kind::PtrIndex) {
       if (!types_.is_pointer(type)) internal("deref projection on a non-pointer");
-      lowered.projections.push_back(
-          mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
+      mir::CheckNullStmt null_check;
+      null_check.pointer = mir::Operand{type, lowered};
+      emit(mir::Stmt{span, std::move(null_check)});
+
+      if (projection.kind == hir::HirProjection::Kind::PtrIndex) {
+        const MirLocalId index = new_temp(types_.isize_type());
+        mir::AssignStmt store_index;
+        store_index.place = mir::Place{index, {}};
+        store_index.rvalue = lower_expr(projection.index);
+        emit(mir::Stmt{span, std::move(store_index)});
+        lowered.projections.push_back(
+            mir::Projection{mir::Projection::Kind::PtrIndex, index, 0});
+      } else {
+        lowered.projections.push_back(
+            mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
+      }
       type = types_.info(type).element;
     } else {
       if (types_.kind(type) != TypeKind::Struct) internal("field projection on a non-struct");

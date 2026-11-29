@@ -87,6 +87,17 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_pointer_member_access_and_indexing) {
+  Emitted emitted(
+      "struct P { int x, y; }\n"
+      "int f() { P p = {3, 4}; P* q = &p; // SAFETY: q points at p\n"
+      " unsafe { return q->x + q[0].y; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp eq ptr") != std::string::npos);
+  CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_struct_constructors) {
   Emitted emitted(
       "struct Point { int x, y; Point(int a, int b) { x = a; y = b; } }\n"

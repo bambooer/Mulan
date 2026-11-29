@@ -104,6 +104,7 @@ class Printer {
         text += "[" + local_name(function, projection.index) + "]";
         type = types_.info(type).element;
       }
+      // PtrIndex prints like Index; both use '[i]'.
     }
     return text;
   }

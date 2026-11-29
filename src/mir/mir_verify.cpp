@@ -62,10 +62,18 @@ class Verifier {
           return std::nullopt;
         }
         type = types_.info(*type).element;
-      } else if (projection.kind == mir::Projection::Kind::Deref) {
+      } else if (projection.kind == mir::Projection::Kind::Deref ||
+                 projection.kind == mir::Projection::Kind::PtrIndex) {
         if (!types_.valid(*type) || !types_.is_pointer(*type)) {
           fail(std::string(where) + ": deref projection on a non-pointer");
           return std::nullopt;
+        }
+        if (projection.kind == mir::Projection::Kind::PtrIndex) {
+          const std::optional<TypeId> index_type = local_type(function, projection.index);
+          if (!index_type || *index_type != types_.isize_type()) {
+            fail(std::string(where) + ": pointer index local is not isize");
+            return std::nullopt;
+          }
         }
         type = types_.info(*type).element;
       } else {

@@ -347,6 +347,7 @@ ast::StructDecl* Parser::parse_struct_decl() {
   auto* declaration = program_.make<ast::StructDecl>(finish(start), name, std::move(fields),
                                                      std::move(methods));
   program_.structs.push_back(declaration);
+  declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }
 
@@ -406,6 +407,7 @@ ast::EnumDecl* Parser::parse_enum_decl() {
 
   auto* declaration = program_.make<ast::EnumDecl>(finish(start), name, std::move(variants));
   program_.enums.push_back(declaration);
+  declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }
 
@@ -572,7 +574,10 @@ bool Parser::at_decl_statement() const {
   const TokenKind kind = peek().kind;
   if (kind == TokenKind::KwConst || kind == TokenKind::KwAuto) return true;
   if (is_primitive_kind(kind) || kind == TokenKind::KwSelf) return true;
-  return kind == TokenKind::Identifier && peek(1).kind == TokenKind::Identifier;
+  if (kind != TokenKind::Identifier) return false;
+  // A known user type starts a declaration, including pointer/array declarators (`P* q`).
+  if (declared_types_.contains(std::string(token_text(peek())))) return true;
+  return peek(1).kind == TokenKind::Identifier;
 }
 
 ast::Stmt* Parser::parse_statement() {

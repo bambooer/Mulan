@@ -576,7 +576,8 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
     if (projection.kind == hir::HirProjection::Kind::Index) {
       if (types_.kind(type) != TypeKind::Array) return types_.error_type();
       type = types_.info(type).element;
-    } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+    } else if (projection.kind == hir::HirProjection::Kind::Deref ||
+               projection.kind == hir::HirProjection::Kind::PtrIndex) {
       if (!types_.is_pointer(type)) return types_.error_type();
       type = types_.info(type).element;
     } else {
@@ -639,29 +640,68 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     std::optional<hir::HirPlace> base = resolve_place(*index.base);
     if (!base) return std::nullopt;
     const TypeId base_type = place_type(*base);
-    if (types_.kind(base_type) != TypeKind::Array) {
-      error(target.span, DiagId::SemaTypeMismatch, "indexing a value that is not an array");
-      return std::nullopt;
+    if (types_.kind(base_type) == TypeKind::Array) {
+      base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Index,
+                                                     build_index(*index.index, target.span), 0});
+      return base;
     }
-    base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Index,
-                                                   build_index(*index.index, target.span), 0});
-    return base;
+    if (types_.is_pointer(base_type)) {
+      if (unsafe_depth_ == 0) {
+        error(target.span, DiagId::SemaUnsafeRequired,
+              "indexing a pointer requires an 'unsafe' block");
+      }
+      base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::PtrIndex,
+                                                     build_index(*index.index, target.span), 0});
+      return base;
+    }
+    error(target.span, DiagId::SemaTypeMismatch,
+          "indexing a value that is neither an array nor a pointer");
+    return std::nullopt;
   }
   if (target.kind == ast::NodeKind::Field) {
     const auto& field = static_cast<const ast::FieldExpr&>(target);
+    std::optional<hir::HirPlace> base;
+    TypeId struct_type = types_.error_type();
     if (field.arrow) {
-      error(target.span, DiagId::SemaUnsupported,
-            "pointer member access ('->') is not implemented yet");
-      return std::nullopt;
+      hir::HirPlace pointer_place;
+      TypeId pointer_type = types_.error_type();
+      if (field.base->kind == ast::NodeKind::This) {
+        if (!current_this_.valid()) {
+          error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+          return std::nullopt;
+        }
+        pointer_place = hir::HirPlace{current_this_, {}};
+        pointer_type = current_->locals[current_this_.value()].type;
+      } else {
+        std::optional<hir::HirPlace> resolved = resolve_place(*field.base);
+        if (!resolved) return std::nullopt;
+        pointer_place = *resolved;
+        pointer_type = place_type(pointer_place);
+      }
+      if (!types_.is_pointer(pointer_type)) {
+        error(target.span, DiagId::SemaTypeMismatch, "'->' requires a pointer on the left");
+        return std::nullopt;
+      }
+      struct_type = types_.info(pointer_type).element;
+      if (!types_.is_struct(struct_type)) {
+        error(target.span, DiagId::SemaTypeMismatch, "'->' requires a pointer to a struct");
+        return std::nullopt;
+      }
+      pointer_place.projections.push_back(
+          hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
+      base = pointer_place;
+    } else {
+      base = resolve_place(*field.base);
+      if (!base) return std::nullopt;
+      struct_type = place_type(*base);
+      if (types_.kind(struct_type) != TypeKind::Struct) {
+        error(target.span, DiagId::SemaTypeMismatch,
+              "field access on a value that is not a struct");
+        return std::nullopt;
+      }
     }
-    std::optional<hir::HirPlace> base = resolve_place(*field.base);
-    if (!base) return std::nullopt;
-    const TypeId base_type = place_type(*base);
-    if (types_.kind(base_type) != TypeKind::Struct) {
-      error(target.span, DiagId::SemaTypeMismatch, "field access on a value that is not a struct");
-      return std::nullopt;
-    }
-    const TypeInfo& info = types_.info(base_type);
+
+    const TypeInfo& info = types_.info(struct_type);
     std::optional<std::uint32_t> index;
     for (std::size_t i = 0; i < info.fields.size(); ++i) {
       if (info.fields[i].name == interner_.view(field.field)) {
@@ -671,14 +711,14 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     }
     if (!index) {
       error(target.span, DiagId::SemaUnknownName,
-            "struct '" + std::string(types_.name(base_type)) + "' has no field '" +
+            "struct '" + std::string(types_.name(struct_type)) + "' has no field '" +
                 std::string(interner_.view(field.field)) + "'");
       return std::nullopt;
     }
-    if (info.fields[*index].is_private && current_method_owner_ != base_type) {
+    if (info.fields[*index].is_private && current_method_owner_ != struct_type) {
       error(target.span, DiagId::SemaPrivateAccess,
             "field '" + std::string(interner_.view(field.field)) + "' of '" +
-                std::string(types_.name(base_type)) + "' is private");
+                std::string(types_.name(struct_type)) + "' is private");
     }
     base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Field,
                                                    HirExprId{}, *index});
@@ -1215,14 +1255,37 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
       if (call.callee->kind == ast::NodeKind::Field) {
         const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
-        if (member.arrow) {
-          error(expr.span, DiagId::SemaUnsupported,
-                "method calls through '->' are not implemented yet");
-          return make_error(expr.span);
+        const bool via_pointer = member.arrow;
+        std::optional<hir::HirPlace> receiver;
+        TypeId receiver_type = types_.error_type();
+        if (via_pointer) {
+          hir::HirPlace pointer_place;
+          TypeId pointer_type = types_.error_type();
+          if (member.base->kind == ast::NodeKind::This) {
+            if (!current_this_.valid()) {
+              error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+              return make_error(expr.span);
+            }
+            pointer_place = hir::HirPlace{current_this_, {}};
+            pointer_type = current_->locals[current_this_.value()].type;
+          } else {
+            std::optional<hir::HirPlace> resolved = resolve_place(*member.base);
+            if (!resolved) return make_error(expr.span);
+            pointer_place = *resolved;
+            pointer_type = place_type(pointer_place);
+          }
+          if (!types_.is_pointer(pointer_type)) {
+            error(expr.span, DiagId::SemaTypeMismatch,
+                  "'->' requires a pointer on the left");
+            return make_error(expr.span);
+          }
+          receiver = pointer_place;
+          receiver_type = types_.info(pointer_type).element;
+        } else {
+          receiver = resolve_place(*member.base);
+          if (!receiver) return make_error(expr.span);
+          receiver_type = place_type(*receiver);
         }
-        std::optional<hir::HirPlace> receiver = resolve_place(*member.base);
-        if (!receiver) return make_error(expr.span);
-        const TypeId receiver_type = place_type(*receiver);
         if (!types_.is_struct(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "method call on a value that is not a struct");
@@ -1257,8 +1320,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
 
         std::vector<HirExprId> args;
         args.reserve(call.args.size() + 1);
-        args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), member.base->span,
-                                     hir::HirAddressOf{*receiver}));
+        if (via_pointer) {
+          args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), member.base->span,
+                                        hir::HirPlaceRead{*receiver}));
+        } else {
+          args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), member.base->span,
+                                        hir::HirAddressOf{*receiver}));
+        }
         for (std::size_t i = 0; i < call.args.size(); ++i) {
           const TypeId expected_arg =
               i + 1 < function.params.size()

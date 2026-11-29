@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "diag/diagnostic_sink.hpp"
@@ -103,6 +104,8 @@ class Parser {
   std::size_t pos_ = 0;
   std::size_t previous_ = 0;
   ast::Program program_;
+  // User type names declared so far; used to tell `P* q` (declaration) from `a * b`.
+  std::unordered_set<std::string> declared_types_;
 };
 
 }  // namespace muc

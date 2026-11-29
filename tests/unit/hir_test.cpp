@@ -496,6 +496,23 @@ MU_TEST(hir, enforces_private_members) {
             .reports(muc::DiagId::SemaPrivateAccess));
 }
 
+MU_TEST(hir, lowers_pointer_member_access_and_indexing) {
+  Lowered lowered(
+      "struct P { int x, y; int sum() const { return x + y; } }\n"
+      "int f() { P p = {3, 4}; P* q = &p; // SAFETY: q points at p\n"
+      " unsafe { q->x = q->x + 1; return q->sum() + q[0].y - 12; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("q.*.x") != std::string::npos);
+  CHECK(dump.find("q[") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_pointer_index_outside_unsafe) {
+  CHECK(Lowered("struct P { int x; }\nint f() { P p = {1}; P* q = &p; return q[0].x; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

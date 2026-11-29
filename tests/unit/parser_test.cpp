@@ -304,6 +304,21 @@ MU_TEST(parser, parses_struct_methods) {
   CHECK(ctor.program.structs[0]->methods[0]->is_constructor);
 }
 
+MU_TEST(parser, distinguishes_pointer_declarations_from_multiplication) {
+  Parsed parsed(
+      "struct P { int x; }\n"
+      "int f() { P* q = null; int a = 2; int b = 3; a * b; return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::BlockStmt* body = parsed.program.functions[0]->body;
+  CHECK(body->stmts[0]->kind == muc::ast::NodeKind::DeclStmt);
+  const auto* q = static_cast<const muc::ast::DeclStmt*>(body->stmts[0]);
+  CHECK(q->type->kind == muc::ast::NodeKind::PointerType);
+  CHECK_EQ(parsed.name(q->name), std::string_view("q"));
+  CHECK(body->stmts[3]->kind == muc::ast::NodeKind::ExprStmt);
+  CHECK_EQ(static_cast<const muc::ast::ExprStmt*>(body->stmts[3])->expr->kind,
+           muc::ast::NodeKind::Binary);
+}
+
 MU_TEST(parser, parses_member_visibility_sections) {
   Parsed parsed(
       "struct C { private: int v; int secret() const { return v; } "

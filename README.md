@@ -37,8 +37,9 @@ indexing, always-on bounds checks, `sizeof`/`alignof`, address-of, pointer deref
 fields, aggregate initializers, `offsetof`, struct methods/constructors with `const` and
 `private`/`public` enforcement, payload-free `enum`
 types, `match` statements over integer/bool/enum constants, and by-value `for-in` over static
-arrays. Not yet supported: `try`/`throw`, destructors, by-reference iteration,
-class/union/variant, generics, strings, and postfix `?`.
+arrays, plus `->` member access and pointer indexing inside `unsafe`. Not yet supported:
+`try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
+and postfix `?`.
 
 ## Build
 

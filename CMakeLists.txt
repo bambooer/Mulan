@@ -236,4 +236,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_VIS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/visibility${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_visibility
     COMMAND muc build "${MUC_VIS}" -o "${MUC_VIS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_PTRACCESS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ptraccess.mu")
+  set(MUC_PTRACCESS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ptraccess${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_ptraccess
+    COMMAND muc build "${MUC_PTRACCESS}" -o "${MUC_PTRACCESS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

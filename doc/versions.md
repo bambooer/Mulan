@@ -275,3 +275,16 @@ Enforce member visibility inside structs.
 - 2 new unit tests (158 total) and a visibility build-run fixture (26 CLI tests).
 - Not yet: top-level/unit visibility and `private` access through other instances of the same
   type is intentionally allowed (member privacy is per type).
+
+#### build 327 — 2026-11-29
+
+Add pointer member access, pointer method calls, and pointer indexing.
+
+- `p->field`, `p->method(args)`, and `p[i]` work through deref/pointer-index place
+  projections; pointer indexing requires an `unsafe` block.
+- Each pointer place use emits a null check; pointer indexing emits no bounds check (the
+  caller vouches for it inside `unsafe`).
+- The parser now recognizes known user type names, so `P* q` parses as a declaration while
+  `a * b` stays a multiplication.
+- 5 new unit tests (163 total) and a pointer-access build-run fixture (27 CLI tests).
+- Not yet: pointer arithmetic and multi-level pointer dereference through projection chains.

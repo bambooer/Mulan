@@ -240,6 +240,12 @@ class Generator {
       } else if (projection.kind == mir::Projection::Kind::Field) {
         address = builder.CreateStructGEP(type(current), address, projection.field);
         current = types_.info(current).fields.at(projection.field).type;
+      } else if (projection.kind == mir::Projection::Kind::PtrIndex) {
+        llvm::Value* pointer = builder.CreateLoad(type(current), address);
+        llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
+        const TypeId element = types_.info(current).element;
+        address = builder.CreateInBoundsGEP(type(element), pointer, index);
+        current = element;
       } else {
         // The address points at the pointer value; load it and use it as the new address.
         address = builder.CreateLoad(type(current), address);

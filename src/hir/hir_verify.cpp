@@ -260,10 +260,19 @@ class Verifier {
           return std::nullopt;
         }
         type = types_.info(type).element;
-      } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+      } else if (projection.kind == hir::HirProjection::Kind::Deref ||
+                 projection.kind == hir::HirProjection::Kind::PtrIndex) {
         if (!types_.valid(type) || !types_.is_pointer(type)) {
           fail(std::string(where) + ": deref projection on a non-pointer");
           return std::nullopt;
+        }
+        if (projection.kind == hir::HirProjection::Kind::PtrIndex) {
+          verify_expr(function, projection.index);
+          if (!error_.empty()) return std::nullopt;
+          if (unit_.expr(projection.index).type != types_.isize_type()) {
+            fail(std::string(where) + ": index is not isize");
+            return std::nullopt;
+          }
         }
         type = types_.info(type).element;
       } else {

@@ -386,6 +386,20 @@ MU_TEST(mir, lowers_for_in_to_a_cfg) {
   CHECK(gotos >= 2u);
 }
 
+MU_TEST(mir, lowers_pointer_projection_and_null_checks) {
+  LoweredMir lowered(
+      "struct P { int x, y; int sum() const { return x + y; } }\n"
+      "int f() { P p = {3, 4}; P* q = &p; // SAFETY: q points at p\n"
+      " unsafe { q->x = q->x + 1; return q->sum() + q[0].y; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("check_null") != std::string::npos);
+  CHECK(dump.find("q[") != std::string::npos);
+  CHECK(dump.find("q.*") != std::string::npos);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());
