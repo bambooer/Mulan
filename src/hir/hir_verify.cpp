@@ -457,6 +457,16 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirStringConcat>) {
+            verify_expr(function, data.left);
+            if (!error_.empty()) return;
+            verify_expr(function, data.right);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.left).type != types_.string_type() ||
+                unit_.expr(data.right).type != types_.string_type()) {
+              fail("string concat: operands are not String");
+            }
+            if (expr.type != types_.string_type()) fail("string concat: result is not String");
           } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
             verify_expr(function, data.string);
             if (!error_.empty()) return;

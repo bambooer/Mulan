@@ -553,6 +553,42 @@ class Generator {
         llvm::GlobalValue::InternalLinkage,
         llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0), "muc_exc_pending");
 
+    copy_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                {llvm::PointerType::getUnqual(context_),
+                                 llvm::PointerType::getUnqual(context_),
+                                 llvm::Type::getInt64Ty(context_)},
+                                false),
+        llvm::Function::ExternalLinkage, "muc_rt_copy", *module_);
+    {
+      llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", copy_hook_);
+      llvm::BasicBlock* cond = llvm::BasicBlock::Create(context_, "cond", copy_hook_);
+      llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", copy_hook_);
+      llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", copy_hook_);
+      llvm::IRBuilder<> builder(entry);
+      builder.CreateBr(cond);
+      builder.SetInsertPoint(cond);
+      llvm::PHINode* index = builder.CreatePHI(llvm::Type::getInt64Ty(context_), 2);
+      index->addIncoming(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 0),
+                         entry);
+      builder.CreateCondBr(
+          builder.CreateICmpUGE(index, copy_hook_->getArg(2)), done, body);
+      builder.SetInsertPoint(body);
+      llvm::Value* byte = builder.CreateLoad(
+          llvm::Type::getInt8Ty(context_),
+          builder.CreateGEP(llvm::Type::getInt8Ty(context_), copy_hook_->getArg(1),
+                            index));
+      builder.CreateStore(
+          byte, builder.CreateGEP(llvm::Type::getInt8Ty(context_),
+                                  copy_hook_->getArg(0), index));
+      llvm::Value* next = builder.CreateAdd(
+          index, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1));
+      index->addIncoming(next, body);
+      builder.CreateBr(cond);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
     bounds_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(void_type, {i64, i64, ptr, i32}, false),
         llvm::Function::ExternalLinkage, "muc_rt_bounds_fail", *module_);
@@ -1126,6 +1162,41 @@ class Generator {
             } else {
               builder.CreateStore(value, slot(data.destination));
             }
+          } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
+            llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+            const TypeId string_type = types_.string_type();
+            llvm::Value* left = operand(builder, data.left);
+            llvm::Value* right = operand(builder, data.right);
+            llvm::Value* left_len = builder.CreateLoad(
+                i64, builder.CreateStructGEP(object_type(string_type), left, 1));
+            llvm::Value* right_len = builder.CreateLoad(
+                i64, builder.CreateStructGEP(object_type(string_type), right, 1));
+            llvm::Value* left_data = builder.CreateLoad(
+                ptr, builder.CreateStructGEP(object_type(string_type), left, 2));
+            llvm::Value* right_data = builder.CreateLoad(
+                ptr, builder.CreateStructGEP(object_type(string_type), right, 2));
+            llvm::Value* total = builder.CreateAdd(left_len, right_len);
+            llvm::Value* object = builder.CreateCall(
+                calloc_,
+                {llvm::ConstantInt::get(i64, 1),
+                 llvm::ConstantInt::get(i64,
+                                        (types_.info(string_type).object_bits + 7) / 8)});
+            llvm::Value* buffer = builder.CreateCall(
+                calloc_,
+                {llvm::ConstantInt::get(i64, 1),
+                 builder.CreateAdd(total, llvm::ConstantInt::get(i64, 1))});
+            builder.CreateStore(llvm::ConstantInt::get(i64, 1), object);
+            builder.CreateStore(
+                total, builder.CreateStructGEP(object_type(string_type), object, 1));
+            builder.CreateStore(
+                buffer, builder.CreateStructGEP(object_type(string_type), object, 2));
+            builder.CreateCall(copy_hook_, {buffer, left_data, left_len});
+            builder.CreateCall(
+                copy_hook_,
+                {builder.CreateGEP(i8, buffer, left_len), right_data, right_len});
+            builder.CreateStore(object, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
@@ -1299,6 +1370,7 @@ class Generator {
   std::unordered_map<std::uint64_t, llvm::GlobalVariable*> iface_tables_;
   std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
   std::unordered_map<std::string, llvm::GlobalVariable*> extern_globals_;
+  llvm::Function* copy_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;

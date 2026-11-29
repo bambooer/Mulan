@@ -252,6 +252,10 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = exception " +
                         type(data.type));
+          } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = concat " +
+                        operand(function, data.left) + " " +
+                        operand(function, data.right));
           } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = at " +
                         operand(function, data.string) + "[" +

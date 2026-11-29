@@ -1070,6 +1070,15 @@ MU_TEST(hir, validates_export_functions) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_string_concat) {
+  Lowered lowered(
+      "int main() { String a = \"ab\"; String b = \"cd\"; String c = a.concat(b); "
+      "return (c.length() as int) - 4 + (c.at(0) as int) - 97 + "
+      "(c.at(3) as int) - 100; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_string_at_with_bounds_errors) {
   Lowered lowered(
       "int main() { String s = \"abc\"; int ok = 0; "

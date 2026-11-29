@@ -912,3 +912,12 @@ Add `String.at(isize)`.
   through the exception path.
 - 2 new unit tests (295 total) and a string_at fixture (78 CLI tests).
 - Not yet: `char_at` UTF-8 decoding, concatenation, and interpolation.
+
+#### build 382 — 2026-11-30
+
+Add `String.concat(String)`.
+
+- Allocates a fresh zero-terminated byte buffer and copies both operands through a loop runtime
+  hook; the result owns one reference.
+- 2 new unit tests (296 total) and a string_concat fixture (79 CLI tests).
+- Not yet: `char_at` UTF-8 decoding, `operator+`/interpolation, and encoding-aware indexing.

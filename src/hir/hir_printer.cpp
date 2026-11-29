@@ -264,6 +264,8 @@ class Printer {
               text += expr(data.fields[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirStringConcat>) {
+            return "(concat " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
             return "(at " + expr(data.string) + " " + expr(data.index) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {

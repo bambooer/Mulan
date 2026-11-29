@@ -81,6 +81,12 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// `left.concat(right)`: allocates a fresh String with both byte ranges.
+struct HirStringConcat {
+  HirExprId left;
+  HirExprId right;
+};
+
 // Bounds-checked byte read from a String, used by `String.at`.
 struct HirStringAt {
   HirExprId string;
@@ -206,7 +212,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirStringAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirStringConcat, HirStringAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

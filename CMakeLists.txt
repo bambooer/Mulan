@@ -513,6 +513,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_AT}" -o "${MUC_STRING_AT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STRING_CONCAT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/string_concat.mu")
+  set(MUC_STRING_CONCAT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/string_concat${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_string_concat
+    COMMAND muc build "${MUC_STRING_CONCAT}" -o "${MUC_STRING_CONCAT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
