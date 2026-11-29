@@ -455,6 +455,59 @@ void HirBuilder::declare_interfaces() {
     interface_supers_[interface_type.value()] = std::move(supers);
     current_unit_ = saved_unit;
   }
+  validate_interface_hierarchy();
+}
+
+void HirBuilder::validate_interface_hierarchy() {
+  for (const auto& [interface_type, declaration] : all_interfaces_) {
+    std::vector<TypeId> supers;
+    collect_supers(interface_type, supers);
+    std::unordered_set<InternedString> seen;
+    for (const ast::InterfaceMethodDecl& method : declaration->methods) {
+      if (!seen.insert(method.name).second) {
+        error(method.span, DiagId::SemaDuplicateName,
+              "duplicate interface method '" +
+                  std::string(interner_.view(method.name)) + "'");
+      }
+      if (method.is_final && !method.is_override) {
+        error(method.span, DiagId::SemaUnsupported,
+              "'final' requires 'override' on an interface method");
+      }
+      if (method.is_final && method.body == nullptr) {
+        error(method.span, DiagId::SemaUnsupported,
+              "'final override' requires a default method body");
+      }
+      const InterfaceSig* inherited = nullptr;
+      for (TypeId super : supers) {
+        const std::vector<InterfaceSig>* signatures = interface_signatures(super);
+        if (signatures == nullptr) continue;
+        for (const InterfaceSig& signature : *signatures) {
+          if (signature.name == method.name) {
+            inherited = &signature;
+            break;
+          }
+        }
+        if (inherited != nullptr) break;
+      }
+      if (method.is_override) {
+        if (inherited == nullptr) {
+          error(method.span, DiagId::SemaUnknownName,
+                "'override' has no matching inherited interface method");
+        } else if (inherited->is_final) {
+          error(method.span, DiagId::SemaUnsupported,
+                "cannot override a 'final' interface method");
+        }
+      } else if (inherited != nullptr) {
+        if (inherited->is_virtual) {
+          error(method.span, DiagId::SemaUnsupported,
+                "redeclaring an inherited interface method requires 'override'");
+        } else {
+          error(method.span, DiagId::SemaDuplicateName,
+                "new interface method conflicts with an inherited non-virtual method");
+        }
+      }
+    }
+  }
 }
 
 void HirBuilder::collect_supers(TypeId interface_type, std::vector<TypeId>& out) const {
@@ -511,8 +564,17 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
       signature.param_names.push_back(param.name);
     }
     signature.is_const = method.is_const;
+    signature.is_virtual = method.is_virtual || method.body == nullptr;
+    signature.is_final = method.is_final;
     signature.declaration = &method;
-    signatures.push_back(std::move(signature));
+    const auto existing = std::find_if(
+        signatures.begin(), signatures.end(),
+        [&](const InterfaceSig& candidate) { return candidate.name == method.name; });
+    if (existing != signatures.end()) {
+      *existing = std::move(signature);
+    } else {
+      signatures.push_back(std::move(signature));
+    }
   }
   current_unit_ = saved_unit;
   auto& entry = interface_sigs_[interface_type.value()];

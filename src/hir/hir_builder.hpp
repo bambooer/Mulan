@@ -108,6 +108,7 @@ class HirBuilder {
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   void collect_supers(TypeId interface_type, std::vector<TypeId>& out) const;
+  void validate_interface_hierarchy();
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
   [[nodiscard]] bool is_throwable(TypeId type) const;
   [[nodiscard]] std::optional<std::uint32_t> variant_alt(TypeId type,
@@ -156,6 +157,8 @@ class HirBuilder {
     std::vector<TypeId> params;
     std::vector<InternedString> param_names;
     bool is_const = false;
+    bool is_virtual = false;
+    bool is_final = false;
     const ast::InterfaceMethodDecl* declaration = nullptr;
   };
   std::unordered_map<std::string, std::pair<const ast::InterfaceDecl*, std::uint32_t>>

@@ -764,6 +764,31 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, validates_interface_method_modifiers) {
+  Lowered lowered(
+      "interface I { int f() const; }\n"
+      "interface J : I { override int f() const; }\n"
+      "class C : J { C() {} int f() const { return 1; } }\n"
+      "interface K : I { final override int f() const { return 2; } }\n"
+      "class D : K { D() {} }\n"
+      "int main() { C c = C(); D d = D(); return c.f() + d.f() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("interface I { int f() const; }\n"
+                "interface J : I { int f() const; }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+  CHECK(Lowered("interface I { final int f() const; }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+  CHECK(Lowered("interface I { int f() const; }\n"
+                "interface K : I { final override int f() const { return 2; } }\n"
+                "interface L : K { override int f() const; }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, downcasts_dynamic_interfaces) {
   Lowered lowered(
       "interface I { int id() const; }\n"

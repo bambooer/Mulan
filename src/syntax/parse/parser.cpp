@@ -598,12 +598,21 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
 
   std::vector<ast::InterfaceMethodDecl> methods;
   while (!at(TokenKind::RBrace) && !at_end()) {
+    bool modifier_virtual = false;
+    bool modifier_override = false;
+    bool modifier_final = false;
     while (at(TokenKind::KwVirtual) || at(TokenKind::KwOverride) ||
            at(TokenKind::KwFinal)) {
+      if (at(TokenKind::KwVirtual)) modifier_virtual = true;
+      if (at(TokenKind::KwOverride)) modifier_override = true;
+      if (at(TokenKind::KwFinal)) modifier_final = true;
       advance();
     }
     ast::InterfaceMethodDecl method;
     method.span = peek().span;
+    method.is_virtual = modifier_virtual;
+    method.is_override = modifier_override;
+    method.is_final = modifier_final;
     method.return_type = parse_type();
     if (method.return_type == nullptr) {
       skip_statement();

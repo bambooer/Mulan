@@ -754,3 +754,16 @@ Add extern global variables.
 - Codegen emits external globals with exact names and loads/stores them.
 - 3 new unit tests (271 total) and an extern_var fixture (63 CLI tests).
 - Not yet: extern function pointers/varargs, `export`, and concurrency.
+
+#### build 367 — 2026-11-29
+
+Validate interface `virtual`/`override`/`final`.
+
+- Modifiers are parsed onto interface methods; no-body methods are virtual, body methods are
+  non-virtual unless explicitly `virtual`.
+- `override` must match an inherited virtual method; `final` requires `override` plus a
+  default body; overriding a final method is rejected; redeclaring an inherited method without
+  `override` is diagnosed.
+- Own overrides now replace the inherited signature entry (previously the parent's entry won).
+- 2 new unit tests (272 total) and an interface_modifiers fixture (64 CLI tests).
+- Not yet: `Self` typing.
