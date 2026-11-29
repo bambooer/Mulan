@@ -2623,13 +2623,27 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
   }
 
-  for (const hir::HirProjection& projection : place->projections) {
-    if (projection.kind == hir::HirProjection::Kind::Index ||
-        projection.kind == hir::HirProjection::Kind::PtrIndex) {
-      error(assign.span, DiagId::SemaUnsupported,
-            "compound assignment through an index is not implemented yet");
-      return {};
+  // A compound assignment reads and writes the place, and HIR is a tree: index expressions
+  // must be evaluated once into a temp and then referenced by two distinct read nodes.
+  hir::HirPlace write_place = *place;
+  for (std::size_t i = 0; i < place->projections.size(); ++i) {
+    hir::HirProjection& projection = place->projections[i];
+    if (projection.kind != hir::HirProjection::Kind::Index &&
+        projection.kind != hir::HirProjection::Kind::PtrIndex) {
+      continue;
     }
+    const TypeId index_type = unit_.expr(projection.index).type;
+    const LocalId index_temp =
+        add_local(interner_.intern("$idx"), index_type, false, false, assign.span, false);
+    pending_stmts_.push_back(unit_.add_stmt(
+        assign.span,
+        hir::HirAssign{hir::HirPlace{index_temp, {}}, projection.index}));
+    const auto read_index = [&]() {
+      return unit_.add_expr(
+          index_type, assign.span, hir::HirPlaceRead{hir::HirPlace{index_temp, {}}});
+    };
+    projection.index = read_index();
+    write_place.projections[i].index = read_index();
   }
 
   const BinaryOp op = *compound_op(assign.op);
@@ -2669,7 +2683,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       types_.is_error(lhs_type) ? types_.error_type() : lhs_type, assign.span,
       hir::HirBinary{op, lhs, rhs});
   const HirExprId value = coerce(combined, target_type, assign.span);
-  return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
+  return unit_.add_stmt(assign.span, hir::HirAssign{write_place, value});
 }
 
 HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {

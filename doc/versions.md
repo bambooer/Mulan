@@ -988,3 +988,12 @@ Allow field and method access on rvalue receivers.
   the enclosing statement, so chains like `base().next().get()` work.
 - 1 new unit test (305 total) and a chain_call fixture (86 CLI tests).
 - Not yet: compound assignment through array indexes and scoped drop elaboration.
+
+#### build 390 — 2026-11-30
+
+Allow compound assignment through array/pointer indexes.
+
+- Index expressions are evaluated once into a temp and referenced by separate read/write nodes,
+  keeping HIR a tree and preserving side-effect order.
+- 1 new unit test (306 total) and a compound_index fixture (87 CLI tests).
+- Not yet: compound assignment through variant payload projections.

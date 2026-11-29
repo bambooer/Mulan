@@ -908,6 +908,14 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, allows_compound_assignment_through_indexes) {
+  Lowered lowered(
+      "int main() { int[3] a = {1, 2, 3}; a[1] += 4; a[0] *= 2; "
+      "return a[0] + a[1] + a[2] - 11; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   Lowered lowered(
       "class Counter { int value; Counter(int v) { this.value = v; } "
