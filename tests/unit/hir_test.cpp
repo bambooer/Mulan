@@ -459,6 +459,22 @@ MU_TEST(hir, rejects_for_in_over_a_non_array) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, enforces_const_methods) {
+  Lowered valid(
+      "struct P { int x; void set(int v) { x = v; } int get() const { return x; } "
+      "int twice() const { return get() + get(); } }\n"
+      "int f() { P p = {1}; p.set(2); return p.twice(); }\n");
+  CHECK(!valid.diag.has_errors());
+  CHECK(!valid.verify().has_value());
+
+  CHECK(Lowered("struct P { int x; int bad() const { x = 1; return x; } }\n"
+                "int f() { return 0; }\n")
+            .reports(muc::DiagId::SemaConstMethod));
+  CHECK(Lowered("struct P { int x; void set(int v) { x = v; } void bad() const { set(1); } }\n"
+                "int f() { return 0; }\n")
+            .reports(muc::DiagId::SemaConstMethod));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

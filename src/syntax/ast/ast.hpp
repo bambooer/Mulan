@@ -460,6 +460,7 @@ struct FuncDecl final : Node {
   Visibility visibility = Visibility::None;
   bool is_unsafe = false;
   bool is_constructor = false;
+  bool is_const_method = false;
   bool returns_ref = false;
   TypeExpr* return_type = nullptr;
   InternedString name;

@@ -305,7 +305,7 @@ ast::StructDecl* Parser::parse_struct_decl() {
         skip_statement();
         continue;
       }
-      match(TokenKind::KwConst);
+      const bool is_const_method = match(TokenKind::KwConst);
       match(TokenKind::KwNoexcept);
       if (!at(TokenKind::LBrace)) {
         error_expected("'{' for a method body");
@@ -314,9 +314,11 @@ ast::StructDecl* Parser::parse_struct_decl() {
       }
       ast::BlockStmt* body = parse_block();
       if (body == nullptr) continue;
-      methods.push_back(program_.make<ast::FuncDecl>(
+      ast::FuncDecl* method = program_.make<ast::FuncDecl>(
           finish(member_start), ast::Visibility::None, false, false, type, method_name,
-          std::move(params), body));
+          std::move(params), body);
+      method->is_const_method = is_const_method;
+      methods.push_back(method);
       continue;
     }
 

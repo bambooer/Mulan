@@ -254,3 +254,13 @@ Add `for-in` over static arrays (by value).
   operators, so `i >= 3` works when `i: isize` (S01.4.R03).
 - By-reference bindings (`for ref v in a`) are rejected with "not implemented yet".
 - 4 new unit tests (155 total) and a for-in build-run fixture (25 CLI tests).
+
+#### build 325 — 2026-11-29
+
+Enforce `const` methods and support unqualified method calls on `this`.
+
+- A `const` method may not write fields through `this` and may not call a non-const method on
+  `this`; both are compile errors.
+- `method(args)` inside a method resolves to the method on the current receiver instead of a
+  free function.
+- 1 new unit test (156 total).

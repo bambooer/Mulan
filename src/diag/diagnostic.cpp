@@ -77,6 +77,8 @@ constexpr DiagInfo kDiagnostics[] = {
      "unsafe block requires a // SAFETY: comment"},
     {DiagId::SemaNonExhaustive, Severity::Error, "E_SEMA_NON_EXHAUSTIVE",
      "match is not exhaustive"},
+    {DiagId::SemaConstMethod, Severity::Error, "E_SEMA_CONST_METHOD",
+     "const method cannot modify the receiver"},
 };
 
 static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==

@@ -39,6 +39,7 @@ class HirBuilder {
     const ast::FuncDecl* function = nullptr;
     TypeId owner;      // valid for methods
     LocalId this_local;
+    bool is_const_method = false;
   };
 
   void declare_enums();
@@ -83,6 +84,7 @@ class HirBuilder {
   hir::HirFunction* current_ = nullptr;
   TypeId current_method_owner_;
   LocalId current_this_;
+  bool current_method_is_const_ = false;
   int loop_depth_ = 0;
   int unsafe_depth_ = 0;
   std::uint32_t match_counter_ = 0;

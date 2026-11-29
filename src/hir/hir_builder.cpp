@@ -187,7 +187,9 @@ void HirBuilder::declare_functions() {
 
     const FuncId id = unit_.add_function(std::move(lowered));
     if (!function_ids_.contains(function->name)) function_ids_.emplace(function->name, id);
-    if (function->body != nullptr) bodies_.push_back({id, function, TypeId{}, LocalId{}});
+    if (function->body != nullptr) {
+      bodies_.push_back({id, function, TypeId{}, LocalId{}, false});
+    }
   }
 
   // Methods become ordinary unit functions whose first parameter is `this: T*`.
@@ -221,6 +223,7 @@ void HirBuilder::declare_functions() {
         lowered.return_type =
             method->return_type ? lower_type(*method->return_type) : types_.error_type();
         lowered.returns_ref = method->returns_ref;
+        lowered.is_const_method = method->is_const_method;
       }
 
       const LocalId this_local{0};
@@ -253,7 +256,7 @@ void HirBuilder::declare_functions() {
         method_ids_.emplace(key, id);
       }
       if (method->body != nullptr) {
-        bodies_.push_back({id, method, owner_type, this_local});
+        bodies_.push_back({id, method, owner_type, this_local, method->is_const_method});
       }
     }
   }
@@ -263,6 +266,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_ = &unit_.function(entry.id);
   current_method_owner_ = entry.owner;
   current_this_ = entry.this_local;
+  current_method_is_const_ = entry.is_const_method;
   scope_.clear();
   for (LocalId local_id : current_->params) {
     const hir::HirLocal& local = current_->locals[local_id.value()];
@@ -277,6 +281,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_ = nullptr;
   current_method_owner_ = TypeId{};
   current_this_ = LocalId{};
+  current_method_is_const_ = false;
 }
 
 bool HirBuilder::always_returns(HirStmtId id) const {
@@ -680,6 +685,10 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   if (assign.target == nullptr) return {};
   std::optional<hir::HirPlace> place = resolve_place(*assign.target);
   if (!place) return {};
+  if (current_method_is_const_ && place->local == current_this_) {
+    error(assign.span, DiagId::SemaConstMethod,
+          "cannot modify fields in a const method");
+  }
   const TypeId target_type = place_type(*place);
   const hir::HirLocal& local_info = current_->locals[place->local.value()];
   if (local_info.is_const) {
@@ -1221,6 +1230,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         const FuncId callee = found->second;
         const hir::HirFunction& function = unit_.function(callee);
+        if (current_method_is_const_ && !function.is_const_method &&
+            receiver->local == current_this_) {
+          error(expr.span, DiagId::SemaConstMethod,
+                "const method cannot call a non-const method on 'this'");
+        }
         if (call.args.size() + 1 != function.params.size()) {
           error(expr.span, DiagId::SemaArgumentCount,
                 "method '" + std::string(interner_.view(member.field)) + "' expects " +
@@ -1289,7 +1303,38 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
       }
 
-      const auto callee = find_function(callee_name);
+      auto callee = find_function(callee_name);
+      if (!callee && current_this_.valid()) {
+        // Unqualified `method(...)` inside a method calls the method on `this`.
+        const auto found = method_ids_.find(method_key(current_method_owner_, callee_name));
+        if (found != method_ids_.end()) {
+          const FuncId method = found->second;
+          const hir::HirFunction& function = unit_.function(method);
+          if (current_method_is_const_ && !function.is_const_method) {
+            error(expr.span, DiagId::SemaConstMethod,
+                  "const method cannot call a non-const method on 'this'");
+          }
+          if (call.args.size() + 1 != function.params.size()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "method '" + std::string(interner_.view(callee_name)) + "' expects " +
+                      std::to_string(function.params.size() - 1) + " argument(s), got " +
+                      std::to_string(call.args.size()));
+          }
+          std::vector<HirExprId> args;
+          args.reserve(call.args.size() + 1);
+          args.push_back(unit_.add_expr(
+              function.locals[function.params[0].value()].type, expr.span,
+              hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const TypeId expected_arg =
+                i + 1 < function.params.size()
+                    ? function.locals[function.params[i + 1].value()].type
+                    : types_.error_type();
+            args.push_back(build_expr(*call.args[i], expected_arg));
+          }
+          return finish(add(function.return_type, hir::HirCall{method, std::move(args)}));
+        }
+      }
       if (!callee) {
         if (find_local(callee_name)) {
           error(expr.span, DiagId::SemaUnsupported, "calling a local value is not implemented yet");
