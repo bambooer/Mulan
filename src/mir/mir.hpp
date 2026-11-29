@@ -306,6 +306,18 @@ struct BasicBlock {
   Span span;
 };
 
+struct MirGlobalInitializer {
+  enum class Kind : std::uint8_t { None, Integer, Float, Bool, Char, Null };
+  Kind kind = Kind::None;
+  std::uint64_t bits = 0;
+};
+
+struct MirDefinedGlobal {
+  InternedString name;
+  TypeId type;
+  MirGlobalInitializer initializer;
+};
+
 struct MirFunction {
   FuncId id;  // index in MirUnit::functions; calls use the same index
   InternedString name;
@@ -329,7 +341,7 @@ struct MirUnit {
   std::vector<MirFunction> functions;
   std::vector<Conformance> conformances;
   std::unordered_map<std::uint32_t, FuncId> destructors;
-  std::vector<std::pair<InternedString, TypeId>> defined_globals;
+  std::vector<MirDefinedGlobal> defined_globals;
 };
 
 }  // namespace muc::mir

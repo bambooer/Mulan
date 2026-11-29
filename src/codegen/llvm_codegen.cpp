@@ -74,8 +74,8 @@ class Generator {
     module_->setTargetTriple(triple);
     module_->setDataLayout(llvm_layout_);
     create_runtime();
-    for (const auto& [name, type_id] : unit_.defined_globals) {
-      extern_global(name, type_id);
+    for (const mir::MirDefinedGlobal& global : unit_.defined_globals) {
+      extern_global(global.name, global.type);
     }
 
     for (const mir::MirFunction& function : unit_.functions) build_function_declaration(function);
@@ -441,11 +441,32 @@ class Generator {
     if (const auto found = extern_globals_.find(key); found != extern_globals_.end()) {
       return found->second;
     }
-    // Exported variables are defined here (zero-initialized); extern imports stay external.
+    // Exported variables are defined here; extern imports stay external.
     llvm::Constant* initializer = nullptr;
-    for (const auto& [defined_name, defined_type] : unit_.defined_globals) {
-      if (interner_.view(defined_name) == key) {
-        initializer = llvm::Constant::getNullValue(type(defined_type));
+    for (const mir::MirDefinedGlobal& global : unit_.defined_globals) {
+      if (interner_.view(global.name) == key) {
+        llvm::Type* storage = type(global.type);
+        using Kind = mir::MirGlobalInitializer::Kind;
+        switch (global.initializer.kind) {
+          case Kind::Integer:
+          case Kind::Bool:
+          case Kind::Char:
+            initializer = llvm::ConstantInt::get(storage, global.initializer.bits);
+            break;
+          case Kind::Float: {
+            double value = 0.0;
+            std::memcpy(&value, &global.initializer.bits, sizeof(value));
+            initializer = llvm::ConstantFP::get(storage, value);
+            break;
+          }
+          case Kind::Null:
+            initializer = llvm::Constant::getNullValue(storage);
+            break;
+          case Kind::None:
+          default:
+            initializer = llvm::Constant::getNullValue(storage);
+            break;
+        }
         break;
       }
     }

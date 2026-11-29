@@ -1141,6 +1141,17 @@ MU_TEST(hir, lowers_string_methods) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_export_variable_initializers) {
+  Lowered lowered(
+      "export int counter = 7; export double ratio = 1.5; export bool flag = true;\n"
+      "int main() { // SAFETY: single-threaded access\n"
+      " unsafe { int checked = 1 if flag else 0; "
+      "int ratio_ok = 1 if ratio > 1.4 else 0; "
+      "return counter - 7 + checked + ratio_ok - 2; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_export_variables) {
   Lowered lowered(
       "export int counter;\n"

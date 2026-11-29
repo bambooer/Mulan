@@ -34,7 +34,15 @@ mir::MirUnit MirLowering::lower() {
   }
   insert_class_rc(unit);
   unit.destructors = hir_.destructors;
-  unit.defined_globals = hir_.defined_globals;
+  for (const hir::DefinedGlobal& global : hir_.defined_globals) {
+    mir::MirDefinedGlobal lowered_global;
+    lowered_global.name = global.name;
+    lowered_global.type = global.type;
+    lowered_global.initializer.kind =
+        static_cast<mir::MirGlobalInitializer::Kind>(global.initializer.kind);
+    lowered_global.initializer.bits = global.initializer.bits;
+    unit.defined_globals.push_back(lowered_global);
+  }
   for (const hir::HirUnit::Conformance& conformance : hir_.conformances) {
     mir::MirUnit::Conformance lowered;
     lowered.concrete = conformance.concrete;

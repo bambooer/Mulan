@@ -958,3 +958,13 @@ Allow methods on generic structs.
 - Generic struct constructors/destructors stay rejected (structs have no constructors in 0.1).
 - 1 new unit test (301 total) and a generic_struct_method fixture (83 CLI tests).
 - Not yet: generic interfaces and compound/`Self` constraints.
+
+#### build 387 — 2026-11-30
+
+Allow literal initializers on exported globals.
+
+- `export T name = literal;` accepts integer/float/bool/char/null literals and emits them as the
+  global's constant initializer; non-literal initializers are rejected.
+- 2 new unit tests (303 total) and an export_init fixture (84 CLI tests).
+- Not yet: general constant expressions, aggregate/array initializers, and initializers for
+  non-export globals.

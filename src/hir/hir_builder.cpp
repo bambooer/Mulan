@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
@@ -881,7 +882,44 @@ void HirBuilder::declare_export_vars() {
               "export variable type is not C-compatible");
       }
       extern_vars_[declaration->name].push_back({type, current_unit_, visibility});
-      unit_.defined_globals.emplace_back(declaration->name, type);
+      hir::DefinedGlobal global;
+      global.name = declaration->name;
+      global.type = type;
+      if (declaration->initializer != nullptr) {
+        const ast::Expr& init = *declaration->initializer;
+        switch (init.kind) {
+          case ast::NodeKind::IntLiteral:
+            global.initializer.kind = hir::GlobalInitializer::Kind::Integer;
+            global.initializer.bits =
+                static_cast<const ast::IntLiteral&>(init).value;
+            break;
+          case ast::NodeKind::FloatLiteral: {
+            const double value = static_cast<const ast::FloatLiteral&>(init).value;
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(bits));
+            global.initializer.kind = hir::GlobalInitializer::Kind::Float;
+            global.initializer.bits = bits;
+            break;
+          }
+          case ast::NodeKind::BoolLiteral:
+            global.initializer.kind = hir::GlobalInitializer::Kind::Bool;
+            global.initializer.bits =
+                static_cast<const ast::BoolLiteral&>(init).value ? 1 : 0;
+            break;
+          case ast::NodeKind::CharLiteral:
+            global.initializer.kind = hir::GlobalInitializer::Kind::Char;
+            global.initializer.bits = static_cast<const ast::CharLiteral&>(init).value;
+            break;
+          case ast::NodeKind::NullLiteral:
+            global.initializer.kind = hir::GlobalInitializer::Kind::Null;
+            break;
+          default:
+            error(init.span, DiagId::SemaUnsupported,
+                  "export variable initializer must be a literal");
+            break;
+        }
+      }
+      unit_.defined_globals.push_back(global);
     }
   }
 }

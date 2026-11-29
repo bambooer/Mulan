@@ -626,6 +626,7 @@ struct ExportVarDecl final : Node {
   Visibility visibility = Visibility::None;
   InternedString name;
   TypeExpr* type = nullptr;
+  Expr* initializer = nullptr;
 };
 
 struct ExternVarDecl final : Node {

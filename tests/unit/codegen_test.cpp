@@ -158,6 +158,18 @@ MU_TEST(codegen, declares_variadic_extern_functions) {
         std::string::npos);
 }
 
+MU_TEST(codegen, emits_export_variable_initializers) {
+  Emitted emitted(
+      "export int counter = 7; export double ratio = 1.5; export bool flag = true;\n"
+      "int main() { // SAFETY: single-threaded access\n"
+      " unsafe { return counter - 7; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("@counter = global i32 7") != std::string::npos);
+  CHECK(emitted.result.ir.find("@ratio = global double 1.5") != std::string::npos);
+  CHECK(emitted.result.ir.find("@flag = global i8 1") != std::string::npos);
+}
+
 MU_TEST(codegen, defines_export_variables) {
   Emitted emitted(
       "export int counter;\n"

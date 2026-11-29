@@ -477,9 +477,14 @@ void Parser::parse_top_item() {
     if (type != nullptr && at(TokenKind::Identifier)) {
       const Token& name_token = peek();
       const InternedString name = intern(advance());
+      ast::Expr* initializer = nullptr;
+      if (match(TokenKind::Equal)) {
+        initializer = parse_expression();
+      }
       if (match(TokenKind::Semicolon)) {
         auto* declaration = program_.make<ast::ExportVarDecl>(
             finish(name_token.span), visibility, name, type);
+        declaration->initializer = initializer;
         program_.export_vars.push_back(declaration);
         return;
       }

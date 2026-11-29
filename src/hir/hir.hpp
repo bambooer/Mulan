@@ -330,6 +330,18 @@ struct HirLocal {
   bool is_ref = false;  // the local holds a pointer; name access dereferences it
 };
 
+struct GlobalInitializer {
+  enum class Kind : std::uint8_t { None, Integer, Float, Bool, Char, Null };
+  Kind kind = Kind::None;
+  std::uint64_t bits = 0;
+};
+
+struct DefinedGlobal {
+  InternedString name;
+  TypeId type;
+  GlobalInitializer initializer;
+};
+
 struct HirFunction {
   HirId id;
   InternedString name;
@@ -377,7 +389,7 @@ class HirUnit {
   std::vector<HirFunction> functions;
   std::vector<Conformance> conformances;
   std::unordered_map<std::uint32_t, FuncId> destructors;
-  std::vector<std::pair<InternedString, TypeId>> defined_globals;
+  std::vector<DefinedGlobal> defined_globals;
 
  private:
   [[nodiscard]] HirId next_id() { return HirId{next_hir_id_++}; }

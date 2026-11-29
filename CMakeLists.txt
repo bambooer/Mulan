@@ -552,6 +552,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_GENERIC_STRUCT_METHOD}" -o "${MUC_GENERIC_STRUCT_METHOD_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_EXPORT_INIT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/export_init.mu")
+  set(MUC_EXPORT_INIT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/export_init${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_export_init
+    COMMAND muc build "${MUC_EXPORT_INIT}" -o "${MUC_EXPORT_INIT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
