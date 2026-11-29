@@ -764,6 +764,19 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, instantiates_user_generic_functions) {
+  Lowered lowered(
+      "T max<T>(T a, T b) { return a if a > b else b; }\n"
+      "int main() { int x = max(3, 7); long y = max(10L, 4L); "
+      "return x - 7 + (y as int) - 10; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("T pick<T>(T a) { return a; }\n"
+                "int main() { return pick(); }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+}
+
 MU_TEST(hir, instantiates_user_generic_structs) {
   Lowered lowered(
       "struct Box<T> { T value; }\n"

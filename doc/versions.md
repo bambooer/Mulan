@@ -675,3 +675,15 @@ Add user-defined generic structs (monomorphized).
 - Generic classes, methods, conformance, and generic functions are rejected for now.
 - 3 new unit tests (258 total) and a generic build-run fixture (56 CLI tests).
 - Not yet: generic functions/classes/methods and constraints.
+
+#### build 360 — 2026-11-29
+
+Add user-defined generic functions.
+
+- `T max<T>(T a, T b)` declares a generic function; calls infer type arguments from the
+  first use of each type parameter and monomorphize one function per distinct binding.
+- Generic bodies are type-checked under the inferred bindings; arity mismatches are diagnosed.
+- Fixed a pointer-invalidation bug when new functions are appended while a body is being
+  built.
+- 3 new unit tests (261 total) and a generic_func build-run fixture (57 CLI tests).
+- Not yet: explicit type arguments at call sites, constraints, and generic methods/classes.

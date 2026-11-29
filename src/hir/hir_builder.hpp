@@ -47,6 +47,7 @@ class HirBuilder {
     LocalId this_local;
     bool is_const_method = false;
     std::uint32_t unit = 0;
+    std::vector<std::pair<InternedString, TypeId>> bindings;
   };
 
   struct FunctionSymbol {
@@ -92,6 +93,10 @@ class HirBuilder {
                     bool is_ref = false);
   [[nodiscard]] std::optional<LocalId> find_local(InternedString name) const;
   [[nodiscard]] std::optional<FuncId> find_function(InternedString name, Span span);
+  struct GenericFuncDecl;
+  [[nodiscard]] std::optional<FuncId> resolve_generic_call(
+      const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
+      std::vector<HirExprId>& args);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
   [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;
@@ -129,6 +134,7 @@ class HirBuilder {
   hir::HirUnit unit_;
   std::unordered_map<InternedString, LocalId> scope_;
   hir::HirFunction* current_ = nullptr;
+  FuncId current_func_id_;
   TypeId current_method_owner_;
   LocalId current_this_;
   bool current_method_is_const_ = false;
@@ -156,6 +162,12 @@ class HirBuilder {
     std::uint32_t unit = 0;
   };
   std::unordered_map<std::string, GenericDecl> generic_decls_;
+  struct GenericFuncDecl {
+    const ast::FuncDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+  };
+  std::unordered_map<std::string, GenericFuncDecl> generic_funcs_;
+  std::unordered_map<std::string, FuncId> generic_func_instances_;
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;
   std::unordered_map<InternedString, TypeId> type_bindings_;

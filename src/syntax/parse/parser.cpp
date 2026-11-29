@@ -315,6 +315,22 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   }
   const InternedString name = intern(advance());
 
+  std::vector<InternedString> type_params;
+  if (match(TokenKind::Less)) {
+    do {
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a type parameter name");
+        break;
+      }
+      type_params.push_back(intern(advance()));
+    } while (match(TokenKind::Comma));
+    if (!consume_greater()) {
+      error_expected("'>'");
+      skip_top_item();
+      return;
+    }
+  }
+
   if (!expect(TokenKind::LParen, "'('")) {
     skip_top_item();
     return;
@@ -346,6 +362,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
                                                 return_type, name, std::move(params), body);
   function->is_extern = is_extern;
   function->is_noexcept = is_noexcept;
+  function->type_params = std::move(type_params);
   program_.functions.push_back(function);
 }
 

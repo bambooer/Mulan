@@ -595,6 +595,7 @@ struct FuncDecl final : Node {
   TypeExpr* return_type = nullptr;
   InternedString name;
   std::vector<Param> params;
+  std::vector<InternedString> type_params;
   BlockStmt* body = nullptr;  // nullptr for a declaration (`;`)
 };
 

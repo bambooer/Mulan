@@ -99,7 +99,7 @@ hir::HirUnit HirBuilder::build() {
   declare_structs();
   declare_functions();
   check_conformance();
-  for (const BodyEntry& entry : bodies_) build_function_body(entry);
+  for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
   return std::move(unit_);
 }
 
@@ -660,6 +660,15 @@ void HirBuilder::declare_functions() {
     for (const ast::FuncDecl* function : programs_[unit]->functions) {
     const std::string name(interner_.view(function->name));
     const ast::Visibility visibility = effective_visibility(function->visibility);
+    if (!function->type_params.empty()) {
+      if (generic_funcs_.contains(name)) {
+        error(function->span, DiagId::SemaDuplicateName,
+              "duplicate generic function '" + name + "'");
+        continue;
+      }
+      generic_funcs_.emplace(name, GenericFuncDecl{function, current_unit_});
+      continue;
+    }
     bool duplicate = false;
     if (const auto found = function_symbols_.find(function->name);
         found != function_symbols_.end()) {
@@ -741,7 +750,8 @@ void HirBuilder::declare_functions() {
       function_symbols_[function->name].push_back({id, current_unit_, visibility});
     }
     if (function->body != nullptr) {
-      bodies_.push_back({id, function, TypeId{}, LocalId{}, false, current_unit_});
+      bodies_.push_back(
+          {id, function, TypeId{}, LocalId{}, false, current_unit_, {}});
     }
     }
 
@@ -833,7 +843,8 @@ void HirBuilder::declare_functions() {
       }
       if (method->body != nullptr) {
         bodies_.push_back(
-            {id, method, owner_type, this_local, method->is_const_method, current_unit_});
+            {id, method, owner_type, this_local, method->is_const_method, current_unit_,
+             {}});
       }
     }
     }
@@ -841,26 +852,36 @@ void HirBuilder::declare_functions() {
 }
 
 void HirBuilder::build_function_body(const BodyEntry& entry) {
+  current_func_id_ = entry.id;
   current_ = &unit_.function(entry.id);
   current_unit_ = entry.unit;
   current_method_owner_ = entry.owner;
   current_this_ = entry.this_local;
   current_method_is_const_ = entry.is_const_method;
+  const auto saved_bindings = type_bindings_;
+  for (const auto& [param, argument] : entry.bindings) {
+    type_bindings_[param] = argument;
+  }
   scope_.clear();
   for (LocalId local_id : current_->params) {
     const hir::HirLocal& local = current_->locals[local_id.value()];
     scope_.emplace(local.name, local_id);
   }
-  current_->body = build_block(*entry.function->body);
+  const HirStmtId body = build_block(*entry.function->body);
+  // Generic instantiation may have appended functions and reallocated the vector.
+  current_ = &unit_.function(entry.id);
+  current_->body = body;
   if (!types_.is_void(current_->return_type) && !types_.is_error(current_->return_type) &&
       !always_returns(current_->body)) {
     error(unit_.stmt(current_->body).span, DiagId::SemaReturnType,
           "not all paths return a value");
   }
   current_ = nullptr;
+  current_func_id_ = FuncId{};
   current_method_owner_ = TypeId{};
   current_this_ = LocalId{};
   current_method_is_const_ = false;
+  type_bindings_ = saved_bindings;
 }
 
 bool HirBuilder::always_returns(HirStmtId id) const {
@@ -926,6 +947,86 @@ std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) 
     result = symbol.id;
   }
   return result;
+}
+
+std::optional<FuncId> HirBuilder::resolve_generic_call(
+    const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
+    std::vector<HirExprId>& args) {
+  const ast::FuncDecl* declaration = generic.declaration;
+  if (call.args.size() != declaration->params.size()) {
+    error(span, DiagId::SemaArgumentCount,
+          "function '" + std::string(interner_.view(name)) + "' expects " +
+              std::to_string(declaration->params.size()) + " argument(s), got " +
+              std::to_string(call.args.size()));
+  }
+  const auto saved_bindings = type_bindings_;
+  args.clear();
+  const auto is_type_param = [&](const ast::TypeExpr* type) -> std::optional<InternedString> {
+    if (type == nullptr || type->kind != ast::NodeKind::NamedType) return std::nullopt;
+    const auto& named = static_cast<const ast::NamedType&>(*type);
+    if (std::find(declaration->type_params.begin(), declaration->type_params.end(),
+                  named.name) != declaration->type_params.end()) {
+      return named.name;
+    }
+    return std::nullopt;
+  };
+  for (std::size_t i = 0; i < call.args.size(); ++i) {
+    const ast::Param& param = declaration->params[i];
+    const std::optional<InternedString> parameter = is_type_param(param.type);
+    if (parameter.has_value()) {
+      if (const auto bound = type_bindings_.find(*parameter);
+          bound != type_bindings_.end()) {
+        args.push_back(build_expr(*call.args[i], bound->second));
+        continue;
+      }
+      const HirExprId argument = build_expr(*call.args[i], TypeId{});
+      const TypeId actual = unit_.expr(argument).type;
+      if (!types_.is_error(actual)) type_bindings_[*parameter] = actual;
+      args.push_back(argument);
+      continue;
+    }
+    const TypeId expected = param.type != nullptr ? lower_type(*param.type)
+                                                  : types_.error_type();
+    args.push_back(build_expr(*call.args[i], expected));
+  }
+
+  const TypeId return_type =
+      declaration->return_type != nullptr ? lower_type(*declaration->return_type)
+                                          : types_.void_type();
+  std::string instance_key = std::string(interner_.view(name)) + "$";
+  std::vector<std::pair<InternedString, TypeId>> bindings;
+  for (InternedString parameter : declaration->type_params) {
+    const auto bound = type_bindings_.find(parameter);
+    const TypeId argument = bound != type_bindings_.end() ? bound->second
+                                                         : types_.error_type();
+    bindings.emplace_back(parameter, argument);
+    instance_key += std::to_string(argument.value()) + "_";
+  }
+  if (const auto cached = generic_func_instances_.find(instance_key);
+      cached != generic_func_instances_.end()) {
+    type_bindings_ = saved_bindings;
+    return cached->second;
+  }
+
+  hir::HirFunction lowered;
+  lowered.name = interner_.intern(instance_key);
+  lowered.return_type = return_type;
+  lowered.is_noexcept = declaration->is_noexcept;
+  for (const ast::Param& param : declaration->params) {
+    TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
+    if (!param.name.valid()) continue;
+    const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+    lowered.locals.push_back({param.name, type, true,
+                              param.mode == ast::ParamMode::Const, param.span, false});
+    lowered.params.push_back(local);
+  }
+  const FuncId id = unit_.add_function(std::move(lowered));
+  if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
+  generic_func_instances_.emplace(instance_key, id);
+  bodies_.push_back({id, declaration, TypeId{}, LocalId{}, false, generic.unit,
+                     std::move(bindings)});
+  type_bindings_ = saved_bindings;
+  return id;
 }
 
 TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
@@ -2596,6 +2697,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
 
       auto callee = find_function(callee_name, expr.span);
+      std::vector<HirExprId> generic_args;
+      bool generic_resolved = false;
+      if (!callee) {
+        if (const auto generic =
+                generic_funcs_.find(std::string(interner_.view(callee_name)));
+            generic != generic_funcs_.end()) {
+          if (auto instance = resolve_generic_call(generic->second, callee_name, call,
+                                                   expr.span, generic_args)) {
+            callee = instance;
+            generic_resolved = true;
+          }
+        }
+      }
       if (!callee && current_this_.valid()) {
         // Unqualified `method(...)` inside a method calls the method on `this`.
         const auto found = method_ids_.find(method_key(current_method_owner_, callee_name));
@@ -2612,19 +2726,22 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                       std::to_string(function.params.size() - 1) + " argument(s), got " +
                       std::to_string(call.args.size()));
           }
+          const TypeId method_result = function.return_type;
+          std::vector<TypeId> param_types;
+          param_types.reserve(function.params.size());
+          for (LocalId param : function.params) {
+            param_types.push_back(function.locals[param.value()].type);
+          }
           std::vector<HirExprId> args;
           args.reserve(call.args.size() + 1);
-          args.push_back(unit_.add_expr(
-              function.locals[function.params[0].value()].type, expr.span,
-              hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
+          args.push_back(unit_.add_expr(param_types[0], expr.span,
+                                        hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
           for (std::size_t i = 0; i < call.args.size(); ++i) {
             const TypeId expected_arg =
-                i + 1 < function.params.size()
-                    ? function.locals[function.params[i + 1].value()].type
-                    : types_.error_type();
+                i + 1 < param_types.size() ? param_types[i + 1] : types_.error_type();
             args.push_back(build_expr(*call.args[i], expected_arg));
           }
-          return finish(add(function.return_type, hir::HirCall{method, std::move(args)}));
+          return finish(add(method_result, hir::HirCall{method, std::move(args)}));
         }
       }
       if (!callee) {
@@ -2647,15 +2764,25 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                   std::to_string(function.params.size()) + " argument(s), got " +
                   std::to_string(call.args.size()));
       }
-      std::vector<HirExprId> args;
-      for (std::size_t i = 0; i < call.args.size(); ++i) {
-        const TypeId expected_arg =
-            i < function.params.size()
-                ? function.locals[function.params[i].value()].type
-                : types_.error_type();
-        args.push_back(build_expr(*call.args[i], expected_arg));
+      // Building arguments may instantiate generic functions and reallocate the function
+      // table, so capture the signature facts first.
+      const TypeId call_result = function.return_type;
+      std::vector<TypeId> param_types;
+      param_types.reserve(function.params.size());
+      for (LocalId param : function.params) {
+        param_types.push_back(function.locals[param.value()].type);
       }
-      return finish(add(function.return_type, hir::HirCall{*callee, std::move(args)}));
+      std::vector<HirExprId> args;
+      if (generic_resolved) {
+        args = std::move(generic_args);
+      } else {
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+          const TypeId expected_arg =
+              i < param_types.size() ? param_types[i] : types_.error_type();
+          args.push_back(build_expr(*call.args[i], expected_arg));
+        }
+      }
+      return finish(add(call_result, hir::HirCall{*callee, std::move(args)}));
     }
     case ast::NodeKind::Field: {
       const auto& field_expr = static_cast<const ast::FieldExpr&>(expr);

@@ -166,6 +166,16 @@ MU_TEST(codegen, lowers_string_literals) {
   CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
 }
 
+MU_TEST(codegen, emits_generic_function_instances) {
+  Emitted emitted(
+      "T max<T>(T a, T b) { return a if a > b else b; }\n"
+      "int main() { int x = max(3, 7); long y = max(10L, 4L); "
+      "return x - 7 + (y as int) - 10; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("max$") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_option_result) {
   Emitted emitted(
       "Option<int> add_one(Option<int> o) { int v = o?; return Some(v + 1); }\n"

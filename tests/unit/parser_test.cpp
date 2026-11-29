@@ -400,6 +400,14 @@ MU_TEST(parser, parses_increment_and_compound_assignment) {
   CHECK(!pointer.diag.has_errors());
 }
 
+MU_TEST(parser, parses_generic_functions) {
+  Parsed parsed(
+      "T max<T>(T a, T b) { return a if a > b else b; }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.functions[0]->type_params.size(), 1u);
+}
+
 MU_TEST(parser, parses_generic_struct_declarations) {
   Parsed parsed(
       "struct Box<T> { T value; }\n"
