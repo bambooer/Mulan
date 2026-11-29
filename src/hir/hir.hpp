@@ -339,6 +339,7 @@ class HirUnit {
 
   std::vector<HirFunction> functions;
   std::vector<Conformance> conformances;
+  std::unordered_map<std::uint32_t, FuncId> destructors;
 
  private:
   [[nodiscard]] HirId next_id() { return HirId{next_hir_id_++}; }

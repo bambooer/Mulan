@@ -33,6 +33,7 @@ mir::MirUnit MirLowering::lower() {
     unit.functions.push_back(lower_function(hir_.function(FuncId{static_cast<std::uint32_t>(i)}), i));
   }
   insert_class_rc(unit);
+  unit.destructors = hir_.destructors;
   for (const hir::HirUnit::Conformance& conformance : hir_.conformances) {
     mir::MirUnit::Conformance lowered;
     lowered.concrete = conformance.concrete;
@@ -171,6 +172,18 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   if (function.body.valid()) {
     lowered.entry = new_block();
     current_block_ = lowered.entry;
+    const auto has_struct_dtor = [&](TypeId type) {
+      return types_.is_struct(type) && hir_.destructors.contains(type.value());
+    };
+    // Zero struct locals that own a destructor so every return path can drop safely.
+    for (std::size_t i = 0; i < lowered.locals.size(); ++i) {
+      const mir::MirLocal& local = lowered.locals[i];
+      if (local.is_param || !has_struct_dtor(local.type)) continue;
+      mir::AssignStmt zero;
+      zero.place = mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}};
+      zero.rvalue = mir::ZeroRvalue{local.type};
+      emit(mir::Stmt{lowered.span, std::move(zero)});
+    }
     lower_stmt(hir_.stmt(function.body));
 
     // A straight-line function may fall off its end; HIR rejects that for non-void functions,
@@ -203,6 +216,28 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
         ret.has_value = true;
         ret.value = mir::Operand{lowered.return_type, mir::Place{fallback, {}}};
         set_terminator(std::move(ret));
+      }
+    }
+
+    // Run struct destructors in reverse declaration order before each return.
+    const std::size_t local_count = lowered.locals.size();
+    for (mir::BasicBlock& bb : lowered.blocks) {
+      if (!bb.terminator) continue;
+      if (!std::holds_alternative<mir::ReturnTerminator>(*bb.terminator)) continue;
+      for (std::size_t i = local_count; i-- > 0;) {
+        const mir::MirLocal& local = lowered.locals[i];
+        if (local.is_param || !has_struct_dtor(local.type)) continue;
+        const TypeId pointer_type = types_.pointer_to(local.type);
+        const MirLocalId pointer = new_temp(pointer_type);
+        mir::AssignStmt address;
+        address.place = mir::Place{pointer, {}};
+        address.rvalue = mir::AddressRvalue{
+            mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}}};
+        bb.stmts.push_back(mir::Stmt{lowered.span, std::move(address)});
+        mir::CallStmt call;
+        call.callee = hir_.destructors.at(local.type.value());
+        call.args.push_back(mir::Operand{pointer_type, mir::Place{pointer, {}}});
+        bb.stmts.push_back(mir::Stmt{lowered.span, std::move(call)});
       }
     }
   }

@@ -832,3 +832,13 @@ Add generic classes and explicit type arguments.
 - 2 new unit tests (281 total) and a generic_class fixture (70 CLI tests).
 - Not yet: generic constraints, generic interfaces/conformance, and methods on generic
   structs.
+
+#### build 374 — 2026-11-29
+
+Run struct destructors at function exit.
+
+- Structs may declare `~S()`; every non-parameter struct local of a destructor-bearing type
+  is zero-initialized and dropped in reverse declaration order before each return.
+- Limitation: drops are function-scoped only (block exits, copies, and moves are not yet
+  elaborated).
+- 2 new unit tests (282 total) and a struct_dtor fixture (71 CLI tests).

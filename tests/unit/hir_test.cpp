@@ -908,6 +908,17 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, drops_struct_locals_with_destructors) {
+  Lowered lowered(
+      "struct Guard { int* flag; ~Guard() { "
+      "// SAFETY: flag points at a live caller local\n"
+      "unsafe { *flag = *flag + 1; } } }\n"
+      "int helper(int* f) { Guard g = {f}; return 0; }\n"
+      "int main() { int flag = 0; helper(&flag); return flag - 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, instantiates_generic_classes_and_explicit_arguments) {
   Lowered lowered(
       "class Box<T> { T v; Box(T x) { v = x; } T get() const { return v; } "

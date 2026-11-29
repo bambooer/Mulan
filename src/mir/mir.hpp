@@ -292,6 +292,7 @@ struct MirUnit {
   };
   std::vector<MirFunction> functions;
   std::vector<Conformance> conformances;
+  std::unordered_map<std::uint32_t, FuncId> destructors;
 };
 
 }  // namespace muc::mir

@@ -101,6 +101,9 @@ hir::HirUnit HirBuilder::build() {
   declare_functions();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
+  for (const auto& [type, dtor] : dtor_ids_) {
+    unit_.destructors.emplace(type, dtor);
+  }
   return std::move(unit_);
 }
 
