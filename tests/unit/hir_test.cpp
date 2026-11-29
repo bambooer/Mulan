@@ -908,6 +908,26 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, checks_self_in_interfaces) {
+  Lowered lowered(
+      "interface Chain { Self identity(); }\n"
+      "class Node : Chain { int v; Node(int x) { v = x; } "
+      "Node identity() { return this; } }\n"
+      "interface Clone { Self clone() const; "
+      "Self twice() const { return this.clone(); } }\n"
+      "class C : Clone { int v; C(int x) { v = x; } "
+      "C clone() const { return C(v); } }\n"
+      "int main() { Node n = Node(3); Node m = n.identity(); "
+      "C c = C(2); C d = c.twice(); return m.v - 3 + d.v - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("interface I { Self clone() const; }\n"
+                "class C : I { C() {} C clone() const { return C(); } }\n"
+                "int main() { C c = C(); dynamic I d = c; return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, folds_static_array_length) {
   Lowered lowered(
       "int sum(int[3] a) { return (a.length() as int) - 3; }\n"

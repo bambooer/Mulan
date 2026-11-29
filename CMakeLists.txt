@@ -439,6 +439,12 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_ARRAY_LENGTH}" -o "${MUC_ARRAY_LENGTH_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_SELF "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/self.mu")
+  set(MUC_SELF_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/self${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_self
+    COMMAND muc build "${MUC_SELF}" -o "${MUC_SELF_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

@@ -551,6 +551,8 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
       }
     }
   }
+  const bool saved_allow_self = allow_self_in_types_;
+  allow_self_in_types_ = true;
   for (const ast::InterfaceMethodDecl& method : found->second.first->methods) {
     InterfaceSig signature;
     signature.name = method.name;
@@ -576,6 +578,7 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
       signatures.push_back(std::move(signature));
     }
   }
+  allow_self_in_types_ = saved_allow_self;
   current_unit_ = saved_unit;
   auto& entry = interface_sigs_[interface_type.value()];
   entry = std::move(signatures);
@@ -661,7 +664,9 @@ void HirBuilder::check_conformance() {
                 synthesized.name = interner_.intern(
                     std::string(interner_.view(declaration->name)) + "." +
                     std::string(interner_.view(required.name)));
-                synthesized.return_type = required.return_type;
+                synthesized.return_type =
+                    required.return_type == types_.self_type() ? owner_type
+                                                               : required.return_type;
                 synthesized.is_const_method = required.is_const;
                 const LocalId this_local{0};
                 synthesized.locals.push_back({interner_.intern("this"), owner_type,
@@ -677,8 +682,11 @@ void HirBuilder::check_conformance() {
                   }
                   const LocalId local{
                       static_cast<std::uint32_t>(synthesized.locals.size())};
+                  const TypeId param_type =
+                      required.params[i] == types_.self_type() ? owner_type
+                                                               : required.params[i];
                   synthesized.locals.push_back(
-                      {param_name, required.params[i], true, false,
+                      {param_name, param_type, true, false,
                        required.declaration->span, false});
                   synthesized.params.push_back(local);
                 }
@@ -696,11 +704,15 @@ void HirBuilder::check_conformance() {
                       std::string(interner_.view(required.name)) + "'");
             continue;
           }
+          const auto matches_type = [&](TypeId required, TypeId actual) {
+            return required == actual ||
+                   (required == types_.self_type() && actual == owner_type);
+          };
           const TypeId actual_return =
               implementation->return_type != nullptr
                   ? lower_type(*implementation->return_type)
                   : types_.void_type();
-          bool matches = actual_return == required.return_type &&
+          bool matches = matches_type(required.return_type, actual_return) &&
                          implementation->is_const_method == required.is_const &&
                          implementation->params.size() == required.params.size();
           if (matches) {
@@ -709,7 +721,7 @@ void HirBuilder::check_conformance() {
                   implementation->params[i].type != nullptr
                       ? lower_type(*implementation->params[i].type)
                       : types_.error_type();
-              if (actual != required.params[i]) matches = false;
+              if (!matches_type(required.params[i], actual)) matches = false;
             }
           }
           if (!matches) {
@@ -1427,6 +1439,13 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         base = types_.exception_interface_type();
       } else if (name == "String") {
         base = types_.string_type();
+      } else if (name == "Self") {
+        if (!allow_self_in_types_) {
+          error(type.span, DiagId::SemaUnsupported,
+                "'Self' is only valid inside an interface");
+          return types_.error_type();
+        }
+        base = types_.self_type();
       } else if (const auto builtin = types_.builtin_from(name)) {
         base = *builtin;
       } else if (const auto user = find_type(name, type.span)) {
@@ -1602,13 +1621,27 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
     }
     const std::vector<InterfaceSig>* signatures = interface_signatures(interface_type);
     if (signatures == nullptr) return false;
+    const Span span = unit_.expr(value).span;
+    for (const InterfaceSig& signature : *signatures) {
+      if (signature.return_type == types_.self_type()) {
+        error(span, DiagId::SemaUnsupported,
+              "interfaces with 'Self' members cannot be used as dynamic values yet");
+        return false;
+      }
+      for (TypeId param : signature.params) {
+        if (param == types_.self_type()) {
+          error(span, DiagId::SemaUnsupported,
+                "interfaces with 'Self' members cannot be used as dynamic values yet");
+          return false;
+        }
+      }
+    }
     std::vector<FuncId> methods;
     for (const InterfaceSig& signature : *signatures) {
       const auto method = method_ids_.find(method_key(actual, signature.name));
       if (method == method_ids_.end()) return false;
       methods.push_back(method->second);
     }
-    const Span span = unit_.expr(value).span;
     value = unit_.add_expr(expected, span,
                            hir::HirMakeDynamic{value, std::move(methods)});
     return true;

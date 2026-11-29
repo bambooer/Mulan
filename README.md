@@ -44,8 +44,8 @@ with postfix `?`, user-defined generic structs/functions, builtin `String` liter
 multi-file unit graphs via `use` with visibility, comptime directives, and `extern` C
 functions/globals.
 
-Not yet supported: interface `Self` typing, explicit generic arguments/constraints, generic
-classes, struct destructors and copy/move hooks, parallel `para` execution (sections
+Not yet supported: `Self`-typed dynamic dispatch, explicit generic arguments/constraints,
+generic classes, struct destructors and copy/move hooks, parallel `para` execution (sections
 currently run sequentially), C varargs/function pointers/exported variables, String methods
 and interpolation, and borrow checking.
 

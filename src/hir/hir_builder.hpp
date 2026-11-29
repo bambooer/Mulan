@@ -193,6 +193,7 @@ class HirBuilder {
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;
   std::unordered_map<InternedString, TypeId> type_bindings_;
+  bool allow_self_in_types_ = false;
   struct ExternVarSymbol {
     TypeId type;
     std::uint32_t unit = 0;

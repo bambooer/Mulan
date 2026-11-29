@@ -46,6 +46,7 @@ enum class TypeKind : std::uint8_t {
   Class,
   Interface,
   DynamicInterface,
+  Self,
 };
 
 struct VariantAlt {
@@ -97,6 +98,7 @@ class TypeTable {
   [[nodiscard]] TypeId null_reference_error_type() const { return null_error_; }
   [[nodiscard]] TypeId type_cast_error_type() const { return type_cast_error_; }
   [[nodiscard]] TypeId string_type() const { return string_type_; }
+  [[nodiscard]] TypeId self_type() const { return self_type_; }
   [[nodiscard]] TypeId error_interface_type() const { return error_interface_; }
   [[nodiscard]] TypeId exception_interface_type() const { return exception_interface_; }
   [[nodiscard]] TypeId void_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Void)}; }
@@ -207,6 +209,7 @@ class TypeTable {
   TypeId null_error_{};
   TypeId type_cast_error_{};
   TypeId string_type_{};
+  TypeId self_type_{};
   TypeId error_interface_{};
   TypeId exception_interface_{};
 };

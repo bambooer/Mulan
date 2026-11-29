@@ -43,6 +43,8 @@ TypeTable::TypeTable(const TargetInfo& target)
   types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0, 0, 1});
   types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1});
   types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1});
+  self_type_ = TypeId{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back({TypeKind::Self, 0, 1, {}, 0, "Self", {}, {}, false, {}, 0, 0, 1});
   // Language-provided error classes for safety checks; they are catchable by name.
   error_interface_ = interface_type("Error", "Error");
   exception_interface_ = interface_type("Exception", "Exception");

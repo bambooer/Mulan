@@ -810,3 +810,13 @@ Fold static-array `length()`.
 - 2 new unit tests (279 total) and an array_length fixture (68 CLI tests).
 - Not yet: the rest of the indexing protocol, slices/views, and multi-dimensional length
   queries.
+
+#### build 372 — 2026-11-29
+
+Add `Self` in interfaces.
+
+- Interface signatures and default bodies may use `Self`; static conformance matches it
+  against the implementing type, and synthesized defaults substitute the concrete type.
+- Interfaces with `Self` members are rejected as dynamic values for now.
+- 2 new unit tests (280 total) and a self fixture (69 CLI tests).
+- Not yet: `Self`-typed dynamic dispatch and `Self` in generic constraints.
