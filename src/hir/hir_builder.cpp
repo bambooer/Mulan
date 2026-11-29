@@ -3243,8 +3243,23 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           if (type == types_.string_type()) {
             // Already formatted.
           } else if (types_.is_integer(type)) {
+            int base = 10;
+            bool uppercase = false;
+            if (!part.format.empty()) {
+              if (part.format == "x") {
+                base = 16;
+              } else if (part.format == "X") {
+                base = 16;
+                uppercase = true;
+              } else if (part.format == "o") {
+                base = 8;
+              } else {
+                error(part.expression->span, DiagId::SemaUnsupported,
+                      "unsupported f-string format specifier '" + part.format + "'");
+              }
+            }
             piece = unit_.add_expr(types_.string_type(), part.expression->span,
-                                   hir::HirIntToString{piece});
+                                   hir::HirIntToString{piece, base, uppercase});
           } else if (types_.is_bool(type)) {
             const HirExprId yes = unit_.add_expr(
                 types_.string_type(), part.expression->span,

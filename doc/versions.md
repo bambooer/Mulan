@@ -1071,3 +1071,12 @@ Add `new C(...)` class construction.
   still use `T(...)`/literals, and the older `C(...)` spelling remains accepted.
 - 2 new unit tests (318 total) and a new_expr fixture (95 CLI tests).
 - Not yet: constructor overload selection and `delegate` construction.
+
+#### build 399 — 2026-11-30
+
+Add integer radix format specifiers to f-strings.
+
+- `{x:x}`, `{x:X}`, and `{x:o}` render integers as lower hex, upper hex, and octal through
+  dedicated runtime helpers; other specifiers are rejected.
+- 3 new unit tests (320 total) and an fstring_spec fixture (96 CLI tests).
+- Not yet: width/alignment/precision and float formatting (`std.fmt` is still unspecified).

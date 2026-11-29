@@ -211,6 +211,7 @@ struct FStringPart {
   bool is_expression = false;
   std::string text;    // decoded literal text for non-expression parts
   Expr* expression = nullptr;
+  std::string format;  // text after ':' in `{expr:format}`
 };
 
 struct FString final : Expr {

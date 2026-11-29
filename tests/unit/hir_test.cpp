@@ -908,6 +908,17 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_fstring_format_specifiers) {
+  Lowered lowered(
+      "int main() { int value = 255; String a = f\"{value:x}\"; "
+      "String b = f\"{value:X}\"; String c = f\"{value:o}\"; "
+      "return (a.length() as int) - 2 + (b.length() as int) - 2 + "
+      "(c.length() as int) - 3 + (a.at(0) as int) - 102 + "
+      "(b.at(0) as int) - 70; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_new_expressions) {
   Lowered lowered(
       "class P { int x; int y; P(int a, int b) { this.x = a; this.y = b; } "

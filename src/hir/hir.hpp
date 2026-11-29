@@ -84,6 +84,8 @@ struct HirMakeDynamic {
 // Renders an integer value as a decimal String (f-string interpolation).
 struct HirIntToString {
   HirExprId value;
+  int base = 10;
+  bool uppercase = false;
 };
 
 // `left.concat(right)`: allocates a fresh String with both byte ranges.

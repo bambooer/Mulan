@@ -808,6 +808,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::IntToStringStmt convert;
           convert.value = std::move(value);
           convert.destination = destination;
+          convert.base = data.base;
+          convert.uppercase = data.uppercase;
           emit(mir::Stmt{expr.span, std::move(convert)});
           return copy_of(destination, types_.string_type());
         } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {

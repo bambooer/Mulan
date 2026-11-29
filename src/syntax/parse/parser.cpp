@@ -236,7 +236,7 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
   std::string literal;
   const auto flush = [&]() {
     if (!literal.empty()) {
-      parts.push_back(ast::FStringPart{false, decode(literal), nullptr});
+      parts.push_back(ast::FStringPart{false, decode(literal), nullptr, std::string()});
       literal.clear();
     }
   };
@@ -266,6 +266,7 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
     int depth = 1;
     char quote = 0;
     bool format_spec = false;
+    std::size_t spec_start = 0;
     for (; j < end; ++j) {
       const char c = source[j];
       if (quote != 0) {
@@ -284,6 +285,8 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
         if (--depth == 0) break;
       } else if (c == ':' && depth == 1) {
         format_spec = true;
+        spec_start = j + 1;
+        while (j < end && source[j] != '}') ++j;
         break;
       }
     }
@@ -291,20 +294,20 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
       error(token, DiagId::SemaUnsupported, "unterminated interpolation in f-string");
       break;
     }
+    const std::size_t expression_end = format_spec ? spec_start - 1 : j;
+    const std::string_view expression_text(source.data() + i + 1,
+                                            expression_end - i - 1);
+    ast::FStringPart part{true, std::string(), parse_fragment(expression_text),
+                          std::string()};
     if (format_spec) {
-      error(token, DiagId::SemaUnsupported,
-            "format specifiers in f-strings are not implemented yet");
-      while (j < end && source[j] != '}') ++j;
+      part.format = std::string(source.substr(spec_start, j - spec_start));
     }
-    const std::string_view expression_text(source.data() + i + 1, j - i - 1);
-    parts.push_back(
-        ast::FStringPart{true, std::string(),
-                         parse_fragment(expression_text)});
+    parts.push_back(std::move(part));
     i = j;
   }
   flush();
   if (parts.empty()) {
-    parts.push_back(ast::FStringPart{false, std::string(), nullptr});
+    parts.push_back(ast::FStringPart{false, std::string(), nullptr, std::string()});
   }
   return program_.make<ast::FString>(token.span, std::move(parts));
 }

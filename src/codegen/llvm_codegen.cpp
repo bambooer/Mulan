@@ -574,11 +574,12 @@ class Generator {
         llvm::GlobalValue::InternalLinkage,
         llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0), "muc_exc_pending");
 
-    int_to_string_hook_ = llvm::Function::Create(
-        llvm::FunctionType::get(llvm::PointerType::getUnqual(context_),
-                                {llvm::Type::getInt64Ty(context_)}, false),
-        llvm::GlobalValue::ExternalLinkage, "muc_rt_i64_to_string", *module_);
-    {
+    const auto make_int_string_helper = [&](const char* name,
+                                            const char* format_text) {
+      llvm::Function* function = llvm::Function::Create(
+          llvm::FunctionType::get(llvm::PointerType::getUnqual(context_),
+                                  {llvm::Type::getInt64Ty(context_)}, false),
+          llvm::GlobalValue::ExternalLinkage, name, *module_);
       llvm::Function* snprintf_fn = module_->getFunction("snprintf");
       if (snprintf_fn == nullptr) {
         snprintf_fn = llvm::Function::Create(
@@ -591,15 +592,15 @@ class Generator {
             llvm::GlobalValue::ExternalLinkage, "snprintf", *module_);
       }
       llvm::IRBuilder<> builder(
-          llvm::BasicBlock::Create(context_, "entry", int_to_string_hook_));
+          llvm::BasicBlock::Create(context_, "entry", function));
       llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
       llvm::Value* buffer = builder.CreateCall(
           calloc_, {llvm::ConstantInt::get(i64, 1), llvm::ConstantInt::get(i64, 32)});
       llvm::Value* format =
-          builder.CreateGlobalString("%lld", ".muc.fmt", 0, module_.get());
+          builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
       llvm::Value* written = builder.CreateCall(
           snprintf_fn,
-          {buffer, llvm::ConstantInt::get(i64, 32), format, int_to_string_hook_->getArg(0)});
+          {buffer, llvm::ConstantInt::get(i64, 32), format, function->getArg(0)});
       llvm::Value* length = builder.CreateSExt(written, i64);
       llvm::Value* object = builder.CreateCall(
           calloc_,
@@ -612,7 +613,16 @@ class Generator {
       builder.CreateStore(
           buffer, builder.CreateStructGEP(object_type(types_.string_type()), object, 2));
       builder.CreateRet(object);
-    }
+      return function;
+    };
+    int_to_string_hook_ =
+        make_int_string_helper("muc_rt_i64_to_string", "%lld");
+    int_to_string_hex_hook_ =
+        make_int_string_helper("muc_rt_i64_to_string_hex", "%llx");
+    int_to_string_hex_upper_hook_ =
+        make_int_string_helper("muc_rt_i64_to_string_HEX", "%llX");
+    int_to_string_oct_hook_ =
+        make_int_string_helper("muc_rt_i64_to_string_oct", "%llo");
 
     copy_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
@@ -1264,7 +1274,14 @@ class Generator {
             if (value->getType() != i64) {
               value = builder.CreateSExtOrTrunc(value, i64);
             }
-            llvm::Value* string = builder.CreateCall(int_to_string_hook_, {value});
+            llvm::Function* hook = int_to_string_hook_;
+            if (data.base == 16) {
+              hook = data.uppercase ? int_to_string_hex_upper_hook_
+                                    : int_to_string_hex_hook_;
+            } else if (data.base == 8) {
+              hook = int_to_string_oct_hook_;
+            }
+            llvm::Value* string = builder.CreateCall(hook, {value});
             builder.CreateStore(string, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
@@ -1584,6 +1601,9 @@ class Generator {
   std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
   std::unordered_map<std::string, llvm::GlobalVariable*> extern_globals_;
   llvm::Function* int_to_string_hook_ = nullptr;
+  llvm::Function* int_to_string_hex_hook_ = nullptr;
+  llvm::Function* int_to_string_hex_upper_hook_ = nullptr;
+  llvm::Function* int_to_string_oct_hook_ = nullptr;
   llvm::Function* copy_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;

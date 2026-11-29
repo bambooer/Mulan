@@ -113,6 +113,8 @@ struct FunctionAddressRvalue {
 struct IntToStringStmt {
   Operand value;
   MirLocalId destination;
+  int base = 10;
+  bool uppercase = false;
 };
 struct StringConcatStmt {
   Operand left;

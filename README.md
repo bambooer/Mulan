@@ -50,7 +50,7 @@ Not yet supported: `Self`-typed dynamic dispatch, compound/`Self` generic constr
 scoped struct drop elaboration and copy/move
 hooks, parallel
 `para` execution (sections currently run sequentially), general global initializer
-expressions, delegates and capturing lambdas, f-string format specifiers, and borrow checking.
+expressions, delegates and capturing lambdas, f-string width/precision specifiers, and borrow checking.
 
 ## Build
 
