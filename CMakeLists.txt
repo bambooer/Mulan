@@ -694,6 +694,15 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_COMPOUND_CONSTRAINT}" -o "${MUC_COMPOUND_CONSTRAINT_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_PREDICATE_CONSTRAINT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/predicate_constraint.mu")
+  set(MUC_PREDICATE_CONSTRAINT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/predicate_constraint${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_predicate_constraint
+    COMMAND muc build "${MUC_PREDICATE_CONSTRAINT}"
+            -o "${MUC_PREDICATE_CONSTRAINT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

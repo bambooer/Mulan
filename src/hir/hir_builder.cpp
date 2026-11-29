@@ -1574,6 +1574,34 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
                (constraint.rhs != nullptr && self(self, argument, *constraint.rhs));
       case ast::ConstraintExpr::Kind::Atom: break;
     }
+    if (constraint.predicate.valid()) {
+      const TypeId raw =
+          constraint.predicate_arg != nullptr ? lower_type(*constraint.predicate_arg)
+                                              : argument;
+      const TypeId subject = types_.is_error(raw) ? argument : raw;
+      const std::string_view name = interner_.view(constraint.predicate);
+      if (name == "is_class") return types_.is_class(subject);
+      if (name == "is_value") {
+        return !types_.is_class(subject) && !types_.is_interface_value(subject) &&
+               !types_.is_pointer(subject) && !types_.is_function_pointer(subject) &&
+               !types_.is_void(subject);
+      }
+      if (name == "is_reference") {
+        return types_.is_interface_value(subject) || types_.is_pointer(subject);
+      }
+      if (name == "is_pod") {
+        return types_.kind(subject) != TypeKind::Class &&
+               types_.kind(subject) != TypeKind::Interface &&
+               types_.kind(subject) != TypeKind::DynamicInterface;
+      }
+      if (name == "copyable" || name == "movable" || name == "has_default" ||
+          name == "sendable" || name == "shareable") {
+        return true;
+      }
+      error(span, DiagId::SemaUnsupported,
+            "unknown compile-time predicate '" + std::string(name) + "'");
+      return false;
+    }
     if (constraint.atom == nullptr) return true;
     const TypeId target = lower_type(*constraint.atom);
     if (types_.is_error(target) || types_.is_error(argument)) return true;

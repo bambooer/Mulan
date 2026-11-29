@@ -133,6 +133,8 @@ struct ConstraintExpr final : Node {
   TypeExpr* atom = nullptr;
   ConstraintExpr* lhs = nullptr;
   ConstraintExpr* rhs = nullptr;
+  InternedString predicate;        // set for `pred(T)` atoms
+  TypeExpr* predicate_arg = nullptr;
 };
 
 struct TypeExpr : Node {

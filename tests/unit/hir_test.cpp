@@ -1017,6 +1017,25 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, checks_compile_time_predicate_constraints) {
+  Lowered lowered(
+      "interface Action { int run(); }\n"
+      "class Job : Action { int value; Job(int v) { this.value = v; } "
+      "int run() { return this.value; } }\n"
+      "int run_job<T: is_class(T) & Action>(T job) { return job.run(); }\n"
+      "int double_it<T: is_value(T)>(T x) { return x * 2; }\n"
+      "int main() { Job job = new Job(5); "
+      "return run_job(job) - 5 + double_it(4) - 8; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered(
+            "class Job { int value; Job(int v) { this.value = v; } }\n"
+            "int double_it<T: is_value(T)>(T x) { return x * 2; }\n"
+            "int main() { Job job = new Job(1); return double_it(job); }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, checks_compound_generic_constraints) {
   Lowered lowered(
       "interface Add { int add(int x); }\n"

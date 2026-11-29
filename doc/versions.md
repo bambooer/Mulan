@@ -1113,6 +1113,16 @@ Support compound generic constraints.
 - Not yet: compile-time predicate atoms (`copyable(T)`, `is_class(T)`, ...) and `Self`
   constraints.
 
+#### build 405 — 2026-11-30
+
+Support compile-time predicate constraint atoms.
+
+- `is_class(T)`, `is_value(T)`, `is_reference(T)`, `is_pod(T)`, `copyable(T)`, `movable(T)`,
+  `has_default(T)`, `sendable(T)`, and `shareable(T)` atoms are checked during constraint
+  evaluation; unknown predicates are diagnosed.
+- 2 new unit tests (326 total) and a predicate_constraint fixture (102 CLI tests).
+- Not yet: `Self`-typed constraints and predicates that need deeper layout analysis.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

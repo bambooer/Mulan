@@ -1198,6 +1198,17 @@ ast::ConstraintExpr* Parser::parse_constraint_term() {
     left = parse_constraint();
     if (left == nullptr) return nullptr;
     if (!expect(TokenKind::RParen, "')'")) return nullptr;
+  } else if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::LParen) {
+    const Token& name = peek();
+    const InternedString predicate = intern(advance());
+    advance();  // '('
+    ast::TypeExpr* argument = parse_type();
+    if (argument == nullptr) return nullptr;
+    if (!expect(TokenKind::RParen, "')'")) return nullptr;
+    left = program_.make<ast::ConstraintExpr>(
+        name.span, ast::ConstraintExpr::Kind::Atom, nullptr, nullptr, nullptr);
+    left->predicate = predicate;
+    left->predicate_arg = argument;
   } else {
     ast::TypeExpr* atom = parse_type();
     if (atom == nullptr) return nullptr;
