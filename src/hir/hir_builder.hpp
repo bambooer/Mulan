@@ -97,13 +97,18 @@ class HirBuilder {
   [[nodiscard]] std::optional<FuncId> find_function(InternedString name, Span span);
   struct GenericFuncDecl;
   struct GenericMethodDecl;
+  struct GenericDecl;
   [[nodiscard]] std::optional<FuncId> resolve_generic_method(
       TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
       const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
       std::vector<HirExprId>& args);
   [[nodiscard]] std::optional<FuncId> resolve_generic_call(
       const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
-      std::vector<HirExprId>& args);
+      std::vector<HirExprId>& args,
+      const std::vector<TypeId>* explicit_types = nullptr);
+  [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
+                                                 const std::vector<TypeId>& arguments,
+                                                 Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
   [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;

@@ -847,9 +847,13 @@ void HirBuilder::declare_structs() {
               "duplicate generic type '" + name + "'");
         continue;
       }
-      if (!declaration->methods.empty() || !declaration->interfaces.empty()) {
+      if (!declaration->interfaces.empty()) {
         error(declaration->span, DiagId::SemaUnsupported,
-              "generic methods and conformance are not implemented yet");
+              "generic conformance is not implemented yet");
+      }
+      if (!declaration->is_class && !declaration->methods.empty()) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "methods on generic structs are not implemented yet");
       }
       generic_decls_.emplace(name, GenericDecl{declaration, current_unit_});
       continue;
@@ -1336,7 +1340,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
 
 std::optional<FuncId> HirBuilder::resolve_generic_call(
     const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
-    std::vector<HirExprId>& args) {
+    std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types) {
   const ast::FuncDecl* declaration = generic.declaration;
   if (call.args.size() != declaration->params.size()) {
     error(span, DiagId::SemaArgumentCount,
@@ -1346,6 +1350,18 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   }
   const auto saved_bindings = type_bindings_;
   args.clear();
+  if (explicit_types != nullptr) {
+    if (explicit_types->size() != declaration->type_params.size()) {
+      error(span, DiagId::SemaArgumentCount,
+            "generic function expects " +
+                std::to_string(declaration->type_params.size()) +
+                " type argument(s), got " + std::to_string(explicit_types->size()));
+    } else {
+      for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+        type_bindings_[declaration->type_params[i]] = (*explicit_types)[i];
+      }
+    }
+  }
   const auto is_type_param = [&](const ast::TypeExpr* type) -> std::optional<InternedString> {
     if (type == nullptr || type->kind != ast::NodeKind::NamedType) return std::nullopt;
     const auto& named = static_cast<const ast::NamedType&>(*type);
@@ -1412,6 +1428,113 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                      generic.unit, std::move(bindings)});
   type_bindings_ = saved_bindings;
   return id;
+}
+
+TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
+                                               const std::vector<TypeId>& arguments,
+                                               Span span) {
+  const ast::StructDecl* declaration = generic.declaration;
+  if (arguments.size() != declaration->type_params.size()) {
+    error(span, DiagId::SemaArgumentCount,
+          "generic type expects " + std::to_string(declaration->type_params.size()) +
+              " argument(s), got " + std::to_string(arguments.size()));
+    return types_.error_type();
+  }
+  std::string instance_key = "g" + std::to_string(generic.unit) + "$" +
+                             std::string(interner_.view(declaration->name)) + "<";
+  for (TypeId argument : arguments) {
+    instance_key += std::to_string(argument.value()) + ",";
+  }
+  instance_key += ">";
+  if (const auto cached = generic_instances_.find(instance_key);
+      cached != generic_instances_.end()) {
+    return cached->second;
+  }
+  if (!generic_in_progress_.insert(instance_key).second) {
+    error(span, DiagId::SemaUnsupported,
+          "recursive generic instantiation by value is not allowed");
+    return types_.error_type();
+  }
+  std::string display = std::string(interner_.view(declaration->name)) + "<";
+  for (std::size_t i = 0; i < arguments.size(); ++i) {
+    if (i != 0) display += ", ";
+    display += type_name(arguments[i]);
+  }
+  display += ">";
+
+  const auto saved_bindings = type_bindings_;
+  std::vector<std::pair<InternedString, TypeId>> bindings;
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    type_bindings_[declaration->type_params[i]] = arguments[i];
+    bindings.emplace_back(declaration->type_params[i], arguments[i]);
+  }
+  std::vector<StructFieldSpec> fields;
+  for (const ast::FieldDecl& field : declaration->fields) {
+    if (!field.name.valid()) continue;
+    TypeId field_type = field.type != nullptr ? lower_type(*field.type)
+                                              : types_.error_type();
+    fields.push_back({std::string(interner_.view(field.name)), field_type,
+                      field.is_private});
+  }
+  const TypeId instance =
+      types_.class_type(instance_key, display, fields);
+  generic_instances_[instance_key] = instance;
+  for (const ast::FuncDecl* method : declaration->methods) {
+    if (!method->type_params.empty()) {
+      error(method->span, DiagId::SemaUnsupported,
+            "methods of a generic class cannot declare their own type parameters yet");
+      continue;
+    }
+    std::string method_display;
+    if (method->is_constructor) {
+      method_display = display + ".__ctor";
+    } else if (method->is_destructor) {
+      method_display = display + ".__dtor";
+    } else {
+      method_display = display + "." + std::string(interner_.view(method->name));
+    }
+    hir::HirFunction lowered;
+    lowered.name = interner_.intern(method_display);
+    lowered.is_noexcept = method->is_noexcept;
+    lowered.is_const_method = method->is_const_method;
+    if (method->is_constructor || method->is_destructor) {
+      lowered.return_type = types_.void_type();
+    } else {
+      lowered.return_type = method->return_type != nullptr
+                                ? lower_type(*method->return_type)
+                                : types_.error_type();
+      lowered.returns_ref = method->returns_ref;
+    }
+    const LocalId this_local{0};
+    lowered.locals.push_back(
+        {interner_.intern("this"), instance, true, false, method->span, false});
+    lowered.params.push_back(this_local);
+    for (const ast::Param& param : method->params) {
+      TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
+      if (!param.name.valid()) continue;
+      const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+      lowered.locals.push_back({param.name, type, true,
+                                param.mode == ast::ParamMode::Const, param.span, false});
+      lowered.params.push_back(local);
+    }
+    const FuncId id = unit_.add_function(std::move(lowered));
+    if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
+    if (method->is_constructor) {
+      ctor_ids_.emplace(instance.value(), id);
+      ctor_private_.emplace(instance.value(), method->is_private);
+    } else if (method->is_destructor) {
+      dtor_ids_.emplace(instance.value(), id);
+    } else {
+      const std::uint64_t key = method_key(instance, method->name);
+      method_ids_.emplace(key, id);
+      method_private_.emplace(key, method->is_private);
+    }
+    bodies_.push_back({id, method, nullptr, instance, this_local,
+                       method->is_const_method, generic.unit, bindings});
+  }
+  generic_in_progress_.erase(instance_key);
+  type_bindings_ = saved_bindings;
+  return instance;
 }
 
 TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
@@ -1494,9 +1617,7 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
                  generic_decl != generic_decls_.end()) {
         const ast::StructDecl* declaration = generic_decl->second.declaration;
         if (declaration->is_class) {
-          error(type.span, DiagId::SemaUnsupported,
-                "generic classes are not implemented yet");
-          return types_.error_type();
+          return instantiate_generic_class(generic_decl->second, arguments, type.span);
         }
         if (arguments.size() != declaration->type_params.size()) {
           error(type.span, DiagId::SemaArgumentCount,
@@ -3180,6 +3301,61 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
         }
         return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
+      }
+
+      if (!call.type_args.empty()) {
+        std::vector<TypeId> explicit_types;
+        explicit_types.reserve(call.type_args.size());
+        for (const ast::TypeExpr* argument : call.type_args) {
+          explicit_types.push_back(argument != nullptr ? lower_type(*argument)
+                                                       : types_.error_type());
+        }
+        const std::string generic_name(interner_.view(callee_name));
+        if (const auto generic = generic_funcs_.find(generic_name);
+            generic != generic_funcs_.end()) {
+          std::vector<HirExprId> explicit_args;
+          if (auto instance = resolve_generic_call(generic->second, callee_name, call,
+                                                   expr.span, explicit_args,
+                                                   &explicit_types)) {
+            const TypeId result = unit_.function(*instance).return_type;
+            return finish(add(result,
+                              hir::HirCall{*instance, std::move(explicit_args)}));
+          }
+          return make_error(expr.span);
+        }
+        if (const auto generic = generic_decls_.find(generic_name);
+            generic != generic_decls_.end() && generic->second.declaration->is_class) {
+          const TypeId instance =
+              instantiate_generic_class(generic->second, explicit_types, expr.span);
+          if (types_.is_error(instance)) return make_error(expr.span);
+          const auto ctor = ctor_ids_.find(instance.value());
+          if (ctor == ctor_ids_.end()) {
+            error(expr.span, DiagId::SemaUnsupported,
+                  "class '" + type_name(instance) +
+                      "' must declare a constructor before construction");
+            return make_error(expr.span);
+          }
+          const hir::HirFunction& constructor = unit_.function(ctor->second);
+          if (call.args.size() + 1 != constructor.params.size()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "constructor for '" + type_name(instance) + "' expects " +
+                      std::to_string(constructor.params.size() - 1) +
+                      " argument(s), got " + std::to_string(call.args.size()));
+          }
+          std::vector<HirExprId> args;
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const TypeId expected_arg =
+                i + 1 < constructor.params.size()
+                    ? constructor.locals[constructor.params[i + 1].value()].type
+                    : types_.error_type();
+            args.push_back(build_expr(*call.args[i], expected_arg));
+          }
+          return finish(add(instance,
+                            hir::HirConstruct{ctor->second, std::move(args)}));
+        }
+        error(expr.span, DiagId::SemaUnsupported,
+              "explicit type arguments apply only to generic functions and classes");
+        return make_error(expr.span);
       }
 
       auto callee = find_function(callee_name, expr.span);

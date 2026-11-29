@@ -136,6 +136,26 @@ bool Parser::at_greater() const {
   return pending_greater_ > 0 || at(TokenKind::Greater) || at(TokenKind::ShiftRight);
 }
 
+bool Parser::generic_call_ahead() const {
+  if (!at(TokenKind::Less)) return false;
+  int depth = 0;
+  for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
+    const TokenKind kind = tokens_.tokens[i].kind;
+    if (kind == TokenKind::Less) {
+      ++depth;
+    } else if (kind == TokenKind::Greater) {
+      --depth;
+    } else if (kind == TokenKind::ShiftRight) {
+      depth -= 2;
+    }
+    if (depth <= 0) {
+      return i + 1 < tokens_.tokens.size() &&
+             tokens_.tokens[i + 1].kind == TokenKind::LParen;
+    }
+  }
+  return false;
+}
+
 bool Parser::consume_greater() {
   if (pending_greater_ > 0) {
     --pending_greater_;
@@ -1631,7 +1651,21 @@ ast::Expr* Parser::parse_postfix() {
   ast::Expr* expr = parse_primary();
   if (expr == nullptr) return nullptr;
 
+  std::vector<ast::TypeExpr*> pending_type_args;
   while (!at_end()) {
+    if (expr->kind == ast::NodeKind::Identifier && generic_call_ahead()) {
+      advance();  // '<'
+      do {
+        ast::TypeExpr* argument = parse_type();
+        if (argument == nullptr) break;
+        pending_type_args.push_back(argument);
+      } while (match(TokenKind::Comma));
+      if (!consume_greater()) {
+        error_expected("'>'");
+        return nullptr;
+      }
+      continue;
+    }
     if (match(TokenKind::LParen)) {
       std::vector<ast::Expr*> args;
       if (!at(TokenKind::RParen)) {
@@ -1642,7 +1676,10 @@ ast::Expr* Parser::parse_postfix() {
         } while (match(TokenKind::Comma));
       }
       if (!expect(TokenKind::RParen, "')'")) return nullptr;
-      expr = program_.make<ast::CallExpr>(finish(start), expr, std::move(args));
+      auto* call = program_.make<ast::CallExpr>(finish(start), expr, std::move(args));
+      call->type_args = std::move(pending_type_args);
+      pending_type_args.clear();
+      expr = call;
       continue;
     }
     if (match(TokenKind::LBracket)) {

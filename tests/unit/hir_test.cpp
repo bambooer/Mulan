@@ -908,6 +908,22 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, instantiates_generic_classes_and_explicit_arguments) {
+  Lowered lowered(
+      "class Box<T> { T v; Box(T x) { v = x; } T get() const { return v; } "
+      "void set(T x) { v = x; } }\n"
+      "T max<T>(T a, T b) { return a if a > b else b; }\n"
+      "int main() { Box<int> b = Box<int>(5); b.set(7); "
+      "Box<long> l = Box<long>(9L); int m = max<int>(3, 4); "
+      "return b.get() + (l.get() as int) + m - 20; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("T max<T>(T a, T b) { return a if a > b else b; }\n"
+                "int main() { return max<int, long>(3, 4L); }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+}
+
 MU_TEST(hir, checks_self_in_interfaces) {
   Lowered lowered(
       "interface Chain { Self identity(); }\n"

@@ -820,3 +820,15 @@ Add `Self` in interfaces.
 - Interfaces with `Self` members are rejected as dynamic values for now.
 - 2 new unit tests (280 total) and a self fixture (69 CLI tests).
 - Not yet: `Self`-typed dynamic dispatch and `Self` in generic constraints.
+
+#### build 373 — 2026-11-29
+
+Add generic classes and explicit type arguments.
+
+- `class Box<T>` instantiates fields, constructors, and methods per binding; `Box<int>(5)` uses
+  expression-level type arguments (with `>>` splitting for nested generics).
+- Generic functions accept explicit type arguments too, e.g. `max<int>(3, 4)`; arity is
+  checked.
+- 2 new unit tests (281 total) and a generic_class fixture (70 CLI tests).
+- Not yet: generic constraints, generic interfaces/conformance, and methods on generic
+  structs.
