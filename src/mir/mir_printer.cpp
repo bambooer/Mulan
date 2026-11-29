@@ -195,9 +195,13 @@ class Printer {
             line(3, place(function, data.place) + " = " + rvalue(function, data.rvalue));
           } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
             line(3, "check_bounds " + operand(function, data.index) + " < " +
-                        std::to_string(data.length));
+                        std::to_string(data.length) + " else bb" +
+                        std::to_string(data.fail.value()));
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
-            line(3, "check_null " + operand(function, data.pointer));
+            line(3, "check_null " + operand(function, data.pointer) + " else bb" +
+                        std::to_string(data.fail.value()));
+          } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
+            line(3, "raise " + type(data.tag));
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = alloc " +
                         std::to_string(data.bytes));

@@ -122,11 +122,18 @@ struct CallStmt {
 struct CheckBoundsStmt {
   Operand index;
   std::uint64_t length = 0;
+  BlockId fail;  // raised as IndexError when the check fails
 };
 
 // The pointer must be non-null before a deref projection is used.
 struct CheckNullStmt {
   Operand pointer;
+  BlockId fail;  // raised as NullReferenceError when the pointer is null
+};
+
+// Raises a language-provided error (used by the safety checks above).
+struct RaiseExceptionStmt {
+  TypeId tag;
 };
 
 // Allocates a class object: refcount header is initialized to one; the handle is stored in
@@ -190,7 +197,8 @@ struct ReleaseStmt {
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
                               AllocateStmt, MakeDynamicStmt, DynamicCallStmt, RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
-                              ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt>;
+                              ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
+                              RaiseExceptionStmt>;
 
 struct Stmt {
   Span span;

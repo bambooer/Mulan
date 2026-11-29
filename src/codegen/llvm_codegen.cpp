@@ -498,6 +498,14 @@ class Generator {
     }
   }
 
+  void branch_on_failure(llvm::IRBuilder<>& builder, llvm::Value* condition,
+                         BlockId fail_block) {
+    llvm::BasicBlock* ok =
+        llvm::BasicBlock::Create(context_, "check.ok", current_llvm_function_);
+    builder.CreateCondBr(condition, current_blocks_->at(fail_block.value()), ok);
+    builder.SetInsertPoint(ok);
+  }
+
   void emit_guard(llvm::IRBuilder<>& builder, llvm::Value* condition, llvm::Function* hook,
                   const std::vector<llvm::Value*>& args) {
     llvm::BasicBlock* ok =
@@ -738,24 +746,24 @@ class Generator {
             llvm::Value* too_large = builder.CreateICmpSGE(
                 index, llvm::ConstantInt::get(index_type, data.length));
             llvm::Value* failed = builder.CreateOr(negative, too_large);
-            const auto [path, line] = source_location(statement.span);
-            llvm::Value* index64 = index;
-            if (index->getType() != llvm::Type::getInt64Ty(context_)) {
-              index64 = builder.CreateSExtOrTrunc(index, llvm::Type::getInt64Ty(context_));
-            }
-            emit_guard(builder, failed, bounds_hook_,
-                       {index64, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
-                                                        data.length),
-                        string_literal(path),
-                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
+            branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             llvm::Value* pointer = operand(builder, data.pointer);
             llvm::Value* failed = builder.CreateICmpEQ(
                 pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
-            const auto [path, line] = source_location(statement.span);
-            emit_guard(builder, failed, null_hook_,
-                       {string_literal(path),
-                        llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), line)});
+            branch_on_failure(builder, failed, data.fail);
+          } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
+            builder.CreateStore(
+                llvm::ConstantPointerNull::get(
+                    llvm::PointerType::getUnqual(context_)),
+                exc_value_);
+            builder.CreateStore(
+                llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                       static_cast<std::uint64_t>(data.tag.value())),
+                exc_tag_);
+            builder.CreateStore(
+                llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 1),
+                exc_pending_);
           } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
             const TypeId dynamic_type =
                 current_function_->locals[data.destination.value()].type;

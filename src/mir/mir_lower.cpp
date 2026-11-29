@@ -572,6 +572,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
 
           mir::CheckNullStmt check;
           check.pointer = copy_of(pointer_local, pointer_type);
+          check.fail = emit_raise(types_.null_reference_error_type(), expr.span);
           emit(mir::Stmt{expr.span, std::move(check)});
 
           mir::Place place;
@@ -712,6 +713,7 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
       mir::CheckBoundsStmt check;
       check.index = copy_of(index, types_.isize_type());
       check.length = length;
+      check.fail = emit_raise(types_.index_error_type(), span);
       emit(mir::Stmt{span, std::move(check)});
 
       lowered.projections.push_back(
@@ -725,6 +727,7 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
       }
       mir::CheckNullStmt null_check;
       null_check.pointer = mir::Operand{type, lowered};
+      null_check.fail = emit_raise(types_.null_reference_error_type(), span);
       emit(mir::Stmt{span, std::move(null_check)});
 
       if (projection.kind == hir::HirProjection::Kind::PtrIndex) {
@@ -822,6 +825,18 @@ void MirLowering::emit_exception_check() {
 BlockId MirLowering::ensure_unwind() {
   if (!function_unwind_.valid()) function_unwind_ = new_block();
   return function_unwind_;
+}
+
+BlockId MirLowering::emit_raise(TypeId tag, Span span) {
+  const BlockId fail = new_block();
+  const BlockId saved = current_block_;
+  current_block_ = fail;
+  emit(mir::Stmt{span, mir::RaiseExceptionStmt{tag}});
+  const BlockId target =
+      exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
+  set_terminator(mir::GotoTerminator{target});
+  current_block_ = saved;
+  return fail;
 }
 
 void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {

@@ -826,7 +826,11 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
       const auto& named = static_cast<const ast::NamedType&>(type);
       const std::string_view name = interner_.view(named.name);
       TypeId base = types_.error_type();
-      if (const auto builtin = types_.builtin_from(name)) {
+      if (name == "IndexError") {
+        base = types_.index_error_type();
+      } else if (name == "NullReferenceError") {
+        base = types_.null_reference_error_type();
+      } else if (const auto builtin = types_.builtin_from(name)) {
         base = *builtin;
       } else if (const auto user = find_type(name, type.span)) {
         base = *user;

@@ -43,6 +43,9 @@ TypeTable::TypeTable(const TargetInfo& target)
   types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0, 0, 1});
   types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1});
   types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1});
+  // Language-provided error classes for safety checks; they are catchable by name.
+  index_error_ = class_type("IndexError", {});
+  null_error_ = class_type("NullReferenceError", {});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {

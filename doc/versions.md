@@ -559,3 +559,15 @@ Add `throw`, `try`/`catch`, and `throw;` with class exceptions.
 - 5 new unit tests (235 total) and a try_catch build-run fixture (47 CLI tests).
 - Not yet: `Error`/`Exception` root interfaces and interface-based catch, `noexcept`,
   exception-object release on the outermost boundary, and stack-trace metadata.
+
+#### build 350 — 2026-11-29
+
+Raise catchable `IndexError` / `NullReferenceError` instead of terminating.
+
+- The type table provides builtin `IndexError` and `NullReferenceError` classes that user
+  code can name in `catch`.
+- Bounds and null checks branch to a fail block that raises the builtin error through the
+  pending-flag exception path. `muc_rt_bounds_fail`/`muc_rt_null_fail` are no longer called.
+- 4 new unit tests (238 total) and a safety_errors build-run fixture (48 CLI tests).
+- Not yet: `Error`/`Exception` root interfaces, error detail fields, exception-object release
+  at the outermost boundary, and `noexcept`.

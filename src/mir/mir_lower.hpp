@@ -43,6 +43,7 @@ class MirLowering {
   void emit_exception_check();
   [[nodiscard]] BlockId ensure_unwind();
   void lower_try(const hir::HirTry& try_stmt, Span span);
+  [[nodiscard]] BlockId emit_raise(TypeId tag, Span span);
 
   [[noreturn]] static void internal(const char* message);
 

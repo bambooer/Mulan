@@ -751,6 +751,20 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, safety_failures_raise_catchable_errors) {
+  Lowered bounds(
+      "int main() { int[2] a = {1, 2}; try { return a[5]; } "
+      "catch (IndexError e) { return 3; } }\n");
+  CHECK(!bounds.diag.has_errors());
+  CHECK(!bounds.verify().has_value());
+
+  Lowered null(
+      "int main() { int* p = null; try { // SAFETY: testing the null check\n"
+      " unsafe { return *p; } } catch (NullReferenceError e) { return 4; } }\n");
+  CHECK(!null.diag.has_errors());
+  CHECK(!null.verify().has_value());
+}
+
 MU_TEST(hir, lowers_try_throw_and_rethrow) {
   Lowered lowered(
       "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"

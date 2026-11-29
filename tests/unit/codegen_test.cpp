@@ -279,7 +279,8 @@ MU_TEST(codegen, lowers_pointer_deref_with_null_check) {
       " unsafe { return *p; } }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
-  CHECK(emitted.result.ir.find("check.fail") != std::string::npos);
+  CHECK(emitted.result.ir.find("check.ok") != std::string::npos);
+  CHECK(emitted.result.ir.find("muc_exc_pending") != std::string::npos);
   CHECK(emitted.result.ir.find("icmp eq ptr") != std::string::npos);
   CHECK(emitted.result.ir.find("load i32") != std::string::npos);
 }
@@ -289,6 +290,16 @@ MU_TEST(codegen, folds_sizeof_to_a_constant) {
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("ret i64 4") != std::string::npos);
+}
+
+MU_TEST(codegen, safety_checks_raise_instead_of_aborting) {
+  Emitted emitted(
+      "int main() { int[2] a = {1, 2}; try { return a[5]; } "
+      "catch (IndexError e) { return 3; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("call void @muc_rt_bounds_fail") == std::string::npos);
+  CHECK(emitted.result.ir.find("muc_exc_pending") != std::string::npos);
 }
 
 MU_TEST(codegen, lowers_array_access_and_bounds) {

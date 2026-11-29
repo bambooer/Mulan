@@ -399,11 +399,21 @@ class Verifier {
                 return;
               }
               if (data.length == 0) fail("bounds check: zero length");
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("bounds check: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
               if (!check_operand(function, data.pointer, "null check")) return;
               if (!types_.is_pointer(data.pointer.type) &&
                   !types_.is_class(data.pointer.type)) {
                 fail("null check: operand is not a pointer or class handle");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("null check: fail block out of range");
+              }
+            } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
+              if (!types_.is_class(data.tag)) {
+                fail("raise: tag is not a class");
               }
             } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
               if (!data.destination.valid() ||
@@ -557,6 +567,21 @@ class Verifier {
     std::vector<std::vector<BlockId>> predecessors(blocks);
     for (std::size_t b = 0; b < blocks; ++b) {
       const mir::BasicBlock& block = function.blocks[b];
+      // Safety checks branch to their fail block from the middle of the block.
+      for (const mir::Stmt& statement : block.stmts) {
+        if (const auto* check = std::get_if<mir::CheckBoundsStmt>(&statement.data)) {
+          if (check->fail.valid() && check->fail.value() < blocks) {
+            predecessors[check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
+        } else if (const auto* null_check =
+                       std::get_if<mir::CheckNullStmt>(&statement.data)) {
+          if (null_check->fail.valid() && null_check->fail.value() < blocks) {
+            predecessors[null_check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
+        }
+      }
       if (!block.terminator) continue;
       std::visit(
           [&](const auto& terminator) {
@@ -663,6 +688,8 @@ class Verifier {
                 if (data.has_destination && data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
+              } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
+                // No local effects; the failure block branches to a handler.
               } else if constexpr (std::is_same_v<T, mir::ExceptionPendingStmt>) {
                 if (data.destination.valid()) initialized[data.destination.value()] = true;
               } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt> ||

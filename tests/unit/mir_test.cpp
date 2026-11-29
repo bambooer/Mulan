@@ -360,6 +360,26 @@ MU_TEST(mir, lowers_dynamic_interface_dispatch) {
   CHECK(dump.find("dcall") != std::string::npos);
 }
 
+MU_TEST(mir, lowers_safety_checks_to_raises) {
+  LoweredMir lowered(
+      "int main() { int[2] a = {1, 2}; try { return a[5]; } "
+      "catch (IndexError e) { return 3; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  std::size_t raises = 0;
+  for (const muc::mir::MirFunction& function : lowered.unit.functions) {
+    for (const muc::mir::BasicBlock& block : function.blocks) {
+      for (const muc::mir::Stmt& statement : block.stmts) {
+        if (std::holds_alternative<muc::mir::RaiseExceptionStmt>(statement.data)) {
+          ++raises;
+        }
+      }
+    }
+  }
+  CHECK_EQ(raises, 1u);
+  CHECK(lowered.dump().find("raise") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_exceptions_to_pending_checks) {
   LoweredMir lowered(
       "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"

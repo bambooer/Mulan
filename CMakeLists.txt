@@ -355,4 +355,11 @@ if(MUC_BUILD_TESTS)
   set(MUC_TRY_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/try_catch${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_try_catch
     COMMAND muc build "${MUC_TRY}" -o "${MUC_TRY_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_SAFETY "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/safety_errors.mu")
+  set(MUC_SAFETY_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/safety_errors${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_safety_errors
+    COMMAND muc build "${MUC_SAFETY}" -o "${MUC_SAFETY_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()
