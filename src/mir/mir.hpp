@@ -138,6 +138,11 @@ struct StringAtStmt {
   MirLocalId destination;
   BlockId fail;
 };
+struct DelegateEqualsStmt {
+  Operand left;
+  Operand right;
+  MirLocalId destination;
+};
 struct DelegateIsNullStmt {
   Operand value;
   MirLocalId destination;
@@ -281,6 +286,7 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
                               DynamicCallStmt, ExternStoreStmt, DelegateIsNullStmt,
+                              DelegateEqualsStmt,
                               MakeDelegateStmt,
                               IntToStringStmt,
                               FloatToStringStmt,

@@ -3915,19 +3915,25 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const TypeId raw_rhs = unit_.expr(rhs).type;
       if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
           (types_.is_delegate(raw_lhs) || types_.is_delegate(raw_rhs))) {
-        HirExprId delegate = lhs;
-        TypeId other_type = raw_rhs;
-        if (!types_.is_delegate(raw_lhs)) {
-          delegate = rhs;
-          other_type = raw_lhs;
+        HirExprId result{};
+        if (types_.is_delegate(raw_lhs) && types_.is_delegate(raw_rhs)) {
+          result = unit_.add_expr(types_.bool_type(), expr.span,
+                                  hir::HirDelegateEquals{lhs, rhs});
+        } else {
+          HirExprId delegate = lhs;
+          TypeId other_type = raw_rhs;
+          if (!types_.is_delegate(raw_lhs)) {
+            delegate = rhs;
+            other_type = raw_lhs;
+          }
+          if (!types_.is_null(other_type)) {
+            error(expr.span, DiagId::SemaInvalidOperand,
+                  "delegates can only be compared with null or another delegate");
+            return make_error(expr.span);
+          }
+          result = unit_.add_expr(
+              types_.bool_type(), expr.span, hir::HirDelegateIsNull{delegate});
         }
-        if (!types_.is_null(other_type)) {
-          error(expr.span, DiagId::SemaInvalidOperand,
-                "delegates can only be compared with null");
-          return make_error(expr.span);
-        }
-        HirExprId result = unit_.add_expr(
-            types_.bool_type(), expr.span, hir::HirDelegateIsNull{delegate});
         if (binary.op == BinaryOp::NotEqual) {
           const HirExprId truth = unit_.add_expr(
               types_.bool_type(), expr.span, hir::HirBoolLiteral{true});

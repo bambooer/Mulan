@@ -482,6 +482,16 @@ class Verifier {
               fail("int to string: value is not an integer");
             }
             if (expr.type != types_.string_type()) fail("int to string: result is not String");
+          } else if constexpr (std::is_same_v<T, hir::HirDelegateEquals>) {
+            verify_expr(function, data.left);
+            if (!error_.empty()) return;
+            verify_expr(function, data.right);
+            if (!error_.empty()) return;
+            if (!types_.is_delegate(unit_.expr(data.left).type) ||
+                !types_.is_delegate(unit_.expr(data.right).type)) {
+              fail("delegate equals: operands are not delegates");
+            }
+            if (!types_.is_bool(expr.type)) fail("delegate equals: result is not bool");
           } else if constexpr (std::is_same_v<T, hir::HirDelegateIsNull>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;

@@ -1323,6 +1323,17 @@ class Generator {
                 copy_hook_,
                 {builder.CreateGEP(i8, buffer, left_len), right_data, right_len});
             builder.CreateStore(object, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
+            llvm::Value* left = operand(builder, data.left);
+            llvm::Value* right = operand(builder, data.right);
+            llvm::Value* code_equal = builder.CreateICmpEQ(
+                builder.CreateExtractValue(left, {0}),
+                builder.CreateExtractValue(right, {0}));
+            llvm::Value* env_equal = builder.CreateICmpEQ(
+                builder.CreateExtractValue(left, {1}),
+                builder.CreateExtractValue(right, {1}));
+            builder.CreateStore(builder.CreateAnd(code_equal, env_equal),
+                                slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::DelegateIsNullStmt>) {
             llvm::Value* value = operand(builder, data.value);
             llvm::Value* code = builder.CreateExtractValue(value, {0});

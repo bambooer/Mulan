@@ -122,6 +122,12 @@ struct HirDelegateIsNull {
   HirExprId value;
 };
 
+// `left == right` for two delegate values (code and env both equal).
+struct HirDelegateEquals {
+  HirExprId left;
+  HirExprId right;
+};
+
 // Wrap a function-pointer value as a delegate (null environment, no captures).
 struct HirMakeDelegate {
   HirExprId value;
@@ -241,7 +247,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeDelegate, HirDelegateIsNull, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeDelegate, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

@@ -1178,6 +1178,15 @@ Compare delegates with null.
 - 1 new unit test (333 total) and a delegate_eq fixture (108 CLI tests).
 - Not yet: capturing delegates and delegate-to-delegate equality.
 
+#### build 412 — 2026-11-30
+
+Compare two delegate values.
+
+- `a == b` / `a != b` compare both the code and environment words; mixed delegate/null still works
+  and other comparisons are rejected.
+- 1 new unit test (334 total) and a delegate_equals fixture (109 CLI tests).
+- Not yet: capturing delegates and delegate ordering.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

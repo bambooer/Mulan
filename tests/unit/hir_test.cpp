@@ -1017,6 +1017,17 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, compares_two_delegates) {
+  Lowered lowered(
+      "int triple(int x) { return x * 3; }\n"
+      "int main() { delegate (int) => int a = triple; "
+      "delegate (int) => int b = triple; delegate (int) => int n = null; "
+      "int same = 1 if a == b else 0; "
+      "int different = 1 if a != n else 0; return same + different - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, compares_delegates_with_null) {
   Lowered lowered(
       "int triple(int x) { return x * 3; }\n"

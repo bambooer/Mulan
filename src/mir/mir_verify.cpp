@@ -673,6 +673,18 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.string_type()) {
                 fail("int to string: destination is not String");
               }
+            } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
+              if (!check_operand(function, data.left, "delegate equals")) return;
+              if (!check_operand(function, data.right, "delegate equals")) return;
+              if (!types_.is_delegate(data.left.type) ||
+                  !types_.is_delegate(data.right.type)) {
+                fail("delegate equals: operands are not delegates");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.bool_type()) {
+                fail("delegate equals: destination is not bool");
+              }
             } else if constexpr (std::is_same_v<T, mir::DelegateIsNullStmt>) {
               if (!check_operand(function, data.value, "delegate is-null")) return;
               if (!types_.is_delegate(data.value.type)) {
@@ -1046,6 +1058,14 @@ class Verifier {
                 }
               } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
+                check_operand_initialized(function, function_index, b, data.left,
+                                          initialized);
+                check_operand_initialized(function, function_index, b, data.right,
                                           initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
