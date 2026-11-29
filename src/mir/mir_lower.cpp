@@ -808,6 +808,13 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::MakeDelegateStmt make;
+          make.value = lower_expr(data.value);
+          make.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(make)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
           mir::Operand value = lower_expr(data.value);
           const MirLocalId destination = new_temp(types_.string_type());
@@ -875,10 +882,12 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           store_callee.rvalue = std::move(callee_value);
           emit(mir::Stmt{expr.span, std::move(store_callee)});
 
-          mir::CheckNullStmt check;
-          check.pointer = mir::Operand{callee_type, mir::Place{callee, {}}};
-          check.fail = emit_raise(types_.null_reference_error_type(), expr.span);
-          emit(mir::Stmt{expr.span, std::move(check)});
+          if (types_.is_function_pointer(callee_type)) {
+            mir::CheckNullStmt check;
+            check.pointer = mir::Operand{callee_type, mir::Place{callee, {}}};
+            check.fail = emit_raise(types_.null_reference_error_type(), expr.span);
+            emit(mir::Stmt{expr.span, std::move(check)});
+          }
 
           std::vector<mir::Operand> args;
           for (HirExprId arg : data.args) args.push_back(lower_expr(arg));

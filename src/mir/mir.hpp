@@ -138,6 +138,10 @@ struct StringAtStmt {
   MirLocalId destination;
   BlockId fail;
 };
+struct MakeDelegateStmt {
+  Operand value;
+  MirLocalId destination;
+};
 struct IndirectCallStmt {
   Operand callee;
   std::vector<Operand> args;
@@ -272,7 +276,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, IntToStringStmt,
+                              DynamicCallStmt, ExternStoreStmt, MakeDelegateStmt,
+                              IntToStringStmt,
                               FloatToStringStmt,
                               StringConcatStmt,
                               StringAtStmt, StringCharAtStmt,

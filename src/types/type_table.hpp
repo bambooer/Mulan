@@ -48,6 +48,7 @@ enum class TypeKind : std::uint8_t {
   DynamicInterface,
   Self,
   FunctionPointer,
+  Delegate,
 };
 
 struct VariantAlt {
@@ -156,6 +157,8 @@ class TypeTable {
   TypeId dynamic_interface_type(TypeId interface_type) const;
   TypeId function_pointer_type(const std::vector<TypeId>& params, TypeId return_type,
                                bool is_unsafe = false, bool is_noexcept = false) const;
+  TypeId delegate_type(const std::vector<TypeId>& params, TypeId return_type,
+                       bool is_unsafe = false, bool is_noexcept = false) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
@@ -187,6 +190,9 @@ class TypeTable {
   }
   [[nodiscard]] bool is_interface_value(TypeId id) const {
     return is_interface(id) || is_dynamic_interface(id);
+  }
+  [[nodiscard]] bool is_delegate(TypeId id) const {
+    return kind(id) == TypeKind::Delegate;
   }
   [[nodiscard]] bool is_function_pointer(TypeId id) const {
     return kind(id) == TypeKind::FunctionPointer;

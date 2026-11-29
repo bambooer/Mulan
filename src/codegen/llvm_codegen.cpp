@@ -185,6 +185,10 @@ class Generator {
         return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
                                     (info.bits + 7) / 8);
       case TypeKind::FunctionPointer: return llvm::PointerType::getUnqual(context_);
+      case TypeKind::Delegate:
+        return llvm::StructType::get(context_,
+                                     {llvm::PointerType::getUnqual(context_),
+                                      llvm::PointerType::getUnqual(context_)});
       case TypeKind::Self:
       case TypeKind::Error: break;
     }
@@ -1316,6 +1320,15 @@ class Generator {
                 copy_hook_,
                 {builder.CreateGEP(i8, buffer, left_len), right_data, right_len});
             builder.CreateStore(object, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
+            llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+            const TypeId delegate = current_function_->locals[data.destination.value()].type;
+            llvm::Value* slot_value = slot(data.destination);
+            builder.CreateStore(operand(builder, data.value),
+                                builder.CreateStructGEP(type(delegate), slot_value, 0));
+            builder.CreateStore(llvm::ConstantPointerNull::get(
+                                    llvm::cast<llvm::PointerType>(ptr)),
+                                builder.CreateStructGEP(type(delegate), slot_value, 1));
           } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
             llvm::Value* value = operand(builder, data.value);
@@ -1516,6 +1529,9 @@ class Generator {
             builder.CreateStore(byte, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
             llvm::Value* callee = operand(builder, data.callee);
+            if (types_.is_delegate(data.callee.type)) {
+              callee = builder.CreateExtractValue(callee, {0});
+            }
             const TypeInfo& signature = types_.info(data.callee.type);
             std::vector<llvm::Type*> params;
             std::vector<llvm::Value*> args;

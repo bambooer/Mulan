@@ -1017,6 +1017,16 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_non_capturing_delegates) {
+  Lowered lowered(
+      "int triple(int x) { return x * 3; }\n"
+      "int apply(delegate (int) => int f, int x) { return f(x); }\n"
+      "int main() { delegate (int) => int d = triple; "
+      "return apply(triple, 4) - 12 + d(2) - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, folds_constant_global_initializers) {
   Lowered lowered(
       "export int base = 3; export int computed = 2 * (3 + 4) - 1; "

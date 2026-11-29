@@ -424,7 +424,8 @@ class Verifier {
               if (!check_operand(function, data.pointer, "null check")) return;
               if (!types_.is_pointer(data.pointer.type) &&
                   !types_.is_class(data.pointer.type) &&
-                  !types_.is_function_pointer(data.pointer.type)) {
+                  !types_.is_function_pointer(data.pointer.type) &&
+                  !types_.is_delegate(data.pointer.type)) {
                 fail("null check: operand is not a pointer or class handle");
               }
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
@@ -670,6 +671,16 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.string_type()) {
                 fail("int to string: destination is not String");
               }
+            } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  !types_.is_delegate(function.locals[data.destination.value()].type)) {
+                fail("make-delegate: destination is not delegate");
+              }
+              if (!check_operand(function, data.value, "make-delegate value")) return;
+              if (!types_.is_function_pointer(data.value.type)) {
+                fail("make-delegate: value is not a function pointer");
+              }
             } else if constexpr (std::is_same_v<T, mir::FloatToStringStmt>) {
               if (!check_operand(function, data.value, "float to string")) return;
               if (!types_.is_float(data.value.type)) {
@@ -728,8 +739,9 @@ class Verifier {
               }
             } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
               if (!check_operand(function, data.callee, "indirect call")) return;
-              if (!types_.is_function_pointer(data.callee.type)) {
-                fail("indirect call: callee is not a function pointer");
+              if (!types_.is_function_pointer(data.callee.type) &&
+                  !types_.is_delegate(data.callee.type)) {
+                fail("indirect call: callee is not callable");
                 return;
               }
               const TypeInfo& signature = types_.info(data.callee.type);
@@ -1021,6 +1033,12 @@ class Verifier {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
                 if (data.destination.valid()) {

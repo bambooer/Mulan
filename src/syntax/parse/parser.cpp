@@ -1230,6 +1230,12 @@ ast::TypeExpr* Parser::parse_type() {
   bool is_weak = false;
   bool is_dynamic = false;
   bool is_unsafe = false;
+  bool is_delegate = false;
+  if (at(TokenKind::Identifier) && token_text(peek()) == "delegate" &&
+      peek(1).kind == TokenKind::LParen) {
+    advance();
+    is_delegate = true;
+  }
   while (true) {
     if (match(TokenKind::KwConst)) {
       is_const = true;
@@ -1255,6 +1261,14 @@ ast::TypeExpr* Parser::parse_type() {
             "'unsafe' applies only to function types");
     } else {
       static_cast<ast::FunctionType*>(type)->is_unsafe = true;
+    }
+  }
+  if (is_delegate) {
+    if (type->kind != ast::NodeKind::FunctionType) {
+      error(peek(), DiagId::SemaUnsupported,
+            "'delegate' applies only to function types");
+    } else {
+      static_cast<ast::FunctionType*>(type)->is_delegate = true;
     }
   }
 
@@ -1394,6 +1408,9 @@ bool Parser::at_decl_statement() const {
   }
   if (is_primitive_kind(kind) || kind == TokenKind::KwSelf) return true;
   if (kind != TokenKind::Identifier) return false;
+  if (token_text(peek()) == "delegate" && peek(1).kind == TokenKind::LParen) {
+    return true;
+  }
   // A known user type starts a declaration, including pointer/array declarators (`P* q`).
   if (declared_types_.contains(std::string(token_text(peek())))) return true;
   if (peek(1).kind == TokenKind::Less &&

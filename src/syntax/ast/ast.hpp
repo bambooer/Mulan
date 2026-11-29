@@ -162,16 +162,19 @@ struct GenericType final : TypeExpr {
 
 struct FunctionType final : TypeExpr {
   FunctionType(Span span, std::vector<TypeExpr*> params, TypeExpr* return_type,
-               bool is_unsafe = false, bool is_noexcept = false)
+               bool is_unsafe = false, bool is_noexcept = false,
+               bool is_delegate = false)
       : TypeExpr(NodeKind::FunctionType, span),
         params(std::move(params)),
         return_type(return_type),
         is_unsafe(is_unsafe),
-        is_noexcept(is_noexcept) {}
+        is_noexcept(is_noexcept),
+        is_delegate(is_delegate) {}
   std::vector<TypeExpr*> params;
   TypeExpr* return_type = nullptr;
   bool is_unsafe = false;
   bool is_noexcept = false;
+  bool is_delegate = false;
 };
 
 struct PointerType final : TypeExpr {

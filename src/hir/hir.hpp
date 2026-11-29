@@ -117,6 +117,11 @@ struct HirFunctionValue {
   FuncId function;
 };
 
+// Wrap a function-pointer value as a delegate (null environment, no captures).
+struct HirMakeDelegate {
+  HirExprId value;
+};
+
 // Call through a function-pointer value.
 struct HirIndirectCall {
   HirExprId callee;
@@ -231,7 +236,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeDelegate, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

@@ -438,6 +438,13 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_delegate_types) {
+  Parsed parsed(
+      "int apply(delegate (int) => int f, int x) { return f(x); }\n"
+      "int main() { delegate (int) => int d = apply; return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_fstring_format_specifiers) {
   Parsed parsed("int main() { int x = 255; String s = f\"{x:x} {x:X} {x:o}\"; "
                 "return 0; }\n");

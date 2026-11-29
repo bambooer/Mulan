@@ -1152,6 +1152,15 @@ Fold constant expressions in exported global initializers.
 - 1 new unit test (329 total) and a global_const fixture (105 CLI tests).
 - Not yet: referencing earlier globals or calling functions inside initializers.
 
+#### build 409 — 2026-11-30
+
+Add non-capturing delegate types.
+
+- `delegate (T) => R` is a two-word value `{code, env}`; function pointers convert implicitly with a null
+  env, and calls go through the code word. Captures are not supported yet, so env is always null.
+- 2 new unit tests (331 total) and a delegate fixture (106 CLI tests).
+- Not yet: capturing lambdas/delegates, delegate equality, and null-delegate checks.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

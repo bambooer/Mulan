@@ -2175,6 +2175,10 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
       const TypeId return_type = function.return_type != nullptr
                                      ? lower_type(*function.return_type)
                                      : types_.error_type();
+      if (function.is_delegate) {
+        return types_.delegate_type(params, return_type, function.is_unsafe,
+                                    function.is_noexcept);
+      }
       return types_.function_pointer_type(params, return_type, function.is_unsafe,
                                           function.is_noexcept);
     }
@@ -2257,6 +2261,19 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
     }
     value = unit_.add_expr(expected, span,
                            hir::HirMakeDynamic{value, std::move(methods)});
+    return true;
+  }
+  if (types_.is_delegate(expected) && types_.is_function_pointer(actual)) {
+    const TypeInfo& source = types_.info(actual);
+    const TypeInfo& target = types_.info(expected);
+    bool same = source.element == target.element &&
+                source.fields.size() == target.fields.size();
+    for (std::size_t i = 0; same && i < source.fields.size(); ++i) {
+      same = source.fields[i].type == target.fields[i].type;
+    }
+    if (!same) return false;
+    const Span span = unit_.expr(value).span;
+    value = unit_.add_expr(expected, span, hir::HirMakeDelegate{value});
     return true;
   }
   if (!types_.implicitly_convertible(actual, expected)) return false;
@@ -4449,7 +4466,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       if (call.type_args.empty()) {
         const auto local = find_local(callee_name);
         if (local.has_value() &&
-            types_.is_function_pointer(current_->locals[local->value()].type)) {
+            (types_.is_function_pointer(current_->locals[local->value()].type) ||
+             types_.is_delegate(current_->locals[local->value()].type))) {
           const TypeInfo& signature =
               types_.info(current_->locals[local->value()].type);
           if (signature.is_unsafe && unsafe_depth_ == 0) {
