@@ -764,6 +764,20 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_extern_calls) {
+  Lowered lowered(
+      "extern int abs(int x);\n"
+      "int main() { // SAFETY: abs has no preconditions\n"
+      " unsafe { return abs(-5) - 5; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("extern int abs(int x);\nint main() { return abs(-5); }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+  CHECK(Lowered("extern String f();\nint main() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, lowers_string_literals) {
   Lowered lowered(
       "int main() { String a = \"hi\\nthere\"; String b = a; b = \"bye\"; return 0; }\n");

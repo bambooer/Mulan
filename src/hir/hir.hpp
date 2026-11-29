@@ -281,6 +281,7 @@ struct HirFunction {
   InternedString name;
   TypeId return_type;
   bool returns_ref = false;
+  bool is_extern = false;
   bool is_const_method = false;
   std::vector<LocalId> params;  // indices into `locals`, params first
   std::vector<HirLocal> locals;

@@ -397,4 +397,10 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_string
     COMMAND muc build "${MUC_STRING}" -o "${MUC_STRING_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_EXTERN "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extern.mu")
+  set(MUC_EXTERN_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/extern${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extern
+    COMMAND muc build "${MUC_EXTERN}" -o "${MUC_EXTERN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

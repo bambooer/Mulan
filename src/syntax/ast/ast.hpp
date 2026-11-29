@@ -584,6 +584,7 @@ struct FuncDecl final : Node {
   bool is_unsafe = false;
   bool is_constructor = false;
   bool is_destructor = false;
+  bool is_extern = false;
   bool is_const_method = false;
   bool is_private = false;
   bool returns_ref = false;

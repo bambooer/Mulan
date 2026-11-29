@@ -146,6 +146,17 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, declares_and_calls_extern_functions) {
+  Emitted emitted(
+      "extern int abs(int x);\n"
+      "int main() { // SAFETY: abs has no preconditions\n"
+      " unsafe { return abs(-5) - 5; } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("declare i32 @abs(i32)") != std::string::npos);
+  CHECK(emitted.result.ir.find("call i32 @abs") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_string_literals) {
   Emitted emitted(
       "int main() { String a = \"hi\"; String b = a; b = \"bye\"; return 0; }\n");

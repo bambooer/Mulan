@@ -400,6 +400,14 @@ MU_TEST(parser, parses_increment_and_compound_assignment) {
   CHECK(!pointer.diag.has_errors());
 }
 
+MU_TEST(parser, parses_extern_declarations) {
+  Parsed parsed("extern int abs(int x);\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.functions.size(), 2u);
+  CHECK(parsed.program.functions[0]->is_extern);
+  CHECK(parsed.program.functions[0]->body == nullptr);
+}
+
 MU_TEST(parser, parses_try_and_throw) {
   Parsed parsed(
       "class E : Error { int v; E() { v = 0; } }\n"

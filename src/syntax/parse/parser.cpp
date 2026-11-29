@@ -256,6 +256,10 @@ void Parser::parse_top_item() {
     return;
   }
 
+  if (match(TokenKind::KwExtern)) {
+    parse_function(visibility, is_unsafe, true);
+    return;
+  }
   if (at_function_start()) {
     parse_function(visibility, is_unsafe);
     return;
@@ -267,7 +271,8 @@ void Parser::parse_top_item() {
   skip_top_item();
 }
 
-void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
+void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
+                            bool is_extern) {
   const Span start = peek().span;
 
   bool returns_ref = false;
@@ -306,6 +311,11 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
   ast::BlockStmt* body = nullptr;
   if (match(TokenKind::Semicolon)) {
     body = nullptr;
+  } else if (is_extern) {
+    error(peek(), DiagId::SemaUnsupported,
+          "an extern declaration cannot have a body");
+    skip_top_item();
+    return;
   } else if (at(TokenKind::LBrace)) {
     body = parse_block();
   } else {
@@ -316,6 +326,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
 
   auto* function = program_.make<ast::FuncDecl>(finish(start), visibility, is_unsafe, returns_ref,
                                                 return_type, name, std::move(params), body);
+  function->is_extern = is_extern;
   program_.functions.push_back(function);
 }
 

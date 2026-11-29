@@ -642,3 +642,14 @@ Add `String` literals backed by a builtin class.
   classes.
 - Strings currently expose no methods, indexing, prefixes (`c`/`b`/raw/`f`), or interpolation.
 - 2 new unit tests (251 total) and a string build-run fixture (53 CLI tests).
+
+#### build 357 — 2026-11-29
+
+Add `extern` C declarations and calls.
+
+- `extern ret name(params);` declares a C-ABI function; scalar/pointer C-compatible types are
+  enforced, and calls require an `unsafe` block (with the usual SAFETY comment).
+- Extern names are emitted exactly and calls resolve through the normal call path.
+- 4 new unit tests (254 total) and an extern build-run fixture (54 CLI tests).
+- Not yet: extern variables, varargs, `export`, callbacks/function pointers, and ABI
+  layout/exception-boundary rules.

@@ -667,6 +667,7 @@ void HirBuilder::declare_functions() {
     lowered.return_type =
         function->return_type ? lower_type(*function->return_type) : types_.error_type();
     lowered.returns_ref = function->returns_ref;
+    lowered.is_extern = function->is_extern;
 
     std::unordered_map<InternedString, bool> seen_params;
     for (const ast::Param& param : function->params) {
@@ -685,6 +686,40 @@ void HirBuilder::declare_functions() {
       lowered.locals.push_back({param.name, type, true,
                                 param.mode == ast::ParamMode::Const, param.span, false});
       lowered.params.push_back(local);
+    }
+
+    if (function->is_extern) {
+      const auto c_compatible = [&](TypeId type) {
+        switch (types_.kind(type)) {
+          case TypeKind::Void:
+          case TypeKind::Bool:
+          case TypeKind::Byte:
+          case TypeKind::Char:
+          case TypeKind::Short:
+          case TypeKind::UShort:
+          case TypeKind::Int:
+          case TypeKind::UInt:
+          case TypeKind::Long:
+          case TypeKind::ULong:
+          case TypeKind::Float:
+          case TypeKind::Double:
+          case TypeKind::USize:
+          case TypeKind::ISize:
+          case TypeKind::Pointer:
+          case TypeKind::Enum: return true;
+          default: return false;
+        }
+      };
+      if (!c_compatible(lowered.return_type)) {
+        error(function->span, DiagId::SemaTypeMismatch,
+              "extern return type is not C-compatible");
+      }
+      for (LocalId param : lowered.params) {
+        if (!c_compatible(lowered.locals[param.value()].type)) {
+          error(function->span, DiagId::SemaTypeMismatch,
+                "extern parameter type is not C-compatible");
+        }
+      }
     }
 
     const FuncId id = unit_.add_function(std::move(lowered));
@@ -2522,6 +2557,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return make_error(expr.span);
       }
       const hir::HirFunction& function = unit_.function(*callee);
+      if (function.is_extern && unsafe_depth_ == 0) {
+        error(expr.span, DiagId::SemaUnsafeRequired,
+              "calling an extern function requires an 'unsafe' block");
+      }
       if (call.args.size() != function.params.size()) {
         error(expr.span, DiagId::SemaArgumentCount,
               "function '" + std::string(interner_.view(function.name)) + "' expects " +
