@@ -1182,11 +1182,6 @@ void HirBuilder::declare_functions() {
         }
         lowered.return_type = types_.void_type();
       } else if (method->is_constructor) {
-        if (ctor_ids_.contains(owner_type.value())) {
-          error(method->span, DiagId::SemaDuplicateName,
-                "duplicate constructor for '" + owner_name + "'");
-          continue;
-        }
         lowered.return_type = types_.void_type();
       } else {
         if (method_ids_.contains(key)) {
@@ -1224,10 +1219,34 @@ void HirBuilder::declare_functions() {
         lowered.params.push_back(local);
       }
 
+      bool duplicate_constructor = false;
+      if (method->is_constructor) {
+        for (FuncId existing : ctor_lists_[owner_type.value()]) {
+          const hir::HirFunction& other = unit_.function(existing);
+          if (other.params.size() != lowered.params.size()) continue;
+          bool same = true;
+          for (std::size_t p = 0; p < lowered.params.size(); ++p) {
+            if (other.locals[other.params[p].value()].type !=
+                lowered.locals[lowered.params[p].value()].type) {
+              same = false;
+              break;
+            }
+          }
+          if (same) duplicate_constructor = true;
+        }
+        if (duplicate_constructor) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate constructor for '" + owner_name + "'");
+          continue;
+        }
+      }
+
       const FuncId id = unit_.add_function(std::move(lowered));
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
       } else if (method->is_constructor) {
+        ctor_lists_[owner_type.value()].push_back(id);
+        ctor_private_by_id_[id.value()] = method->is_private;
         ctor_ids_.emplace(owner_type.value(), id);
         ctor_private_.emplace(owner_type.value(), method->is_private);
       } else {
@@ -1825,6 +1844,8 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
     const FuncId id = unit_.add_function(std::move(lowered));
     if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
     if (method->is_constructor) {
+      ctor_lists_[instance.value()].push_back(id);
+      ctor_private_by_id_[id.value()] = method->is_private;
       ctor_ids_.emplace(instance.value(), id);
       ctor_private_.emplace(instance.value(), method->is_private);
     } else if (method->is_destructor) {
@@ -3069,6 +3090,58 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   return unit_.add_stmt(match_stmt.span, std::move(block));
 }
 
+std::optional<FuncId> HirBuilder::select_constructor(TypeId type, std::size_t argc,
+                                                     const std::vector<InternedString>& names,
+                                                     bool any_named, Span span) {
+  const auto found = ctor_lists_.find(type.value());
+  if (found == ctor_lists_.end()) return std::nullopt;
+  std::vector<FuncId> matches;
+  for (FuncId id : found->second) {
+    const hir::HirFunction& function = unit_.function(id);
+    const std::size_t param_count =
+        function.params.size() > 0 ? function.params.size() - 1 : 0;
+    if (!any_named) {
+      if (param_count == argc) matches.push_back(id);
+      continue;
+    }
+    if (argc != param_count || names.size() != argc) continue;
+    std::vector<bool> seen(param_count, false);
+    bool ok = true;
+    for (InternedString name : names) {
+      if (!name.valid()) {
+        ok = false;
+        break;
+      }
+      const std::string_view text = interner_.view(name);
+      std::optional<std::size_t> slot;
+      for (std::size_t p = 0; p < param_count; ++p) {
+        if (interner_.view(function.locals[function.params[p + 1].value()].name) ==
+            text) {
+          slot = p;
+          break;
+        }
+      }
+      if (!slot.has_value() || seen[*slot]) {
+        ok = false;
+        break;
+      }
+      seen[*slot] = true;
+    }
+    if (ok) matches.push_back(id);
+  }
+  if (matches.size() == 1) return matches.front();
+  if (matches.empty()) {
+    error(span, DiagId::SemaArgumentCount,
+          "no constructor of '" + std::string(types_.name(type)) + "' matches " +
+              std::to_string(argc) + " argument(s)");
+  } else {
+    error(span, DiagId::SemaArgumentCount,
+          "constructor call for '" + std::string(types_.name(type)) +
+              "' is ambiguous");
+  }
+  return std::nullopt;
+}
+
 std::optional<TypeId> HirBuilder::statement_return_type(HirStmtId statement) {
   if (!statement.valid()) return std::nullopt;
   const hir::HirStmt& stmt = unit_.stmt(statement);
@@ -3346,18 +3419,6 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
               "'new' requires a class type");
         return make_error(expr.span);
       }
-      const auto ctor = ctor_ids_.find(class_type.value());
-      if (ctor == ctor_ids_.end()) {
-        error(expr.span, DiagId::SemaUnsupported,
-              "class '" + std::string(types_.name(class_type)) +
-                  "' must declare a constructor before construction");
-        return make_error(expr.span);
-      }
-      if (ctor_private_[class_type.value()] && current_method_owner_ != class_type) {
-        error(expr.span, DiagId::SemaPrivateAccess,
-              "constructor of '" + std::string(types_.name(class_type)) + "' is private");
-      }
-      const hir::HirFunction& function = unit_.function(ctor->second);
       bool any_named = false;
       bool any_positional = false;
       for (std::size_t i = 0; i < new_expr.args.size(); ++i) {
@@ -3370,6 +3431,22 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         error(expr.span, DiagId::SemaArgumentCount,
               "named arguments cannot be mixed with positional arguments");
       }
+      if (!ctor_lists_.contains(class_type.value())) {
+        error(expr.span, DiagId::SemaUnsupported,
+              "class '" + std::string(types_.name(class_type)) +
+                  "' must declare a constructor before construction");
+        return make_error(expr.span);
+      }
+      const std::optional<FuncId> ctor_id =
+          select_constructor(class_type, new_expr.args.size(), new_expr.arg_names,
+                             any_named, expr.span);
+      if (!ctor_id.has_value()) return make_error(expr.span);
+      if (ctor_private_by_id_[ctor_id->value()] &&
+          current_method_owner_ != class_type) {
+        error(expr.span, DiagId::SemaPrivateAccess,
+              "constructor of '" + std::string(types_.name(class_type)) + "' is private");
+      }
+      const hir::HirFunction& function = unit_.function(*ctor_id);
       std::vector<HirExprId> args;
       if (any_named) {
         args.assign(function.params.size() > 0 ? function.params.size() - 1 : 0,
@@ -3416,7 +3493,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           args.push_back(build_expr(*new_expr.args[i], expected_arg));
         }
       }
-      return finish(add(class_type, hir::HirConstruct{ctor->second, std::move(args)}));
+      return finish(add(class_type, hir::HirConstruct{*ctor_id, std::move(args)}));
     }
     case ast::NodeKind::ParaExpr: {
       const auto& para = static_cast<const ast::ParaExpr&>(expr);
@@ -4091,8 +4168,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           (types_.is_struct(*named) || types_.is_class(*named))) {
         const TypeId struct_type = *named;
         const TypeInfo& info = types_.info(struct_type);
-        const auto ctor = ctor_ids_.find(struct_type.value());
-        if (ctor == ctor_ids_.end() && types_.is_class(struct_type)) {
+        const bool has_ctor = ctor_lists_.contains(struct_type.value());
+        if (!has_ctor && types_.is_class(struct_type)) {
           error(expr.span, DiagId::SemaUnsupported,
                 "class '" + std::string(info.name) +
                     "' must declare a constructor before construction");
@@ -4109,12 +4186,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           error(expr.span, DiagId::SemaArgumentCount,
                 "named arguments cannot be mixed with positional arguments");
         }
-        if (ctor != ctor_ids_.end()) {
-          if (ctor_private_[struct_type.value()] && current_method_owner_ != struct_type) {
+        if (has_ctor) {
+          const std::optional<FuncId> ctor_id =
+              select_constructor(struct_type, call.args.size(), call.arg_names,
+                                 any_named, expr.span);
+          if (!ctor_id.has_value()) return make_error(expr.span);
+          if (ctor_private_by_id_[ctor_id->value()] &&
+              current_method_owner_ != struct_type) {
             error(expr.span, DiagId::SemaPrivateAccess,
                   "constructor of '" + std::string(info.name) + "' is private");
           }
-          const hir::HirFunction& function = unit_.function(ctor->second);
+          const hir::HirFunction& function = unit_.function(*ctor_id);
           if (any_named) {
             std::vector<HirExprId> args(function.params.size() > 0 ? function.params.size() - 1 : 0,
                                         HirExprId{});
@@ -4144,7 +4226,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                     "constructor named arguments must cover every parameter");
             }
             return finish(add(struct_type,
-                              hir::HirConstruct{ctor->second, std::move(args)}));
+                              hir::HirConstruct{*ctor_id, std::move(args)}));
           }
           if (call.args.size() + 1 != function.params.size()) {
             error(expr.span, DiagId::SemaArgumentCount,
@@ -4161,7 +4243,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                     : types_.error_type();
             args.push_back(build_expr(*call.args[i], expected_arg));
           }
-          return finish(add(struct_type, hir::HirConstruct{ctor->second, std::move(args)}));
+          return finish(add(struct_type, hir::HirConstruct{*ctor_id, std::move(args)}));
         }
 
         if (call.args.size() > info.fields.size()) {

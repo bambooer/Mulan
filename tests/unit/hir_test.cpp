@@ -1017,6 +1017,24 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, selects_constructor_overloads_by_arity) {
+  Lowered lowered(
+      "class Pair { int x; int y; "
+      "Pair(int a) { this.x = a; this.y = 0; } "
+      "Pair(int a, int b) { this.x = a; this.y = b; } "
+      "int sum() { return this.x + this.y; } }\n"
+      "int main() { Pair one = new Pair(3); Pair two = new Pair(1, 2); "
+      "return one.sum() - 3 + two.sum() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered(
+            "class Pair { int x; Pair(int a, int b) { this.x = a + b; } "
+            "Pair(int a, bool b) { this.x = a; } }\n"
+            "int main() { Pair p = new Pair(1, 2); return p.x; }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+}
+
 MU_TEST(hir, checks_compile_time_predicate_constraints) {
   Lowered lowered(
       "interface Action { int run(); }\n"

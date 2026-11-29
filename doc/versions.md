@@ -1123,6 +1123,15 @@ Support compile-time predicate constraint atoms.
 - 2 new unit tests (326 total) and a predicate_constraint fixture (102 CLI tests).
 - Not yet: `Self`-typed constraints and predicates that need deeper layout analysis.
 
+#### build 406 — 2026-11-30
+
+Support constructor overloads.
+
+- Multiple constructors with distinct signatures are registered; calls select by arity (and by
+  named-argument match), identical signatures are rejected, and ambiguous calls are diagnosed.
+- 2 new unit tests (327 total) and a ctor_overload fixture (103 CLI tests).
+- Not yet: overload selection by positional argument types when arities collide.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.
