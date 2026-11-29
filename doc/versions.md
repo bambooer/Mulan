@@ -1080,3 +1080,15 @@ Add integer radix format specifiers to f-strings.
   dedicated runtime helpers; other specifiers are rejected.
 - 3 new unit tests (320 total) and an fstring_spec fixture (96 CLI tests).
 - Not yet: width/alignment/precision and float formatting (`std.fmt` is still unspecified).
+
+#### build 400 — 2026-11-30
+
+Add static interface dispatch.
+
+- Class-to-interface conversion and interface method calls share the `{data, itable, tag}` value
+  used by dynamic interfaces; calls go through the itable without a tag check.
+- This makes static interfaces 3 words, larger than the planned 2-word layout; recorded as an
+  implementation deviation.
+- All dynamic-interface tests still pass alongside static dispatch.
+- 2 new unit tests (321 total) and a static_interface fixture (97 CLI tests).
+- Not yet: interface arrays/slices and `Self`-typed interface members.

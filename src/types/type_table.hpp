@@ -185,6 +185,9 @@ class TypeTable {
   [[nodiscard]] bool is_interface(TypeId id) const {
     return kind(id) == TypeKind::Interface;
   }
+  [[nodiscard]] bool is_interface_value(TypeId id) const {
+    return is_interface(id) || is_dynamic_interface(id);
+  }
   [[nodiscard]] bool is_function_pointer(TypeId id) const {
     return kind(id) == TypeKind::FunctionPointer;
   }

@@ -532,8 +532,8 @@ class Verifier {
                 return;
               }
               const TypeId type = function.locals[data.destination.value()].type;
-              if (!types_.is_dynamic_interface(type)) {
-                fail("make-dynamic: destination is not a dynamic interface");
+              if (!types_.is_interface_value(type)) {
+                fail("make-dynamic: destination is not an interface");
                 return;
               }
               if (!check_operand(function, data.value, "make-dynamic value")) return;
@@ -600,8 +600,8 @@ class Verifier {
                 return;
               }
               const TypeId receiver_type = function.locals[data.receiver.value()].type;
-              if (!types_.is_dynamic_interface(receiver_type)) {
-                fail("dynamic call: receiver is not a dynamic interface");
+              if (!types_.is_interface_value(receiver_type)) {
+                fail("dynamic call: receiver is not an interface");
                 return;
               }
               if (data.has_destination) {
@@ -757,8 +757,8 @@ class Verifier {
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
               if (!types_.is_class(data.value.type) &&
-                  !types_.is_dynamic_interface(data.value.type)) {
-                fail("reference count: operand is not a class handle or dynamic value");
+                  !types_.is_interface_value(data.value.type)) {
+                fail("reference count: operand is not a class handle or interface value");
               }
             }
           },

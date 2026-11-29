@@ -99,7 +99,7 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
     std::vector<mir::Stmt> zero_init;
     for (std::size_t i = 0; i < function.locals.size(); ++i) {
       const mir::MirLocal& local = function.locals[i];
-      if ((types_.is_class(local.type) || types_.is_dynamic_interface(local.type)) &&
+      if ((types_.is_class(local.type) || types_.is_interface_value(local.type)) &&
           !local.is_param) {
         mir::AssignStmt assign;
         assign.place = mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}};
@@ -122,7 +122,7 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
                std::holds_alternative<mir::NullConstant>(
                    std::get_if<mir::Operand>(&assign->rvalue)->value));
           if ((types_.is_class(destination) ||
-               types_.is_dynamic_interface(destination)) &&
+               types_.is_interface_value(destination)) &&
               !zero_initialization) {
             if (const auto* operand = std::get_if<mir::Operand>(&assign->rvalue)) {
               rewritten.push_back(mir::Stmt{stmt.span, mir::RetainStmt{*operand}});
@@ -140,14 +140,14 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
       auto* ret = std::get_if<mir::ReturnTerminator>(&*block.terminator);
       if (ret == nullptr) continue;
       if (ret->has_value && (types_.is_class(ret->value.type) ||
-                             types_.is_dynamic_interface(ret->value.type))) {
+                             types_.is_interface_value(ret->value.type))) {
         block.stmts.push_back(
             mir::Stmt{function.span, mir::RetainStmt{ret->value}});
       }
       for (std::size_t i = 0; i < function.locals.size(); ++i) {
         const mir::MirLocal& local = function.locals[i];
         if ((!types_.is_class(local.type) &&
-             !types_.is_dynamic_interface(local.type)) ||
+             !types_.is_interface_value(local.type)) ||
             local.is_param) {
           continue;
         }
@@ -558,7 +558,9 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::MakeDynamicStmt make;
           make.destination = destination;
           make.value = lower_expr(data.value);
-          make.interface_type = types_.info(expr.type).element;
+          make.interface_type = types_.is_dynamic_interface(expr.type)
+                                    ? types_.info(expr.type).element
+                                    : expr.type;
           make.concrete = make.value.type;
           make.methods = data.methods;
           emit(mir::Stmt{expr.span, std::move(make)});

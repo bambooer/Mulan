@@ -158,6 +158,7 @@ class Generator {
         return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
       case TypeKind::Class: return llvm::PointerType::getUnqual(context_);
       case TypeKind::DynamicInterface:
+      case TypeKind::Interface:
         return llvm::StructType::get(context_,
                                      {llvm::PointerType::getUnqual(context_),
                                       llvm::PointerType::getUnqual(context_),
@@ -184,7 +185,6 @@ class Generator {
         return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
                                     (info.bits + 7) / 8);
       case TypeKind::FunctionPointer: return llvm::PointerType::getUnqual(context_);
-      case TypeKind::Interface:
       case TypeKind::Self:
       case TypeKind::Error: break;
     }
@@ -1472,12 +1472,12 @@ class Generator {
                 extern_global(data.name, data.type));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             llvm::Value* value = operand(builder, data.value);
-            if (types_.is_dynamic_interface(data.value.type)) {
+            if (types_.is_interface_value(data.value.type)) {
               value = builder.CreateExtractValue(value, {0});
             }
             builder.CreateCall(retain_hook_, {value});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            if (types_.is_dynamic_interface(data.value.type)) {
+            if (types_.is_interface_value(data.value.type)) {
               llvm::Value* value = operand(builder, data.value);
               llvm::Value* data_pointer = builder.CreateExtractValue(value, {0});
               llvm::Value* itable = builder.CreateExtractValue(value, {1});

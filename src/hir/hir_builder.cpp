@@ -2041,8 +2041,10 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
     value = unit_.add_expr(expected, span, hir::HirDynamicUpcast{value, target});
     return true;
   }
-  if (types_.is_dynamic_interface(expected)) {
-    const TypeId interface_type = types_.info(expected).element;
+  if (types_.is_dynamic_interface(expected) || types_.is_interface(expected)) {
+    const TypeId interface_type = types_.is_dynamic_interface(expected)
+                                      ? types_.info(expected).element
+                                      : expected;
     const auto found = class_interfaces_.find(actual.value());
     if (!types_.is_class(actual) || found == class_interfaces_.end() ||
         std::find(found->second.begin(), found->second.end(), interface_type) ==
@@ -3854,8 +3856,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                               hir::HirIndirectCall{callee_value, std::move(args)}));
           }
         }
-        if (types_.is_dynamic_interface(receiver_type)) {
-          const TypeId interface_type = types_.info(receiver_type).element;
+        if (types_.is_interface_value(receiver_type)) {
+          const TypeId interface_type = types_.is_dynamic_interface(receiver_type)
+                                            ? types_.info(receiver_type).element
+                                            : receiver_type;
           const std::vector<InterfaceSig>* signatures =
               interface_signatures(interface_type);
           std::optional<std::uint32_t> slot;

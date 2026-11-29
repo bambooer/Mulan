@@ -567,8 +567,8 @@ class Verifier {
               fail("dynamic cast: result type mismatch");
             }
           } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
-            if (types_.kind(expr.type) != TypeKind::DynamicInterface) {
-              fail("make-dynamic: type is not a dynamic interface");
+            if (!types_.is_interface_value(expr.type)) {
+              fail("make-dynamic: type is not an interface");
               return;
             }
             verify_expr(function, data.value);
