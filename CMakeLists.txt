@@ -226,4 +226,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ctor
     COMMAND muc build "${MUC_CTOR}" -o "${MUC_CTOR_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_FORIN "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/forin.mu")
+  set(MUC_FORIN_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/forin${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_forin
+    COMMAND muc build "${MUC_FORIN}" -o "${MUC_FORIN_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

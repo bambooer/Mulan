@@ -502,6 +502,9 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
     case ast::NodeKind::MatchStmt: {
       return build_match(static_cast<const ast::MatchStmt&>(statement));
     }
+    case ast::NodeKind::ForInStmt: {
+      return build_for_in(static_cast<const ast::ForInStmt&>(statement));
+    }
     case ast::NodeKind::UnsafeStmt: {
       const auto& unsafe_statement = static_cast<const ast::UnsafeStmt&>(statement);
       if (!unsafe_statement.has_safety_comment) {
@@ -726,6 +729,98 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       hir::HirBinary{op, lhs, rhs});
   const HirExprId value = coerce(combined, target_type, assign.span);
   return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
+}
+
+HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
+  std::optional<hir::HirPlace> iterable = resolve_place(*for_in.iterable);
+  if (!iterable) return {};
+  const TypeId array_type = place_type(*iterable);
+  if (types_.kind(array_type) != TypeKind::Array) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for-in currently iterates static arrays only");
+    return {};
+  }
+  const TypeInfo& array = types_.info(array_type);
+  const TypeId element_type = array.element;
+  const TypeId isize = types_.isize_type();
+  const Span span = for_in.span;
+  const auto integer = [&](std::uint64_t value, TypeId type) {
+    return unit_.add_expr(type, span, hir::HirIntLiteral{value});
+  };
+  const auto read = [&](LocalId local, TypeId type) {
+    return unit_.add_expr(type, span, hir::HirPlaceRead{hir::HirPlace{local, {}}});
+  };
+
+  // The step expression is evaluated in the enclosing scope, before the bindings.
+  const HirExprId stride =
+      for_in.step != nullptr ? build_index(*for_in.step, span) : integer(1, isize);
+
+  const std::optional<LocalId> previous_value = find_local(for_in.value_name);
+  const std::optional<LocalId> previous_index =
+      for_in.index_name.valid() ? find_local(for_in.index_name) : std::nullopt;
+
+  const std::string hidden_name = "$iter" + std::to_string(match_counter_++);
+  const LocalId hidden_index =
+      add_local(interner_.intern(hidden_name), isize, false, false, span);
+  const LocalId value_local =
+      add_local(for_in.value_name, element_type, false, false, span);
+  scope_[for_in.value_name] = value_local;
+  LocalId index_local;
+  if (for_in.index_name.valid()) {
+    index_local = add_local(for_in.index_name, isize, false, false, span);
+    scope_[for_in.index_name] = index_local;
+  }
+
+  hir::HirBlock body_block;
+  hir::HirPlace element_place = *iterable;
+  element_place.projections.push_back(hir::HirProjection{
+      hir::HirProjection::Kind::Index, read(hidden_index, isize), 0});
+  body_block.stmts.push_back(unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{value_local, {}},
+                           unit_.add_expr(element_type, span,
+                                          hir::HirPlaceRead{element_place})}));
+  if (index_local.valid()) {
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));
+  }
+  ++loop_depth_;
+  if (for_in.body != nullptr) {
+    for (const ast::Stmt* statement : for_in.body->stmts) {
+      const HirStmtId id = build_stmt(*statement);
+      if (id.valid()) body_block.stmts.push_back(id);
+    }
+  }
+  --loop_depth_;
+  const HirStmtId body = unit_.add_stmt(span, std::move(body_block));
+
+  // Loop bindings are scoped to the loop body.
+  if (previous_value.has_value()) {
+    scope_[for_in.value_name] = *previous_value;
+  } else {
+    scope_.erase(for_in.value_name);
+  }
+  if (for_in.index_name.valid()) {
+    if (previous_index.has_value()) {
+      scope_[for_in.index_name] = *previous_index;
+    } else {
+      scope_.erase(for_in.index_name);
+    }
+  }
+
+  const HirStmtId init = unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, integer(0, isize)});
+  const HirExprId condition =
+      unit_.add_expr(types_.bool_type(), span,
+                     hir::HirBinary{BinaryOp::Less, read(hidden_index, isize),
+                                    integer(array.length, isize)});
+  const HirExprId sum = unit_.add_expr(
+      isize, span, hir::HirBinary{BinaryOp::Add, read(hidden_index, isize), stride});
+  const HirStmtId step = unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, sum});
+
+  hir::HirBlock outer;
+  outer.stmts.push_back(unit_.add_stmt(span, hir::HirFor{init, condition, step, body}));
+  return unit_.add_stmt(span, std::move(outer));
 }
 
 HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
@@ -1024,6 +1119,18 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
 
       HirExprId lhs = build_expr(*binary.lhs, TypeId{});
       HirExprId rhs = build_expr(*binary.rhs, TypeId{});
+      // Unsuffixed integer literals adapt to the other operand (S01.4.R03), including isize
+      // and other integer targets where no implicit conversion exists.
+      const auto retype_literal = [&](HirExprId id, TypeId target) {
+        if (!types_.is_integer(target)) return;
+        hir::HirExpr& node = unit_.expr(id);
+        const auto* literal = std::get_if<hir::HirIntLiteral>(&node.data);
+        if (literal != nullptr && types_.integer_fits(target, literal->value)) {
+          node.type = target;
+        }
+      };
+      retype_literal(lhs, unit_.expr(rhs).type);
+      retype_literal(rhs, unit_.expr(lhs).type);
       TypeId lhs_type = unit_.expr(lhs).type;
       TypeId rhs_type = unit_.expr(rhs).type;
       if (lhs_type != rhs_type) {

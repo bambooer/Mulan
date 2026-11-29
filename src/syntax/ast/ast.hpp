@@ -58,6 +58,7 @@ enum class NodeKind : std::uint8_t {
   IfStmt,
   WhileStmt,
   ForStmt,
+  ForInStmt,
   BreakStmt,
   ContinueStmt,
   AssignStmt,
@@ -367,6 +368,22 @@ struct UnsafeStmt final : Stmt {
         has_safety_comment(has_safety_comment) {}
   BlockStmt* body = nullptr;
   bool has_safety_comment = false;
+};
+
+struct ForInStmt final : Stmt {
+  ForInStmt(Span span, InternedString index_name, InternedString value_name, Expr* iterable,
+            Expr* step, BlockStmt* body)
+      : Stmt(NodeKind::ForInStmt, span),
+        index_name(index_name),
+        value_name(value_name),
+        iterable(iterable),
+        step(step),
+        body(body) {}
+  InternedString index_name;  // invalid when only the value binding is written
+  InternedString value_name;
+  Expr* iterable = nullptr;
+  Expr* step = nullptr;
+  BlockStmt* body = nullptr;
 };
 
 struct BreakStmt final : Stmt {

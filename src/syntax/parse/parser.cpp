@@ -579,7 +579,9 @@ ast::Stmt* Parser::parse_statement() {
     case TokenKind::KwReturn: return parse_return_statement();
     case TokenKind::KwIf: return parse_if_statement();
     case TokenKind::KwWhile: return parse_while_statement();
-    case TokenKind::KwFor: return parse_for_statement();
+    case TokenKind::KwFor:
+      return peek(1).kind == TokenKind::LParen ? parse_for_statement()
+                                               : parse_for_in_statement();
     case TokenKind::KwUnsafe: return parse_unsafe_statement();
     case TokenKind::KwMatch: return parse_match_statement();
     case TokenKind::KwBreak: {
@@ -695,6 +697,61 @@ ast::Stmt* Parser::parse_unsafe_statement() {
   ast::BlockStmt* body = parse_block();
   if (body == nullptr) return nullptr;
   return program_.make<ast::UnsafeStmt>(finish(start), body, has_safety);
+}
+
+ast::Stmt* Parser::parse_for_in_statement() {
+  const Span start = peek().span;
+  advance();  // 'for'
+
+  bool by_reference = false;
+  if (match(TokenKind::KwRef)) {
+    by_reference = true;
+  } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
+    advance();
+    advance();
+    by_reference = true;
+  }
+  if (by_reference) {
+    error(peek(), DiagId::SemaUnsupported,
+          "by-reference for-in bindings are not implemented yet");
+  }
+
+  InternedString index_name;
+  InternedString value_name;
+  if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::Comma) {
+    index_name = intern(advance());
+    advance();  // ','
+  }
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken, "expected a for-in binding name");
+    skip_statement();
+    return nullptr;
+  }
+  value_name = intern(advance());
+
+  if (!expect(TokenKind::KwIn, "'in'")) {
+    skip_statement();
+    return nullptr;
+  }
+  ast::Expr* iterable = parse_expression();
+  if (iterable == nullptr) {
+    skip_statement();
+    return nullptr;
+  }
+  ast::Expr* step = nullptr;
+  if (at(TokenKind::Identifier) && token_text(peek()) == "step") {
+    advance();
+    step = parse_expression();
+  }
+  if (!at(TokenKind::LBrace)) {
+    error_expected("'{' after the for-in header");
+    skip_statement();
+    return nullptr;
+  }
+  ast::BlockStmt* body = parse_block();
+  if (body == nullptr) return nullptr;
+  return program_.make<ast::ForInStmt>(finish(start), index_name, value_name, iterable, step,
+                                       body);
 }
 
 ast::Stmt* Parser::parse_match_statement() {

@@ -241,3 +241,16 @@ Add struct constructors and positional aggregate construction.
 - Duplicate constructors and argument-count mismatches are rejected.
 - 4 new unit tests (151 total) and a constructor build-run fixture (24 CLI tests).
 - Not yet: constructor overloads, destructors, and default member initializers.
+
+#### build 324 — 2026-11-29
+
+Add `for-in` over static arrays (by value).
+
+- `for v in a { ... }`, `for i, v in a { ... }`, and an optional `step` stride; the loop
+  variable and index are scoped to the body and may be reused by later loops.
+- Desugared in HIR to a `HirFor` index loop, so `continue` targets the increment and MIR/
+  codegen need no changes.
+- Unsuffixed integer literals now adapt to the other operand's integer type in binary
+  operators, so `i >= 3` works when `i: isize` (S01.4.R03).
+- By-reference bindings (`for ref v in a`) are rejected with "not implemented yet".
+- 4 new unit tests (155 total) and a for-in build-run fixture (25 CLI tests).

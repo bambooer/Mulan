@@ -444,6 +444,21 @@ MU_TEST(hir, rejects_bad_constructors) {
             .reports(muc::DiagId::SemaArgumentCount));
 }
 
+MU_TEST(hir, lowers_for_in_with_loop_scoped_bindings) {
+  Lowered lowered(
+      "int f() { int[3] a = {1, 2, 3}; int s = 0; "
+      "for i, v in a step 2 { s = s + v + (i as int); } "
+      "for v in a { s = s + v; } return s; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("$iter") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_for_in_over_a_non_array) {
+  CHECK(Lowered("int f() { int x = 1; for v in x { } return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

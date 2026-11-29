@@ -259,6 +259,23 @@ MU_TEST(parser, parses_array_literals_and_indexing) {
   CHECK(ret->value->kind == muc::ast::NodeKind::Index);
 }
 
+MU_TEST(parser, parses_for_in_statements) {
+  Parsed parsed(
+      "int f() { int[3] a = {1, 2, 3}; int s = 0; for i, v in a step 2 { s = s + v; } "
+      "return s; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const auto* loop = static_cast<const muc::ast::ForInStmt*>(
+      parsed.program.functions[0]->body->stmts[2]);
+  CHECK(loop->kind == muc::ast::NodeKind::ForInStmt);
+  CHECK(loop->index_name.valid());
+  CHECK_EQ(parsed.name(loop->value_name), std::string_view("v"));
+  CHECK(loop->step != nullptr);
+
+  Parsed by_ref(
+      "int f() { int[3] a = {1, 2, 3}; for ref v in a { } return 0; }\n");
+  CHECK(by_ref.reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(parser, parses_match_statements) {
   Parsed parsed(
       "enum C { A, B }\nint f(C c) { match c { C.A: { return 1; } _: { return 2; } } }\n");

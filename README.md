@@ -35,8 +35,9 @@ explicit `as` conversions, C-style `for`, `break`/`continue`, static arrays with
 indexing, always-on bounds checks, `sizeof`/`alignof`, address-of, pointer deref inside
 `unsafe` blocks with mandatory SAFETY comments, null checks, and struct value types with
 fields, aggregate initializers, `offsetof`, struct methods/constructors, payload-free `enum`
-types, and `match` statements over integer/bool/enum constants. Not yet supported:
-`try`/`throw`, destructors, class/union/variant, generics, strings, and postfix `?`.
+types, `match` statements over integer/bool/enum constants, and by-value `for-in` over static
+arrays. Not yet supported: `try`/`throw`, destructors, by-reference iteration,
+class/union/variant, generics, strings, and postfix `?`.
 
 ## Build
 

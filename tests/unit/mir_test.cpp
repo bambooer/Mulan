@@ -369,6 +369,23 @@ MU_TEST(mir, lowers_constructor_calls_with_a_this_pointer) {
   CHECK(saw_address);
 }
 
+MU_TEST(mir, lowers_for_in_to_a_cfg) {
+  LoweredMir lowered(
+      "int f() { int[3] a = {1, 2, 3}; int s = 0; for v in a { s = s + v; } return s; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t branches = 0;
+  std::size_t gotos = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    if (!block.terminator) continue;
+    if (std::holds_alternative<muc::mir::BranchTerminator>(*block.terminator)) ++branches;
+    if (std::holds_alternative<muc::mir::GotoTerminator>(*block.terminator)) ++gotos;
+  }
+  CHECK(branches >= 1u);
+  CHECK(gotos >= 2u);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());
