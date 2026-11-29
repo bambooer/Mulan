@@ -908,6 +908,18 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, calls_function_pointer_fields) {
+  Lowered lowered(
+      "int triple(int x) { return x * 3; }\n"
+      "struct Ops { (int) => int apply; }\n"
+      "class Box { (int) => int apply; "
+      "Box((int) => int f) { this.apply = f; } }\n"
+      "int main() { Ops ops = {triple}; Box box = Box(triple); "
+      "return ops.apply(2) - 6 + box.apply(3) - 9; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, allows_compound_assignment_through_indexes) {
   Lowered lowered(
       "int main() { int[3] a = {1, 2, 3}; a[1] += 4; a[0] *= 2; "

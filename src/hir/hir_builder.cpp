@@ -3551,6 +3551,44 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           if (!receiver) return make_error(expr.span);
           receiver_type = place_type(*receiver);
         }
+        if (types_.is_struct(receiver_type) || types_.is_class(receiver_type)) {
+          const TypeInfo& info = types_.info(receiver_type);
+          for (std::size_t i = 0; i < info.fields.size(); ++i) {
+            if (info.fields[i].name != interner_.view(member.field)) continue;
+            if (!types_.is_function_pointer(info.fields[i].type)) break;
+            if (info.fields[i].is_private && current_method_owner_ != receiver_type) {
+              error(expr.span, DiagId::SemaPrivateAccess,
+                    "field '" + std::string(interner_.view(member.field)) + "' of '" +
+                        std::string(types_.name(receiver_type)) + "' is private");
+            }
+            hir::HirPlace callee_place = *receiver;
+            if (types_.is_class(receiver_type)) {
+              callee_place.projections.push_back(
+                  hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
+            }
+            callee_place.projections.push_back(hir::HirProjection{
+                hir::HirProjection::Kind::Field, HirExprId{},
+                static_cast<std::uint32_t>(i)});
+            const TypeInfo& signature = types_.info(info.fields[i].type);
+            if (call.args.size() != signature.fields.size()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "function value expects " +
+                        std::to_string(signature.fields.size()) + " argument(s), got " +
+                        std::to_string(call.args.size()));
+            }
+            std::vector<HirExprId> args;
+            for (std::size_t a = 0; a < call.args.size(); ++a) {
+              const TypeId expected_arg =
+                  a < signature.fields.size() ? signature.fields[a].type
+                                              : types_.error_type();
+              args.push_back(build_expr(*call.args[a], expected_arg));
+            }
+            const HirExprId callee_value = unit_.add_expr(
+                info.fields[i].type, expr.span, hir::HirPlaceRead{callee_place});
+            return finish(add(signature.element,
+                              hir::HirIndirectCall{callee_value, std::move(args)}));
+          }
+        }
         if (types_.is_dynamic_interface(receiver_type)) {
           const TypeId interface_type = types_.info(receiver_type).element;
           const std::vector<InterfaceSig>* signatures =

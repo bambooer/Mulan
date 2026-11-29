@@ -997,3 +997,13 @@ Allow compound assignment through array/pointer indexes.
   keeping HIR a tree and preserving side-effect order.
 - 1 new unit test (306 total) and a compound_index fixture (87 CLI tests).
 - Not yet: compound assignment through variant payload projections.
+
+#### build 391 — 2026-11-30
+
+Allow function-pointer fields and calls through them.
+
+- `(T) => R` fields in structs/classes can hold function values and be called as `obj.f(args)`;
+  struct and class receivers both apply the correct dereference before the field load.
+- Function-returning-function declarations still need a type alias at unit scope.
+- 1 new unit test (307 total) and a fnptr_field fixture (88 CLI tests).
+- Not yet: delegates, lambdas, and function-returning declarations without aliases.
