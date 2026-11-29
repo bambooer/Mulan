@@ -1,4 +1,4 @@
-class E {
+class E : Error {
     int v;
 
     E(int x) { v = x; }

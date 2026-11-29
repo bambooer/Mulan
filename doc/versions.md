@@ -595,3 +595,15 @@ Add `Error`/`Exception` root interfaces and interface catch.
 - 3 new unit tests (242 total) and an interface_catch build-run fixture (50 CLI tests).
 - Not yet: validating at throw time that the class implements `Error`/`Exception`, interface
   inheritance, and catch-order/unreachable diagnostics.
+
+#### build 353 — 2026-11-29
+
+Validate throwables and diagnose catch order.
+
+- `throw` and class `catch` targets must conform to `Error` or `Exception`.
+- Duplicate catch types and clauses that are unreachable because an earlier interface catch
+  already matches the class are diagnosed.
+- Existing tests and fixtures updated to declare the required conformance.
+- 1 new unit test (243 total); all 50 CLI tests pass.
+- Not yet: interface inheritance and richer unreachable analysis across overlapping
+  interfaces.

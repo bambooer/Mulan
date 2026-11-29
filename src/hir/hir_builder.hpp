@@ -100,6 +100,8 @@ class HirBuilder {
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
+  [[nodiscard]] bool is_throwable(TypeId type) const;
+  [[nodiscard]] bool class_conforms(TypeId concrete, TypeId interface_type) const;
   void check_union_field_read(const hir::HirPlace& place, Span span);
 
   [[nodiscard]] static ast::Visibility effective_visibility(ast::Visibility visibility) {

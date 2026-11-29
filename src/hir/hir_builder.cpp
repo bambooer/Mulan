@@ -227,6 +227,19 @@ bool HirBuilder::validate_layout(const std::vector<StructFieldSpec>& fields,
   return true;
 }
 
+bool HirBuilder::class_conforms(TypeId concrete, TypeId interface_type) const {
+  const auto found = class_interfaces_.find(concrete.value());
+  return found != class_interfaces_.end() &&
+         std::find(found->second.begin(), found->second.end(), interface_type) !=
+             found->second.end();
+}
+
+bool HirBuilder::is_throwable(TypeId type) const {
+  if (!types_.is_class(type)) return false;
+  return class_conforms(type, types_.error_interface_type()) ||
+         class_conforms(type, types_.exception_interface_type());
+}
+
 bool HirBuilder::requires_unsafe_read(TypeId type) const {
   switch (types_.kind(type)) {
     case TypeKind::Bool:
@@ -1084,12 +1097,16 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
       if (!types_.is_class(type) && !types_.is_error(type)) {
         error(thrown.span, DiagId::SemaTypeMismatch,
               "thrown values must be class handles");
+      } else if (types_.is_class(type) && !is_throwable(type)) {
+        error(thrown.span, DiagId::SemaTypeMismatch,
+              "thrown class must implement Error or Exception");
       }
       return unit_.add_stmt(thrown.span, hir::HirThrow{value, false});
     }
     case ast::NodeKind::TryStmt: {
       const auto& try_stmt = static_cast<const ast::TryStmt&>(statement);
       hir::HirTry lowered;
+      std::vector<TypeId> caught_types;
       lowered.body = try_stmt.body != nullptr ? build_block(*try_stmt.body) : HirStmtId{};
       for (const ast::CatchClause& clause : try_stmt.catches) {
         const TypeId type =
@@ -1098,7 +1115,21 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
             !types_.is_error(type)) {
           error(clause.span, DiagId::SemaTypeMismatch,
                 "catch requires a class or interface type");
+        } else if (types_.is_class(type) && !is_throwable(type)) {
+          error(clause.span, DiagId::SemaTypeMismatch,
+                "catch class must implement Error or Exception");
         }
+        for (TypeId previous : caught_types) {
+          if (previous == type) {
+            error(clause.span, DiagId::SemaDuplicateName,
+                  "duplicate catch type");
+          } else if (types_.is_class(type) && types_.is_interface(previous) &&
+                     class_conforms(type, previous)) {
+            error(clause.span, DiagId::SemaUnsupported,
+                  "catch is unreachable: the class conforms to an earlier interface catch");
+          }
+        }
+        caught_types.push_back(type);
         const bool dynamic_binding = types_.is_interface(type);
         const TypeId binding_type =
             dynamic_binding ? types_.dynamic_interface_type(type) : type;

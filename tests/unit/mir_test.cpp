@@ -382,7 +382,7 @@ MU_TEST(mir, lowers_safety_checks_to_raises) {
 
 MU_TEST(mir, lowers_exceptions_to_pending_checks) {
   LoweredMir lowered(
-      "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"
+      "class E : Error { int v; E(int x) { v = x; } int get() const { return v; } }\n"
       "int f(int x) { try { throw E(x); } catch (E e) { return e.get(); } }\n"
       "int main() { return f(-2); }\n");
   CHECK(!lowered.diag.has_errors());
@@ -396,7 +396,7 @@ MU_TEST(mir, lowers_exceptions_to_pending_checks) {
 MU_TEST(mir, reference_counts_dynamic_interface_values) {
   LoweredMir lowered(
       "interface I { int get() const; }\n"
-      "class C : I { int v; C(int x) { v = x; } int get() const { return v; } }\n"
+      "class C : I, Exception { int v; C(int x) { v = x; } int get() const { return v; } }\n"
       "int helper() { C c = C(1); dynamic I d = c; return d.get(); }\n"
       "int main() { return helper(); }\n");
   CHECK(!lowered.diag.has_errors());

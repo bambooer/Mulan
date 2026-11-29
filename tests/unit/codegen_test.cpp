@@ -149,7 +149,7 @@ MU_TEST(codegen, lowers_match_to_branches) {
 MU_TEST(codegen, builds_interface_tables_for_interface_catch) {
   Emitted emitted(
       "interface I { int get() const; }\n"
-      "class C : I { int v; C(int x) { v = x; } int get() const { return v; } }\n"
+      "class C : I, Exception { int v; C(int x) { v = x; } int get() const { return v; } }\n"
       "int main() { try { throw C(9); } catch (I e) { return e.get() - 9; } }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
@@ -159,7 +159,7 @@ MU_TEST(codegen, builds_interface_tables_for_interface_catch) {
 
 MU_TEST(codegen, lowers_exceptions_without_setjmp) {
   Emitted emitted(
-      "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"
+      "class E : Error { int v; E(int x) { v = x; } int get() const { return v; } }\n"
       "int f(int x) { try { throw E(x); } catch (E e) { return e.get(); } }\n"
       "int main() { return f(-2); }\n");
   CHECK(emitted.result.ok);
@@ -183,7 +183,7 @@ MU_TEST(codegen, lowers_dynamic_interface_dispatch) {
 MU_TEST(codegen, releases_dynamic_interface_values) {
   Emitted emitted(
       "interface I { int get() const; }\n"
-      "class C : I { int v; C(int x) { v = x; } int get() const { return v; } }\n"
+      "class C : I, Exception { int v; C(int x) { v = x; } int get() const { return v; } }\n"
       "int helper() { C c = C(1); dynamic I d = c; return d.get(); }\n"
       "int main() { return helper(); }\n");
   CHECK(emitted.result.ok);

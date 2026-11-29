@@ -767,7 +767,7 @@ MU_TEST(hir, catches_errors_through_interfaces) {
   Lowered lowered(
       "interface I { int get() const; }\n"
       "class MyError : Error { int v; MyError(int x) { v = x; } }\n"
-      "class Box : I { int v; Box(int x) { v = x; } int get() const { return v; } }\n"
+      "class Box : I, Exception { int v; Box(int x) { v = x; } int get() const { return v; } }\n"
       "int main() { int r = 0; "
       "try { throw MyError(1); } catch (Error e) { r = r + 1; } "
       "try { throw Box(7); } catch (I e) { r = r + e.get(); } "
@@ -793,12 +793,29 @@ MU_TEST(hir, safety_failures_raise_catchable_errors) {
 
 MU_TEST(hir, lowers_try_throw_and_rethrow) {
   Lowered lowered(
-      "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"
+      "class E : Error { int v; E(int x) { v = x; } int get() const { return v; } }\n"
       "int g(int x) { try { if (x < 0) { throw E(x); } return x; } "
       "catch (E e) { throw; } }\n"
       "int main() { try { g(-3); } catch (E e) { return e.get() + 3; } return 1; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, validates_throwables_and_catch_order) {
+  CHECK(Lowered("class Plain { int x; Plain() { x = 0; } }\n"
+                "int f() { throw Plain(); return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("class Plain { int x; Plain() { x = 0; } }\n"
+                "int f() { try { return 1; } catch (Plain e) { return 2; } }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("class E : Error { int x; E() { x = 0; } }\n"
+                "int f() { try { return 1; } catch (E a) { return 2; } "
+                "catch (E b) { return 3; } }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("class E : Error { int x; E() { x = 0; } }\n"
+                "int f() { try { return 1; } catch (Error a) { return 2; } "
+                "catch (E b) { return 3; } }\n")
+            .reports(muc::DiagId::SemaUnsupported));
 }
 
 MU_TEST(hir, rejects_invalid_throw_and_rethrow) {

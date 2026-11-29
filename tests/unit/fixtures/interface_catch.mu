@@ -7,7 +7,7 @@ class MyError : Error {
     MyError(int x) { v = x; }
 }
 
-class Box : I {
+class Box : I, Exception {
     int v;
     Box(int x) { v = x; }
     int get() const { return v; }
