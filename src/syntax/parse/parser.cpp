@@ -855,6 +855,19 @@ ast::Stmt* Parser::parse_statement() {
       if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
       return program_.make<ast::ContinueStmt>(finish(start));
     }
+    case TokenKind::PlusPlus:
+    case TokenKind::MinusMinus: {
+      const Span start = peek().span;
+      const bool increment = at(TokenKind::PlusPlus);
+      advance();
+      ast::Expr* target = parse_expression();
+      if (target == nullptr) {
+        skip_statement();
+        return nullptr;
+      }
+      if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+      return make_increment(target, finish(start), increment);
+    }
     case TokenKind::KwThrow:
     case TokenKind::KwTry:
     case TokenKind::KwPara:
@@ -912,6 +925,13 @@ ast::Stmt* Parser::parse_decl_statement(bool consume_semicolon) {
   return program_.make<ast::DeclStmt>(finish(start), type, is_const, false, name, init);
 }
 
+ast::Stmt* Parser::make_increment(ast::Expr* target, Span span, bool increment) {
+  ast::IntLiteral* one =
+      program_.make<ast::IntLiteral>(span, 1, "1", IntSuffix::None);
+  return program_.make<ast::AssignStmt>(
+      span, target, increment ? ast::AssignOp::Add : ast::AssignOp::Subtract, one);
+}
+
 ast::Stmt* Parser::parse_expr_statement(bool consume_semicolon) {
   const Span start = peek().span;
   ast::Expr* expr = parse_expression();
@@ -928,6 +948,12 @@ ast::Stmt* Parser::parse_expr_statement(bool consume_semicolon) {
     }
     if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
     return program_.make<ast::AssignStmt>(finish(start), expr, *op, value);
+  }
+  if (at(TokenKind::PlusPlus) || at(TokenKind::MinusMinus)) {
+    const bool increment = at(TokenKind::PlusPlus);
+    advance();
+    if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
+    return make_increment(expr, finish(start), increment);
   }
   if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
   return program_.make<ast::ExprStmt>(finish(start), expr);

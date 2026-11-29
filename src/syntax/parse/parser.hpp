@@ -71,6 +71,7 @@ class Parser {
   ast::Stmt* parse_return_statement();
   ast::Stmt* parse_decl_statement(bool consume_semicolon = true);
   ast::Stmt* parse_expr_statement(bool consume_semicolon = true);
+  ast::Stmt* make_increment(ast::Expr* target, Span span, bool increment);
   ast::Stmt* parse_if_statement();
   ast::Stmt* parse_while_statement();
   ast::Stmt* parse_for_statement();

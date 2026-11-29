@@ -678,6 +678,16 @@ MU_TEST(hir, rejects_bad_variant_constructions) {
             .reports(muc::DiagId::SemaArgumentCount));
 }
 
+MU_TEST(hir, lowers_increment_and_compound_assignment) {
+  Lowered lowered(
+      "struct P { int x; }\n"
+      "int f() { int i = 0; i++; ++i; i += 2; i -= 1; P p = {5}; p.x *= 3; ++p.x; "
+      "int* q = &i; // SAFETY: i is alive here\n"
+      " unsafe { *q += 1; q += 1; } return i + p.x; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_classes) {
   Lowered lowered(
       "class Point { int x, y; Point(int a, int b) { x = a; y = b; } "

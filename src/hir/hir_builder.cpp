@@ -1118,10 +1118,13 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
   }
 
-  if (!place->projections.empty()) {
-    error(assign.span, DiagId::SemaUnsupported,
-          "compound assignment to an array element is not implemented yet");
-    return {};
+  for (const hir::HirProjection& projection : place->projections) {
+    if (projection.kind == hir::HirProjection::Kind::Index ||
+        projection.kind == hir::HirProjection::Kind::PtrIndex) {
+      error(assign.span, DiagId::SemaUnsupported,
+            "compound assignment through an index is not implemented yet");
+      return {};
+    }
   }
 
   const BinaryOp op = *compound_op(assign.op);
@@ -1129,7 +1132,14 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   HirExprId rhs = build_expr(*assign.value, TypeId{});
   TypeId lhs_type = target_type;
   const TypeId rhs_type = unit_.expr(rhs).type;
-  if (lhs_type != rhs_type) {
+  const bool pointer_arithmetic =
+      types_.is_pointer(lhs_type) && (op == BinaryOp::Add || op == BinaryOp::Subtract);
+  if (pointer_arithmetic) {
+    if (!types_.is_integer(rhs_type)) {
+      error(assign.span, DiagId::SemaInvalidOperand,
+            "pointer arithmetic requires an integer operand");
+    }
+  } else if (lhs_type != rhs_type) {
     if (convert_to(rhs, lhs_type)) {
       // rhs now has the local's type
     } else if (convert_to(lhs, rhs_type)) {
@@ -1142,7 +1152,8 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     }
   }
 
-  const bool allowed = (is_arithmetic(op) ? types_.is_numeric(lhs_type)
+  const bool allowed = pointer_arithmetic ||
+                       (is_arithmetic(op) ? types_.is_numeric(lhs_type)
                                           : types_.is_integer(lhs_type)) ||
                        types_.is_error(lhs_type);
   if (!allowed) {

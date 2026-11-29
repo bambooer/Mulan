@@ -493,3 +493,15 @@ Add class destructors and recursive field drop.
   so field drops are null-safe.
 - 3 new unit tests (217 total) and a class_dtor build-run fixture (42 CLI tests).
 - Not yet: struct destructors, copy/move hooks, and drop ordering for mixed field kinds.
+
+#### build 345 — 2026-11-29
+
+Support `++`/`--` statements and compound assignment through fields and derefs.
+
+- Prefix and postfix `++`/`--` parse as assignment statements; the compound operators
+  (`+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`, `&=`, `|=`, `^=`) now work on struct/union/class
+  fields and dereferenced pointers in addition to locals.
+- Pointer compound arithmetic (`p += n`, `p -= n`) follows the existing pointer arithmetic path.
+- Compound assignment through an array/pointer index is still rejected because the index
+  place would be evaluated twice.
+- 2 new unit tests (219 total) and an incdec build-run fixture (43 CLI tests).

@@ -327,4 +327,9 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_class_dtor
     COMMAND muc build "${MUC_CLASS_DTOR}" -o "${MUC_CLASS_DTOR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_INCDEC "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/incdec.mu")
+  set(MUC_INCDEC_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/incdec${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_incdec
+    COMMAND muc build "${MUC_INCDEC}" -o "${MUC_INCDEC_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

@@ -354,6 +354,18 @@ MU_TEST(parser, parses_destructors) {
   CHECK(saw_destructor);
 }
 
+MU_TEST(parser, parses_increment_and_compound_assignment) {
+  Parsed parsed(
+      "int f() { int i = 0; i++; ++i; i += 2; i -= 1; i *= 3; i /= 2; i %= 5; "
+      "i <<= 1; i >>= 1; i &= 7; i |= 8; i ^= 15; return i; }\n");
+  CHECK(!parsed.diag.has_errors());
+
+  Parsed pointer(
+      "int f() { int x = 0; int* p = &x; // SAFETY: p is live\n"
+      " unsafe { p++; ++p; p += 1; p -= 1; } return x; }\n");
+  CHECK(!pointer.diag.has_errors());
+}
+
 MU_TEST(parser, parses_python_style_conditionals) {
   Parsed parsed("int f(bool c) { int a = 1 if c else 0; return a; }\n");
   CHECK(!parsed.diag.has_errors());
