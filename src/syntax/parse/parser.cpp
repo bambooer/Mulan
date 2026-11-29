@@ -1478,6 +1478,25 @@ bool Parser::has_safety_comment_before(const Token& token) const {
   return false;
 }
 
+ast::Expr* Parser::parse_para_expression() {
+  const Span start = peek().span;
+  advance();  // 'para'
+  if (!expect(TokenKind::LBrace, "'{' after 'para'")) return nullptr;
+  std::vector<ast::Expr*> sections;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    if (!expect(TokenKind::LBrace, "'{' to open a para section")) return nullptr;
+    ast::Expr* value = parse_expression();
+    if (value == nullptr) return nullptr;
+    sections.push_back(value);
+    if (!expect(TokenKind::RBrace, "'}' to close a para section")) return nullptr;
+  }
+  if (!expect(TokenKind::RBrace, "'}' after para sections")) return nullptr;
+  if (sections.empty()) {
+    error(peek(), DiagId::SemaUnsupported, "a 'para' expression needs at least one section");
+  }
+  return program_.make<ast::ParaExpr>(finish(start), std::move(sections));
+}
+
 ast::Stmt* Parser::parse_para_statement() {
   const Span start = peek().span;
   advance();  // 'para'
@@ -1999,6 +2018,8 @@ ast::Expr* Parser::parse_primary() {
       }
       return program_.make<ast::StringLiteral>(token.span, token_text(token), token.prefix,
                                                token.block_string);
+    case TokenKind::KwPara:
+      return parse_para_expression();
     case TokenKind::KwTrue:
     case TokenKind::KwFalse: {
       const bool value = token.kind == TokenKind::KwTrue;

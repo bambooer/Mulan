@@ -3147,6 +3147,26 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       return finish(result);
     }
+    case ast::NodeKind::ParaExpr: {
+      const auto& para = static_cast<const ast::ParaExpr&>(expr);
+      if (para.sections.empty()) {
+        return make_error(expr.span);
+      }
+      const HirExprId first = build_expr(*para.sections[0], TypeId{});
+      const TypeId element = unit_.expr(first).type;
+      if (types_.is_void(element) || types_.is_error(element)) {
+        error(expr.span, DiagId::SemaVoidValue,
+              "each 'para' expression section must produce a value");
+        return make_error(expr.span);
+      }
+      std::vector<HirExprId> values;
+      values.push_back(first);
+      for (std::size_t i = 1; i < para.sections.size(); ++i) {
+        values.push_back(build_expr(*para.sections[i], element));
+      }
+      const TypeId array_type = types_.array_of(element, para.sections.size());
+      return finish(add(array_type, hir::HirArrayLiteral{std::move(values)}));
+    }
     case ast::NodeKind::StringLiteral: {
       const auto& literal = static_cast<const ast::StringLiteral&>(expr);
       if (literal.prefix != StringPrefix::None) {

@@ -908,6 +908,15 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_para_expressions) {
+  Lowered lowered(
+      "int square(int x) { return x * x; }\n"
+      "int main() { int[3] r = para { {square(1)} {square(2)} {square(3)} }; "
+      "return r[0] + r[1] + r[2] - 14; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, calls_function_pointer_fields) {
   Lowered lowered(
       "int triple(int x) { return x * 3; }\n"

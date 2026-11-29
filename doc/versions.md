@@ -1007,3 +1007,12 @@ Allow function-pointer fields and calls through them.
 - Function-returning-function declarations still need a type alias at unit scope.
 - 1 new unit test (307 total) and a fnptr_field fixture (88 CLI tests).
 - Not yet: delegates, lambdas, and function-returning declarations without aliases.
+
+#### build 392 — 2026-11-30
+
+Add the `para` expression form.
+
+- `para { {expr} {expr} }` produces a static array of the section values, in section order;
+  sections still execute sequentially until the task runtime lands.
+- 2 new unit tests (309 total) and a para_expr fixture (89 CLI tests).
+- Not yet: parallel execution, `para for`, and sections with no common type.

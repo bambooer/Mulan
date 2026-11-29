@@ -71,6 +71,7 @@ enum class NodeKind : std::uint8_t {
   TryStmt,
   ThrowStmt,
   ParaStmt,
+  ParaExpr,
 
   FuncDecl,
   ExternVarDecl,
@@ -449,6 +450,12 @@ struct ParaStmt final : Stmt {
   ParaStmt(Span span, std::vector<BlockStmt*> sections)
       : Stmt(NodeKind::ParaStmt, span), sections(std::move(sections)) {}
   std::vector<BlockStmt*> sections;
+};
+
+struct ParaExpr final : Expr {
+  ParaExpr(Span span, std::vector<Expr*> sections)
+      : Expr(NodeKind::ParaExpr, span), sections(std::move(sections)) {}
+  std::vector<Expr*> sections;
 };
 
 struct BreakStmt final : Stmt {
