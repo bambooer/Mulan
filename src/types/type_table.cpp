@@ -27,24 +27,24 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
-  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1});
-  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1, false, false});
   self_type_ = TypeId{static_cast<std::uint32_t>(types_.size())};
-  types_.push_back({TypeKind::Self, 0, 1, {}, 0, "Self", {}, {}, false, {}, 0, 0, 1});
+  types_.push_back({TypeKind::Self, 0, 1, {}, 0, "Self", {}, {}, false, {}, 0, 0, 1, false, false});
   // Language-provided error classes for safety checks; they are catchable by name.
   error_interface_ = interface_type("Error", "Error");
   exception_interface_ = interface_type("Exception", "Exception");
@@ -217,22 +217,27 @@ TypeId TypeTable::enum_type(
 }
 
 TypeId TypeTable::function_pointer_type(const std::vector<TypeId>& params,
-                                           TypeId return_type) const {
+                                           TypeId return_type, bool is_unsafe,
+                                           bool is_noexcept) const {
   std::uint64_t key = 1469598103934665603ull;
   auto mix = [&](std::uint32_t value) {
     key = (key ^ value) * 1099511628211ull;
   };
   mix(return_type.value());
+  mix(is_unsafe ? 1u : 0u);
+  mix(is_noexcept ? 2u : 0u);
   for (TypeId param : params) mix(param.value());
   if (const auto found = composites_.find(key); found != composites_.end()) {
     return found->second;
   }
   TypeInfo info;
   info.kind = TypeKind::FunctionPointer;
-  info.name = "fn pointer";
+  info.name = is_unsafe ? "unsafe fn pointer" : "fn pointer";
   info.bits = pointer_bits_;
   info.align = pointer_align_;
   info.element = return_type;
+  info.is_unsafe = is_unsafe;
+  info.is_noexcept = is_noexcept;
   for (TypeId param : params) {
     info.fields.push_back({std::string(), param, 0, false});
   }

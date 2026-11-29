@@ -947,6 +947,7 @@ ast::TypeExpr* Parser::parse_type() {
   bool is_const = false;
   bool is_weak = false;
   bool is_dynamic = false;
+  bool is_unsafe = false;
   while (true) {
     if (match(TokenKind::KwConst)) {
       is_const = true;
@@ -954,6 +955,8 @@ ast::TypeExpr* Parser::parse_type() {
       is_weak = true;
     } else if (match(TokenKind::KwDynamic)) {
       is_dynamic = true;
+    } else if (match(TokenKind::KwUnsafe)) {
+      is_unsafe = true;
     } else {
       break;
     }
@@ -964,6 +967,14 @@ ast::TypeExpr* Parser::parse_type() {
   type->is_const = is_const || type->is_const;
   type->is_weak = is_weak || type->is_weak;
   type->is_dynamic = is_dynamic || type->is_dynamic;
+  if (is_unsafe) {
+    if (type->kind != ast::NodeKind::FunctionType) {
+      error(peek(), DiagId::SemaUnsupported,
+            "'unsafe' applies only to function types");
+    } else {
+      static_cast<ast::FunctionType*>(type)->is_unsafe = true;
+    }
+  }
 
   while (!at_end()) {
     if (match(TokenKind::Star)) {
@@ -996,8 +1007,9 @@ ast::TypeExpr* Parser::parse_type_core() {
     if (!expect(TokenKind::FatArrow, "'=>' in a function type")) return nullptr;
     ast::TypeExpr* return_type = parse_type();
     if (return_type == nullptr) return nullptr;
+    const bool is_noexcept = match(TokenKind::KwNoexcept);
     return program_.make<ast::FunctionType>(finish(peek().span), std::move(params),
-                                            return_type);
+                                            return_type, false, is_noexcept);
   }
   if (at_primitive_type() || at(TokenKind::KwSelf)) {
     const Token& token = peek();

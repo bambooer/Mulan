@@ -88,6 +88,8 @@ struct TypeInfo {
   std::uint32_t payload_offset = 0;      // Variant only
   std::uint32_t object_bits = 0;         // Class only: heap object size
   std::uint32_t object_align = 1;        // Class only: heap object alignment
+  bool is_unsafe = false;                // FunctionPointer only
+  bool is_noexcept = false;              // FunctionPointer only
 };
 
 class TypeTable {
@@ -152,7 +154,8 @@ class TypeTable {
                     const std::vector<StructFieldSpec>& fields) const;
   TypeId interface_type(std::string key, std::string display_name) const;
   TypeId dynamic_interface_type(TypeId interface_type) const;
-  TypeId function_pointer_type(const std::vector<TypeId>& params, TypeId return_type) const;
+  TypeId function_pointer_type(const std::vector<TypeId>& params, TypeId return_type,
+                               bool is_unsafe = false, bool is_noexcept = false) const;
   // Underlying type is `int` (S03.3.R01); values must fit in int32.
   TypeId enum_type(std::string name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;

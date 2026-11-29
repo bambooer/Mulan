@@ -873,3 +873,14 @@ Add C-compatible function pointers.
 - 3 new unit tests (289 total) and a fnptr fixture (74 CLI tests).
 - Not yet: `unsafe`/`noexcept` function types, function values in fields/returns, and
   delegate/lambdas.
+
+#### build 378 — 2026-11-30
+
+Add `unsafe` and `noexcept` to function types.
+
+- `unsafe (T) => R` and `(T) => R noexcept` are distinct function-pointer types; function values
+  carry their function's flags.
+- Calling an unsafe function value requires an `unsafe` block; unsafe/noexcept mismatches
+  reject assignment.
+- 3 new unit tests (290 total) and a fn_type_flags fixture (75 CLI tests).
+- Not yet: delegate/lambda types and function values in fields/returns.

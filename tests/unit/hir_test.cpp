@@ -908,6 +908,30 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, checks_unsafe_and_noexcept_function_types) {
+  Lowered lowered(
+      "unsafe int inc(int x) { return x + 1; }\n"
+      "int apply_unsafe(unsafe (int) => int f, int x) { "
+      "// SAFETY: caller supplies a valid unsafe function value\n"
+      "unsafe { return f(x); } }\n"
+      "int main() { return apply_unsafe(inc, 1) - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("unsafe int inc(int x) { return x + 1; }\n"
+                "int apply_plain((int) => int f, int x) { return f(x); }\n"
+                "int main() { return apply_plain(inc, 1); }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("int safe(int x) noexcept { return x; }\n"
+                "int apply_plain((int) => int f, int x) { return f(x); }\n"
+                "int main() { return apply_plain(safe, 1); }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("unsafe int inc(int x) { return x + 1; }\n"
+                "int apply_unsafe(unsafe (int) => int f, int x) { return f(x); }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+}
+
 MU_TEST(hir, lowers_function_pointer_values_and_calls) {
   Lowered lowered(
       "int add(int a, int b) { return a + b; }\n"

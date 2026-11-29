@@ -313,6 +313,7 @@ struct HirFunction {
   TypeId return_type;
   bool returns_ref = false;
   bool is_extern = false;
+  bool is_unsafe = false;
   bool is_noexcept = false;
   bool is_variadic = false;
   bool is_const_method = false;

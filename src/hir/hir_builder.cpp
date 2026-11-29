@@ -941,6 +941,7 @@ void HirBuilder::declare_functions() {
         function->return_type ? lower_type(*function->return_type) : types_.error_type();
     lowered.returns_ref = function->returns_ref;
     lowered.is_extern = function->is_extern;
+    lowered.is_unsafe = function->is_unsafe;
     lowered.is_noexcept = function->is_noexcept;
     lowered.is_variadic = function->is_variadic;
 
@@ -1735,7 +1736,8 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
       const TypeId return_type = function.return_type != nullptr
                                      ? lower_type(*function.return_type)
                                      : types_.error_type();
-      return types_.function_pointer_type(params, return_type);
+      return types_.function_pointer_type(params, return_type, function.is_unsafe,
+                                          function.is_noexcept);
     }
     case ast::NodeKind::PointerType: {
       const auto& pointer = static_cast<const ast::PointerType&>(type);
@@ -2922,8 +2924,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             for (LocalId param : lowered.params) {
               params.push_back(lowered.locals[param.value()].type);
             }
-            return finish(add(types_.function_pointer_type(params, lowered.return_type),
-                              hir::HirFunctionValue{*function}));
+            return finish(add(
+                types_.function_pointer_type(params, lowered.return_type,
+                                             lowered.is_unsafe, lowered.is_noexcept),
+                hir::HirFunctionValue{*function}));
           }
         }
       }
@@ -3381,6 +3385,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             types_.is_function_pointer(current_->locals[local->value()].type)) {
           const TypeInfo& signature =
               types_.info(current_->locals[local->value()].type);
+          if (signature.is_unsafe && unsafe_depth_ == 0) {
+            error(expr.span, DiagId::SemaUnsafeRequired,
+                  "calling an unsafe function value requires an 'unsafe' block");
+          }
           if (call.args.size() != signature.fields.size()) {
             error(expr.span, DiagId::SemaArgumentCount,
                   "function value expects " +
