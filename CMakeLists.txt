@@ -410,4 +410,11 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_noexcept
     COMMAND muc build "${MUC_NOEXCEPT}" -o "${MUC_NOEXCEPT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_GENERIC "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic.mu")
+  set(MUC_GENERIC_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic
+    COMMAND muc build "${MUC_GENERIC}" -o "${MUC_GENERIC_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

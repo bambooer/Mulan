@@ -479,7 +479,8 @@ struct StructDecl final : Node {
   StructDecl(Span span, Visibility visibility, InternedString name,
              std::vector<FieldDecl> fields, std::vector<FuncDecl*> methods,
              LayoutSpec layout, bool is_class = false,
-             std::vector<TypeExpr*> interfaces = {})
+             std::vector<TypeExpr*> interfaces = {},
+             std::vector<InternedString> type_params = {})
       : Node(NodeKind::StructDecl, span),
         visibility(visibility),
         name(name),
@@ -487,7 +488,8 @@ struct StructDecl final : Node {
         methods(std::move(methods)),
         layout(layout),
         is_class(is_class),
-        interfaces(std::move(interfaces)) {}
+        interfaces(std::move(interfaces)),
+        type_params(std::move(type_params)) {}
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<FieldDecl> fields;
@@ -495,6 +497,7 @@ struct StructDecl final : Node {
   LayoutSpec layout;
   bool is_class = false;
   std::vector<TypeExpr*> interfaces;
+  std::vector<InternedString> type_params;
 };
 
 struct UnionDecl final : Node {

@@ -13,6 +13,7 @@
 #include <string_view>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "diag/diagnostic_sink.hpp"
@@ -150,6 +151,14 @@ class HirBuilder {
       interface_decls_;
   std::unordered_map<std::uint32_t, std::vector<InterfaceSig>> interface_sigs_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;
+  struct GenericDecl {
+    const ast::StructDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+  };
+  std::unordered_map<std::string, GenericDecl> generic_decls_;
+  std::unordered_map<std::string, TypeId> generic_instances_;
+  std::unordered_set<std::string> generic_in_progress_;
+  std::unordered_map<InternedString, TypeId> type_bindings_;
   std::vector<BodyEntry> bodies_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {

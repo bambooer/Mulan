@@ -598,6 +598,19 @@ void HirBuilder::declare_structs() {
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
     const std::string name(interner_.view(declaration->name));
     const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    if (!declaration->type_params.empty()) {
+      if (generic_decls_.contains(name)) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate generic type '" + name + "'");
+        continue;
+      }
+      if (!declaration->methods.empty() || !declaration->interfaces.empty()) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "generic methods and conformance are not implemented yet");
+      }
+      generic_decls_.emplace(name, GenericDecl{declaration, current_unit_});
+      continue;
+    }
     bool duplicate = false;
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
@@ -923,6 +936,10 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
     case ast::NodeKind::NamedType: {
       const auto& named = static_cast<const ast::NamedType&>(type);
       const std::string_view name = interner_.view(named.name);
+      if (const auto binding = type_bindings_.find(named.name);
+          binding != type_bindings_.end()) {
+        return binding->second;
+      }
       TypeId base = types_.error_type();
       if (name == "IndexError") {
         base = types_.index_error_type();
@@ -980,9 +997,66 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
               std::to_string(arguments[1].value()) + ">";
         display = "Result<" + type_name(arguments[0]) + ", " +
                   type_name(arguments[1]) + ">";
+      } else if (const auto generic_decl = generic_decls_.find(std::string(name));
+                 generic_decl != generic_decls_.end()) {
+        const ast::StructDecl* declaration = generic_decl->second.declaration;
+        if (declaration->is_class) {
+          error(type.span, DiagId::SemaUnsupported,
+                "generic classes are not implemented yet");
+          return types_.error_type();
+        }
+        if (arguments.size() != declaration->type_params.size()) {
+          error(type.span, DiagId::SemaArgumentCount,
+                "generic type '" + std::string(name) + "' expects " +
+                    std::to_string(declaration->type_params.size()) +
+                    " argument(s)");
+          return types_.error_type();
+        }
+        std::string instance_key = "g" + std::to_string(generic_decl->second.unit) +
+                                   "$" + std::string(name) + "<";
+        for (TypeId argument : arguments) {
+          instance_key += std::to_string(argument.value()) + ",";
+        }
+        instance_key += ">";
+        if (const auto cached = generic_instances_.find(instance_key);
+            cached != generic_instances_.end()) {
+          return cached->second;
+        }
+        if (!generic_in_progress_.insert(instance_key).second) {
+          error(type.span, DiagId::SemaUnsupported,
+                "recursive generic instantiation by value is not allowed");
+          return types_.error_type();
+        }
+        std::string instance_display = std::string(name) + "<";
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+          if (i != 0) instance_display += ", ";
+          instance_display += type_name(arguments[i]);
+        }
+        instance_display += ">";
+
+        const auto saved_bindings = type_bindings_;
+        for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+          type_bindings_[declaration->type_params[i]] = arguments[i];
+        }
+        std::vector<StructFieldSpec> fields;
+        for (const ast::FieldDecl& field : declaration->fields) {
+          if (!field.name.valid()) continue;
+          TypeId field_type = field.type != nullptr ? lower_type(*field.type)
+                                                    : types_.error_type();
+          fields.push_back({std::string(interner_.view(field.name)), field_type,
+                            field.is_private});
+        }
+        type_bindings_ = saved_bindings;
+        generic_in_progress_.erase(instance_key);
+        validate_layout(fields, declaration->layout, declaration->span);
+        const TypeId instance = types_.struct_type(
+            instance_key, instance_display, fields, declaration->layout.packed,
+            declaration->layout.align);
+        generic_instances_.emplace(instance_key, instance);
+        return instance;
       } else {
         error(type.span, DiagId::SemaUnsupported,
-              "only Option<T> and Result<T, E> generics are implemented yet");
+              "only Option<T>, Result<T, E>, and generic structs are implemented yet");
         return types_.error_type();
       }
       return types_.variant_type(std::move(key), std::move(display), alternatives);
@@ -2667,8 +2741,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           const TypeId field_type = info.fields[i].type;
           if (i < literal.elements.size()) {
-            if (types_.kind(field_type) == TypeKind::Array ||
-                types_.kind(field_type) == TypeKind::Struct) {
+            if (types_.kind(field_type) == TypeKind::Array) {
               error(expr.span, DiagId::SemaUnsupported,
                     "nested aggregate initializers are not implemented yet");
               values.push_back(zero_expr(field_type, expr.span));
@@ -2693,8 +2766,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         elements.reserve(static_cast<std::size_t>(array.length));
         for (std::uint64_t i = 0; i < array.length; ++i) {
           if (i < literal.elements.size()) {
-            if (types_.kind(array.element) == TypeKind::Array ||
-                types_.kind(array.element) == TypeKind::Struct) {
+            if (types_.kind(array.element) == TypeKind::Array) {
               error(expr.span, DiagId::SemaUnsupported,
                     "nested aggregate initializers are not implemented yet");
               elements.push_back(zero_expr(array.element, expr.span));

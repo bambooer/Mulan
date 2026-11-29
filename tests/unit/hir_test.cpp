@@ -764,6 +764,24 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, instantiates_user_generic_structs) {
+  Lowered lowered(
+      "struct Box<T> { T value; }\n"
+      "struct Pair<A, B> { A first; B second; }\n"
+      "int main() { Box<int> b = {5}; Box<long> l = {7}; Pair<int, int> p = {1, 2}; "
+      "Box<Box<int>> n = {{9}}; "
+      "return b.value + (l.value as int) + p.first + p.second + n.value.value - 24; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("struct Box<T> { T value; }\n"
+                "int f() { Box<int, long> b = {1}; return 0; }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+  CHECK(Lowered("struct G<T> { T value; int get() { return 1; } }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, enforces_noexcept_functions) {
   Lowered lowered("int f() noexcept { return 3; }\nint main() { return f() - 3; }\n");
   CHECK(!lowered.diag.has_errors());

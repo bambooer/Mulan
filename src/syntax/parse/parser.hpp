@@ -59,6 +59,8 @@ class Parser {
   ast::VariantDecl* parse_variant_decl(ast::Visibility visibility, ast::LayoutSpec layout);
   ast::InterfaceDecl* parse_interface_decl(ast::Visibility visibility);
   [[nodiscard]] bool at_function_start() const;
+  [[nodiscard]] bool at_greater() const;
+  bool consume_greater();
   void skip_top_item();
   void skip_statement();
 
@@ -110,6 +112,7 @@ class Parser {
   StringInterner& interner_;
   DiagnosticSink& diag_;
   std::size_t pos_ = 0;
+  int pending_greater_ = 0;
   std::size_t previous_ = 0;
   ast::Program program_;
   // User type names declared so far; used to tell `P* q` (declaration) from `a * b`.

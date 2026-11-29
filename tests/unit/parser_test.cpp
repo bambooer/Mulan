@@ -400,6 +400,16 @@ MU_TEST(parser, parses_increment_and_compound_assignment) {
   CHECK(!pointer.diag.has_errors());
 }
 
+MU_TEST(parser, parses_generic_struct_declarations) {
+  Parsed parsed(
+      "struct Box<T> { T value; }\n"
+      "struct Pair<A, B> { A first; B second; }\n"
+      "int main() { Box<int> b = {1}; return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.structs[0]->type_params.size(), 1u);
+  CHECK_EQ(parsed.program.structs[1]->type_params.size(), 2u);
+}
+
 MU_TEST(parser, parses_noexcept_functions) {
   Parsed parsed(
       "int f() noexcept { return 0; }\n"

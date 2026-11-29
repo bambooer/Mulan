@@ -132,6 +132,24 @@ ast::Program Parser::parse_program() {
   return std::move(program_);
 }
 
+bool Parser::at_greater() const {
+  return pending_greater_ > 0 || at(TokenKind::Greater) || at(TokenKind::ShiftRight);
+}
+
+bool Parser::consume_greater() {
+  if (pending_greater_ > 0) {
+    --pending_greater_;
+    return true;
+  }
+  if (match(TokenKind::Greater)) return true;
+  if (at(TokenKind::ShiftRight)) {
+    advance();
+    pending_greater_ = 1;
+    return true;
+  }
+  return false;
+}
+
 bool Parser::at_function_start() const {
   const TokenKind kind = peek().kind;
   return is_primitive_kind(kind) || kind == TokenKind::Identifier || kind == TokenKind::KwSelf ||
@@ -344,6 +362,21 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   }
   const InternedString name = intern(advance());
 
+  std::vector<InternedString> type_params;
+  if (match(TokenKind::Less)) {
+    do {
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a type parameter name");
+        break;
+      }
+      type_params.push_back(intern(advance()));
+    } while (match(TokenKind::Comma));
+    if (!expect(TokenKind::Greater, "'>'")) {
+      skip_top_item();
+      return nullptr;
+    }
+  }
+
   std::vector<ast::TypeExpr*> interfaces;
   if (match(TokenKind::Colon)) {
     do {
@@ -503,7 +536,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
 
   auto* declaration = program_.make<ast::StructDecl>(
       finish(start), visibility, name, std::move(fields), std::move(methods), layout,
-      is_class, std::move(interfaces));
+      is_class, std::move(interfaces), std::move(type_params));
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
@@ -864,14 +897,17 @@ ast::TypeExpr* Parser::parse_type_core() {
     advance();
     if (match(TokenKind::Less)) {
       std::vector<ast::TypeExpr*> args;
-      if (!at(TokenKind::Greater)) {
+      if (!at_greater()) {
         do {
           ast::TypeExpr* argument = parse_type();
           if (argument == nullptr) break;
           args.push_back(argument);
         } while (match(TokenKind::Comma));
       }
-      if (!expect(TokenKind::Greater, "'>'")) return nullptr;
+      if (!consume_greater()) {
+        error_expected("'>'");
+        return nullptr;
+      }
       return program_.make<ast::GenericType>(finish(token.span), name, std::move(args));
     }
     return program_.make<ast::NamedType>(token.span, name, false);
@@ -948,7 +984,8 @@ bool Parser::at_decl_statement() const {
   // A known user type starts a declaration, including pointer/array declarators (`P* q`).
   if (declared_types_.contains(std::string(token_text(peek())))) return true;
   if (peek(1).kind == TokenKind::Less &&
-      (token_text(peek()) == "Option" || token_text(peek()) == "Result")) {
+      (token_text(peek()) == "Option" || token_text(peek()) == "Result" ||
+       declared_types_.contains(std::string(token_text(peek()))))) {
     return true;
   }
   return peek(1).kind == TokenKind::Identifier;

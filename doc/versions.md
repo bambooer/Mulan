@@ -664,3 +664,14 @@ Add `noexcept` functions and methods.
   propagating.
 - 2 new unit tests (256 total) and a noexcept build-run fixture (55 CLI tests).
 - Not yet: `noexcept` in overload signatures/callbacks and extern exception-boundary checks.
+
+#### build 359 — 2026-11-29
+
+Add user-defined generic structs (monomorphized).
+
+- `struct Box<T> { T value; }` declares a generic struct; `Box<int>`, `Box<long>`, and
+  `Box<Box<int>>` instantiate distinct layouts with field type substitution. Nested generics
+  split the `>>` token correctly.
+- Generic classes, methods, conformance, and generic functions are rejected for now.
+- 3 new unit tests (258 total) and a generic build-run fixture (56 CLI tests).
+- Not yet: generic functions/classes/methods and constraints.
