@@ -238,6 +238,7 @@ ast::StructDecl* Parser::parse_struct_decl() {
   }
 
   std::vector<ast::FieldDecl> fields;
+  std::vector<ast::FuncDecl*> methods;
   while (!at(TokenKind::RBrace) && !at_end()) {
     // Member visibility sections are accepted and ignored until visibility lands.
     if ((at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) &&
@@ -247,21 +248,56 @@ ast::StructDecl* Parser::parse_struct_decl() {
       continue;
     }
     if (at(TokenKind::KwStruct)) break;
+    if (at(TokenKind::Tilde)) {
+      error(peek(), DiagId::SemaUnsupported, "destructors are not implemented yet");
+      skip_statement();
+      continue;
+    }
+    // `Name(...)` at member position is a constructor.
+    if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::LParen &&
+        token_text(peek()) == interner_.view(name)) {
+      error(peek(), DiagId::SemaUnsupported, "constructors are not implemented yet");
+      skip_statement();
+      continue;
+    }
+
+    const Span member_start = peek().span;
     ast::TypeExpr* type = parse_type();
     if (type == nullptr) {
       skip_statement();
       continue;
     }
     if (!at(TokenKind::Identifier)) {
-      if (at(TokenKind::LParen)) {
-        error(peek(), DiagId::ParseUnexpectedToken, "struct methods are not implemented yet");
-        skip_statement();
-        continue;
-      }
-      error(peek(), DiagId::ParseExpectedToken, "expected a field name");
+      error(peek(), DiagId::ParseExpectedToken, "expected a field or method name");
       skip_statement();
       continue;
     }
+    if (peek(1).kind == TokenKind::LParen) {
+      const InternedString method_name = intern(advance());
+      if (!expect(TokenKind::LParen, "'('")) {
+        skip_statement();
+        continue;
+      }
+      std::vector<ast::Param> params = parse_params();
+      if (!expect(TokenKind::RParen, "')'")) {
+        skip_statement();
+        continue;
+      }
+      match(TokenKind::KwConst);
+      match(TokenKind::KwNoexcept);
+      if (!at(TokenKind::LBrace)) {
+        error_expected("'{' for a method body");
+        skip_statement();
+        continue;
+      }
+      ast::BlockStmt* body = parse_block();
+      if (body == nullptr) continue;
+      methods.push_back(program_.make<ast::FuncDecl>(
+          finish(member_start), ast::Visibility::None, false, false, type, method_name,
+          std::move(params), body));
+      continue;
+    }
+
     do {
       const Token& field_name = advance();
       ast::FieldDecl field;
@@ -280,7 +316,8 @@ ast::StructDecl* Parser::parse_struct_decl() {
   }
   match(TokenKind::Semicolon);  // tolerate an optional trailing semicolon
 
-  auto* declaration = program_.make<ast::StructDecl>(finish(start), name, std::move(fields));
+  auto* declaration = program_.make<ast::StructDecl>(finish(start), name, std::move(fields),
+                                                     std::move(methods));
   program_.structs.push_back(declaration);
   return declaration;
 }

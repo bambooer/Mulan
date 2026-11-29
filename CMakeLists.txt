@@ -216,4 +216,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_MATCH_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/match${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_match
     COMMAND muc build "${MUC_MATCH}" -o "${MUC_MATCH_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_METHOD "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/method.mu")
+  set(MUC_METHOD_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/method${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_method
+    COMMAND muc build "${MUC_METHOD}" -o "${MUC_METHOD_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

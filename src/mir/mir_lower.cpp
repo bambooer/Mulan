@@ -438,6 +438,11 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
       lowered.projections.push_back(
           mir::Projection{mir::Projection::Kind::Index, index, 0});
       type = types_.info(type).element;
+    } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+      if (!types_.is_pointer(type)) internal("deref projection on a non-pointer");
+      lowered.projections.push_back(
+          mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
+      type = types_.info(type).element;
     } else {
       if (types_.kind(type) != TypeKind::Struct) internal("field projection on a non-struct");
       const TypeInfo& info = types_.info(type);

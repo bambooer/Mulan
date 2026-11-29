@@ -400,11 +400,18 @@ struct FieldDecl {
   InternedString name;
 };
 
+struct FuncDecl;  // defined below; struct methods reference it
+
 struct StructDecl final : Node {
-  StructDecl(Span span, InternedString name, std::vector<FieldDecl> fields)
-      : Node(NodeKind::StructDecl, span), name(name), fields(std::move(fields)) {}
+  StructDecl(Span span, InternedString name, std::vector<FieldDecl> fields,
+             std::vector<FuncDecl*> methods)
+      : Node(NodeKind::StructDecl, span),
+        name(name),
+        fields(std::move(fields)),
+        methods(std::move(methods)) {}
   InternedString name;
   std::vector<FieldDecl> fields;
+  std::vector<FuncDecl*> methods;
 };
 
 struct EnumVariantDecl {

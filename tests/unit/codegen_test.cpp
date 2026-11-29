@@ -87,6 +87,16 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_struct_methods) {
+  Emitted emitted(
+      "struct Point { int x, y; int sum() const { return x + y; } }\n"
+      "int f() { Point p = {1, 2}; return p.sum(); }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("Point.sum") != std::string::npos);
+  CHECK(emitted.result.ir.find("define i32 @Point.sum(ptr") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_match_to_branches) {
   Emitted emitted(
       "int f(int x) { match x { 0: { return 10; } _: { return 12; } } }\n");

@@ -400,6 +400,28 @@ MU_TEST(hir, rejects_bad_matches) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_methods_this_and_calls) {
+  Lowered lowered(
+      "struct Point { int x, y; int sum() const { return x + y; } "
+      "void bump() { x = x + 1; } int first() { return this.x; } }\n"
+      "int f() { Point p = {1, 2}; p.bump(); return p.sum() + p.first() - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("Point.sum") != std::string::npos);
+  CHECK(dump.find("this.*") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_bad_methods) {
+  CHECK(Lowered("struct P { int x; }\nint f() { P p = {1}; return p.nope(); }\n")
+            .reports(muc::DiagId::SemaUnknownName));
+  CHECK(Lowered("struct P { int x; int m() { return 0; } int m() { return 1; } }\n"
+                "int f() { return 0; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("struct P { int x; int m() { return z; } }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaUnknownName));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

@@ -81,7 +81,7 @@ hir::HirUnit HirBuilder::build() {
   declare_enums();
   declare_structs();
   declare_functions();
-  for (const auto& [id, function] : bodies_) build_function_body(id, *function);
+  for (const BodyEntry& entry : bodies_) build_function_body(entry);
   return std::move(unit_);
 }
 
@@ -187,24 +187,81 @@ void HirBuilder::declare_functions() {
 
     const FuncId id = unit_.add_function(std::move(lowered));
     if (!function_ids_.contains(function->name)) function_ids_.emplace(function->name, id);
-    if (function->body != nullptr) bodies_.emplace_back(id, function);
+    if (function->body != nullptr) bodies_.push_back({id, function, TypeId{}, LocalId{}});
+  }
+
+  // Methods become ordinary unit functions whose first parameter is `this: T*`.
+  for (const ast::StructDecl* declaration : program_.structs) {
+    const auto owner = types_.named_type(interner_.view(declaration->name));
+    if (!owner.has_value()) continue;
+    const TypeId owner_type = *owner;
+    const TypeId this_type = types_.pointer_to(owner_type);
+
+    for (const ast::FuncDecl* method : declaration->methods) {
+      const std::string display = std::string(interner_.view(declaration->name)) + "." +
+                                  std::string(interner_.view(method->name));
+      const std::uint64_t key = method_key(owner_type, method->name);
+      if (method_ids_.contains(key)) {
+        error(method->span, DiagId::SemaDuplicateName, "duplicate method '" + display + "'");
+        continue;
+      }
+
+      hir::HirFunction lowered;
+      lowered.name = interner_.intern(display);
+      lowered.return_type =
+          method->return_type ? lower_type(*method->return_type) : types_.error_type();
+      lowered.returns_ref = method->returns_ref;
+
+      const LocalId this_local{0};
+      lowered.locals.push_back({interner_.intern("this"), this_type, true, false, method->span});
+      lowered.params.push_back(this_local);
+
+      std::unordered_map<InternedString, bool> seen_params;
+      for (const ast::Param& param : method->params) {
+        TypeId type = param.type ? lower_type(*param.type) : types_.error_type();
+        if (types_.is_void(type)) {
+          error(param.span, DiagId::SemaVoidValue, "parameter cannot have type 'void'");
+          type = types_.error_type();
+        }
+        if (!param.name.valid()) continue;
+        if (!seen_params.emplace(param.name, true).second) {
+          error(param.span, DiagId::SemaDuplicateName,
+                "duplicate parameter '" + std::string(interner_.view(param.name)) + "'");
+          continue;
+        }
+        const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+        lowered.locals.push_back({param.name, type, true,
+                                  param.mode == ast::ParamMode::Const, param.span});
+        lowered.params.push_back(local);
+      }
+
+      const FuncId id = unit_.add_function(std::move(lowered));
+      method_ids_.emplace(key, id);
+      if (method->body != nullptr) {
+        bodies_.push_back({id, method, owner_type, this_local});
+      }
+    }
   }
 }
 
-void HirBuilder::build_function_body(FuncId id, const ast::FuncDecl& function) {
-  current_ = &unit_.function(id);
+void HirBuilder::build_function_body(const BodyEntry& entry) {
+  current_ = &unit_.function(entry.id);
+  current_method_owner_ = entry.owner;
+  current_this_ = entry.this_local;
   scope_.clear();
   for (LocalId local_id : current_->params) {
     const hir::HirLocal& local = current_->locals[local_id.value()];
     scope_.emplace(local.name, local_id);
   }
-  current_->body = build_block(*function.body);
+  current_->body = build_block(*entry.function->body);
   if (!types_.is_void(current_->return_type) && !types_.is_error(current_->return_type) &&
       !always_returns(current_->body)) {
     error(unit_.stmt(current_->body).span, DiagId::SemaReturnType,
           "not all paths return a value");
   }
   current_ = nullptr;
+  current_method_owner_ = TypeId{};
+  current_this_ = LocalId{};
 }
 
 bool HirBuilder::always_returns(HirStmtId id) const {
@@ -494,6 +551,9 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
     if (projection.kind == hir::HirProjection::Kind::Index) {
       if (types_.kind(type) != TypeKind::Array) return types_.error_type();
       type = types_.info(type).element;
+    } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+      if (!types_.is_pointer(type)) return types_.error_type();
+      type = types_.info(type).element;
     } else {
       if (types_.kind(type) != TypeKind::Struct) return types_.error_type();
       const TypeInfo& info = types_.info(type);
@@ -523,12 +583,31 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
   if (target.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
     const auto local = find_local(identifier.name);
-    if (!local) {
-      error(target.span, DiagId::SemaUnknownName,
-            "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
+    if (local) return hir::HirPlace{*local, {}};
+    // Implicit `this.field` inside a struct method.
+    if (current_this_.valid() && types_.is_struct(current_method_owner_)) {
+      const TypeInfo& info = types_.info(current_method_owner_);
+      for (std::size_t i = 0; i < info.fields.size(); ++i) {
+        if (info.fields[i].name == interner_.view(identifier.name)) {
+          return hir::HirPlace{
+              current_this_,
+              {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
+               hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
+                                  static_cast<std::uint32_t>(i)}}};
+        }
+      }
+    }
+    error(target.span, DiagId::SemaUnknownName,
+          "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
+    return std::nullopt;
+  }
+  if (target.kind == ast::NodeKind::This) {
+    if (!current_this_.valid()) {
+      error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
       return std::nullopt;
     }
-    return hir::HirPlace{*local, {}};
+    return hir::HirPlace{current_this_,
+                         {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
   }
   if (target.kind == ast::NodeKind::Index) {
     const auto& index = static_cast<const ast::IndexExpr&>(target);
@@ -801,8 +880,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             "string literals are not implemented yet (String lands with the standard library)");
       return make_error(expr.span);
     case ast::NodeKind::This:
-      error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
-      return make_error(expr.span);
+      if (!current_this_.valid()) {
+        error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+        return make_error(expr.span);
+      }
+      return finish(add(current_->locals[current_this_.value()].type,
+                        hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
     case ast::NodeKind::SizeofType: {
       const auto& sizeof_expr = static_cast<const ast::SizeofTypeExpr&>(expr);
       const TypeId operand_type =
@@ -844,15 +927,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       return make_error(expr.span);
     }
     case ast::NodeKind::Identifier: {
-      const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
-      const auto local = find_local(identifier.name);
-      if (!local) {
-        error(expr.span, DiagId::SemaUnknownName,
-              "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
-        return make_error(expr.span);
-      }
-      return finish(add(current_->locals[local->value()].type,
-                        hir::HirPlaceRead{hir::HirPlace{*local, {}}}));
+      std::optional<hir::HirPlace> place = resolve_place(expr);
+      if (!place) return make_error(expr.span);
+      return finish(add(place_type(*place), hir::HirPlaceRead{*place}));
     }
     case ast::NodeKind::Paren:
       return build_expr(*static_cast<const ast::ParenExpr&>(expr).inner, expected);
@@ -998,6 +1075,50 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     }
     case ast::NodeKind::Call: {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
+      if (call.callee->kind == ast::NodeKind::Field) {
+        const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
+        if (member.arrow) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "method calls through '->' are not implemented yet");
+          return make_error(expr.span);
+        }
+        std::optional<hir::HirPlace> receiver = resolve_place(*member.base);
+        if (!receiver) return make_error(expr.span);
+        const TypeId receiver_type = place_type(*receiver);
+        if (!types_.is_struct(receiver_type)) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "method call on a value that is not a struct");
+          return make_error(expr.span);
+        }
+        const auto found = method_ids_.find(method_key(receiver_type, member.field));
+        if (found == method_ids_.end()) {
+          error(expr.span, DiagId::SemaUnknownName,
+                "struct '" + std::string(types_.name(receiver_type)) + "' has no method '" +
+                    std::string(interner_.view(member.field)) + "'");
+          return make_error(expr.span);
+        }
+        const FuncId callee = found->second;
+        const hir::HirFunction& function = unit_.function(callee);
+        if (call.args.size() + 1 != function.params.size()) {
+          error(expr.span, DiagId::SemaArgumentCount,
+                "method '" + std::string(interner_.view(member.field)) + "' expects " +
+                    std::to_string(function.params.size() - 1) + " argument(s), got " +
+                    std::to_string(call.args.size()));
+        }
+
+        std::vector<HirExprId> args;
+        args.reserve(call.args.size() + 1);
+        args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), member.base->span,
+                                     hir::HirAddressOf{*receiver}));
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+          const TypeId expected_arg =
+              i + 1 < function.params.size()
+                  ? function.locals[function.params[i + 1].value()].type
+                  : types_.error_type();
+          args.push_back(build_expr(*call.args[i], expected_arg));
+        }
+        return finish(add(function.return_type, hir::HirCall{callee, std::move(args)}));
+      }
       if (call.callee->kind != ast::NodeKind::Identifier) {
         error(expr.span, DiagId::SemaUnsupported, "only direct function calls are implemented yet");
         return make_error(expr.span);

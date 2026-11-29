@@ -215,3 +215,16 @@ Add `match` statements over integer, bool, and enum constants.
   `unreachable` else path.
 - 6 new unit tests (142 total) and a match build-run fixture (22 CLI tests).
 - Not yet: match expressions, guards, ranges, type/null patterns, and variant payloads.
+
+#### build 322 — 2026-11-29
+
+Add struct methods: `this`, implicit field access, and `p.method()` calls.
+
+- Method declarations inside structs lower to unit functions whose first parameter is
+  `this: T*`; `p.method(args)` passes `&p` and is dispatched statically.
+- Inside methods, bare field names and `this.field` resolve through a deref+field place;
+  assigning fields works the same way.
+- Constructors and destructors are parsed far enough to report "not implemented yet".
+- 6 new unit tests (147 total) and a method build-run fixture (23 CLI tests).
+- Not yet: constructors/destructors, `const` method enforcement, visibility, method calls on
+  non-place receivers, and `->` calls.

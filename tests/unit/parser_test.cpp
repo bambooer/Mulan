@@ -271,6 +271,20 @@ MU_TEST(parser, parses_match_statements) {
   CHECK(match_stmt->arms[1].pattern == nullptr);
 }
 
+MU_TEST(parser, parses_struct_methods) {
+  Parsed parsed(
+      "struct P { int x; int get() const { return x; } void set(int v) { x = v; } }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::StructDecl* decl = parsed.program.structs[0];
+  CHECK_EQ(decl->methods.size(), 2u);
+  CHECK_EQ(parsed.name(decl->methods[0]->name), std::string_view("get"));
+  CHECK_EQ(parsed.name(decl->methods[1]->name), std::string_view("set"));
+  CHECK_EQ(decl->methods[1]->params.size(), 1u);
+
+  Parsed ctor("struct P { P(int v) { } }\n");
+  CHECK(ctor.reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(parser, parses_enum_declarations) {
   Parsed parsed("enum Color { Red, Green = 3, Blue }\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

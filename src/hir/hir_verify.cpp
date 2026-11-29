@@ -260,6 +260,12 @@ class Verifier {
           return std::nullopt;
         }
         type = types_.info(type).element;
+      } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+        if (!types_.valid(type) || !types_.is_pointer(type)) {
+          fail(std::string(where) + ": deref projection on a non-pointer");
+          return std::nullopt;
+        }
+        type = types_.info(type).element;
       } else {
         if (!types_.valid(type) || types_.kind(type) != TypeKind::Struct) {
           fail(std::string(where) + ": field projection on a non-struct");

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -33,10 +34,17 @@ class HirBuilder {
   hir::HirUnit build();
 
  private:
+  struct BodyEntry {
+    FuncId id;
+    const ast::FuncDecl* function = nullptr;
+    TypeId owner;      // valid for methods
+    LocalId this_local;
+  };
+
   void declare_enums();
   void declare_structs();
   void declare_functions();
-  void build_function_body(FuncId id, const ast::FuncDecl& function);
+  void build_function_body(const BodyEntry& entry);
 
   [[nodiscard]] HirStmtId build_block(const ast::BlockStmt& block);
   [[nodiscard]] HirStmtId build_stmt(const ast::Stmt& stmt);
@@ -72,10 +80,17 @@ class HirBuilder {
   std::unordered_map<InternedString, FuncId> function_ids_;
   std::unordered_map<InternedString, LocalId> scope_;
   hir::HirFunction* current_ = nullptr;
+  TypeId current_method_owner_;
+  LocalId current_this_;
   int loop_depth_ = 0;
   int unsafe_depth_ = 0;
   std::uint32_t match_counter_ = 0;
-  std::vector<std::pair<FuncId, const ast::FuncDecl*>> bodies_;
+  std::unordered_map<std::uint64_t, FuncId> method_ids_;
+  std::vector<BodyEntry> bodies_;
+
+  [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {
+    return (static_cast<std::uint64_t>(owner.value()) << 32) | name.value();
+  }
 };
 
 }  // namespace muc

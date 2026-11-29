@@ -330,6 +330,26 @@ MU_TEST(mir, lowers_match_to_a_cfg) {
   CHECK(branches >= 3u);
 }
 
+MU_TEST(mir, lowers_method_calls_with_a_receiver_address) {
+  LoweredMir lowered(
+      "struct Point { int x, y; int sum() const { return x + y; } }\n"
+      "int f() { Point p = {1, 2}; return p.sum(); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  bool saw_receiver_address = false;
+  for (const muc::mir::BasicBlock& block : lowered.function(0).blocks) {
+    for (const muc::mir::Stmt& statement : block.stmts) {
+      const auto* call = std::get_if<muc::mir::CallStmt>(&statement.data);
+      if (call == nullptr) continue;
+      if (!call->args.empty() && std::holds_alternative<muc::mir::Place>(call->args[0].value)) {
+        saw_receiver_address = true;
+      }
+    }
+  }
+  CHECK(saw_receiver_address);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());
