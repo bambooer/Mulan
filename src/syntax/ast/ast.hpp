@@ -68,6 +68,7 @@ enum class NodeKind : std::uint8_t {
   FuncDecl,
   StructDecl,
   EnumDecl,
+  UnionDecl,
 };
 
 // Nodes are owned by Program and never copied; passes use the stable addresses the arena hands
@@ -434,6 +435,18 @@ struct StructDecl final : Node {
   std::vector<FuncDecl*> methods;
 };
 
+struct UnionDecl final : Node {
+  UnionDecl(Span span, Visibility visibility, InternedString name,
+            std::vector<FieldDecl> fields)
+      : Node(NodeKind::UnionDecl, span),
+        visibility(visibility),
+        name(name),
+        fields(std::move(fields)) {}
+  Visibility visibility = Visibility::None;
+  InternedString name;
+  std::vector<FieldDecl> fields;
+};
+
 struct EnumVariantDecl {
   Span span;
   InternedString name;
@@ -500,6 +513,7 @@ class Program {
   std::vector<std::string> uses;
   std::vector<StructDecl*> structs;
   std::vector<EnumDecl*> enums;
+  std::vector<UnionDecl*> unions;
   std::vector<FuncDecl*> functions;
 
  private:

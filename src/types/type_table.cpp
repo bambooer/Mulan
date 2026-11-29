@@ -8,6 +8,7 @@
 
 #include "types/type_table.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <limits>
 #include <utility>
@@ -110,6 +111,37 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
   }
   offset = (offset + align - 1) / align * align;
   info.bits = offset * 8;
+  info.align = align;
+
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
+TypeId TypeTable::union_type(std::string name,
+                             const std::vector<StructFieldSpec>& fields) const {
+  return union_type(name, name, fields);
+}
+
+TypeId TypeTable::union_type(std::string key, std::string display_name,
+                             const std::vector<StructFieldSpec>& fields) const {
+  const auto found = named_types_.find(key);
+  if (found != named_types_.end()) return found->second;
+
+  TypeInfo info;
+  info.kind = TypeKind::Union;
+  info.name = display_name;
+  std::uint64_t max_size = 0;
+  std::uint32_t align = 1;
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types_[spec.type.value()];
+    info.fields.push_back({spec.name, spec.type, 0, spec.is_private});
+    max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
+    align = std::max(align, field.align == 0 ? 1u : field.align);
+  }
+  const std::uint64_t padded = (max_size + align - 1) / align * align;
+  info.bits = padded * 8;
   info.align = align;
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};

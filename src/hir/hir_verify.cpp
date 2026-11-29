@@ -276,8 +276,11 @@ class Verifier {
         }
         type = types_.info(type).element;
       } else {
-        if (!types_.valid(type) || types_.kind(type) != TypeKind::Struct) {
-          fail(std::string(where) + ": field projection on a non-struct");
+        const bool is_aggregate = types_.valid(type) &&
+                                  (types_.kind(type) == TypeKind::Struct ||
+                                   types_.kind(type) == TypeKind::Union);
+        if (!is_aggregate) {
+          fail(std::string(where) + ": field projection on a non-aggregate");
           return std::nullopt;
         }
         const TypeInfo& info = types_.info(type);
@@ -372,6 +375,22 @@ class Verifier {
                 fail("construct: argument type mismatch");
                 return;
               }
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirUnionLiteral>) {
+            if (types_.kind(expr.type) != TypeKind::Union) {
+              fail("union literal: type is not a union");
+              return;
+            }
+            const TypeInfo& info = types_.info(expr.type);
+            if (info.fields.empty()) {
+              fail("union literal: union has no members");
+              return;
+            }
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (!types_.implicitly_convertible(unit_.expr(data.value).type,
+                                               info.fields[0].type)) {
+              fail("union literal: member type mismatch");
             }
           } else if constexpr (std::is_same_v<T, hir::HirZero>) {
             if (!types_.valid(expr.type) || types_.is_void(expr.type)) {

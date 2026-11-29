@@ -275,6 +275,20 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             emit(mir::Stmt{expr.span, std::move(store)});
           }
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirUnionLiteral>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt zero;
+          zero.place = mir::Place{destination, {}};
+          zero.rvalue = mir::ZeroRvalue{expr.type};
+          emit(mir::Stmt{expr.span, std::move(zero)});
+
+          mir::Place place{destination,
+                           {mir::Projection{mir::Projection::Kind::Field, MirLocalId{}, 0}}};
+          mir::AssignStmt store;
+          store.place = std::move(place);
+          store.rvalue = lower_expr(data.value);
+          emit(mir::Stmt{expr.span, std::move(store)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
           internal("array literal reached MIR lowering outside a local initializer");
         } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
@@ -494,7 +508,9 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
       }
       type = types_.info(type).element;
     } else {
-      if (types_.kind(type) != TypeKind::Struct) internal("field projection on a non-struct");
+      if (types_.kind(type) != TypeKind::Struct && types_.kind(type) != TypeKind::Union) {
+        internal("field projection on a non-aggregate");
+      }
       const TypeInfo& info = types_.info(type);
       if (projection.field >= info.fields.size()) internal("field index out of range");
       lowered.projections.push_back(mir::Projection{mir::Projection::Kind::Field, MirLocalId{},

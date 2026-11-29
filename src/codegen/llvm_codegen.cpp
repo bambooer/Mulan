@@ -28,6 +28,7 @@
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/MC/TargetRegistry.h>
+#include <llvm/Support/Alignment.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
@@ -157,6 +158,9 @@ class Generator {
         return llvm::StructType::get(context_, fields);
       }
       case TypeKind::Enum: return llvm::Type::getInt32Ty(context_);
+      case TypeKind::Union:
+        return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
+                                    (info.bits + 7) / 8);
       case TypeKind::Error: break;
     }
     fail("internal: cannot lower type '" + std::string(types_.name(id)) + "' to LLVM");
@@ -198,6 +202,8 @@ class Generator {
       const std::string name = local.is_temp ? "t" + std::to_string(i)
                                              : std::string(interner_.view(local.name));
       slots[i] = builder.CreateAlloca(type(local.type), nullptr, name);
+      const std::uint32_t align = types_.info(local.type).align;
+      slots[i]->setAlignment(llvm::Align(align == 0 ? 1 : align));
     }
 
     unsigned argument_index = 0;
@@ -238,7 +244,10 @@ class Generator {
                                             {llvm::ConstantInt::get(index_type, 0), index});
         current = types_.info(current).element;
       } else if (projection.kind == mir::Projection::Kind::Field) {
-        address = builder.CreateStructGEP(type(current), address, projection.field);
+        if (types_.kind(current) == TypeKind::Struct) {
+          address = builder.CreateStructGEP(type(current), address, projection.field);
+        }
+        // Union members all start at offset 0, so the address is unchanged.
         current = types_.info(current).fields.at(projection.field).type;
       } else if (projection.kind == mir::Projection::Kind::PtrIndex) {
         llvm::Value* pointer = builder.CreateLoad(type(current), address);

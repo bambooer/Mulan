@@ -61,6 +61,7 @@ class HirBuilder {
   };
 
   void declare_enums();
+  void declare_unions();
   void declare_structs();
   void declare_functions();
   void build_function_body(const BodyEntry& entry);
@@ -89,6 +90,10 @@ class HirBuilder {
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
   [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;
+  // True when some bit patterns of the type are not valid values (S03.4.R02).
+  [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
+  void check_union_field_read(const hir::HirPlace& place, Span span);
+
   [[nodiscard]] static ast::Visibility effective_visibility(ast::Visibility visibility) {
     return visibility == ast::Visibility::None ? ast::Visibility::Internal : visibility;
   }

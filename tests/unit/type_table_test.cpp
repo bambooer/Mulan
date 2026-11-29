@@ -148,6 +148,19 @@ MU_TEST(types, enum_layout_and_conversions) {
   CHECK(!t.explicitly_convertible(color, t.bool_type()));
 }
 
+MU_TEST(types, union_layout_puts_every_member_at_zero) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  const muc::TypeId id =
+      t.union_type("U", {{"i", t.int_type()}, {"d", t.double_type()}});
+  CHECK(t.is_union(id));
+  CHECK_EQ(t.info(id).fields.size(), 2u);
+  CHECK_EQ(t.info(id).fields[0].offset, 0u);
+  CHECK_EQ(t.info(id).fields[1].offset, 0u);
+  CHECK_EQ(t.info(id).bits, 64u);  // largest member, padded to alignment
+  CHECK_EQ(t.info(id).align, 8u);
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

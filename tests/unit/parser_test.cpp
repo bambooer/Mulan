@@ -330,6 +330,18 @@ MU_TEST(parser, parses_member_visibility_sections) {
   CHECK(!decl->methods[1]->is_private);
 }
 
+MU_TEST(parser, parses_union_declarations) {
+  Parsed parsed("union U { int i; float f; }\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.unions.size(), 1u);
+  const muc::ast::UnionDecl* decl = parsed.program.unions[0];
+  CHECK_EQ(parsed.name(decl->name), std::string_view("U"));
+  CHECK_EQ(decl->fields.size(), 2u);
+
+  Parsed methods("union U { int f(); }\nint main() { return 0; }\n");
+  CHECK(methods.reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(parser, parses_enum_declarations) {
   Parsed parsed("enum Color { Red, Green = 3, Blue }\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

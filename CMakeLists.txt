@@ -281,4 +281,9 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_units_visibility
     COMMAND muc build "${MUC_UNITS_VIS}" -o "${MUC_UNITS_VIS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_UNION "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/union.mu")
+  set(MUC_UNION_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/union${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_union
+    COMMAND muc build "${MUC_UNION}" -o "${MUC_UNION_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

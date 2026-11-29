@@ -67,6 +67,11 @@ struct HirStructLiteral {
   std::vector<HirExprId> fields;  // one per declared field; missing fields are zero
 };
 
+// `U { value }`: a union initializer that sets the first member; remaining bytes are zero.
+struct HirUnionLiteral {
+  HirExprId value;
+};
+
 // `Type(args...)` through a user constructor; the result is the struct value.
 struct HirConstruct {
   FuncId ctor;
@@ -119,7 +124,8 @@ struct HirCast {
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
-                 HirConstruct, HirZero, HirAddressOf, HirDeref, HirUnary, HirBinary,
+                 HirUnionLiteral, HirConstruct, HirZero, HirAddressOf, HirDeref, HirUnary,
+                 HirBinary,
                  HirConditional, HirCall, HirConvert, HirCast>;
 
 struct HirExpr {

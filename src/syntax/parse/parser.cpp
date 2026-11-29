@@ -191,6 +191,10 @@ void Parser::parse_top_item() {
     parse_enum_decl(visibility);
     return;
   }
+  if (at(TokenKind::KwUnion)) {
+    parse_union_decl(visibility);
+    return;
+  }
 
   if (at_function_start()) {
     parse_function(visibility, is_unsafe);
@@ -382,6 +386,71 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility) {
   auto* declaration = program_.make<ast::StructDecl>(
       finish(start), visibility, name, std::move(fields), std::move(methods));
   program_.structs.push_back(declaration);
+  declared_types_.insert(std::string(interner_.view(name)));
+  return declaration;
+}
+
+ast::UnionDecl* Parser::parse_union_decl(ast::Visibility visibility) {
+  const Span start = peek().span;
+  advance();  // 'union'
+
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken, "expected a union name");
+    skip_top_item();
+    return nullptr;
+  }
+  const InternedString name = intern(advance());
+  if (!expect(TokenKind::LBrace, "'{'")) {
+    skip_top_item();
+    return nullptr;
+  }
+
+  std::vector<ast::FieldDecl> fields;
+  bool section_private = false;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    if ((at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) &&
+        peek(1).kind == TokenKind::Colon) {
+      section_private = at(TokenKind::KwPrivate);
+      advance();
+      advance();
+      continue;
+    }
+    const Token member_start = peek();
+    ast::TypeExpr* type = parse_type();
+    if (type == nullptr) {
+      skip_statement();
+      continue;
+    }
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected a union member name");
+      skip_statement();
+      continue;
+    }
+    if (peek(1).kind == TokenKind::LParen) {
+      error(member_start, DiagId::SemaUnsupported, "unions cannot declare methods");
+      skip_statement();
+      continue;
+    }
+    do {
+      const Token& field_name = advance();
+      ast::FieldDecl field;
+      field.span = field_name.span;
+      field.type = type;
+      field.name = intern(field_name);
+      field.is_private = section_private;
+      fields.push_back(field);
+    } while (match(TokenKind::Comma));
+    if (!expect(TokenKind::Semicolon, "';'")) skip_statement();
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_top_item();
+    return nullptr;
+  }
+  match(TokenKind::Semicolon);
+
+  auto* declaration = program_.make<ast::UnionDecl>(finish(start), visibility, name,
+                                                    std::move(fields));
+  program_.unions.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }

@@ -92,6 +92,7 @@ HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
 
 hir::HirUnit HirBuilder::build() {
   declare_enums();
+  declare_unions();
   declare_structs();
   declare_functions();
   for (const BodyEntry& entry : bodies_) build_function_body(entry);
@@ -195,6 +196,92 @@ void HirBuilder::declare_enums() {
     }
     const TypeId type = types_.enum_type(type_key(current_unit_, name, visibility), name,
                                          variants);
+    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+bool HirBuilder::requires_unsafe_read(TypeId type) const {
+  switch (types_.kind(type)) {
+    case TypeKind::Bool:
+    case TypeKind::Enum:
+    case TypeKind::Pointer:
+    case TypeKind::Null: return true;
+    case TypeKind::Array: return requires_unsafe_read(types_.info(type).element);
+    case TypeKind::Struct:
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (requires_unsafe_read(field.type)) return true;
+      }
+      return false;
+    default: return false;
+  }
+}
+
+void HirBuilder::check_union_field_read(const hir::HirPlace& place, Span span) {
+  TypeId type = current_->locals[place.local.value()].type;
+  for (const hir::HirProjection& projection : place.projections) {
+    if (projection.kind == hir::HirProjection::Kind::Index ||
+        projection.kind == hir::HirProjection::Kind::PtrIndex) {
+      type = types_.info(type).element;
+    } else if (projection.kind == hir::HirProjection::Kind::Deref) {
+      type = types_.info(type).element;
+    } else {
+      if (types_.kind(type) == TypeKind::Union) {
+        const TypeInfo& info = types_.info(type);
+        if (projection.field < info.fields.size() &&
+            requires_unsafe_read(info.fields[projection.field].type) && unsafe_depth_ == 0) {
+          error(span, DiagId::SemaUnsafeRequired,
+                "reading this union member requires an 'unsafe' block");
+        }
+      }
+      const TypeInfo& info = types_.info(type);
+      type = projection.field < info.fields.size() ? info.fields[projection.field].type
+                                                   : types_.error_type();
+    }
+  }
+}
+
+void HirBuilder::declare_unions() {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::UnionDecl* declaration : programs_[unit]->unions) {
+    const std::string name(interner_.view(declaration->name));
+    const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    bool duplicate = false;
+    if (const auto found = type_symbols_.find(declaration->name);
+        found != type_symbols_.end()) {
+      for (const TypeSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_ ||
+            (symbol.visibility != ast::Visibility::Private &&
+             visibility != ast::Visibility::Private)) {
+          duplicate = true;
+        }
+      }
+    }
+    if (duplicate) {
+      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
+      continue;
+    }
+    std::vector<StructFieldSpec> fields;
+    std::unordered_map<std::string, bool> seen;
+    for (const ast::FieldDecl& field : declaration->fields) {
+      if (!field.name.valid()) continue;
+      const std::string field_name(interner_.view(field.name));
+      if (!seen.emplace(field_name, true).second) {
+        error(field.span, DiagId::SemaDuplicateName,
+              "duplicate union member '" + field_name + "' in '" + name + "'");
+        continue;
+      }
+      TypeId type = field.type != nullptr ? lower_type(*field.type) : types_.error_type();
+      if (types_.is_void(type)) {
+        error(field.span, DiagId::SemaVoidValue, "union member cannot have type 'void'");
+        type = types_.error_type();
+      }
+      fields.push_back({field_name, type, field.is_private});
+    }
+    const TypeId type = types_.union_type(type_key(current_unit_, name, visibility), name,
+                                          fields);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -707,7 +794,8 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
       if (!types_.is_pointer(type)) return types_.error_type();
       type = types_.info(type).element;
     } else {
-      if (types_.kind(type) != TypeKind::Struct) return types_.error_type();
+      const TypeKind kind = types_.kind(type);
+      if (kind != TypeKind::Struct && kind != TypeKind::Union) return types_.error_type();
       const TypeInfo& info = types_.info(type);
       if (projection.field >= info.fields.size()) return types_.error_type();
       type = info.fields[projection.field].type;
@@ -846,9 +934,10 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       base = resolve_place(*field.base);
       if (!base) return std::nullopt;
       struct_type = place_type(*base);
-      if (types_.kind(struct_type) != TypeKind::Struct) {
+      const TypeKind base_kind = types_.kind(struct_type);
+      if (base_kind != TypeKind::Struct && base_kind != TypeKind::Union) {
         error(target.span, DiagId::SemaTypeMismatch,
-              "field access on a value that is not a struct");
+              "field access on a value that is not a struct or union");
         return std::nullopt;
       }
     }
@@ -1229,8 +1318,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const TypeId struct_type =
           offsetof_expr.type != nullptr ? lower_type(*offsetof_expr.type) : types_.error_type();
       if (types_.is_error(struct_type)) return make_error(expr.span);
-      if (!types_.is_struct(struct_type)) {
-        error(expr.span, DiagId::SemaTypeMismatch, "'offsetof' requires a struct type");
+      if (!types_.is_struct(struct_type) && !types_.is_union(struct_type)) {
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "'offsetof' requires a struct or union type");
         return make_error(expr.span);
       }
       const TypeInfo& info = types_.info(struct_type);
@@ -1641,6 +1731,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
+      check_union_field_read(*place, expr.span);
       const TypeId type = place_type(*place);
       return finish(add(type, hir::HirPlaceRead{*place}));
     }
@@ -1652,6 +1743,22 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     }
     case ast::NodeKind::ArrayLiteral: {
       const auto& literal = static_cast<const ast::ArrayLiteralExpr&>(expr);
+      if (types_.valid(expected) && types_.kind(expected) == TypeKind::Union) {
+        const TypeInfo& info = types_.info(expected);
+        if (info.fields.empty()) {
+          error(expr.span, DiagId::SemaTypeMismatch, "union has no members to initialize");
+          return make_error(expr.span);
+        }
+        if (literal.elements.size() > 1) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "a union initializer may set at most one member");
+        }
+        const HirExprId value =
+            literal.elements.empty()
+                ? zero_expr(info.fields[0].type, expr.span)
+                : build_expr(*literal.elements[0], info.fields[0].type);
+        return add(expected, hir::HirUnionLiteral{value});
+      }
       if (types_.valid(expected) && types_.kind(expected) == TypeKind::Struct) {
         const TypeInfo& info = types_.info(expected);
         if (literal.elements.size() > info.fields.size()) {

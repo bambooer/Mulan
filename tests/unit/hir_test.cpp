@@ -615,6 +615,30 @@ MU_TEST(hir, enforces_cross_unit_duplicate_rules) {
   CHECK(hidden.reports(muc::DiagId::SemaUnknownType));
 }
 
+MU_TEST(hir, lowers_unions) {
+  Lowered lowered(
+      "union U { int i; float f; }\n"
+      "int f() { U u = {7}; int a = u.i; u.f = 1.5; float g = u.f; "
+      "return a - 7 + (sizeof(U) as int) - 4 + (offsetof(U, f) as int); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(union") != std::string::npos);
+}
+
+MU_TEST(hir, union_member_reads_follow_validity_rules) {
+  CHECK(Lowered(
+            "union B { bool b; int i; }\n"
+            "int f() { B x = {true}; return x.b ? 1 : 0; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+
+  Lowered ok(
+      "union B { bool b; int i; }\n"
+      "int f() { B x = {true}; // SAFETY: b was written as a bool\n"
+      " unsafe { return x.b ? 1 : 0; } }\n");
+  CHECK(!ok.diag.has_errors());
+  CHECK(!ok.verify().has_value());
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

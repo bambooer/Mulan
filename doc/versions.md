@@ -378,3 +378,16 @@ Enforce cross-unit visibility and duplicate-name rules.
   per-unit visibility sets.
 - 2 new unit tests (186 total) and a visibility build-run fixture (34 CLI tests).
 - Not yet: transitive `use` closure, unit-name validation, and unit initialization order.
+
+#### build 336 — 2026-11-29
+
+Add C-compatible union types.
+
+- `union U { int i; float f; }`: every member is at offset 0, `sizeof` is the largest member
+  padded to the largest alignment; `sizeof`/`alignof`/`offsetof` work.
+- A union initializer sets the first member and zeroes the rest. Reading a member whose type
+  has invalid bit patterns (`bool`, enum, pointer, or aggregates containing them) requires
+  `unsafe` (S03.4.R02); integers/floats/char/byte arrays are safe.
+- Codegen represents unions as byte arrays and sets each local's alignment explicitly.
+- 5 new unit tests (191 total) and a union build-run fixture (35 CLI tests).
+- Not yet: `packed`/`align(N)` layout modifiers and union C-ABI conformance tests.

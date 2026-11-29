@@ -146,6 +146,15 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_unions) {
+  Emitted emitted(
+      "union U { int i; float f; }\n"
+      "int f() { U u = {7}; return u.i; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("[4 x i8]") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_enums) {
   Emitted emitted(
       "enum Color { Red, Green = 3 }\n"
