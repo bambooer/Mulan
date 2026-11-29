@@ -122,6 +122,8 @@ struct FloatToStringStmt {
   Operand value;
   MirLocalId destination;
   char format = 'f';
+  int width = 0;
+  int precision = -1;
 };
 struct StringConcatStmt {
   Operand left;

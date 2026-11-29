@@ -94,6 +94,8 @@ struct HirIntToString {
 struct HirFloatToString {
   HirExprId value;
   char format = 'f';
+  int width = 0;
+  int precision = -1;
 };
 
 // `left.concat(right)`: allocates a fresh String with both byte ranges.

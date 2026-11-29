@@ -1017,6 +1017,16 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, formats_float_precision) {
+  Lowered lowered(
+      "int main() { double value = 1.5; String a = f\"{value:.2f}\"; "
+      "String b = f\"{value:6.2f}\"; "
+      "return (a.length() as int) - 4 + (b.length() as int) - 6 + "
+      "(a.at(3) as int) - 48; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, pads_integer_fstring_widths) {
   Lowered lowered(
       "int main() { int value = 42; String a = f\"{value:04}\"; "

@@ -3568,16 +3568,42 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                 hir::HirIntToString{piece, base, uppercase, width, zero_pad});
           } else if (types_.is_float(type)) {
             char format = 'f';
-            if (!part.format.empty()) {
-              if (part.format == "f" || part.format == "e" || part.format == "g") {
-                format = part.format[0];
-              } else {
+            int width = 0;
+            int precision = -1;
+            const std::string& spec = part.format;
+            if (!spec.empty()) {
+              std::size_t pos = 0;
+              const std::size_t digits = pos;
+              while (pos < spec.size() && spec[pos] >= '0' && spec[pos] <= '9') {
+                ++pos;
+              }
+              if (pos > digits) {
+                width = std::stoi(spec.substr(digits, pos - digits));
+              }
+              if (pos < spec.size() && spec[pos] == '.') {
+                ++pos;
+                const std::size_t frac = pos;
+                while (pos < spec.size() && spec[pos] >= '0' && spec[pos] <= '9') {
+                  ++pos;
+                }
+                if (pos == frac) {
+                  error(part.expression->span, DiagId::SemaUnsupported,
+                        "missing precision after '.'");
+                } else {
+                  precision = std::stoi(spec.substr(frac, pos - frac));
+                }
+              }
+              if (pos < spec.size() && pos + 1 == spec.size() &&
+                  (spec[pos] == 'f' || spec[pos] == 'e' || spec[pos] == 'g')) {
+                format = spec[pos];
+              } else if (pos != spec.size()) {
                 error(part.expression->span, DiagId::SemaUnsupported,
-                      "unsupported f-string format specifier '" + part.format + "'");
+                      "unsupported f-string format specifier '" + spec + "'");
               }
             }
-            piece = unit_.add_expr(types_.string_type(), part.expression->span,
-                                   hir::HirFloatToString{piece, format});
+            piece = unit_.add_expr(
+                types_.string_type(), part.expression->span,
+                hir::HirFloatToString{piece, format, width, precision});
           } else if (types_.is_bool(type)) {
             const HirExprId yes = unit_.add_expr(
                 types_.string_type(), part.expression->span,
