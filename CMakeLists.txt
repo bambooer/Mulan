@@ -669,6 +669,15 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FSTRING_FLOAT}" -o "${MUC_FSTRING_FLOAT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_GENERIC_INTERFACE_INHERIT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_interface_inherit.mu")
+  set(MUC_GENERIC_INTERFACE_INHERIT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic_interface_inherit${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic_interface_inherit
+    COMMAND muc build "${MUC_GENERIC_INTERFACE_INHERIT}"
+            -o "${MUC_GENERIC_INTERFACE_INHERIT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

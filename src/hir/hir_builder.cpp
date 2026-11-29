@@ -420,10 +420,6 @@ void HirBuilder::declare_interfaces() {
               "duplicate generic interface '" + name + "'");
         continue;
       }
-      if (!declaration->supers.empty()) {
-        error(declaration->span, DiagId::SemaUnsupported,
-              "generic interface inheritance is not implemented yet");
-      }
       generic_interfaces_.emplace(name, std::pair<const ast::InterfaceDecl*, std::uint32_t>{
                                              declaration, current_unit_});
       continue;

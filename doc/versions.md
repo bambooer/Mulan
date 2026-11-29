@@ -1101,3 +1101,12 @@ Format floating-point values in f-strings.
   formatting through generated helpers.
 - 2 new unit tests (322 total) and an fstring_float fixture (98 CLI tests).
 - Not yet: width/alignment/precision (`std.fmt` is still unspecified).
+
+#### build 402 — 2026-11-30
+
+Allow generic interfaces to inherit from generic interfaces.
+
+- `interface Named<T> : Base<T>` instantiates the parent with the bound arguments and merges its
+  signatures into the child; conformance and dynamic dispatch see both method sets.
+- 1 new unit test (323 total) and a generic_interface_inherit fixture (99 CLI tests).
+- Not yet: interface arrays/slices and `Self`-typed interface members.

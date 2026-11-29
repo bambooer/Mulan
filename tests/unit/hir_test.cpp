@@ -1017,6 +1017,19 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, inherits_generic_interfaces) {
+  Lowered lowered(
+      "interface Base<T> { T get(); }\n"
+      "interface Named<T> : Base<T> { String name(); }\n"
+      "class Item : Named<int> { int value; Item(int v) { this.value = v; } "
+      "int get() { return this.value; } String name() { return \"item\"; } }\n"
+      "int read(dynamic Named<int> n) { return n.get() + (n.name().length() as int); }\n"
+      "int main() { Item item = new Item(7); dynamic Named<int> n = item; "
+      "return read(n) - 11; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, dispatches_through_static_interface_values) {
   Lowered lowered(
       "interface Getter { int get(); }\n"
