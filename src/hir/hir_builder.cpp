@@ -3036,6 +3036,48 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   return unit_.add_stmt(match_stmt.span, std::move(block));
 }
 
+std::optional<TypeId> HirBuilder::statement_return_type(HirStmtId statement) {
+  if (!statement.valid()) return std::nullopt;
+  const hir::HirStmt& stmt = unit_.stmt(statement);
+  return std::visit(
+      [&](const auto& data) -> std::optional<TypeId> {
+        using T = std::decay_t<decltype(data)>;
+        if constexpr (std::is_same_v<T, hir::HirReturn>) {
+          if (!data.value.valid()) return types_.void_type();
+          return unit_.expr(data.value).type;
+        } else if constexpr (std::is_same_v<T, hir::HirBlock>) {
+          for (HirStmtId inner : data.stmts) {
+            if (auto found = statement_return_type(inner); found.has_value()) return found;
+          }
+          return std::nullopt;
+        } else if constexpr (std::is_same_v<T, hir::HirIf>) {
+          if (auto found = statement_return_type(data.then_branch); found.has_value()) {
+            return found;
+          }
+          return statement_return_type(data.else_branch);
+        } else if constexpr (std::is_same_v<T, hir::HirWhile> ||
+                             std::is_same_v<T, hir::HirFor>) {
+          return statement_return_type(data.body);
+        } else if constexpr (std::is_same_v<T, hir::HirTry>) {
+          if (auto found = statement_return_type(data.body); found.has_value()) return found;
+          for (const hir::HirCatch& clause : data.catches) {
+            if (auto found = statement_return_type(clause.body); found.has_value()) {
+              return found;
+            }
+          }
+          return std::nullopt;
+        } else if constexpr (std::is_same_v<T, hir::HirPara>) {
+          for (HirStmtId section : data.sections) {
+            if (auto found = statement_return_type(section); found.has_value()) return found;
+          }
+          return std::nullopt;
+        } else {
+          return std::nullopt;
+        }
+      },
+      stmt.data);
+}
+
 HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
                                             TypeId expected) {
   const std::string name = "_mulan_lambda_" + std::to_string(lambda_counter_++);
@@ -3069,16 +3111,37 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     scope_[local.name] = param;
   }
 
-  const HirExprId body = build_expr(*lambda.body, TypeId{});
-  const TypeId return_type = unit_.expr(body).type;
-  const HirStmtId ret =
-      unit_.add_stmt(lambda.span, hir::HirReturn{body});
-  std::vector<HirStmtId> body_stmts = std::move(pending_stmts_);
-  pending_stmts_ = std::move(saved_pending);
-  body_stmts.push_back(ret);
-  hir::HirBlock block;
-  block.stmts = std::move(body_stmts);
-  const HirStmtId block_id = unit_.add_stmt(lambda.span, std::move(block));
+  TypeId return_type = types_.error_type();
+  HirStmtId block_id{};
+  if (lambda.body_block != nullptr) {
+    block_id = build_block(*lambda.body_block);
+    std::vector<HirStmtId> captured = std::move(pending_stmts_);
+    pending_stmts_ = std::move(saved_pending);
+    if (!captured.empty()) {
+      // Expression materialization inside the block belongs inside the lambda body.
+      hir::HirBlock wrapper;
+      wrapper.stmts = std::move(captured);
+      wrapper.stmts.push_back(block_id);
+      block_id = unit_.add_stmt(lambda.span, std::move(wrapper));
+    }
+    const std::optional<TypeId> inferred = statement_return_type(block_id);
+    if (!inferred.has_value()) {
+      error(lambda.span, DiagId::SemaUnsupported,
+            "a block-bodied lambda must return a value");
+    } else {
+      return_type = *inferred;
+    }
+  } else {
+    const HirExprId body = build_expr(*lambda.body, TypeId{});
+    return_type = unit_.expr(body).type;
+    const HirStmtId ret = unit_.add_stmt(lambda.span, hir::HirReturn{body});
+    std::vector<HirStmtId> body_stmts = std::move(pending_stmts_);
+    pending_stmts_ = std::move(saved_pending);
+    body_stmts.push_back(ret);
+    hir::HirBlock block;
+    block.stmts = std::move(body_stmts);
+    block_id = unit_.add_stmt(lambda.span, std::move(block));
+  }
 
   unit_.function(id).return_type = return_type;
   unit_.function(id).body = block_id;

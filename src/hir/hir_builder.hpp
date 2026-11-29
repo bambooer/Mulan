@@ -86,6 +86,7 @@ class HirBuilder {
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected);
   [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);
+  std::optional<TypeId> statement_return_type(HirStmtId statement);
   std::uint32_t lambda_counter_ = 0;
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.

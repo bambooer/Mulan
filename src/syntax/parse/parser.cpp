@@ -1507,14 +1507,14 @@ ast::Expr* Parser::parse_lambda_expression() {
   if (!expect(TokenKind::RParen, "')'")) return nullptr;
   if (!expect(TokenKind::FatArrow, "'=>' in a lambda")) return nullptr;
   if (at(TokenKind::LBrace)) {
-    error(peek(), DiagId::SemaUnsupported,
-          "block-bodied lambdas are not implemented yet");
-    skip_statement();
-    return nullptr;
+    ast::BlockStmt* body_block = parse_block();
+    if (body_block == nullptr) return nullptr;
+    return program_.make<ast::LambdaExpr>(finish(start), std::move(params), nullptr,
+                                          body_block);
   }
   ast::Expr* body = parse_expression();
   if (body == nullptr) return nullptr;
-  return program_.make<ast::LambdaExpr>(finish(start), std::move(params), body);
+  return program_.make<ast::LambdaExpr>(finish(start), std::move(params), body, nullptr);
 }
 
 ast::Expr* Parser::parse_para_expression() {

@@ -908,6 +908,15 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_block_bodied_lambdas) {
+  Lowered lowered(
+      "int apply((int) => int f, int x) { return f(x); }\n"
+      "int main() { auto twice = (int x) => { int y = x * 2; return y; }; "
+      "return apply(twice, 3) - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_non_capturing_lambdas) {
   Lowered lowered(
       "int apply((int) => int f, int x) { return f(x); }\n"

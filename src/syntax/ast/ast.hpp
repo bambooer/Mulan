@@ -506,10 +506,14 @@ struct Param {
 };
 
 struct LambdaExpr final : Expr {
-  LambdaExpr(Span span, std::vector<Param> params, Expr* body)
-      : Expr(NodeKind::LambdaExpr, span), params(std::move(params)), body(body) {}
+  LambdaExpr(Span span, std::vector<Param> params, Expr* body, BlockStmt* body_block)
+      : Expr(NodeKind::LambdaExpr, span),
+        params(std::move(params)),
+        body(body),
+        body_block(body_block) {}
   std::vector<Param> params;
   Expr* body = nullptr;
+  BlockStmt* body_block = nullptr;
 };
 
 struct FieldDecl {

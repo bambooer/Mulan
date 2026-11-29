@@ -1034,3 +1034,12 @@ Add non-capturing lambdas.
   captures are not allowed yet (outer locals are unknown names).
 - 3 new unit tests (312 total) and a lambda fixture (91 CLI tests).
 - Not yet: capturing lambdas, `delegate` types, block bodies, and nested capture rules.
+
+#### build 395 — 2026-11-30
+
+Allow block-bodied lambdas.
+
+- `(T a) => { ... return expr; }` builds a hidden function; the return type comes from the first
+  `return` found in the block, and a block with no return is rejected.
+- 2 new unit tests (314 total) and a lambda_block fixture (92 CLI tests).
+- Not yet: capturing lambdas/delegate types and lambdas whose block has no return.
