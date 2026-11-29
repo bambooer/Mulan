@@ -303,4 +303,10 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_conditional
     COMMAND muc build "${MUC_CONDITIONAL}" -o "${MUC_CONDITIONAL_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_VARMATCH "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/varmatch.mu")
+  set(MUC_VARMATCH_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/varmatch${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_variant_match
+    COMMAND muc build "${MUC_VARMATCH}" -o "${MUC_VARMATCH_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

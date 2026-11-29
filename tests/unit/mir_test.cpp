@@ -330,6 +330,23 @@ MU_TEST(mir, lowers_match_to_a_cfg) {
   CHECK(branches >= 3u);
 }
 
+MU_TEST(mir, lowers_variant_match_to_tag_branches) {
+  LoweredMir lowered(
+      "variant V { A; B int; }\n"
+      "int f(V v) { match v { V.A: { return 1; } V.B(x): { return x + 1; } } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  const std::string dump = lowered.dump();
+  std::size_t tag_projections = 0;
+  for (std::size_t at = dump.find("#tag"); at != std::string::npos;
+       at = dump.find("#tag", at + 1)) {
+    ++tag_projections;
+  }
+  CHECK(tag_projections >= 2u);
+  CHECK(dump.find("#payload[1,0]") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_method_calls_with_a_receiver_address) {
   LoweredMir lowered(
       "struct Point { int x, y; int sum() const { return x + y; } }\n"

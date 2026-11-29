@@ -43,7 +43,7 @@ inside `unsafe`, comptime `#if`/`#error`/`#warning`/`#hint`/`#assert` directives
 target/build constants and user defines (gated on `use std.comptime;`), `--dump-config`, and
 multi-file unit graphs via `use a.b;` with `private`/`internal`/`public` visibility, and
 C-compatible unions, `packed`/`align(N)` layout modifiers, and variant declarations with
-construction (`V.Alt(...)`). Not yet supported:
+construction (`V.Alt(...)`) and tag/payload `match`. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

@@ -531,6 +531,24 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
             mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
       }
       type = types_.info(type).element;
+    } else if (projection.kind == hir::HirProjection::Kind::VariantTag) {
+      if (types_.kind(type) != TypeKind::Variant) internal("tag projection on a non-variant");
+      lowered.projections.push_back(
+          mir::Projection{mir::Projection::Kind::VariantTag, MirLocalId{}, 0, 0});
+      type = types_.int_type();
+    } else if (projection.kind == hir::HirProjection::Kind::VariantPayload) {
+      if (types_.kind(type) != TypeKind::Variant) {
+        internal("payload projection on a non-variant");
+      }
+      const TypeInfo& info = types_.info(type);
+      if (projection.field >= info.alternatives.size() ||
+          projection.payload_index >= info.alternatives[projection.field].payload.size()) {
+        internal("variant payload index out of range");
+      }
+      lowered.projections.push_back(mir::Projection{mir::Projection::Kind::VariantPayload,
+                                                    MirLocalId{}, projection.field,
+                                                    projection.payload_index});
+      type = info.alternatives[projection.field].payload[projection.payload_index];
     } else {
       if (types_.kind(type) != TypeKind::Struct && types_.kind(type) != TypeKind::Union) {
         internal("field projection on a non-aggregate");

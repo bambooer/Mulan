@@ -275,6 +275,24 @@ class Verifier {
           }
         }
         type = types_.info(type).element;
+      } else if (projection.kind == hir::HirProjection::Kind::VariantTag) {
+        if (!types_.valid(type) || types_.kind(type) != TypeKind::Variant) {
+          fail(std::string(where) + ": variant tag projection on a non-variant");
+          return std::nullopt;
+        }
+        type = types_.int_type();
+      } else if (projection.kind == hir::HirProjection::Kind::VariantPayload) {
+        if (!types_.valid(type) || types_.kind(type) != TypeKind::Variant) {
+          fail(std::string(where) + ": variant payload projection on a non-variant");
+          return std::nullopt;
+        }
+        const TypeInfo& info = types_.info(type);
+        if (projection.field >= info.alternatives.size() ||
+            projection.payload_index >= info.alternatives[projection.field].payload.size()) {
+          fail(std::string(where) + ": variant payload index out of range");
+          return std::nullopt;
+        }
+        type = info.alternatives[projection.field].payload[projection.payload_index];
       } else {
         const bool is_aggregate = types_.valid(type) &&
                                   (types_.kind(type) == TypeKind::Struct ||

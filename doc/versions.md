@@ -441,3 +441,15 @@ Replace `?:` with Python-style conditional expressions.
   stop below the conditional level, so `pattern if guard:` stays unambiguous.
 - The `?:` spelling is removed; existing tests were migrated and a parser test plus a
   conditional build-run fixture were added (202 unit tests, 38 CLI tests).
+
+#### build 341 — 2026-11-29
+
+Match variants with tag dispatch and payload bindings.
+
+- `match v { V.Alt: ... V.Alt(x, y): ... }`: alternatives compare the tag; payload bindings
+  are copied into arm-scoped locals. Arms must cover every alternative or end with `_`.
+- Payload bindings must be plain identifiers (nested patterns are not implemented yet);
+  patterns use the qualified `V.Alt` form.
+- 4 new unit tests (206 total) and a variant-match build-run fixture (39 CLI tests).
+- Not yet: `move`/`ref` payload bindings, guards, nested payload patterns, drop of non-POD
+  payloads, and generic variants.

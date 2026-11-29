@@ -678,6 +678,34 @@ MU_TEST(hir, rejects_bad_variant_constructions) {
             .reports(muc::DiagId::SemaArgumentCount));
 }
 
+MU_TEST(hir, lowers_variant_match_with_bindings) {
+  Lowered lowered(
+      "variant V { A; B int; Pair int, int; }\n"
+      "int f(V v) { match v { V.A: { return 10; } V.B(x): { return x + 1; } "
+      "V.Pair(a, b): { return a + b; } } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("#tag") != std::string::npos);
+  CHECK(dump.find("#payload[1,0]") != std::string::npos);
+}
+
+MU_TEST(hir, checks_variant_match_shape) {
+  CHECK(Lowered("variant V { A; B int; }\n"
+                "int f(V v) { match v { V.A: { return 1; } } return 0; }\n")
+            .reports(muc::DiagId::SemaNonExhaustive));
+  CHECK(Lowered("variant V { A; B int; }\n"
+                "int f(V v) { match v { V.A: { return 1; } V.A: { return 2; } "
+                "V.B(x): { return x; } } }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("variant V { A; B int; }\n"
+                "int f(V v) { match v { V.A: { return 1; } V.B: { return 2; } } }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+  CHECK(Lowered("variant V { A; B int; }\n"
+                "int f(V v) { match v { V.A: { return 1; } _: { return 2; } } }\n")
+            .diag.has_errors() == false);
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

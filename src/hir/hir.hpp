@@ -45,9 +45,17 @@ struct HirNullLiteral {};
 // A place is a local plus projections. Only array indexing exists today; deref/fields join
 // when pointers and aggregates land.
 struct HirProjection {
-  enum class Kind : std::uint8_t { Index, Field, Deref, PtrIndex } kind = Kind::Index;
-  HirExprId index;         // already typed as isize (Index only)
-  std::uint32_t field = 0; // field index (Field only)
+  enum class Kind : std::uint8_t {
+    Index,
+    Field,
+    Deref,
+    PtrIndex,
+    VariantTag,
+    VariantPayload,
+  } kind = Kind::Index;
+  HirExprId index;                 // already typed as isize (Index only)
+  std::uint32_t field = 0;         // field index (Field) or alternative index
+  std::uint32_t payload_index = 0; // payload position (VariantPayload only)
 };
 
 struct HirPlace {

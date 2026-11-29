@@ -146,6 +146,16 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_variant_match) {
+  Emitted emitted(
+      "variant V { A; B int; }\n"
+      "int f(V v) { match v { V.A: { return 1; } V.B(x): { return x + 1; } } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp eq i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("getelementptr i8, ptr") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_variants) {
   Emitted emitted(
       "variant V { A; B int; Pair int, int; }\n"
