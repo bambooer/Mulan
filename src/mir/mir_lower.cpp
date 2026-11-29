@@ -882,7 +882,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           store_callee.rvalue = std::move(callee_value);
           emit(mir::Stmt{expr.span, std::move(store_callee)});
 
-          if (types_.is_function_pointer(callee_type)) {
+          if (types_.is_function_pointer(callee_type) ||
+              types_.is_delegate(callee_type)) {
             mir::CheckNullStmt check;
             check.pointer = mir::Operand{callee_type, mir::Place{callee, {}}};
             check.fail = emit_raise(types_.null_reference_error_type(), expr.span);

@@ -995,6 +995,9 @@ class Generator {
             branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             llvm::Value* pointer = operand(builder, data.pointer);
+            if (types_.is_delegate(data.pointer.type)) {
+              pointer = builder.CreateExtractValue(pointer, {0});
+            }
             llvm::Value* failed = builder.CreateICmpEQ(
                 pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
             branch_on_failure(builder, failed, data.fail);

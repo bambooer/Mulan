@@ -1161,6 +1161,15 @@ Add non-capturing delegate types.
 - 2 new unit tests (331 total) and a delegate fixture (106 CLI tests).
 - Not yet: capturing lambdas/delegates, delegate equality, and null-delegate checks.
 
+#### build 410 — 2026-11-30
+
+Check null delegates before calls.
+
+- Calling a delegate whose code word is null raises `NullReferenceError` through the existing
+  exception path.
+- 1 new unit test (332 total) and a delegate_null fixture (107 CLI tests).
+- Not yet: delegate equality comparisons and capturing delegates.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

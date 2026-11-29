@@ -1017,6 +1017,16 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, checks_null_delegate_calls) {
+  Lowered lowered(
+      "int apply(delegate (int) => int f, int x) { return f(x); }\n"
+      "int main() { delegate (int) => int d = null; "
+      "try { int x = apply(d, 1); return 1; } "
+      "catch (NullReferenceError e) { return 0; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_non_capturing_delegates) {
   Lowered lowered(
       "int triple(int x) { return x * 3; }\n"
