@@ -33,7 +33,7 @@ Supported today: functions and methods, parameters, local declarations, assignme
 by-value and `for ref`/`for const ref` iteration, `break`/`continue`, Python-style
 conditionals, `match` over integers/bools/enums/variants, integer/float/char/bool/string
 literals, unary/binary operators, direct calls, implicit numeric widening, explicit `as`
-conversions, static arrays with literals and always-on bounds checks,
+conversions, static arrays with literals, always-on bounds checks, and `.length()`,
 `sizeof`/`alignof`/`offsetof`, pointers and `unsafe` blocks with mandatory SAFETY comments,
 null checks, structs/unions/enums/variants (including `packed`/`align(N)`), interfaces with
 inheritance, default methods, static and `dynamic I` dispatch, `is`/`as` casts, cross-unit

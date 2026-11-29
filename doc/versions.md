@@ -800,3 +800,13 @@ Add user-defined generic methods.
 - Empty struct literals now zero-initialize their local.
 - 3 new unit tests (278 total) and a generic_method fixture (67 CLI tests).
 - Not yet: explicit type arguments, constraints, and generic constructors/classes.
+
+#### build 371 — 2026-11-29
+
+Fold static-array `length()`.
+
+- `array.length()` on `T[N]` (including array parameters) folds to the compile-time length as
+  `isize`; arguments are rejected.
+- 2 new unit tests (279 total) and an array_length fixture (68 CLI tests).
+- Not yet: the rest of the indexing protocol, slices/views, and multi-dimensional length
+  queries.

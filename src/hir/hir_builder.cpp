@@ -3010,6 +3010,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                             hir::HirDynamicCall{receiver_value, interface_type, *slot,
                                                 std::move(args)}));
         }
+        if (types_.kind(receiver_type) == TypeKind::Array &&
+            interner_.view(member.field) == "length") {
+          if (!call.args.empty()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "'length()' takes no arguments");
+          }
+          return finish(add(types_.isize_type(),
+                            hir::HirIntLiteral{types_.info(receiver_type).length}));
+        }
         if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "method call on a value that is not a struct or class");

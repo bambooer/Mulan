@@ -431,6 +431,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_GENERIC_METHOD}" -o "${MUC_GENERIC_METHOD_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_ARRAY_LENGTH
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/array_length.mu")
+  set(MUC_ARRAY_LENGTH_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/array_length${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_array_length
+    COMMAND muc build "${MUC_ARRAY_LENGTH}" -o "${MUC_ARRAY_LENGTH_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

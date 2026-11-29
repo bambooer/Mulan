@@ -908,6 +908,15 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, folds_static_array_length) {
+  Lowered lowered(
+      "int sum(int[3] a) { return (a.length() as int) - 3; }\n"
+      "int main() { int[4] a = {1, 2, 3, 4}; int[3] b = {5, 6, 7}; "
+      "return (a.length() as int) - 4 + sum(b); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, instantiates_user_generic_methods) {
   Lowered lowered(
       "struct Adder { int add_one<T>(T v) const { return (v as int) + 1; } }\n"
