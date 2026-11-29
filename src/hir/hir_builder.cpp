@@ -428,7 +428,41 @@ void HirBuilder::declare_interfaces() {
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     interface_decls_.emplace(name, std::pair<const ast::InterfaceDecl*, std::uint32_t>{
                                        declaration, current_unit_});
+    all_interfaces_.emplace_back(type, declaration);
     }
+  }
+
+  for (const auto& [interface_type, declaration] : all_interfaces_) {
+    const std::uint32_t saved_unit = current_unit_;
+    const auto owner = interface_decls_.find(std::string(interner_.view(declaration->name)));
+    if (owner == interface_decls_.end()) {
+      current_unit_ = saved_unit;
+      continue;
+    }
+    current_unit_ = owner->second.second;
+    std::vector<TypeId> supers;
+    for (const ast::TypeExpr* super : declaration->supers) {
+      const TypeId lowered = super != nullptr ? lower_type(*super) : types_.error_type();
+      if (types_.is_error(lowered)) continue;
+      if (!types_.is_interface(lowered)) {
+        error(super->span, DiagId::SemaTypeMismatch,
+              "an interface can only inherit from interfaces");
+        continue;
+      }
+      supers.push_back(lowered);
+    }
+    interface_supers_[interface_type.value()] = std::move(supers);
+    current_unit_ = saved_unit;
+  }
+}
+
+void HirBuilder::collect_supers(TypeId interface_type, std::vector<TypeId>& out) const {
+  const auto found = interface_supers_.find(interface_type.value());
+  if (found == interface_supers_.end()) return;
+  for (TypeId super : found->second) {
+    if (std::find(out.begin(), out.end(), super) != out.end()) continue;
+    out.push_back(super);
+    collect_supers(super, out);
   }
 }
 
@@ -447,6 +481,22 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   const std::uint32_t saved_unit = current_unit_;
   current_unit_ = found->second.second;
   std::vector<InterfaceSig> signatures;
+  std::vector<TypeId> supers;
+  collect_supers(interface_type, supers);
+  for (TypeId super : supers) {
+    if (super == interface_type) continue;
+    if (const std::vector<InterfaceSig>* inherited = interface_signatures(super);
+        inherited != nullptr) {
+      for (const InterfaceSig& signature : *inherited) {
+        if (std::none_of(signatures.begin(), signatures.end(),
+                         [&](const InterfaceSig& existing) {
+                           return existing.name == signature.name;
+                         })) {
+          signatures.push_back(signature);
+        }
+      }
+    }
+  }
   for (const ast::InterfaceMethodDecl& method : found->second.first->methods) {
     InterfaceSig signature;
     signature.name = method.name;
@@ -487,6 +537,13 @@ void HirBuilder::check_conformance() {
           continue;
         }
         conformed.push_back(interface_type);
+        std::vector<TypeId> inherited;
+        collect_supers(interface_type, inherited);
+        for (TypeId super : inherited) {
+          if (std::find(conformed.begin(), conformed.end(), super) == conformed.end()) {
+            conformed.push_back(super);
+          }
+        }
         const bool builtin_root = interface_type == types_.error_interface_type() ||
                                   interface_type == types_.exception_interface_type();
         if (builtin_root) continue;
@@ -503,15 +560,10 @@ void HirBuilder::check_conformance() {
                 "conformance to an interface from another unit is not implemented yet");
           continue;
         }
-        for (const ast::InterfaceMethodDecl& required : interface_decl->methods) {
-          const TypeId required_return =
-              required.return_type != nullptr ? lower_type(*required.return_type)
-                                              : types_.error_type();
-          std::vector<TypeId> required_params;
-          for (const ast::Param& param : required.params) {
-            required_params.push_back(param.type != nullptr ? lower_type(*param.type)
-                                                            : types_.error_type());
-          }
+        const std::vector<InterfaceSig>* required_sigs =
+            interface_signatures(interface_type);
+        if (required_sigs == nullptr) continue;
+        for (const InterfaceSig& required : *required_sigs) {
           const ast::FuncDecl* implementation = nullptr;
           for (const ast::FuncDecl* method : declaration->methods) {
             if (!method->is_constructor && !method->is_destructor &&
@@ -531,7 +583,7 @@ void HirBuilder::check_conformance() {
               implementation->return_type != nullptr
                   ? lower_type(*implementation->return_type)
                   : types_.void_type();
-          bool matches = actual_return == required_return &&
+          bool matches = actual_return == required.return_type &&
                          implementation->is_const_method == required.is_const &&
                          implementation->params.size() == required.params.size();
           if (matches) {
@@ -540,7 +592,7 @@ void HirBuilder::check_conformance() {
                   implementation->params[i].type != nullptr
                       ? lower_type(*implementation->params[i].type)
                       : types_.error_type();
-              if (actual != required_params[i]) matches = false;
+              if (actual != required.params[i]) matches = false;
             }
           }
           if (!matches) {
@@ -852,14 +904,24 @@ void HirBuilder::declare_functions() {
 }
 
 void HirBuilder::build_function_body(const BodyEntry& entry) {
-  current_func_id_ = entry.id;
-  current_ = &unit_.function(entry.id);
-  current_unit_ = entry.unit;
-  current_method_owner_ = entry.owner;
-  current_this_ = entry.this_local;
-  current_method_is_const_ = entry.is_const_method;
+  // Building the body may append generic instantiations and reallocate both the function
+  // table and the body queue, so snapshot everything needed first.
+  const FuncId entry_id = entry.id;
+  const ast::FuncDecl* entry_function = entry.function;
+  const std::uint32_t entry_unit = entry.unit;
+  const TypeId entry_owner = entry.owner;
+  const LocalId entry_this = entry.this_local;
+  const bool entry_const = entry.is_const_method;
+  const auto entry_bindings = entry.bindings;
+
+  current_func_id_ = entry_id;
+  current_ = &unit_.function(entry_id);
+  current_unit_ = entry_unit;
+  current_method_owner_ = entry_owner;
+  current_this_ = entry_this;
+  current_method_is_const_ = entry_const;
   const auto saved_bindings = type_bindings_;
-  for (const auto& [param, argument] : entry.bindings) {
+  for (const auto& [param, argument] : entry_bindings) {
     type_bindings_[param] = argument;
   }
   scope_.clear();
@@ -867,9 +929,9 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
     const hir::HirLocal& local = current_->locals[local_id.value()];
     scope_.emplace(local.name, local_id);
   }
-  const HirStmtId body = build_block(*entry.function->body);
+  const HirStmtId body = build_block(*entry_function->body);
   // Generic instantiation may have appended functions and reallocated the vector.
-  current_ = &unit_.function(entry.id);
+  current_ = &unit_.function(entry_id);
   current_->body = body;
   if (!types_.is_void(current_->return_type) && !types_.is_error(current_->return_type) &&
       !always_returns(current_->body)) {

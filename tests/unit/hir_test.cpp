@@ -764,6 +764,25 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, inherits_interface_methods_and_conformance) {
+  Lowered lowered(
+      "interface Named { int id() const; }\n"
+      "interface NamedBox : Named { int size() const; }\n"
+      "class Box : NamedBox { int v; Box(int x) { v = x; } "
+      "int id() const { return v; } int size() const { return 1; } }\n"
+      "int apply(dynamic Named n) { return n.id(); }\n"
+      "int main() { Box b = Box(4); return apply(b) - 4; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("interface Named { int id() const; }\n"
+                "interface NamedBox : Named { int size() const; }\n"
+                "class Box : NamedBox { int v; Box(int x) { v = x; } "
+                "int id() const { return v; } }\n"
+                "int main() { return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, instantiates_user_generic_functions) {
   Lowered lowered(
       "T max<T>(T a, T b) { return a if a > b else b; }\n"

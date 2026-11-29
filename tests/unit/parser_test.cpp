@@ -209,7 +209,8 @@ MU_TEST(parser, parses_interface_declarations) {
   CHECK_EQ(parsed.program.structs[0]->interfaces.size(), 1u);
 
   Parsed inherited("interface J : I { int f(); }\nint main() { return 0; }\n");
-  CHECK(inherited.reports(muc::DiagId::SemaUnsupported));
+  CHECK(!inherited.diag.has_errors());
+  CHECK_EQ(inherited.program.interfaces[0]->supers.size(), 1u);
 }
 
 MU_TEST(parser, reports_unsupported_statements) {

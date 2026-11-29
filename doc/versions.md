@@ -687,3 +687,15 @@ Add user-defined generic functions.
   built.
 - 3 new unit tests (261 total) and a generic_func build-run fixture (57 CLI tests).
 - Not yet: explicit type arguments at call sites, constraints, and generic methods/classes.
+
+#### build 361 — 2026-11-29
+
+Add interface inheritance.
+
+- `interface J : I` includes the inherited method set in J's signatures; class conformance must
+  implement inherited methods, and conformance records are closed over super interfaces so
+  `dynamic I` values and `catch (I e)` work for classes that declare `: J`.
+- Interface default methods and `dynamic J` → `dynamic I` upcasts remain unsupported.
+- Fixed a use-after-reallocation when a generic instantiation happened while a function body
+  was being built (snapshot body-entry ids and declaration pointers).
+- 1 new unit test (262 total) and an interface_inherit fixture (58 CLI tests).

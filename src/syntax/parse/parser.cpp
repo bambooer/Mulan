@@ -569,10 +569,13 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
   }
   const InternedString name = intern(advance());
 
+  std::vector<ast::TypeExpr*> supers;
   if (match(TokenKind::Colon)) {
-    error(peek(), DiagId::SemaUnsupported,
-          "interface inheritance is not implemented yet");
-    while (!at(TokenKind::LBrace) && !at_end()) advance();
+    do {
+      ast::TypeExpr* super = parse_type();
+      if (super == nullptr) break;
+      supers.push_back(super);
+    } while (match(TokenKind::Comma));
   }
   if (!expect(TokenKind::LBrace, "'{'")) {
     skip_top_item();
@@ -624,8 +627,8 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
   }
   match(TokenKind::Semicolon);
 
-  auto* declaration = program_.make<ast::InterfaceDecl>(finish(start), visibility, name,
-                                                        std::move(methods));
+  auto* declaration = program_.make<ast::InterfaceDecl>(
+      finish(start), visibility, name, std::move(methods), std::move(supers));
   program_.interfaces.push_back(declaration);
   return declaration;
 }

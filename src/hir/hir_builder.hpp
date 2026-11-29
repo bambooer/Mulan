@@ -105,6 +105,7 @@ class HirBuilder {
                        Span span);
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
+  void collect_supers(TypeId interface_type, std::vector<TypeId>& out) const;
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
   [[nodiscard]] bool is_throwable(TypeId type) const;
   [[nodiscard]] std::optional<std::uint32_t> variant_alt(TypeId type,
@@ -156,6 +157,8 @@ class HirBuilder {
   std::unordered_map<std::string, std::pair<const ast::InterfaceDecl*, std::uint32_t>>
       interface_decls_;
   std::unordered_map<std::uint32_t, std::vector<InterfaceSig>> interface_sigs_;
+  std::unordered_map<std::uint32_t, std::vector<TypeId>> interface_supers_;
+  std::vector<std::pair<TypeId, const ast::InterfaceDecl*>> all_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;
   struct GenericDecl {
     const ast::StructDecl* declaration = nullptr;
