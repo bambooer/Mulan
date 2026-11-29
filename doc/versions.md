@@ -607,3 +607,14 @@ Validate throwables and diagnose catch order.
 - 1 new unit test (243 total); all 50 CLI tests pass.
 - Not yet: interface inheritance and richer unreachable analysis across overlapping
   interfaces.
+
+#### build 354 — 2026-11-29
+
+Add `is` and `as` for dynamic interface values.
+
+- Dynamic values now carry `{data, itable, class tag}`; `d is C` compares the tag and
+  `d as C` returns the class handle or raises the builtin `TypeCastError`.
+- Cast results retain the object; `TypeCastError` conforms to `Error` and is catchable.
+- 4 new unit tests (246 total) and a dynamic_cast build-run fixture (51 CLI tests).
+- Not yet: `is`/`as` for non-dynamic pointers and interfaces, interface inheritance, and
+  generic casts.

@@ -1364,7 +1364,15 @@ ast::Expr* Parser::parse_not() {
 ast::Expr* Parser::parse_comparison() {
   const Span start = peek().span;
   ast::Expr* lhs = parse_bit_or();
-  while (const auto op = comparison_op(peek().kind)) {
+  while (true) {
+    if (match(TokenKind::KwIs)) {
+      ast::TypeExpr* type = parse_type();
+      if (type == nullptr) return lhs;
+      lhs = program_.make<ast::IsExpr>(finish(start), lhs, type);
+      continue;
+    }
+    const auto op = comparison_op(peek().kind);
+    if (!op.has_value()) break;
     advance();
     ast::Expr* rhs = parse_bit_or();
     lhs = make_binary(finish(start), *op, lhs, rhs);

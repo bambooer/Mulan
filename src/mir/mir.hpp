@@ -152,6 +152,19 @@ struct MakeDynamicStmt {
   std::vector<FuncId> methods;
 };
 
+// Runtime type tests/downcasts on dynamic interface values.
+struct DynamicIsStmt {
+  MirLocalId receiver;     // dynamic interface value
+  TypeId concrete;         // class to test
+  MirLocalId destination;  // bool
+};
+struct DynamicCastStmt {
+  MirLocalId receiver;     // dynamic interface value
+  TypeId concrete;         // class to cast to
+  MirLocalId destination;  // class handle
+  BlockId fail;            // raises TypeCastError when the tag does not match
+};
+
 // Virtual call through a dynamic interface value.
 struct DynamicCallStmt {
   MirLocalId receiver;  // local holding the dynamic value
@@ -196,7 +209,8 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
-                              AllocateStmt, MakeDynamicStmt, DynamicCallStmt, RetainStmt,
+                              AllocateStmt, MakeDynamicStmt, DynamicIsStmt, DynamicCastStmt,
+                              DynamicCallStmt, RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
                               RaiseExceptionStmt>;

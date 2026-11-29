@@ -47,7 +47,8 @@ construction (`V.Alt(...)`) and tag/payload `match`, plus reference-counted heap
 constructors, destructors, fields, and methods, plus interface declarations with static
 conformance checks, `dynamic I` virtual dispatch, class-based `throw`/`try`/`catch`, and
 catchable `IndexError`/`NullReferenceError` safety failures, `, `for ref`/`for const ref`
-iteration, and `Error`/`Exception` root interfaces with interface catch. Not yet supported:
+iteration, , `Error`/`Exception` root interfaces with interface catch, and `is`/`as` downcasts on
+`dynamic I` values. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

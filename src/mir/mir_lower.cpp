@@ -483,6 +483,35 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           make.methods = data.methods;
           emit(mir::Stmt{expr.span, std::move(make)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
+          mir::Operand receiver_value = lower_expr(data.value);
+          const MirLocalId receiver = new_temp(receiver_value.type);
+          mir::AssignStmt store;
+          store.place = mir::Place{receiver, {}};
+          store.rvalue = std::move(receiver_value);
+          emit(mir::Stmt{expr.span, std::move(store)});
+          const MirLocalId destination = new_temp(types_.bool_type());
+          mir::DynamicIsStmt test;
+          test.receiver = receiver;
+          test.concrete = data.concrete;
+          test.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(test)});
+          return copy_of(destination, types_.bool_type());
+        } else if constexpr (std::is_same_v<T, hir::HirDynamicCast>) {
+          mir::Operand receiver_value = lower_expr(data.value);
+          const MirLocalId receiver = new_temp(receiver_value.type);
+          mir::AssignStmt store;
+          store.place = mir::Place{receiver, {}};
+          store.rvalue = std::move(receiver_value);
+          emit(mir::Stmt{expr.span, std::move(store)});
+          const MirLocalId destination = new_temp(expr.type);
+          mir::DynamicCastStmt cast;
+          cast.receiver = receiver;
+          cast.concrete = data.concrete;
+          cast.destination = destination;
+          cast.fail = emit_raise(types_.type_cast_error_type(), expr.span);
+          emit(mir::Stmt{expr.span, std::move(cast)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirDynamicCall>) {
           // The receiver has its own dynamic type, not the call return type.
           mir::Operand receiver_value = lower_expr(data.receiver);

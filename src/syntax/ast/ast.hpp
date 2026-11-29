@@ -46,6 +46,7 @@ enum class NodeKind : std::uint8_t {
   Index,
   Cast,
   Question,
+  Is,
   ArrayLiteral,
   SizeofType,
   Offsetof,
@@ -251,6 +252,13 @@ struct IndexExpr final : Expr {
 struct CastExpr final : Expr {
   CastExpr(Span span, Expr* value, TypeExpr* type)
       : Expr(NodeKind::Cast, span), value(value), type(type) {}
+  Expr* value = nullptr;
+  TypeExpr* type = nullptr;
+};
+
+struct IsExpr final : Expr {
+  IsExpr(Span span, Expr* value, TypeExpr* type)
+      : Expr(NodeKind::Is, span), value(value), type(type) {}
   Expr* value = nullptr;
   TypeExpr* type = nullptr;
 };

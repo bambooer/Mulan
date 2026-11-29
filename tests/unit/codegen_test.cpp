@@ -146,6 +146,18 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_dynamic_is_and_as) {
+  Emitted emitted(
+      "interface I { int get() const; }\n"
+      "class A : I, Exception { int v; A(int x) { v = x; } int get() const { return v; } }\n"
+      "int main() { A a = A(5); dynamic I d = a; A e = d as A; "
+      "return 1 if d is A else 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp eq i64") != std::string::npos);
+  CHECK(emitted.result.ir.find("cast.ok") != std::string::npos);
+}
+
 MU_TEST(codegen, builds_interface_tables_for_interface_catch) {
   Emitted emitted(
       "interface I { int get() const; }\n"

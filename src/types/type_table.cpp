@@ -48,6 +48,7 @@ TypeTable::TypeTable(const TargetInfo& target)
   exception_interface_ = interface_type("Exception", "Exception");
   index_error_ = class_type("IndexError", {});
   null_error_ = class_type("NullReferenceError", {});
+  type_cast_error_ = class_type("TypeCastError", {});
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
@@ -218,7 +219,7 @@ TypeId TypeTable::dynamic_interface_type(TypeId interface_type) const {
   info.kind = TypeKind::DynamicInterface;
   info.name = "dynamic " + std::string(types_[interface_type.value()].name);
   info.element = interface_type;
-  info.bits = pointer_bits_ * 2;
+  info.bits = pointer_bits_ * 3;  // data, itable, class tag
   info.align = pointer_align_;
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));

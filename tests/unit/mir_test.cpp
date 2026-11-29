@@ -406,6 +406,19 @@ MU_TEST(mir, reference_counts_dynamic_interface_values) {
   CHECK(dump.find("release") != std::string::npos);
 }
 
+MU_TEST(mir, lowers_dynamic_is_and_as) {
+  LoweredMir lowered(
+      "interface I { int get() const; }\n"
+      "class A : I, Exception { int v; A(int x) { v = x; } int get() const { return v; } }\n"
+      "int main() { A a = A(5); dynamic I d = a; A e = d as A; "
+      "return 1 if d is A else 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("= is ") != std::string::npos);
+  CHECK(dump.find("= as ") != std::string::npos);
+}
+
 MU_TEST(mir, lowers_class_construction_to_allocation) {
   LoweredMir lowered(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"

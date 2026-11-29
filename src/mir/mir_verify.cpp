@@ -411,6 +411,43 @@ class Verifier {
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
                 fail("null check: fail block out of range");
               }
+
+            } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
+              if (!data.receiver.valid() ||
+                  data.receiver.value() >= function.locals.size()) {
+                fail("dynamic is: receiver out of range");
+                return;
+              }
+              if (!types_.is_dynamic_interface(
+                      function.locals[data.receiver.value()].type)) {
+                fail("dynamic is: receiver is not a dynamic interface");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.bool_type()) {
+                fail("dynamic is: destination is not bool");
+              }
+              if (!types_.is_class(data.concrete)) {
+                fail("dynamic is: target is not a class");
+              }
+            } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
+              if (!data.receiver.valid() ||
+                  data.receiver.value() >= function.locals.size()) {
+                fail("dynamic cast: receiver out of range");
+                return;
+              }
+              if (!types_.is_dynamic_interface(
+                      function.locals[data.receiver.value()].type)) {
+                fail("dynamic cast: receiver is not a dynamic interface");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != data.concrete) {
+                fail("dynamic cast: destination type mismatch");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("dynamic cast: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
               if (!types_.is_class(data.tag)) {
                 fail("raise: tag is not a class");
@@ -449,7 +486,40 @@ class Verifier {
                 fail("make-dynamic: concrete type is not a class");
                 return;
               }
-              if (data.methods.empty()) fail("make-dynamic: empty itable");
+            } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
+              if (!data.receiver.valid() ||
+                  data.receiver.value() >= function.locals.size()) {
+                fail("dynamic is: receiver out of range");
+                return;
+              }
+              if (!types_.is_dynamic_interface(
+                      function.locals[data.receiver.value()].type)) {
+                fail("dynamic is: receiver is not a dynamic interface");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.bool_type()) {
+                fail("dynamic is: destination is not bool");
+              }
+              if (!types_.is_class(data.concrete)) fail("dynamic is: target is not a class");
+            } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
+              if (!data.receiver.valid() ||
+                  data.receiver.value() >= function.locals.size()) {
+                fail("dynamic cast: receiver out of range");
+                return;
+              }
+              if (!types_.is_dynamic_interface(
+                      function.locals[data.receiver.value()].type)) {
+                fail("dynamic cast: receiver is not a dynamic interface");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != data.concrete) {
+                fail("dynamic cast: destination type mismatch");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("dynamic cast: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
               if (!data.receiver.valid() ||
                   data.receiver.value() >= function.locals.size()) {
@@ -582,6 +652,12 @@ class Verifier {
             predecessors[check->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
+        } else if (const auto* cast =
+                       std::get_if<mir::DynamicCastStmt>(&statement.data)) {
+          if (cast->fail.valid() && cast->fail.value() < blocks) {
+            predecessors[cast->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
         } else if (const auto* null_check =
                        std::get_if<mir::CheckNullStmt>(&statement.data)) {
           if (null_check->fail.valid() && null_check->fail.value() < blocks) {
@@ -643,6 +719,11 @@ class Verifier {
                   if (data.has_destination && data.destination.valid()) {
                     out[data.destination.value()] = true;
                   }
+                } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt> ||
+                                     std::is_same_v<T, mir::DynamicCastStmt>) {
+                  if (data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
                 } else if constexpr (std::is_same_v<T, mir::AllocateStmt> ||
                                      std::is_same_v<T, mir::MakeDynamicStmt> ||
                                      std::is_same_v<T, mir::ExceptionPendingStmt> ||
@@ -651,8 +732,7 @@ class Verifier {
                   if (data.destination.valid()) {
                     out[data.destination.value()] = true;
                   }
-                }
-              },
+                }},
               statement.data);
         }
         if (out != out_sets[b]) {
@@ -689,6 +769,30 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
                 if (data.destination.valid()) initialized[data.destination.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
+                if (data.receiver.valid() &&
+                    data.receiver.value() < function.locals.size()) {
+                  check_operand_initialized(
+                      function, function_index, b,
+                      mir::Operand{function.locals[data.receiver.value()].type,
+                                   mir::Place{data.receiver, {}}},
+                      initialized);
+                }
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
+                if (data.receiver.valid() &&
+                    data.receiver.value() < function.locals.size()) {
+                  check_operand_initialized(
+                      function, function_index, b,
+                      mir::Operand{function.locals[data.receiver.value()].type,
+                                   mir::Place{data.receiver, {}}},
+                      initialized);
+                }
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
               } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
                 for (const mir::Operand& arg : data.args) {
                   check_operand_initialized(function, function_index, b, arg, initialized);

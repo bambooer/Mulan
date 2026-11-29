@@ -157,7 +157,8 @@ class Generator {
       case TypeKind::DynamicInterface:
         return llvm::StructType::get(context_,
                                      {llvm::PointerType::getUnqual(context_),
-                                      llvm::PointerType::getUnqual(context_)});
+                                      llvm::PointerType::getUnqual(context_),
+                                      llvm::Type::getInt64Ty(context_)});
       case TypeKind::Struct: {
         std::vector<llvm::Type*> fields;
         fields.reserve(info.fields.size());
@@ -842,6 +843,44 @@ class Generator {
                                 builder.CreateStructGEP(type(dynamic_type), address, 0));
             builder.CreateStore(table,
                                 builder.CreateStructGEP(type(dynamic_type), address, 1));
+            builder.CreateStore(
+                llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                       static_cast<std::uint64_t>(data.concrete.value())),
+                builder.CreateStructGEP(type(dynamic_type), address, 2));
+          } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
+            const TypeId dynamic_type =
+                current_function_->locals[data.receiver.value()].type;
+            llvm::Value* address = slot(data.receiver);
+            llvm::Value* tag = builder.CreateLoad(
+                llvm::Type::getInt64Ty(context_),
+                builder.CreateStructGEP(type(dynamic_type), address, 2));
+            llvm::Value* match = builder.CreateICmpEQ(
+                tag, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                            static_cast<std::uint64_t>(data.concrete.value())));
+            builder.CreateStore(builder.CreateZExt(match,
+                                                   llvm::Type::getInt8Ty(context_)),
+                                slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
+            const TypeId dynamic_type =
+                current_function_->locals[data.receiver.value()].type;
+            llvm::Value* address = slot(data.receiver);
+            llvm::Value* data_value = builder.CreateLoad(
+                llvm::PointerType::getUnqual(context_),
+                builder.CreateStructGEP(type(dynamic_type), address, 0));
+            llvm::Value* tag = builder.CreateLoad(
+                llvm::Type::getInt64Ty(context_),
+                builder.CreateStructGEP(type(dynamic_type), address, 2));
+            llvm::BasicBlock* ok =
+                llvm::BasicBlock::Create(context_, "cast.ok", current_llvm_function_);
+            builder.CreateCondBr(
+                builder.CreateICmpEQ(
+                    tag, llvm::ConstantInt::get(
+                             llvm::Type::getInt64Ty(context_),
+                             static_cast<std::uint64_t>(data.concrete.value()))),
+                ok, current_blocks_->at(data.fail.value()));
+            builder.SetInsertPoint(ok);
+            builder.CreateCall(retain_hook_, {data_value});
+            builder.CreateStore(data_value, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
             const TypeId dynamic_type =
                 current_function_->locals[data.receiver.value()].type;
@@ -960,6 +999,8 @@ class Generator {
                                   builder.CreateStructGEP(type(dynamic_type), address, 0));
               builder.CreateStore(table,
                                   builder.CreateStructGEP(type(dynamic_type), address, 1));
+              builder.CreateStore(
+                  tag, builder.CreateStructGEP(type(dynamic_type), address, 2));
             } else {
               builder.CreateStore(value, slot(data.destination));
             }

@@ -95,6 +95,7 @@ class TypeTable {
   [[nodiscard]] TypeId error_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Error)}; }
   [[nodiscard]] TypeId index_error_type() const { return index_error_; }
   [[nodiscard]] TypeId null_reference_error_type() const { return null_error_; }
+  [[nodiscard]] TypeId type_cast_error_type() const { return type_cast_error_; }
   [[nodiscard]] TypeId error_interface_type() const { return error_interface_; }
   [[nodiscard]] TypeId exception_interface_type() const { return exception_interface_; }
   [[nodiscard]] TypeId void_type() const { return TypeId{static_cast<std::uint32_t>(TypeKind::Void)}; }
@@ -203,6 +204,7 @@ class TypeTable {
   std::uint32_t pointer_align_ = 8;
   TypeId index_error_{};
   TypeId null_error_{};
+  TypeId type_cast_error_{};
   TypeId error_interface_{};
   TypeId exception_interface_{};
 };

@@ -376,4 +376,12 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_interface_catch
     COMMAND muc build "${MUC_IFACE_CATCH}" -o "${MUC_IFACE_CATCH_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_DYNAMIC_CAST
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/dynamic_cast.mu")
+  set(MUC_DYNAMIC_CAST_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/dynamic_cast${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_dynamic_cast
+    COMMAND muc build "${MUC_DYNAMIC_CAST}" -o "${MUC_DYNAMIC_CAST_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

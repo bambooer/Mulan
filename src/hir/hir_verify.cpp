@@ -442,6 +442,15 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (expr.type != types_.bool_type()) fail("dynamic is: result is not bool");
+            if (!types_.is_class(data.concrete)) fail("dynamic is: target is not a class");
+          } else if constexpr (std::is_same_v<T, hir::HirDynamicCast>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (expr.type != data.concrete) fail("dynamic cast: result type mismatch");
           } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
             if (types_.kind(expr.type) != TypeKind::DynamicInterface) {
               fail("make-dynamic: type is not a dynamic interface");
@@ -449,9 +458,6 @@ class Verifier {
             }
             verify_expr(function, data.value);
             if (!error_.empty()) return;
-            if (data.methods.empty()) {
-              fail("make-dynamic: no interface methods");
-            }
             for (FuncId method : data.methods) {
               if (!method.valid() || method.value() >= unit_.function_count()) {
                 fail("make-dynamic: method out of range");

@@ -208,6 +208,13 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = dynamic " +
                         operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = is " +
+                        type(data.concrete));
+          } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = as " +
+                        type(data.concrete) + " else bb" +
+                        std::to_string(data.fail.value()));
           } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
             std::string text = data.has_destination
                                    ? place(function, mir::Place{data.destination, {}}) +

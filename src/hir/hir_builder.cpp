@@ -556,6 +556,8 @@ void HirBuilder::check_conformance() {
   class_interfaces_[types_.index_error_type().value()] = {types_.error_interface_type()};
   class_interfaces_[types_.null_reference_error_type().value()] = {
       types_.error_interface_type()};
+  class_interfaces_[types_.type_cast_error_type().value()] = {
+      types_.error_interface_type()};
 
   for (const auto& [concrete, interfaces] : class_interfaces_) {
     for (TypeId interface_type : interfaces) {
@@ -877,6 +879,8 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         base = types_.index_error_type();
       } else if (name == "NullReferenceError") {
         base = types_.null_reference_error_type();
+      } else if (name == "TypeCastError") {
+        base = types_.type_cast_error_type();
       } else if (name == "Error") {
         base = types_.error_interface_type();
       } else if (name == "Exception") {
@@ -2523,11 +2527,35 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             "initializer lists require an array or struct type");
       return make_error(expr.span);
     }
+    case ast::NodeKind::Is: {
+      const auto& is_expr = static_cast<const ast::IsExpr&>(expr);
+      const HirExprId value = build_expr(*is_expr.value, TypeId{});
+      const TypeId from = unit_.expr(value).type;
+      const TypeId target = is_expr.type != nullptr ? lower_type(*is_expr.type)
+                                                    : types_.error_type();
+      if (types_.is_dynamic_interface(from) && types_.is_class(target)) {
+        if (!class_conforms(target, types_.info(from).element)) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "'" + type_name(target) + "' does not conform to the interface");
+        }
+        return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
+      }
+      error(expr.span, DiagId::SemaUnsupported,
+            "'is' currently supports dynamic interface values and class targets only");
+      return make_error(expr.span);
+    }
     case ast::NodeKind::Cast: {
       const auto& cast = static_cast<const ast::CastExpr&>(expr);
       const TypeId target = cast.type != nullptr ? lower_type(*cast.type) : types_.error_type();
       const HirExprId value = build_expr(*cast.value, TypeId{});
       const TypeId from = unit_.expr(value).type;
+      if (types_.is_dynamic_interface(from) && types_.is_class(target)) {
+        if (!class_conforms(target, types_.info(from).element)) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "'" + type_name(target) + "' does not conform to the interface");
+        }
+        return finish(add(target, hir::HirDynamicCast{value, target}));
+      }
       if (!types_.explicitly_convertible(from, target)) {
         error(expr.span, DiagId::SemaTypeMismatch,
               "cannot cast '" + type_name(from) + "' to '" + type_name(target) + "'");

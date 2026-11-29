@@ -81,6 +81,16 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// `dynamic I is C` / `dynamic I as C`: compare the dynamic value's class tag with C.
+struct HirDynamicIs {
+  HirExprId value;
+  TypeId concrete;
+};
+struct HirDynamicCast {
+  HirExprId value;
+  TypeId concrete;
+};
+
 // Call through a dynamic interface value: load the itable entry `slot` and call it.
 struct HirDynamicCall {
   HirExprId receiver;
@@ -153,7 +163,8 @@ using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirMakeDynamic,
-                 HirDynamicCall, HirZero, HirAddressOf, HirDeref, HirUnary,
+                 HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero, HirAddressOf,
+                 HirDeref, HirUnary,
                  HirBinary,
                  HirConditional, HirCall, HirConvert, HirCast>;
 
