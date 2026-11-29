@@ -735,3 +735,12 @@ Add dynamic interface upcasts.
 - 3 new unit tests (267 total) and an interface_upcast fixture (61 CLI tests).
 - Not yet: dynamic interface downcasts (`as`/`is` with interface targets),
   `virtual`/`override`/`final`, and `Self` typing.
+
+#### build 365 — 2026-11-29
+
+Add interface targets to dynamic `is`/`as`.
+
+- `d is I` checks the runtime conformance table for the class tag; `d as I` produces a
+  `dynamic I` value (data + rebuilt itable + tag) or raises `TypeCastError`.
+- 2 new unit tests (268 total) and an interface_downcast fixture (62 CLI tests).
+- Not yet: `virtual`/`override`/`final` and `Self` typing.

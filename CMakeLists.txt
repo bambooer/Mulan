@@ -457,4 +457,12 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_interface_upcast
     COMMAND muc build "${MUC_IFACE_UPCAST}" -o "${MUC_IFACE_UPCAST_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_IFACE_DOWNCAST
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface_downcast.mu")
+  set(MUC_IFACE_DOWNCAST_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/interface_downcast${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface_downcast
+    COMMAND muc build "${MUC_IFACE_DOWNCAST}" -o "${MUC_IFACE_DOWNCAST_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
 endif()

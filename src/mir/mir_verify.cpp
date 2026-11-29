@@ -454,7 +454,10 @@ class Verifier {
                 fail("dynamic is: destination is not bool");
               }
               if (!types_.is_class(data.concrete)) {
-                fail("dynamic is: target is not a class");
+                if (!types_.is_class(data.concrete) &&
+                    !types_.is_interface(data.concrete)) {
+                  fail("dynamic is: target is not a class or interface");
+                }
               }
             } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
               if (!data.receiver.valid() ||
@@ -467,9 +470,20 @@ class Verifier {
                 fail("dynamic cast: receiver is not a dynamic interface");
               }
               if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != data.concrete) {
-                fail("dynamic cast: destination type mismatch");
+                  data.destination.value() >= function.locals.size()) {
+                fail("dynamic cast: destination out of range");
+                return;
+              }
+              {
+                const TypeId destination_type =
+                    function.locals[data.destination.value()].type;
+                const bool class_cast = destination_type == data.concrete;
+                const bool interface_cast =
+                    types_.is_dynamic_interface(destination_type) &&
+                    types_.info(destination_type).element == data.concrete;
+                if (!class_cast && !interface_cast) {
+                  fail("dynamic cast: destination type mismatch");
+                }
               }
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
                 fail("dynamic cast: fail block out of range");
@@ -527,7 +541,10 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.bool_type()) {
                 fail("dynamic is: destination is not bool");
               }
-              if (!types_.is_class(data.concrete)) fail("dynamic is: target is not a class");
+              if (!types_.is_class(data.concrete) &&
+                  !types_.is_interface(data.concrete)) {
+                fail("dynamic is: target is not a class or interface");
+              }
             } else if constexpr (std::is_same_v<T, mir::DynamicCastStmt>) {
               if (!data.receiver.valid() ||
                   data.receiver.value() >= function.locals.size()) {
@@ -539,9 +556,20 @@ class Verifier {
                 fail("dynamic cast: receiver is not a dynamic interface");
               }
               if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != data.concrete) {
-                fail("dynamic cast: destination type mismatch");
+                  data.destination.value() >= function.locals.size()) {
+                fail("dynamic cast: destination out of range");
+                return;
+              }
+              {
+                const TypeId destination_type =
+                    function.locals[data.destination.value()].type;
+                const bool class_cast = destination_type == data.concrete;
+                const bool interface_cast =
+                    types_.is_dynamic_interface(destination_type) &&
+                    types_.info(destination_type).element == data.concrete;
+                if (!class_cast && !interface_cast) {
+                  fail("dynamic cast: destination type mismatch");
+                }
               }
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
                 fail("dynamic cast: fail block out of range");

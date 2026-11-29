@@ -764,6 +764,21 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, downcasts_dynamic_interfaces) {
+  Lowered lowered(
+      "interface I { int id() const; }\n"
+      "interface J : I { int size() const; }\n"
+      "class A : J { int v; A(int x) { v = x; } int id() const { return v; } "
+      "int size() const { return 5; } }\n"
+      "class B : I { int v; B(int x) { v = x; } int id() const { return v; } }\n"
+      "int main() { A a = A(3); dynamic I i = a; int r = 0; "
+      "if (i is J) { dynamic J j = i as J; r = r + j.size(); } "
+      "if (i is I) { r = r + 1; } B b = B(4); dynamic I ib = b; "
+      "if (ib is J) { r = r + 100; } return r - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, upcasts_dynamic_interfaces) {
   Lowered lowered(
       "interface I { int id() const; }\n"

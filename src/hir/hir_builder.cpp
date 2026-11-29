@@ -3054,8 +3054,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
       }
+      if (types_.is_dynamic_interface(from) && types_.is_interface(target)) {
+        return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
+      }
       error(expr.span, DiagId::SemaUnsupported,
-            "'is' currently supports dynamic interface values and class targets only");
+            "'is' currently supports dynamic interface values and class/interface targets");
       return make_error(expr.span);
     }
     case ast::NodeKind::Cast: {
@@ -3069,6 +3072,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                 "'" + type_name(target) + "' does not conform to the interface");
         }
         return finish(add(target, hir::HirDynamicCast{value, target}));
+      }
+      if (types_.is_dynamic_interface(from) && types_.is_interface(target)) {
+        return finish(add(types_.dynamic_interface_type(target),
+                          hir::HirDynamicCast{value, target}));
       }
       if (!types_.explicitly_convertible(from, target)) {
         error(expr.span, DiagId::SemaTypeMismatch,

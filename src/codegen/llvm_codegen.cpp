@@ -902,9 +902,23 @@ class Generator {
             llvm::Value* tag = builder.CreateLoad(
                 llvm::Type::getInt64Ty(context_),
                 builder.CreateStructGEP(type(dynamic_type), address, 2));
-            llvm::Value* match = builder.CreateICmpEQ(
-                tag, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
-                                            static_cast<std::uint64_t>(data.concrete.value())));
+            llvm::Value* match = nullptr;
+            if (types_.is_interface(data.concrete)) {
+              for (const mir::MirUnit::Conformance& conformance : unit_.conformances) {
+                if (conformance.interface_type != data.concrete) continue;
+                llvm::Value* equal = builder.CreateICmpEQ(
+                    tag, llvm::ConstantInt::get(
+                             llvm::Type::getInt64Ty(context_),
+                             static_cast<std::uint64_t>(conformance.concrete.value())));
+                match = match == nullptr ? equal : builder.CreateOr(match, equal);
+              }
+              if (match == nullptr) match = llvm::ConstantInt::getFalse(context_);
+            } else {
+              match = builder.CreateICmpEQ(
+                  tag, llvm::ConstantInt::get(
+                           llvm::Type::getInt64Ty(context_),
+                           static_cast<std::uint64_t>(data.concrete.value())));
+            }
             builder.CreateStore(builder.CreateZExt(match,
                                                    llvm::Type::getInt8Ty(context_)),
                                 slot(data.destination));
@@ -918,17 +932,46 @@ class Generator {
             llvm::Value* tag = builder.CreateLoad(
                 llvm::Type::getInt64Ty(context_),
                 builder.CreateStructGEP(type(dynamic_type), address, 2));
-            llvm::BasicBlock* ok =
-                llvm::BasicBlock::Create(context_, "cast.ok", current_llvm_function_);
-            builder.CreateCondBr(
-                builder.CreateICmpEQ(
+            llvm::Value* match = nullptr;
+            if (types_.is_interface(data.concrete)) {
+              for (const mir::MirUnit::Conformance& conformance : unit_.conformances) {
+                if (conformance.interface_type != data.concrete) continue;
+                llvm::Value* equal = builder.CreateICmpEQ(
                     tag, llvm::ConstantInt::get(
                              llvm::Type::getInt64Ty(context_),
-                             static_cast<std::uint64_t>(data.concrete.value()))),
-                ok, current_blocks_->at(data.fail.value()));
+                             static_cast<std::uint64_t>(conformance.concrete.value())));
+                match = match == nullptr ? equal : builder.CreateOr(match, equal);
+              }
+              if (match == nullptr) match = llvm::ConstantInt::getFalse(context_);
+            } else {
+              match = builder.CreateICmpEQ(
+                  tag, llvm::ConstantInt::get(
+                           llvm::Type::getInt64Ty(context_),
+                           static_cast<std::uint64_t>(data.concrete.value())));
+            }
+            llvm::BasicBlock* ok =
+                llvm::BasicBlock::Create(context_, "cast.ok", current_llvm_function_);
+            builder.CreateCondBr(match, ok, current_blocks_->at(data.fail.value()));
             builder.SetInsertPoint(ok);
             builder.CreateCall(retain_hook_, {data_value});
-            builder.CreateStore(data_value, slot(data.destination));
+            const TypeId destination_type =
+                current_function_->locals[data.destination.value()].type;
+            if (types_.is_dynamic_interface(destination_type)) {
+              llvm::Value* table =
+                  builder.CreateCall(iface_table(data.concrete), {tag});
+              llvm::Value* destination_address = slot(data.destination);
+              builder.CreateStore(
+                  data_value,
+                  builder.CreateStructGEP(type(destination_type), destination_address, 0));
+              builder.CreateStore(
+                  table,
+                  builder.CreateStructGEP(type(destination_type), destination_address, 1));
+              builder.CreateStore(
+                  tag,
+                  builder.CreateStructGEP(type(destination_type), destination_address, 2));
+            } else {
+              builder.CreateStore(data_value, slot(data.destination));
+            }
           } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
             const TypeId dynamic_type =
                 current_function_->locals[data.receiver.value()].type;

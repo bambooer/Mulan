@@ -472,11 +472,19 @@ class Verifier {
             verify_expr(function, data.value);
             if (!error_.empty()) return;
             if (expr.type != types_.bool_type()) fail("dynamic is: result is not bool");
-            if (!types_.is_class(data.concrete)) fail("dynamic is: target is not a class");
+            if (!types_.is_class(data.concrete) &&
+                !types_.is_interface(data.concrete)) {
+              fail("dynamic is: target is not a class or interface");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirDynamicCast>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;
-            if (expr.type != data.concrete) fail("dynamic cast: result type mismatch");
+            const bool class_cast = expr.type == data.concrete;
+            const bool interface_cast = types_.is_dynamic_interface(expr.type) &&
+                                        types_.info(expr.type).element == data.concrete;
+            if (!class_cast && !interface_cast) {
+              fail("dynamic cast: result type mismatch");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
             if (types_.kind(expr.type) != TypeKind::DynamicInterface) {
               fail("make-dynamic: type is not a dynamic interface");
