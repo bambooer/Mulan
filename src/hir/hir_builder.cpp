@@ -2857,6 +2857,55 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const TypeId type = types_.is_pointer(expected) ? expected : types_.null_type();
       return finish(add(type, hir::HirNullLiteral{}));
     }
+    case ast::NodeKind::FString: {
+      const auto& fstring = static_cast<const ast::FString&>(expr);
+      HirExprId result{};
+      bool first = true;
+      for (const ast::FStringPart& part : fstring.parts) {
+        HirExprId piece{};
+        if (!part.is_expression) {
+          piece = unit_.add_expr(
+              types_.string_type(), expr.span,
+              hir::HirStringLiteral{interner_.intern(part.text)});
+        } else if (part.expression == nullptr) {
+          piece = make_error(expr.span);
+        } else {
+          piece = build_expr(*part.expression, TypeId{});
+          const TypeId type = unit_.expr(piece).type;
+          if (type == types_.string_type()) {
+            // Already formatted.
+          } else if (types_.is_integer(type)) {
+            piece = unit_.add_expr(types_.string_type(), part.expression->span,
+                                   hir::HirIntToString{piece});
+          } else if (types_.is_bool(type)) {
+            const HirExprId yes = unit_.add_expr(
+                types_.string_type(), part.expression->span,
+                hir::HirStringLiteral{interner_.intern("true")});
+            const HirExprId no = unit_.add_expr(
+                types_.string_type(), part.expression->span,
+                hir::HirStringLiteral{interner_.intern("false")});
+            piece = unit_.add_expr(types_.string_type(), part.expression->span,
+                                   hir::HirConditional{piece, yes, no});
+          } else {
+            error(part.expression->span, DiagId::SemaUnsupported,
+                  "f-string interpolation supports String, integers, and bool");
+            piece = make_error(expr.span);
+          }
+        }
+        if (first) {
+          result = piece;
+          first = false;
+        } else {
+          result = unit_.add_expr(types_.string_type(), expr.span,
+                                  hir::HirStringConcat{result, piece});
+        }
+      }
+      if (first) {
+        result = unit_.add_expr(types_.string_type(), expr.span,
+                                hir::HirStringLiteral{interner_.intern("")});
+      }
+      return finish(result);
+    }
     case ast::NodeKind::StringLiteral: {
       const auto& literal = static_cast<const ast::StringLiteral&>(expr);
       if (literal.prefix != StringPrefix::None) {

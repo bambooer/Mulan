@@ -32,6 +32,10 @@ class Parser {
   // skipped so parsing can continue.
   ast::Program parse_program();
 
+  // Parses a self-contained expression fragment (f-string interpolation) in the same Program
+  // arena; used only while parsing this source.
+  ast::Expr* parse_fragment(std::string_view text);
+
  private:
   // token cursor
   [[nodiscard]] const Token& peek(std::size_t ahead = 0) const;
@@ -89,6 +93,7 @@ class Parser {
   [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
   [[nodiscard]] bool at_decl_statement() const;
   std::vector<ast::Param> parse_params(bool* variadic = nullptr);
+  ast::FString* parse_fstring(const Token& token, std::string_view source);
 
   // expressions
   ast::Expr* parse_expression();

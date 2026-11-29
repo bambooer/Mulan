@@ -660,6 +660,16 @@ class Verifier {
               } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
               }
+            } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
+              if (!check_operand(function, data.value, "int to string")) return;
+              if (!types_.is_integer(data.value.type)) {
+                fail("int to string: value is not an integer");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.string_type()) {
+                fail("int to string: destination is not String");
+              }
             } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
               if (!check_operand(function, data.string, "string char_at")) return;
               if (data.string.type != types_.string_type()) {
@@ -997,6 +1007,12 @@ class Verifier {
                 }
               } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt> ||
                                    std::is_same_v<T, mir::CatchBindStmt>) {
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }

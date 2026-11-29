@@ -438,6 +438,13 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_fstring_interpolations) {
+  Parsed parsed(
+      "int main() { int x = 1; String s = f\"x={x}, y={x + 1}!\"; "
+      "String b = f\"{{literal}}\"; return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_function_pointer_types) {
   Parsed parsed(
       "int add(int a, int b) { return a + b; }\n"

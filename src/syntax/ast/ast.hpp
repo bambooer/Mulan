@@ -35,6 +35,7 @@ enum class NodeKind : std::uint8_t {
   FloatLiteral,
   CharLiteral,
   StringLiteral,
+  FString,
   BoolLiteral,
   NullLiteral,
   Identifier,
@@ -201,6 +202,18 @@ struct StringLiteral final : Expr {
   std::string_view text;  // as written, including the delimiters
   StringPrefix prefix = StringPrefix::None;
   bool block = false;
+};
+
+struct FStringPart {
+  bool is_expression = false;
+  std::string text;    // decoded literal text for non-expression parts
+  Expr* expression = nullptr;
+};
+
+struct FString final : Expr {
+  FString(Span span, std::vector<FStringPart> parts)
+      : Expr(NodeKind::FString, span), parts(std::move(parts)) {}
+  std::vector<FStringPart> parts;
 };
 
 struct BoolLiteral final : Expr {
@@ -686,6 +699,9 @@ class Program {
   std::vector<ExternVarDecl*> extern_vars;
   std::vector<ExportVarDecl*> export_vars;
   std::vector<FuncDecl*> functions;
+  // Fragments such as f-string interpolations are parsed by a nested Parser; their arena must
+  // outlive the outer Program.
+  std::vector<std::shared_ptr<Program>> embedded_programs;
 
  private:
   std::vector<std::unique_ptr<Node>> nodes_;

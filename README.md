@@ -48,7 +48,7 @@ Not yet supported: `Self`-typed dynamic dispatch, compound/`Self` generic constr
 generic interfaces, methods on generic structs, scoped struct drop elaboration and copy/move
 hooks, parallel
 `para` execution (sections currently run sequentially), global-variable initializers,
-delegates and lambdas, String interpolation, and borrow checking.
+delegates and lambdas, f-string format specifiers, and borrow checking.
 
 ## Build
 

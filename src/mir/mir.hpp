@@ -110,6 +110,10 @@ struct FunctionAddressRvalue {
   FuncId function;
   TypeId type;
 };
+struct IntToStringStmt {
+  Operand value;
+  MirLocalId destination;
+};
 struct StringConcatStmt {
   Operand left;
   Operand right;
@@ -261,7 +265,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, StringConcatStmt,
+                              DynamicCallStmt, ExternStoreStmt, IntToStringStmt,
+                              StringConcatStmt,
                               StringAtStmt, StringCharAtStmt,
                               IndirectCallStmt,
                               RetainStmt,

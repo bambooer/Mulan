@@ -537,6 +537,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_CHAR_AT}" -o "${MUC_STRING_CHAR_AT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FSTRING "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/fstring.mu")
+  set(MUC_FSTRING_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/fstring${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_fstring
+    COMMAND muc build "${MUC_FSTRING}" -o "${MUC_FSTRING_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

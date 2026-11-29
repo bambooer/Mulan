@@ -938,3 +938,13 @@ Add `String.char_at(isize)`.
   indexes raise `IndexError`, and malformed truncation also fails safely.
 - 1 new unit test (298 total) and a string_char_at fixture (81 CLI tests).
 - Not yet: interpolation and encoding-aware slicing.
+
+#### build 385 — 2026-11-30
+
+Add f-string interpolation.
+
+- `f"..."` parses `{expr}` parts at compile time; String, integer, and bool values are formatted
+  and concatenated, and `{{`/`}}` escape braces.
+- Integers use a generated `muc_rt_i64_to_string` helper (`snprintf("%lld")`).
+- 3 new unit tests (300 total) and an fstring fixture (82 CLI tests).
+- Not yet: `{expr:spec}` format specifiers, float/char formatting, and multi-line f-strings.

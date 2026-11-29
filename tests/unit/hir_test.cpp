@@ -1070,6 +1070,16 @@ MU_TEST(hir, validates_export_functions) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_fstring_interpolations) {
+  Lowered lowered(
+      "int main() { int x = 42; bool ok = true; String name = \"mu\"; "
+      "String s = f\"x={x}, ok={ok}, name={name}!\"; "
+      "String braces = f\"{{{x}}}\"; "
+      "return (s.length() as int) - 23 + (braces.length() as int) - 4; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_string_char_at_utf8) {
   Lowered lowered(
       "int main() { String s = \"aé中\"; int r = 0; "
