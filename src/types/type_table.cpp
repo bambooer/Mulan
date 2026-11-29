@@ -147,6 +147,16 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   }
 }
 
+bool TypeTable::explicitly_convertible(TypeId from, TypeId to) const {
+  if (from == to) return true;
+  if (is_error(from) || is_error(to)) return true;
+  if (is_null(from)) return is_pointer(to);
+  if (is_pointer(from)) return is_pointer(to) || is_integer(to);
+  if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to);
+  if (is_float(from)) return is_float(to) || is_integer(to);
+  return false;  // bool and aggregates have no `as` conversions in 0.1
+}
+
 bool TypeTable::integer_fits(TypeId id, std::uint64_t value) const {
   const TypeInfo& type = info(id);
   if (is_signed_integer(id)) {

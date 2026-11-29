@@ -71,10 +71,12 @@ struct BinaryRvalue {
   Operand rhs;
 };
 
-// An implicit (or later explicit) conversion; `to` is also the destination type.
+// A conversion; `to` is also the destination type. `explicit_cast` distinguishes `as`
+// (any explicit conversion) from sema-inserted implicit widening.
 struct CastRvalue {
   Operand operand;
   TypeId to;
+  bool explicit_cast = false;
 };
 
 using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue>;

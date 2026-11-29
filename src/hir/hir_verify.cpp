@@ -356,6 +356,13 @@ class Verifier {
             if (!types_.implicitly_convertible(value, expr.type) || value == expr.type) {
               fail("convert: not an implicit widening");
             }
+          } else if constexpr (std::is_same_v<T, hir::HirCast>) {
+            const TypeId value = operand_type(data.value);
+            if (!error_.empty()) return;
+            if (types_.is_error(value) || types_.is_error(expr.type)) return;
+            if (!types_.explicitly_convertible(value, expr.type)) {
+              fail("cast: conversion is not allowed");
+            }
           }
         },
         expr.data);

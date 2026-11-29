@@ -234,6 +234,21 @@ MU_TEST(hir, rejects_a_non_bool_condition) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_explicit_casts) {
+  Lowered lowered("int f(long x) { return x as int; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const muc::hir::HirReturn& ret = lowered.first_return();
+  CHECK(lowered.unit.expr(ret.value).type == lowered.types.int_type());
+  CHECK(std::holds_alternative<muc::hir::HirCast>(lowered.unit.expr(ret.value).data));
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(cast") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_invalid_casts) {
+  CHECK(Lowered("int f(bool b) { return b as int; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

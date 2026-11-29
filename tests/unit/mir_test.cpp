@@ -163,6 +163,20 @@ MU_TEST(mir, lowers_widening_as_a_cast) {
   CHECK(lowered.dump().find("as long") != std::string::npos);
 }
 
+MU_TEST(mir, explicit_casts_are_marked) {
+  LoweredMir lowered("int f(long x) { return x as int; }\n");
+  CHECK(!lowered.diag.has_errors());
+  const auto* assign = std::get_if<muc::mir::AssignStmt>(
+      &lowered.function().blocks[0].stmts[0].data);
+  CHECK(assign != nullptr);
+  if (assign != nullptr) {
+    const auto* cast = std::get_if<muc::mir::CastRvalue>(&assign->rvalue);
+    CHECK(cast != nullptr);
+    if (cast != nullptr) CHECK(cast->explicit_cast);
+  }
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(mir, void_call_has_no_destination) {
   LoweredMir lowered("void g();\nvoid f() { g(); }\n");
   CHECK(!lowered.diag.has_errors());

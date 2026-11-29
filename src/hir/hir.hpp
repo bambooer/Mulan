@@ -73,10 +73,15 @@ struct HirConvert {
   HirExprId value;
 };
 
+// An explicit `as` conversion; the result type is the cast target.
+struct HirCast {
+  HirExprId value;
+};
+
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirLocalRef, HirUnary, HirBinary, HirConditional, HirCall,
-                 HirConvert>;
+                 HirConvert, HirCast>;
 
 struct HirExpr {
   HirId id;

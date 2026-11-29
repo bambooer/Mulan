@@ -368,8 +368,29 @@ class Generator {
     const TypeInfo& destination = types_.info(to);
     llvm::Type* target_type = type(to);
 
+    if (types_.is_pointer(to)) {
+      if (types_.is_pointer(from)) return value;  // opaque pointers: no bitcast needed
+      if (types_.is_integer(from)) return builder.CreateIntToPtr(value, target_type);
+      fail("internal: unsupported pointer conversion reached codegen");
+      return nullptr;
+    }
+    if (types_.is_pointer(from)) {
+      if (types_.is_integer(to)) return builder.CreatePtrToInt(value, target_type);
+      fail("internal: unsupported pointer conversion reached codegen");
+      return nullptr;
+    }
     if (types_.is_float(from) && types_.is_float(to)) {
-      return source.bits < destination.bits ? builder.CreateFPExt(value, target_type) : value;
+      if (destination.bits > source.bits) return builder.CreateFPExt(value, target_type);
+      if (destination.bits < source.bits) return builder.CreateFPTrunc(value, target_type);
+      return value;
+    }
+    if (types_.is_float(from) && types_.is_integer(to)) {
+      return types_.is_signed_integer(to) ? builder.CreateFPToSI(value, target_type)
+                                          : builder.CreateFPToUI(value, target_type);
+    }
+    if (types_.is_integer(from) && types_.is_float(to)) {
+      return is_signed(from) ? builder.CreateSIToFP(value, target_type)
+                             : builder.CreateUIToFP(value, target_type);
     }
     if (types_.is_integer(from) && types_.is_integer(to)) {
       if (destination.bits > source.bits) {

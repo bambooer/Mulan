@@ -656,9 +656,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     case ast::NodeKind::Index:
       error(expr.span, DiagId::SemaUnsupported, "indexing is not implemented yet");
       return make_error(expr.span);
-    case ast::NodeKind::Cast:
-      error(expr.span, DiagId::SemaUnsupported, "'as' casts are not implemented yet");
-      return make_error(expr.span);
+    case ast::NodeKind::Cast: {
+      const auto& cast = static_cast<const ast::CastExpr&>(expr);
+      const TypeId target = cast.type != nullptr ? lower_type(*cast.type) : types_.error_type();
+      const HirExprId value = build_expr(*cast.value, TypeId{});
+      const TypeId from = unit_.expr(value).type;
+      if (!types_.explicitly_convertible(from, target)) {
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "cannot cast '" + type_name(from) + "' to '" + type_name(target) + "'");
+      }
+      return finish(add(target, hir::HirCast{value}));
+    }
     case ast::NodeKind::Question:
       error(expr.span, DiagId::SemaUnsupported, "postfix '?' is not implemented yet");
       return make_error(expr.span);

@@ -98,6 +98,10 @@ class TypeTable {
   // S02.3.R07: strict, lossless widening only; `null` converts to any pointer.
   [[nodiscard]] bool implicitly_convertible(TypeId from, TypeId to) const;
 
+  // Explicit `as` conversions: any numeric↔numeric (including narrowing and
+  // int↔float), pointer↔pointer, pointer↔integer, and null→pointer.
+  [[nodiscard]] bool explicitly_convertible(TypeId from, TypeId to) const;
+
   // Whether `value` fits an integer type's range (value is the literal's non-negative magnitude).
   [[nodiscard]] bool integer_fits(TypeId id, std::uint64_t value) const;
 

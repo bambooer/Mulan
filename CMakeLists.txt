@@ -169,4 +169,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_LOOP_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/loop${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_loop
     COMMAND muc build "${MUC_LOOP}" -o "${MUC_LOOP_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_CASTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/casts.mu")
+  set(MUC_CASTS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/casts${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_casts
+    COMMAND muc build "${MUC_CASTS}" -o "${MUC_CASTS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

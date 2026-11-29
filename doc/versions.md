@@ -110,3 +110,16 @@ Add statement control flow and assignment.
 - MIR lowers `if`/`while` to CFG joins and back edges. Definite initialization is a must
   analysis and now starts from the universal set, so loop headers converge correctly.
 - 10 new unit tests (101 total) and 1 new CLI test (13 total).
+
+#### build 314 — 2026-11-29
+
+Add explicit `as` conversions.
+
+- `TypeTable::explicitly_convertible`: any numeric↔numeric, pointer↔pointer,
+  pointer↔integer, and null→pointer (S02.3.R07).
+- HIR `HirCast`; MIR `CastRvalue` carries an `explicit_cast` flag so the verifier can
+  distinguish `as` from sema-inserted widening.
+- Codegen lowers integer truncation/extension, int↔float, fpext/fptrunc, ptrtoint/inttoptr.
+- 5 new unit tests (106 total) and a build-run cast fixture (14 total).
+- Open: float→int `as` must become `ArithmeticError` for NaN/out-of-range in safe code; codegen
+  currently emits `fptosi/fptoui` directly.

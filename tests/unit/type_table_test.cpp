@@ -90,6 +90,26 @@ MU_TEST(types, implicit_widening_follows_s02_3_r07) {
   CHECK(!t.implicitly_convertible(int_ptr, t.null_type()));
 }
 
+MU_TEST(types, explicit_conversions_follow_s02_3_r07) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  CHECK(t.explicitly_convertible(t.long_type(), t.int_type()));
+  CHECK(t.explicitly_convertible(t.int_type(), t.uint_type()));
+  CHECK(t.explicitly_convertible(t.float_type(), t.int_type()));
+  CHECK(t.explicitly_convertible(t.int_type(), t.double_type()));
+  CHECK(t.explicitly_convertible(t.char_type(), t.byte_type()));
+
+  const muc::TypeId int_ptr = t.pointer_to(t.int_type());
+  CHECK(t.explicitly_convertible(t.long_type(), int_ptr));
+  CHECK(t.explicitly_convertible(int_ptr, t.long_type()));
+  CHECK(t.explicitly_convertible(int_ptr, int_ptr));
+  CHECK(t.explicitly_convertible(t.null_type(), int_ptr));
+
+  CHECK(!t.explicitly_convertible(t.bool_type(), t.int_type()));
+  CHECK(!t.explicitly_convertible(t.int_type(), t.bool_type()));
+  CHECK(!t.explicitly_convertible(int_ptr, t.array_of(t.int_type(), 4)));
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

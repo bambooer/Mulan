@@ -75,6 +75,18 @@ MU_TEST(codegen, lowers_locals_and_control_flow) {
   CHECK(emitted.result.ir.find("define i32 @f(i8") != std::string::npos);
 }
 
+MU_TEST(codegen, lowers_explicit_casts) {
+  Emitted narrowed("int main() { int x = 300; byte b = x as byte; return b - 44; }\n");
+  CHECK(narrowed.result.ok);
+  if (narrowed.result.ok) CHECK(narrowed.result.ir.find("trunc i32") != std::string::npos);
+
+  Emitted floating("int main() { double d = 3.0; return d as int; }\n");
+  CHECK(floating.result.ok);
+  if (floating.result.ok) {
+    CHECK(floating.result.ir.find("fptosi") != std::string::npos);
+  }
+}
+
 MU_TEST(codegen, lowers_loops) {
   Emitted emitted(
       "int sum(int n) {\n"

@@ -167,9 +167,11 @@ class Verifier {
           } else {
             if (!check_operand(function, value.operand, where)) return false;
             if (!types_.valid(value.to)) return fail(std::string(where) + ": invalid cast target");
-            if (!types_.implicitly_convertible(value.operand.type, value.to)) {
-              return fail(std::string(where) + ": cast is not an implicit conversion");
-            }
+            const bool allowed =
+                value.explicit_cast
+                    ? types_.explicitly_convertible(value.operand.type, value.to)
+                    : types_.implicitly_convertible(value.operand.type, value.to);
+            if (!allowed) return fail(std::string(where) + ": conversion is not allowed");
             *out = value.to;
             return true;
           }
