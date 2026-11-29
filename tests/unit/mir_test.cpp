@@ -48,7 +48,7 @@ struct LoweredMir {
     program = parser.parse_program();
     muc::HirBuilder builder(program, sources, interner, types, diag);
     hir_unit = builder.build();
-    muc::MirLowering lowering(hir_unit, types);
+    muc::MirLowering lowering(hir_unit, types, interner);
     unit = lowering.lower();
   }
 
@@ -358,6 +358,19 @@ MU_TEST(mir, lowers_dynamic_interface_dispatch) {
   const std::string dump = lowered.dump();
   CHECK(dump.find("dynamic") != std::string::npos);
   CHECK(dump.find("dcall") != std::string::npos);
+}
+
+MU_TEST(mir, lowers_exceptions_to_pending_checks) {
+  LoweredMir lowered(
+      "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"
+      "int f(int x) { try { throw E(x); } catch (E e) { return e.get(); } }\n"
+      "int main() { return f(-2); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("exc_pending") != std::string::npos);
+  CHECK(dump.find("catch E") != std::string::npos);
+  CHECK(dump.find("throw") != std::string::npos);
 }
 
 MU_TEST(mir, reference_counts_dynamic_interface_values) {

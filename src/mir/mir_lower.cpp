@@ -21,8 +21,9 @@ mir::Operand void_operand(TypeId type) { return mir::Operand{type, mir::VoidValu
 
 }  // namespace
 
-MirLowering::MirLowering(const hir::HirUnit& hir, const TypeTable& types)
-    : hir_(hir), types_(types) {}
+MirLowering::MirLowering(const hir::HirUnit& hir, const TypeTable& types,
+                         const StringInterner& interner)
+    : hir_(hir), types_(types), interner_(interner) {}
 
 void MirLowering::internal(const char* message) { throw std::logic_error(message); }
 
@@ -157,6 +158,8 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
 
   function_ = &lowered;
   current_block_ = BlockId{};
+  function_unwind_ = BlockId{};
+  exception_targets_.clear();
   if (function.body.valid()) {
     lowered.entry = new_block();
     current_block_ = lowered.entry;
@@ -165,7 +168,34 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
     // A straight-line function may fall off its end; HIR rejects that for non-void functions,
     // and the verifier re-checks the return type, so lowering only needs a terminal here.
     if (current_block_.valid() && !block(current_block_).terminator) {
-      set_terminator(mir::ReturnTerminator{});
+      if (types_.is_void(lowered.return_type)) {
+        set_terminator(mir::ReturnTerminator{});
+      } else {
+        // All paths returned; a trailing block without predecessors is dead.
+        set_terminator(mir::UnreachableTerminator{});
+      }
+    }
+    if (function_unwind_.valid()) {
+      current_block_ = function_unwind_;
+      // Only the entry point reports an uncaught exception; other functions return a default
+      // value with the pending flag set so callers can continue unwinding.
+      if (interner_.view(function.name) == "main") {
+        mir::Stmt uncaught{lowered.span, mir::UncaughtCheckStmt{}};
+        block(current_block_).stmts.push_back(std::move(uncaught));
+      }
+      if (types_.is_void(lowered.return_type)) {
+        set_terminator(mir::ReturnTerminator{});
+      } else {
+        const MirLocalId fallback = new_temp(lowered.return_type);
+        mir::AssignStmt zero;
+        zero.place = mir::Place{fallback, {}};
+        zero.rvalue = mir::ZeroRvalue{lowered.return_type};
+        emit(mir::Stmt{lowered.span, std::move(zero)});
+        mir::ReturnTerminator ret;
+        ret.has_value = true;
+        ret.value = mir::Operand{lowered.return_type, mir::Place{fallback, {}}};
+        set_terminator(std::move(ret));
+      }
     }
   }
 
@@ -332,6 +362,20 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           // The HIR already restricted explosion points to this region; MIR records the
           // operations themselves, not the region boundary, for now.
           lower_stmt(hir_.stmt(data.body));
+        } else if constexpr (std::is_same_v<T, hir::HirThrow>) {
+          mir::ThrowStmt thrown;
+          thrown.rethrow = data.rethrow;
+          if (!data.rethrow) {
+            thrown.value = lower_expr(data.value);
+            thrown.tag = thrown.value.type;
+          }
+          emit(mir::Stmt{statement.span, std::move(thrown)});
+          const BlockId target =
+              exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
+          set_terminator(mir::GotoTerminator{target});
+          current_block_ = BlockId{};
+        } else if constexpr (std::is_same_v<T, hir::HirTry>) {
+          lower_try(data, statement.span);
         } else if constexpr (std::is_same_v<T, hir::HirUnreachable>) {
           set_terminator(mir::UnreachableTerminator{});
           current_block_ = BlockId{};
@@ -752,7 +796,79 @@ mir::Operand MirLowering::copy_of(MirLocalId local, TypeId type) const {
 }
 
 void MirLowering::emit(mir::Stmt statement) {
+  const bool is_call = std::holds_alternative<mir::CallStmt>(statement.data) ||
+                       std::holds_alternative<mir::DynamicCallStmt>(statement.data);
   block(current_block_).stmts.push_back(std::move(statement));
+  if (is_call) emit_exception_check();
+}
+
+void MirLowering::emit_exception_check() {
+  const MirLocalId flag = new_temp(types_.bool_type());
+  mir::ExceptionPendingStmt pending;
+  pending.destination = flag;
+  block(current_block_).stmts.push_back(mir::Stmt{function_->span, std::move(pending)});
+
+  const BlockId target =
+      exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
+  const BlockId cont = new_block();
+  mir::BranchTerminator branch;
+  branch.condition = mir::Operand{types_.bool_type(), mir::Place{flag, {}}};
+  branch.then_block = target;
+  branch.else_block = cont;
+  set_terminator(std::move(branch));
+  current_block_ = cont;
+}
+
+BlockId MirLowering::ensure_unwind() {
+  if (!function_unwind_.valid()) function_unwind_ = new_block();
+  return function_unwind_;
+}
+
+void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
+  const BlockId catch_entry = new_block();
+  const BlockId end_block = new_block();
+
+  exception_targets_.push_back(catch_entry);
+  lower_stmt(hir_.stmt(try_stmt.body));
+  exception_targets_.pop_back();
+  if (current_block_.valid()) set_terminator(mir::GotoTerminator{end_block});
+
+  std::vector<BlockId> tests;
+  std::vector<BlockId> handlers;
+  tests.reserve(try_stmt.catches.size());
+  handlers.reserve(try_stmt.catches.size());
+  for (std::size_t i = 0; i < try_stmt.catches.size(); ++i) {
+    tests.push_back(new_block());
+    handlers.push_back(new_block());
+  }
+
+  current_block_ = catch_entry;
+  set_terminator(mir::GotoTerminator{tests.empty() ? end_block : tests[0]});
+
+  for (std::size_t i = 0; i < try_stmt.catches.size(); ++i) {
+    const hir::HirCatch& clause = try_stmt.catches[i];
+    current_block_ = tests[i];
+    const MirLocalId flag = new_temp(types_.bool_type());
+    mir::CatchMatchStmt match;
+    match.destination = flag;
+    match.type = clause.type;
+    emit(mir::Stmt{span, std::move(match)});
+    set_terminator(mir::BranchTerminator{
+        mir::Operand{types_.bool_type(), mir::Place{flag, {}}}, handlers[i],
+        i + 1 < tests.size() ? tests[i + 1] : end_block});
+
+    current_block_ = handlers[i];
+    block(current_block_).stmts.push_back(
+        mir::Stmt{span, mir::SetExceptionPendingStmt{false}});
+    mir::CatchBindStmt bind;
+    bind.destination = MirLocalId{clause.binding.value()};
+    bind.type = clause.type;
+    emit(mir::Stmt{span, std::move(bind)});
+    lower_stmt(hir_.stmt(clause.body));
+    if (current_block_.valid()) set_terminator(mir::GotoTerminator{end_block});
+  }
+
+  current_block_ = end_block;
 }
 
 void MirLowering::set_terminator(mir::Terminator terminator) {

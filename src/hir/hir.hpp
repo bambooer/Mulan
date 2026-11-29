@@ -215,9 +215,26 @@ struct HirUnsafeBlock {
 // A path that cannot be reached (synthesized for exhaustive matches without `_`).
 struct HirUnreachable {};
 
+struct HirThrow {
+  HirExprId value;  // invalid for `throw;`
+  bool rethrow = false;
+};
+
+struct HirCatch {
+  TypeId type;
+  LocalId binding;
+  HirStmtId body;
+};
+
+struct HirTry {
+  HirStmtId body;
+  std::vector<HirCatch> catches;
+};
+
 using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile,
-                 HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable>;
+                 HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
+                 HirTry>;
 
 struct HirStmt {
   HirId id;

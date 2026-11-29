@@ -216,6 +216,20 @@ class Printer {
               text += operand(function, data.args[i]);
             }
             line(3, text + ")");
+          } else if constexpr (std::is_same_v<T, mir::ExceptionPendingStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = exc_pending");
+          } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt>) {
+            line(3, std::string("exc_pending = ") + (data.pending ? "true" : "false"));
+          } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
+            line(3, "check_uncaught");
+          } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
+            line(3, data.rethrow ? "rethrow" : "throw " + operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = catch " +
+                        type(data.type));
+          } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = exception " +
+                        type(data.type));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             line(3, "retain " + operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {

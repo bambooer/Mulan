@@ -64,6 +64,8 @@ enum class NodeKind : std::uint8_t {
   AssignStmt,
   UnsafeStmt,
   MatchStmt,
+  TryStmt,
+  ThrowStmt,
 
   FuncDecl,
   StructDecl,
@@ -396,6 +398,27 @@ struct BreakStmt final : Stmt {
 
 struct ContinueStmt final : Stmt {
   explicit ContinueStmt(Span span) : Stmt(NodeKind::ContinueStmt, span) {}
+};
+
+struct ThrowStmt final : Stmt {
+  ThrowStmt(Span span, Expr* value, bool rethrow)
+      : Stmt(NodeKind::ThrowStmt, span), value(value), rethrow(rethrow) {}
+  Expr* value = nullptr;  // nullptr for `throw;`
+  bool rethrow = false;
+};
+
+struct CatchClause {
+  Span span;
+  TypeExpr* type = nullptr;
+  InternedString name;
+  BlockStmt* body = nullptr;
+};
+
+struct TryStmt final : Stmt {
+  TryStmt(Span span, BlockStmt* body, std::vector<CatchClause> catches)
+      : Stmt(NodeKind::TryStmt, span), body(body), catches(std::move(catches)) {}
+  BlockStmt* body = nullptr;
+  std::vector<CatchClause> catches;
 };
 
 struct AssignStmt final : Stmt {

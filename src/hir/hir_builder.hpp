@@ -128,6 +128,7 @@ class HirBuilder {
   bool current_method_is_const_ = false;
   int loop_depth_ = 0;
   int unsafe_depth_ = 0;
+  int catch_depth_ = 0;
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
   std::unordered_map<std::uint64_t, bool> method_private_;

@@ -200,6 +200,9 @@ class Generator {
     llvm::Function* llvm_function = llvm::Function::Create(
         function_type, llvm::GlobalValue::ExternalLinkage, interner_.view(function.name),
         *module_);
+    // Keep unwind tables and frame pointers available for debuggers and future EH work.
+    llvm_function->addFnAttr(llvm::Attribute::UWTable);
+    llvm_function->addFnAttr("frame-pointer", "all");
     llvm_functions_.push_back(llvm_function);
   }
 
@@ -456,6 +459,17 @@ class Generator {
 
     llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
     llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+    exc_value_ = new llvm::GlobalVariable(
+        *module_, ptr, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(ptr)),
+        "muc_exc_value");
+    exc_tag_ = new llvm::GlobalVariable(*module_, i64, false,
+                                        llvm::GlobalValue::InternalLinkage,
+                                        llvm::ConstantInt::get(i64, 0), "muc_exc_tag");
+    exc_pending_ = new llvm::GlobalVariable(
+        *module_, llvm::Type::getInt8Ty(context_), false,
+        llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0), "muc_exc_pending");
 
     bounds_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(void_type, {i64, i64, ptr, i32}, false),
@@ -795,6 +809,67 @@ class Generator {
             llvm::Value* result = builder.CreateCall(
                 llvm::FunctionType::get(return_type, params, false), entry, args);
             if (data.has_destination) builder.CreateStore(result, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::ExceptionPendingStmt>) {
+            llvm::Value* pending =
+                builder.CreateLoad(llvm::Type::getInt8Ty(context_), exc_pending_);
+            builder.CreateStore(
+                builder.CreateICmpNE(pending, llvm::ConstantInt::get(
+                                                  llvm::Type::getInt8Ty(context_), 0)),
+                slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt>) {
+            builder.CreateStore(
+                llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_),
+                                       data.pending ? 1 : 0),
+                exc_pending_);
+          } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
+            llvm::Value* pending =
+                builder.CreateLoad(llvm::Type::getInt8Ty(context_), exc_pending_);
+            llvm::Value* raised = builder.CreateICmpNE(
+                pending, llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0));
+            llvm::BasicBlock* report =
+                llvm::BasicBlock::Create(context_, "uncaught", current_llvm_function_);
+            llvm::BasicBlock* done =
+                llvm::BasicBlock::Create(context_, "uncaught.done",
+                                         current_llvm_function_);
+            builder.CreateCondBr(raised, report, done);
+            builder.SetInsertPoint(report);
+            builder.CreateCall(printf_, {string_literal("uncaught exception\n")});
+            builder.CreateCall(abort_);
+            builder.CreateUnreachable();
+            builder.SetInsertPoint(done);
+          } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            if (!data.rethrow) {
+              llvm::Value* value = operand(builder, data.value);
+              builder.CreateCall(retain_hook_, {value});
+              builder.CreateStore(value, exc_value_);
+              builder.CreateStore(
+                  llvm::ConstantInt::get(i64,
+                                         static_cast<std::uint64_t>(data.tag.value())),
+                  exc_tag_);
+            } else {
+              // The runtime takes a fresh reference for the propagated exception; the catch
+              // binding releases its own reference when the handler unwinds.
+              llvm::Value* value = builder.CreateLoad(
+                  llvm::PointerType::getUnqual(context_), exc_value_);
+              builder.CreateCall(retain_hook_, {value});
+            }
+            builder.CreateStore(
+                llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 1),
+                exc_pending_);
+          } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt>) {
+            llvm::Value* tag = builder.CreateLoad(llvm::Type::getInt64Ty(context_),
+                                                   exc_tag_);
+            llvm::Value* match = builder.CreateICmpEQ(
+                tag, llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                            static_cast<std::uint64_t>(data.type.value())));
+            builder.CreateStore(builder.CreateZExt(match,
+                                                   llvm::Type::getInt8Ty(context_)),
+                                slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
+            llvm::Value* value = builder.CreateLoad(
+                llvm::PointerType::getUnqual(context_), exc_value_);
+            builder.CreateStore(value, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             llvm::Value* value = operand(builder, data.value);
             if (types_.is_dynamic_interface(data.value.type)) {
@@ -898,6 +973,9 @@ class Generator {
   llvm::FunctionCallee malloc_;
   llvm::FunctionCallee calloc_;
   llvm::FunctionCallee free_;
+  llvm::GlobalVariable* exc_value_ = nullptr;
+  llvm::GlobalVariable* exc_tag_ = nullptr;
+  llvm::GlobalVariable* exc_pending_ = nullptr;
   llvm::Function* retain_hook_ = nullptr;
   llvm::Function* release_hook_ = nullptr;
   std::unordered_map<std::uint32_t, llvm::Function*> drop_functions_;

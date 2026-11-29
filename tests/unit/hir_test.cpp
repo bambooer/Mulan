@@ -751,6 +751,21 @@ MU_TEST(hir, lowers_increment_and_compound_assignment) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_try_throw_and_rethrow) {
+  Lowered lowered(
+      "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"
+      "int g(int x) { try { if (x < 0) { throw E(x); } return x; } "
+      "catch (E e) { throw; } }\n"
+      "int main() { try { g(-3); } catch (E e) { return e.get() + 3; } return 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_invalid_throw_and_rethrow) {
+  CHECK(Lowered("int f() { throw 1; return 0; }\n").reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("int f() { throw; return 0; }\n").reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, lowers_classes) {
   Lowered lowered(
       "class Point { int x, y; Point(int a, int b) { x = a; y = b; } "

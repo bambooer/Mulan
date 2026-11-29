@@ -155,6 +155,30 @@ struct DynamicCallStmt {
   MirLocalId destination;
 };
 
+// Exceptions propagate through a pending flag: throws set it and return; every call site
+// branches to the innermost try handler or the function's unwind return.
+struct ExceptionPendingStmt {
+  MirLocalId destination;  // bool
+};
+struct SetExceptionPendingStmt {
+  bool pending = false;
+};
+struct ThrowStmt {
+  Operand value;  // invalid for `throw;`
+  TypeId tag;
+  bool rethrow = false;
+};
+// Terminates with an uncaught-exception report when the pending flag is set.
+struct UncaughtCheckStmt {};
+struct CatchMatchStmt {
+  MirLocalId destination;  // bool
+  TypeId type;
+};
+struct CatchBindStmt {
+  MirLocalId destination;  // class handle
+  TypeId type;
+};
+
 // Class reference counting; operands are handles (null is a no-op).
 struct RetainStmt {
   Operand value;
@@ -165,7 +189,8 @@ struct ReleaseStmt {
 
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
                               AllocateStmt, MakeDynamicStmt, DynamicCallStmt, RetainStmt,
-                              ReleaseStmt>;
+                              ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
+                              ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt>;
 
 struct Stmt {
   Span span;

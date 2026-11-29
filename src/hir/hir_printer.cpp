@@ -197,6 +197,22 @@ class Printer {
       line(indent, "unreachable");
       return;
     }
+    if (const auto* thrown = std::get_if<hir::HirThrow>(&statement.data)) {
+      line(indent, thrown->rethrow ? "rethrow" : "throw " + expr(thrown->value));
+      return;
+    }
+    if (const auto* try_stmt = std::get_if<hir::HirTry>(&statement.data)) {
+      line(indent, "try");
+      print_stmt(function, try_stmt->body, indent + 1);
+      for (const hir::HirCatch& clause : try_stmt->catches) {
+        line(indent, "catch (" + type(clause.type) + " " +
+                         std::string(interner_.view(
+                             function.locals[clause.binding.value()].name)) +
+                         ")");
+        print_stmt(function, clause.body, indent + 1);
+      }
+      return;
+    }
     if (std::holds_alternative<hir::HirBreak>(statement.data)) {
       line(indent, "break");
       return;

@@ -213,7 +213,7 @@ MU_TEST(parser, parses_interface_declarations) {
 }
 
 MU_TEST(parser, reports_unsupported_statements) {
-  Parsed parsed("int main() { try { } return 0; }\n");
+  Parsed parsed("int main() { para { } return 0; }\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
 }
 
@@ -389,6 +389,22 @@ MU_TEST(parser, parses_increment_and_compound_assignment) {
       "int f() { int x = 0; int* p = &x; // SAFETY: p is live\n"
       " unsafe { p++; ++p; p += 1; p -= 1; } return x; }\n");
   CHECK(!pointer.diag.has_errors());
+}
+
+MU_TEST(parser, parses_try_and_throw) {
+  Parsed parsed(
+      "class E { int v; E() { v = 0; } }\n"
+      "int f() { try { throw E(); } catch (E e) { throw; } return 0; }\n"
+      "int main() { try { return f(); } catch (E e) { return 1; } }\n");
+  CHECK(!parsed.diag.has_errors());
+
+  bool saw_try = false;
+  bool saw_throw = false;
+  for (const muc::ast::Stmt* statement : parsed.program.functions[0]->body->stmts) {
+    if (statement->kind == muc::ast::NodeKind::TryStmt) saw_try = true;
+  }
+  CHECK(saw_try);
+  (void)saw_throw;
 }
 
 MU_TEST(parser, parses_python_style_conditionals) {

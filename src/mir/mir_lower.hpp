@@ -10,6 +10,7 @@
 
 #include <vector>
 
+#include "base/string_interner.hpp"
 #include "hir/hir.hpp"
 #include "mir/mir.hpp"
 #include "types/type_table.hpp"
@@ -20,7 +21,8 @@ class MirLowering {
  public:
   // Expects a HIR unit that passed verification: lowering trusts types and ids and treats
   // inconsistencies as internal errors. TypeTable is only read for void-ness and types.
-  MirLowering(const hir::HirUnit& hir, const TypeTable& types);
+  MirLowering(const hir::HirUnit& hir, const TypeTable& types,
+              const StringInterner& interner);
 
   mir::MirUnit lower();
 
@@ -38,6 +40,9 @@ class MirLowering {
   [[nodiscard]] mir::Operand copy_of(MirLocalId local, TypeId type) const;
   void emit(mir::Stmt statement);
   void set_terminator(mir::Terminator terminator);
+  void emit_exception_check();
+  [[nodiscard]] BlockId ensure_unwind();
+  void lower_try(const hir::HirTry& try_stmt, Span span);
 
   [[noreturn]] static void internal(const char* message);
 
@@ -48,8 +53,11 @@ class MirLowering {
 
   const hir::HirUnit& hir_;
   const TypeTable& types_;
+  const StringInterner& interner_;
   mir::MirFunction* function_ = nullptr;
   BlockId current_block_;
+  BlockId function_unwind_;
+  std::vector<BlockId> exception_targets_;
   std::vector<LoopTargets> loop_stack_;
 };
 

@@ -546,3 +546,16 @@ Reference-count dynamic interface values.
 - 3 new unit tests (230 total) and a dynamic_rc fixture (46 CLI tests).
 - Not yet: interface inheritance/default methods, `is`/`as` downcasts, cross-unit conformance;
   struct-to-dynamic values are rejected (they have no drop slot).
+
+#### build 349 — 2026-11-29
+
+Add `throw`, `try`/`catch`, and `throw;` with class exceptions.
+
+- Throwing stores the exception handle and a runtime type tag, then propagates through a
+  pending flag: every call site branches to the innermost catch handler or returns a default
+  value so callers continue unwinding. The entry point reports an uncaught exception.
+- `catch (C e)` matches the exception tag exactly, binds the handle, and clears the pending
+  flag for the handler; `throw;` re-retains the exception and propagates it outward.
+- 5 new unit tests (235 total) and a try_catch build-run fixture (47 CLI tests).
+- Not yet: `Error`/`Exception` root interfaces and interface-based catch, `noexcept`,
+  exception-object release on the outermost boundary, and stack-trace metadata.

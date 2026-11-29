@@ -459,6 +459,46 @@ class Verifier {
               for (const mir::Operand& arg : data.args) {
                 if (!check_operand(function, arg, "dynamic call argument")) return;
               }
+            } else if constexpr (std::is_same_v<T, mir::ExceptionPendingStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("exception pending: destination out of range");
+                return;
+              }
+              if (function.locals[data.destination.value()].type != types_.bool_type()) {
+                fail("exception pending: destination is not bool");
+              }
+            } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt>) {
+              // no operands
+            } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
+              // terminal check inserted in the unwind block
+            } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
+              if (!data.rethrow) {
+                if (!check_operand(function, data.value, "throw value")) return;
+                if (!types_.is_class(data.value.type) &&
+                    !types_.is_dynamic_interface(data.value.type)) {
+                  fail("throw: value is not a class handle");
+                }
+              }
+            } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("catch: destination out of range");
+                return;
+              }
+              if (function.locals[data.destination.value()].type != types_.bool_type()) {
+                fail("catch: destination is not bool");
+              }
+              if (!types_.is_class(data.type)) fail("catch: type is not a class");
+            } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("catch bind: destination out of range");
+                return;
+              }
+              if (function.locals[data.destination.value()].type != data.type) {
+                fail("catch bind: destination type mismatch");
+              }
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
@@ -566,6 +606,18 @@ class Verifier {
                   if (data.has_destination && data.destination.local.valid()) {
                     out[data.destination.local.value()] = true;
                   }
+                } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
+                  if (data.has_destination && data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
+                } else if constexpr (std::is_same_v<T, mir::AllocateStmt> ||
+                                     std::is_same_v<T, mir::MakeDynamicStmt> ||
+                                     std::is_same_v<T, mir::ExceptionPendingStmt> ||
+                                     std::is_same_v<T, mir::CatchMatchStmt> ||
+                                     std::is_same_v<T, mir::CatchBindStmt>) {
+                  if (data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
                 }
               },
               statement.data);
@@ -609,6 +661,21 @@ class Verifier {
                   check_operand_initialized(function, function_index, b, arg, initialized);
                 }
                 if (data.has_destination && data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::ExceptionPendingStmt>) {
+                if (data.destination.valid()) initialized[data.destination.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt> ||
+                                   std::is_same_v<T, mir::UncaughtCheckStmt>) {
+                // No local effects.
+              } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
+                if (!data.rethrow) {
+                  check_operand_initialized(function, function_index, b, data.value,
+                                            initialized);
+                }
+              } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt> ||
+                                   std::is_same_v<T, mir::CatchBindStmt>) {
+                if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||

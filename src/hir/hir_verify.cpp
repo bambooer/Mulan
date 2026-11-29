@@ -236,6 +236,34 @@ class Verifier {
       return;
     }
     if (std::holds_alternative<hir::HirUnreachable>(statement.data)) return;
+    if (const auto* thrown = std::get_if<hir::HirThrow>(&statement.data)) {
+      if (thrown->rethrow) return;
+      verify_expr(function, thrown->value);
+      if (!error_.empty()) return;
+      if (!types_.is_class(unit_.expr(thrown->value).type) &&
+          !types_.is_dynamic_interface(unit_.expr(thrown->value).type)) {
+        fail("throw: value is not a class handle");
+      }
+      return;
+    }
+    if (const auto* try_stmt = std::get_if<hir::HirTry>(&statement.data)) {
+      verify_stmt(function, try_stmt->body);
+      if (!error_.empty()) return;
+      for (const hir::HirCatch& clause : try_stmt->catches) {
+        if (!types_.is_class(clause.type)) fail("try: catch type is not a class");
+        if (!clause.binding.valid() ||
+            clause.binding.value() >= function.locals.size()) {
+          fail("try: catch binding out of range");
+          return;
+        }
+        if (function.locals[clause.binding.value()].type != clause.type) {
+          fail("try: catch binding type mismatch");
+        }
+        verify_stmt(function, clause.body);
+        if (!error_.empty()) return;
+      }
+      return;
+    }
     fail("statement: unknown node kind");
   }
 

@@ -963,8 +963,8 @@ ast::Stmt* Parser::parse_statement() {
       if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
       return make_increment(target, finish(start), increment);
     }
-    case TokenKind::KwThrow:
-    case TokenKind::KwTry:
+    case TokenKind::KwTry: return parse_try_statement();
+    case TokenKind::KwThrow: return parse_throw_statement();
     case TokenKind::KwPara:
     case TokenKind::Hash:
       error(peek(), DiagId::ParseUnexpectedToken,
@@ -1063,6 +1063,60 @@ bool Parser::has_safety_comment_before(const Token& token) const {
     if (comment.line == target.line || comment.line + 1 == target.line) return true;
   }
   return false;
+}
+
+ast::Stmt* Parser::parse_try_statement() {
+  const Span start = peek().span;
+  advance();  // 'try'
+  if (!at(TokenKind::LBrace)) {
+    error_expected("'{' after 'try'");
+    skip_statement();
+    return nullptr;
+  }
+  ast::BlockStmt* body = parse_block();
+
+  std::vector<ast::CatchClause> catches;
+  while (match(TokenKind::KwCatch)) {
+    ast::CatchClause clause;
+    clause.span = peek().span;
+    if (!expect(TokenKind::LParen, "'(' after 'catch'")) {
+      skip_statement();
+      continue;
+    }
+    clause.type = parse_type();
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected a catch binding name");
+      skip_statement();
+      continue;
+    }
+    clause.name = intern(advance());
+    if (!expect(TokenKind::RParen, "')'")) {
+      skip_statement();
+      continue;
+    }
+    if (!at(TokenKind::LBrace)) {
+      error_expected("'{' for a catch body");
+      skip_statement();
+      continue;
+    }
+    clause.body = parse_block();
+    catches.push_back(clause);
+  }
+  if (catches.empty()) {
+    error(peek(), DiagId::ParseExpectedToken, "a 'try' statement needs at least one catch");
+  }
+  return program_.make<ast::TryStmt>(finish(start), body, std::move(catches));
+}
+
+ast::Stmt* Parser::parse_throw_statement() {
+  const Span start = peek().span;
+  advance();  // 'throw'
+  if (match(TokenKind::Semicolon)) {
+    return program_.make<ast::ThrowStmt>(finish(start), nullptr, true);
+  }
+  ast::Expr* value = parse_expression();
+  if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+  return program_.make<ast::ThrowStmt>(finish(start), value, false);
 }
 
 ast::Stmt* Parser::parse_unsafe_statement() {

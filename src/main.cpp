@@ -181,7 +181,7 @@ struct FrontEnd {
       return report_internal("HIR verifier", *error);
     }
 
-    mir_unit = muc::MirLowering(hir_unit, types).lower();
+    mir_unit = muc::MirLowering(hir_unit, types, interner).lower();
     if (const auto error = muc::verify_mir(mir_unit, types)) {
       if (std::getenv("MUC_DUMP_ON_FAIL") != nullptr) {
         std::cerr << muc::print_mir(mir_unit, types, interner);

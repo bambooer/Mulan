@@ -40,7 +40,7 @@ struct Emitted {
     muc::ast::Program program = parser.parse_program();
     muc::HirBuilder hir_builder(program, sources, interner, types, diag);
     muc::hir::HirUnit hir = hir_builder.build();
-    muc::mir::MirUnit mir = muc::MirLowering(hir, types).lower();
+    muc::mir::MirUnit mir = muc::MirLowering(hir, types, interner).lower();
     result = muc::codegen_llvm(mir, types, target, interner, sources, {});
   }
 };
@@ -144,6 +144,17 @@ MU_TEST(codegen, lowers_match_to_branches) {
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("icmp eq i32") != std::string::npos);
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
+}
+
+MU_TEST(codegen, lowers_exceptions_without_setjmp) {
+  Emitted emitted(
+      "class E { int v; E(int x) { v = x; } int get() const { return v; } }\n"
+      "int f(int x) { try { throw E(x); } catch (E e) { return e.get(); } }\n"
+      "int main() { return f(-2); }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("muc_exc_pending") != std::string::npos);
+  CHECK(emitted.result.ir.find("@setjmp") == std::string::npos);
 }
 
 MU_TEST(codegen, lowers_dynamic_interface_dispatch) {

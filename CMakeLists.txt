@@ -350,4 +350,9 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_dynamic_rc
     COMMAND muc build "${MUC_DYNAMIC_RC}" -o "${MUC_DYNAMIC_RC_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_TRY "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/try_catch.mu")
+  set(MUC_TRY_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/try_catch${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_try_catch
+    COMMAND muc build "${MUC_TRY}" -o "${MUC_TRY_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

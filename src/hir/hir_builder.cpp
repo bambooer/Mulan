@@ -772,6 +772,14 @@ bool HirBuilder::always_returns(HirStmtId id) const {
           return always_returns(data.body);
         } else if constexpr (std::is_same_v<T, hir::HirUnreachable>) {
           return true;
+        } else if constexpr (std::is_same_v<T, hir::HirThrow>) {
+          return true;
+        } else if constexpr (std::is_same_v<T, hir::HirTry>) {
+          if (!always_returns(data.body)) return false;
+          for (const hir::HirCatch& clause : data.catches) {
+            if (!always_returns(clause.body)) return false;
+          }
+          return !data.catches.empty();
         } else {
           return false;
         }
@@ -1019,6 +1027,47 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
     }
     case ast::NodeKind::ForInStmt: {
       return build_for_in(static_cast<const ast::ForInStmt&>(statement));
+    }
+    case ast::NodeKind::ThrowStmt: {
+      const auto& thrown = static_cast<const ast::ThrowStmt&>(statement);
+      if (thrown.rethrow) {
+        if (catch_depth_ == 0) {
+          error(thrown.span, DiagId::SemaUnsupported,
+                "'throw;' is only valid inside a catch block");
+        }
+        return unit_.add_stmt(thrown.span, hir::HirThrow{HirExprId{}, true});
+      }
+      const HirExprId value = build_expr(*thrown.value, TypeId{});
+      const TypeId type = unit_.expr(value).type;
+      if (!types_.is_class(type) && !types_.is_error(type)) {
+        error(thrown.span, DiagId::SemaTypeMismatch,
+              "thrown values must be class handles");
+      }
+      return unit_.add_stmt(thrown.span, hir::HirThrow{value, false});
+    }
+    case ast::NodeKind::TryStmt: {
+      const auto& try_stmt = static_cast<const ast::TryStmt&>(statement);
+      hir::HirTry lowered;
+      lowered.body = try_stmt.body != nullptr ? build_block(*try_stmt.body) : HirStmtId{};
+      for (const ast::CatchClause& clause : try_stmt.catches) {
+        const TypeId type =
+            clause.type != nullptr ? lower_type(*clause.type) : types_.error_type();
+        if (!types_.is_class(type) && !types_.is_error(type)) {
+          error(clause.span, DiagId::SemaTypeMismatch,
+                "catch requires a class type");
+        }
+        const LocalId binding =
+            add_local(clause.name, type, false, false, clause.span);
+        const auto saved_scope = scope_;
+        scope_[clause.name] = binding;
+        ++catch_depth_;
+        const HirStmtId body =
+            clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
+        --catch_depth_;
+        scope_ = saved_scope;
+        lowered.catches.push_back({type, binding, body});
+      }
+      return unit_.add_stmt(try_stmt.span, std::move(lowered));
     }
     case ast::NodeKind::UnsafeStmt: {
       const auto& unsafe_statement = static_cast<const ast::UnsafeStmt&>(statement);
