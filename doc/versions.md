@@ -1092,3 +1092,12 @@ Add static interface dispatch.
 - All dynamic-interface tests still pass alongside static dispatch.
 - 2 new unit tests (321 total) and a static_interface fixture (97 CLI tests).
 - Not yet: interface arrays/slices and `Self`-typed interface members.
+
+#### build 401 — 2026-11-30
+
+Format floating-point values in f-strings.
+
+- Floats default to `%f`; `:f`, `:e`, and `:g` select fixed/exponential/general printf-style
+  formatting through generated helpers.
+- 2 new unit tests (322 total) and an fstring_float fixture (98 CLI tests).
+- Not yet: width/alignment/precision (`std.fmt` is still unspecified).

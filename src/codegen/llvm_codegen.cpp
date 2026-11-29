@@ -624,6 +624,54 @@ class Generator {
     int_to_string_oct_hook_ =
         make_int_string_helper("muc_rt_i64_to_string_oct", "%llo");
 
+    const auto make_float_string_helper = [&](const char* name,
+                                              const char* format_text) {
+      llvm::Function* function = llvm::Function::Create(
+          llvm::FunctionType::get(llvm::PointerType::getUnqual(context_),
+                                  {llvm::Type::getDoubleTy(context_)}, false),
+          llvm::GlobalValue::ExternalLinkage, name, *module_);
+      llvm::Function* snprintf_fn = module_->getFunction("snprintf");
+      if (snprintf_fn == nullptr) {
+        snprintf_fn = llvm::Function::Create(
+            llvm::FunctionType::get(
+                llvm::Type::getInt32Ty(context_),
+                {llvm::PointerType::getUnqual(context_),
+                 llvm::Type::getInt64Ty(context_),
+                 llvm::PointerType::getUnqual(context_)},
+                true),
+            llvm::GlobalValue::ExternalLinkage, "snprintf", *module_);
+      }
+      llvm::IRBuilder<> builder(
+          llvm::BasicBlock::Create(context_, "entry", function));
+      llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+      llvm::Value* buffer = builder.CreateCall(
+          calloc_, {llvm::ConstantInt::get(i64, 1), llvm::ConstantInt::get(i64, 64)});
+      llvm::Value* format =
+          builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
+      llvm::Value* written = builder.CreateCall(
+          snprintf_fn,
+          {buffer, llvm::ConstantInt::get(i64, 64), format, function->getArg(0)});
+      llvm::Value* length = builder.CreateSExt(written, i64);
+      llvm::Value* object = builder.CreateCall(
+          calloc_,
+          {llvm::ConstantInt::get(i64, 1),
+           llvm::ConstantInt::get(
+               i64, (types_.info(types_.string_type()).object_bits + 7) / 8)});
+      builder.CreateStore(llvm::ConstantInt::get(i64, 1), object);
+      builder.CreateStore(
+          length, builder.CreateStructGEP(object_type(types_.string_type()), object, 1));
+      builder.CreateStore(
+          buffer, builder.CreateStructGEP(object_type(types_.string_type()), object, 2));
+      builder.CreateRet(object);
+      return function;
+    };
+    float_to_string_f_hook_ =
+        make_float_string_helper("muc_rt_f64_to_string_f", "%f");
+    float_to_string_e_hook_ =
+        make_float_string_helper("muc_rt_f64_to_string_e", "%e");
+    float_to_string_g_hook_ =
+        make_float_string_helper("muc_rt_f64_to_string_g", "%g");
+
     copy_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
                                 {llvm::PointerType::getUnqual(context_),
@@ -1283,6 +1331,19 @@ class Generator {
             }
             llvm::Value* string = builder.CreateCall(hook, {value});
             builder.CreateStore(string, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::FloatToStringStmt>) {
+            llvm::Value* value = operand(builder, data.value);
+            if (value->getType() != llvm::Type::getDoubleTy(context_)) {
+              value = builder.CreateFPExt(value, llvm::Type::getDoubleTy(context_));
+            }
+            llvm::Function* hook = float_to_string_f_hook_;
+            if (data.format == 'e') {
+              hook = float_to_string_e_hook_;
+            } else if (data.format == 'g') {
+              hook = float_to_string_g_hook_;
+            }
+            builder.CreateStore(builder.CreateCall(hook, {value}),
+                                slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
@@ -1604,6 +1665,9 @@ class Generator {
   llvm::Function* int_to_string_hex_hook_ = nullptr;
   llvm::Function* int_to_string_hex_upper_hook_ = nullptr;
   llvm::Function* int_to_string_oct_hook_ = nullptr;
+  llvm::Function* float_to_string_f_hook_ = nullptr;
+  llvm::Function* float_to_string_e_hook_ = nullptr;
+  llvm::Function* float_to_string_g_hook_ = nullptr;
   llvm::Function* copy_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;

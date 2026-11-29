@@ -661,6 +661,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_INTERFACE}" -o "${MUC_STATIC_INTERFACE_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FSTRING_FLOAT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/fstring_float.mu")
+  set(MUC_FSTRING_FLOAT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/fstring_float${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_fstring_float
+    COMMAND muc build "${MUC_FSTRING_FLOAT}" -o "${MUC_FSTRING_FLOAT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

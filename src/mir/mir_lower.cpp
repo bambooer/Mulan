@@ -804,6 +804,15 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.destination = mir::Place{destination, {}};
           emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
+          mir::Operand value = lower_expr(data.value);
+          const MirLocalId destination = new_temp(types_.string_type());
+          mir::FloatToStringStmt convert;
+          convert.value = std::move(value);
+          convert.destination = destination;
+          convert.format = data.format;
+          emit(mir::Stmt{expr.span, std::move(convert)});
+          return copy_of(destination, types_.string_type());
         } else if constexpr (std::is_same_v<T, hir::HirIntToString>) {
           mir::Operand value = lower_expr(data.value);
           const MirLocalId destination = new_temp(types_.string_type());

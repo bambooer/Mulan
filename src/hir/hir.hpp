@@ -88,6 +88,12 @@ struct HirIntToString {
   bool uppercase = false;
 };
 
+// Renders a floating-point value as a decimal String (f-string interpolation).
+struct HirFloatToString {
+  HirExprId value;
+  char format = 'f';
+};
+
 // `left.concat(right)`: allocates a fresh String with both byte ranges.
 struct HirStringConcat {
   HirExprId left;
@@ -225,7 +231,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirIntToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

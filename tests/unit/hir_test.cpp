@@ -908,6 +908,15 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_float_fstring_interpolation) {
+  Lowered lowered(
+      "int main() { double value = 1.5; String a = f\"{value}\"; "
+      "String b = f\"{value:e}\"; "
+      "return (a.length() as int) - 8 + (b.at(0) as int) - 49; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_fstring_format_specifiers) {
   Lowered lowered(
       "int main() { int value = 255; String a = f\"{value:x}\"; "

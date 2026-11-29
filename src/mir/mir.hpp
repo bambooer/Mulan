@@ -116,6 +116,11 @@ struct IntToStringStmt {
   int base = 10;
   bool uppercase = false;
 };
+struct FloatToStringStmt {
+  Operand value;
+  MirLocalId destination;
+  char format = 'f';
+};
 struct StringConcatStmt {
   Operand left;
   Operand right;
@@ -268,6 +273,7 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
                               DynamicCallStmt, ExternStoreStmt, IntToStringStmt,
+                              FloatToStringStmt,
                               StringConcatStmt,
                               StringAtStmt, StringCharAtStmt,
                               IndirectCallStmt,
