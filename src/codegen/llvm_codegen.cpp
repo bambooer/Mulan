@@ -1360,6 +1360,7 @@ class Generator {
             llvm::Value* string = nullptr;
             if (data.width > 0) {
               std::string format_text = "%";
+              if (data.left_align) format_text += "-";
               if (data.zero_pad) format_text += "0";
               format_text += std::to_string(data.width);
               if (data.base == 16) {
@@ -1420,6 +1421,7 @@ class Generator {
             llvm::Value* string = nullptr;
             if (data.width > 0 || data.precision >= 0) {
               std::string format_text = "%";
+              if (data.left_align) format_text += "-";
               if (data.width > 0) format_text += std::to_string(data.width);
               if (data.precision >= 0) {
                 format_text += ".";

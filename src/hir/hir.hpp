@@ -88,6 +88,7 @@ struct HirIntToString {
   bool uppercase = false;
   int width = 0;
   bool zero_pad = false;
+  bool left_align = false;
 };
 
 // Renders a floating-point value as a decimal String (f-string interpolation).
@@ -96,6 +97,7 @@ struct HirFloatToString {
   char format = 'f';
   int width = 0;
   int precision = -1;
+  bool left_align = false;
 };
 
 // `left.concat(right)`: allocates a fresh String with both byte ranges.

@@ -1222,7 +1222,16 @@ Support float width/precision in f-string specs.
 - `{x:.2f}`, `{x:8.2f}`, `{x:6e}` build printf-style formats at compile time and render through
   generated String buffers.
 - 1 new unit test (339 total) and an fstring_float_spec fixture (114 CLI tests).
-- Not yet: alignment/fill and non-printf format extensions.
+- Not yet: fill characters and non-printf format extensions.
+
+#### build 419 — 2026-11-30
+
+Support left/right alignment in f-string specs.
+
+- `{x:<8}` left-aligns and `{x:>8}` right-aligns integers and floats within the width; default
+  remains right-aligned.
+- 1 new unit test (340 total) and an fstring_align fixture (115 CLI tests).
+- Not yet: custom fill characters and centering.
 
 #### build 413 — 2026-11-30
 

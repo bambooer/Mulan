@@ -117,6 +117,7 @@ struct IntToStringStmt {
   bool uppercase = false;
   int width = 0;
   bool zero_pad = false;
+  bool left_align = false;
 };
 struct FloatToStringStmt {
   Operand value;
@@ -124,6 +125,7 @@ struct FloatToStringStmt {
   char format = 'f';
   int width = 0;
   int precision = -1;
+  bool left_align = false;
 };
 struct StringConcatStmt {
   Operand left;
