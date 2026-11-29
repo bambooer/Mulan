@@ -87,11 +87,22 @@ class Printer {
 
   std::string place(const mir::MirFunction& function, const mir::Place& place) const {
     std::string text = local_name(function, place.local);
+    TypeId type = function.locals[place.local.value()].type;
     for (const mir::Projection& projection : place.projections) {
       if (projection.kind == mir::Projection::Kind::Deref) {
         text += ".*";
+        type = types_.info(type).element;
+      } else if (projection.kind == mir::Projection::Kind::Field) {
+        const TypeInfo& info = types_.info(type);
+        if (projection.field < info.fields.size()) {
+          text += "." + info.fields[projection.field].name;
+          type = info.fields[projection.field].type;
+        } else {
+          text += ".<bad>";
+        }
       } else {
         text += "[" + local_name(function, projection.index) + "]";
+        type = types_.info(type).element;
       }
     }
     return text;
@@ -137,6 +148,8 @@ class Printer {
                    operand(function, value.rhs) + ")";
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return "&" + place(function, value.place);
+          } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
+            return "zero " + type(value.type);
           } else {
             return "(" + operand(function, value.operand) + " as " + type(value.to) + ")";
           }

@@ -172,3 +172,20 @@ Add pointers, unsafe blocks, SAFETY comments, and null checks (the safety slice)
 - 5 new unit tests (125 total) and two CLI tests (pointer build-run, null-deref abort).
 - Not yet: pointer arithmetic, pointer indexing, assignment through `*p`, MIR `UnsafeOp`
   regions, and real `NullReferenceError` reporting.
+
+#### build 319 — 2026-11-29
+
+Add struct value types: declarations, fields, aggregate literals, field access, and
+`sizeof`/`alignof`/`offsetof`.
+
+- `TypeTable` registers named structs with C-style natural layout (field offsets, padded
+  size, alignment); struct types lower to LLVM literal structs.
+- HIR places gain field projections; aggregate initializers zero-fill omitted fields via a
+  new `HirZero`; field reads and assignments go through places.
+- MIR adds `Field` projections and `ZeroRvalue`; codegen uses struct GEP and null-value
+  constants.
+- Fix: internal front-end failures (HIR/MIR verifier) were printed but treated as success;
+  they now fail the command. `MUC_DUMP_ON_FAIL=1` dumps MIR when verification fails.
+- 6 new unit tests (131 total) and a struct build-run fixture (20 CLI tests).
+- Not yet: struct methods/constructors/destructors, copy/drop hooks, `packed`/`align(N)`,
+  generic structs, struct ABI across C, and `->` member access.

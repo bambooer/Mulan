@@ -201,4 +201,9 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_null_deref_aborts
     COMMAND muc build "${MUC_NULL}" -o "${MUC_NULL_EXE}" --run --cc "${CMAKE_C_COMPILER}")
   set_tests_properties(cli_null_deref_aborts PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_STRUCT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/struct.mu")
+  set(MUC_STRUCT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/struct${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_struct
+    COMMAND muc build "${MUC_STRUCT}" -o "${MUC_STRUCT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

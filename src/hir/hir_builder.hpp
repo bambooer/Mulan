@@ -33,6 +33,7 @@ class HirBuilder {
   hir::HirUnit build();
 
  private:
+  void declare_structs();
   void declare_functions();
   void build_function_body(FuncId id, const ast::FuncDecl& function);
 
@@ -46,6 +47,7 @@ class HirBuilder {
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);
   [[nodiscard]] HirExprId make_error(Span span);
+  [[nodiscard]] HirExprId zero_expr(TypeId type, Span span);
 
   TypeId lower_type(const ast::TypeExpr& type);
   [[nodiscard]] TypeId place_type(const hir::HirPlace& place);

@@ -45,7 +45,9 @@ struct HirNullLiteral {};
 // A place is a local plus projections. Only array indexing exists today; deref/fields join
 // when pointers and aggregates land.
 struct HirProjection {
-  HirExprId index;  // already typed as isize
+  enum class Kind : std::uint8_t { Index, Field } kind = Kind::Index;
+  HirExprId index;         // already typed as isize (Index only)
+  std::uint32_t field = 0; // field index (Field only)
 };
 
 struct HirPlace {
@@ -60,6 +62,13 @@ struct HirPlaceRead {
 struct HirArrayLiteral {
   std::vector<HirExprId> elements;
 };
+
+struct HirStructLiteral {
+  std::vector<HirExprId> fields;  // one per declared field; missing fields are zero
+};
+
+// A zero value of the expression's type (used for omitted aggregate elements).
+struct HirZero {};
 
 struct HirAddressOf {
   HirPlace place;
@@ -103,8 +112,9 @@ struct HirCast {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirAddressOf, HirDeref, HirUnary,
-                 HirBinary, HirConditional, HirCall, HirConvert, HirCast>;
+                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral, HirZero,
+                 HirAddressOf, HirDeref, HirUnary, HirBinary, HirConditional, HirCall,
+                 HirConvert, HirCast>;
 
 struct HirExpr {
   HirId id;

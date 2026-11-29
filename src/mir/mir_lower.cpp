@@ -88,6 +88,19 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           (void)lower_expr(data.expr);
         } else if constexpr (std::is_same_v<T, hir::HirLocalDecl>) {
           const hir::HirExpr& init_expr = hir_.expr(data.init);
+          if (const auto* literal = std::get_if<hir::HirStructLiteral>(&init_expr.data)) {
+            for (std::size_t i = 0; i < literal->fields.size(); ++i) {
+              mir::Place place{
+                  MirLocalId{data.local.value()},
+                  {mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
+                                   static_cast<std::uint32_t>(i)}}};
+              mir::AssignStmt store;
+              store.place = std::move(place);
+              store.rvalue = lower_expr(literal->fields[i]);
+              emit(mir::Stmt{statement.span, std::move(store)});
+            }
+            return;
+          }
           if (const auto* literal = std::get_if<hir::HirArrayLiteral>(&init_expr.data)) {
             // Array literals are only allowed as initializers; store element by element so the
             // index projection stays the single representation of element access.
@@ -247,8 +260,16 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);
           return mir::Operand{expr.type, std::move(place)};
-        } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
-          internal("array literal reached MIR lowering outside a local initializer");
+        } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral> ||
+                             std::is_same_v<T, hir::HirStructLiteral>) {
+          internal("aggregate literal reached MIR lowering outside a local initializer");
+        } else if constexpr (std::is_same_v<T, hir::HirZero>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt assign;
+          assign.place = mir::Place{destination, {}};
+          assign.rvalue = mir::ZeroRvalue{expr.type};
+          emit(mir::Stmt{expr.span, std::move(assign)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);
@@ -274,7 +295,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::Place place;
           place.local = pointer_local;
           place.projections.push_back(
-              mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}});
+              mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
           return mir::Operand{expr.type, std::move(place)};
         } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
           mir::Operand operand = lower_expr(data.operand);
@@ -396,22 +417,32 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
   lowered.local = MirLocalId{place.local.value()};
   TypeId type = function_->locals.at(place.local.value()).type;
   for (const hir::HirProjection& projection : place.projections) {
-    if (types_.kind(type) != TypeKind::Array) internal("index projection on a non-array");
-    const std::uint64_t length = types_.info(type).length;
+    if (projection.kind == hir::HirProjection::Kind::Index) {
+      if (types_.kind(type) != TypeKind::Array) internal("index projection on a non-array");
+      const std::uint64_t length = types_.info(type).length;
 
-    const MirLocalId index = new_temp(types_.isize_type());
-    mir::AssignStmt store_index;
-    store_index.place = mir::Place{index, {}};
-    store_index.rvalue = lower_expr(projection.index);
-    emit(mir::Stmt{span, std::move(store_index)});
+      const MirLocalId index = new_temp(types_.isize_type());
+      mir::AssignStmt store_index;
+      store_index.place = mir::Place{index, {}};
+      store_index.rvalue = lower_expr(projection.index);
+      emit(mir::Stmt{span, std::move(store_index)});
 
-    mir::CheckBoundsStmt check;
-    check.index = copy_of(index, types_.isize_type());
-    check.length = length;
-    emit(mir::Stmt{span, std::move(check)});
+      mir::CheckBoundsStmt check;
+      check.index = copy_of(index, types_.isize_type());
+      check.length = length;
+      emit(mir::Stmt{span, std::move(check)});
 
-    lowered.projections.push_back(mir::Projection{mir::Projection::Kind::Index, index});
-    type = types_.info(type).element;
+      lowered.projections.push_back(
+          mir::Projection{mir::Projection::Kind::Index, index, 0});
+      type = types_.info(type).element;
+    } else {
+      if (types_.kind(type) != TypeKind::Struct) internal("field projection on a non-struct");
+      const TypeInfo& info = types_.info(type);
+      if (projection.field >= info.fields.size()) internal("field index out of range");
+      lowered.projections.push_back(mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
+                                                    projection.field});
+      type = info.fields[projection.field].type;
+    }
   }
   *out_type = type;
   return lowered;

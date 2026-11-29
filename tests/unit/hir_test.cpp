@@ -326,6 +326,29 @@ MU_TEST(hir, rejects_unsafe_and_safety_violations) {
             .reports(muc::DiagId::SemaMissingSafety));
 }
 
+MU_TEST(hir, lowers_structs_fields_and_offsetof) {
+  Lowered lowered(
+      "struct Point { int x, y; }\n"
+      "int f() { Point p = {1}; p.y = 2; return p.x + p.y + "
+      "(offsetof(Point, y) as int) - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("(struct [(int 1 : int), (zero : int)] : Point)") != std::string::npos);
+  CHECK(dump.find("p.y") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_bad_struct_declarations) {
+  CHECK(Lowered("struct P { int x, x; }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("struct P { int x; }\nstruct P { int y; }\nint f() { return 0; }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("struct P { int x; }\nint f() { P p = {1, 2}; return 0; }\n")
+            .reports(muc::DiagId::SemaTypeMismatch));
+  CHECK(Lowered("struct P { int x; }\nint f() { P p = {1}; return p.z; }\n")
+            .reports(muc::DiagId::SemaUnknownName));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

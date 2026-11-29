@@ -50,6 +50,7 @@ class Parser {
   // declarations
   void parse_top_item();
   void parse_function(ast::Visibility visibility, bool is_unsafe);
+  ast::StructDecl* parse_struct_decl();
   [[nodiscard]] bool at_function_start() const;
   void skip_top_item();
   void skip_statement();

@@ -61,11 +61,25 @@ class Verifier {
           fail(std::string(where) + ": index local is not isize");
           return std::nullopt;
         }
-      } else if (!types_.valid(*type) || !types_.is_pointer(*type)) {
-        fail(std::string(where) + ": deref projection on a non-pointer");
-        return std::nullopt;
+        type = types_.info(*type).element;
+      } else if (projection.kind == mir::Projection::Kind::Deref) {
+        if (!types_.valid(*type) || !types_.is_pointer(*type)) {
+          fail(std::string(where) + ": deref projection on a non-pointer");
+          return std::nullopt;
+        }
+        type = types_.info(*type).element;
+      } else {
+        if (!types_.valid(*type) || types_.kind(*type) != TypeKind::Struct) {
+          fail(std::string(where) + ": field projection on a non-struct");
+          return std::nullopt;
+        }
+        const TypeInfo& info = types_.info(*type);
+        if (projection.field >= info.fields.size()) {
+          fail(std::string(where) + ": field index out of range");
+          return std::nullopt;
+        }
+        type = info.fields[projection.field].type;
       }
-      type = types_.info(*type).element;
     }
     return type;
   }
@@ -190,6 +204,12 @@ class Verifier {
             if (!type) return false;
             *out = types_.pointer_to(*type);
             return true;
+          } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
+            if (!types_.valid(value.type) || types_.is_void(value.type)) {
+              return fail(std::string(where) + ": invalid zero type");
+            }
+            *out = value.type;
+            return true;
           } else {
             if (!check_operand(function, value.operand, where)) return false;
             if (!types_.valid(value.to)) return fail(std::string(where) + ": invalid cast target");
@@ -294,7 +314,9 @@ class Verifier {
               TypeId value = types_.error_type();
               if (!rvalue_type(function, data.rvalue, &value, "assign")) return;
               if (!types_.implicitly_convertible(value, *destination)) {
-                fail("assign: rvalue type does not match the destination");
+                fail("assign: rvalue type '" + std::string(types_.name(value)) +
+                     "' does not match destination '" + std::string(types_.name(*destination)) +
+                     "'");
               }
             } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
               if (!data.callee.valid() || data.callee.value() >= unit_.functions.size()) {
@@ -535,6 +557,8 @@ class Verifier {
                    std::to_string(block_index) + ": address of uninitialized local " +
                    std::to_string(value.place.local.value()));
             }
+          } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
+            // No operands to check.
           } else {
             check_operand_initialized(function, function_index, block_index, value.operand,
                                       initialized);

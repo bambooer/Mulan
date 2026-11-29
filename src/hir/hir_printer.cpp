@@ -82,8 +82,20 @@ class Printer {
 
   std::string place(const hir::HirFunction& function, const hir::HirPlace& place) const {
     std::string text = name(function.locals[place.local.value()].name);
+    TypeId type = function.locals[place.local.value()].type;
     for (const hir::HirProjection& projection : place.projections) {
-      text += "[" + expr(projection.index) + "]";
+      if (projection.kind == hir::HirProjection::Kind::Index) {
+        text += "[" + expr(projection.index) + "]";
+        type = types_.info(type).element;
+      } else {
+        const TypeInfo& info = types_.info(type);
+        if (projection.field < info.fields.size()) {
+          text += "." + info.fields[projection.field].name;
+          type = info.fields[projection.field].type;
+        } else {
+          text += ".<bad>";
+        }
+      }
     }
     return text;
   }
@@ -207,6 +219,15 @@ class Printer {
               text += expr(data.elements[i]);
             }
             return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
+            std::string text = "(struct [";
+            for (std::size_t i = 0; i < data.fields.size(); ++i) {
+              if (i != 0) text += ", ";
+              text += expr(data.fields[i]);
+            }
+            return text + "]" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirZero>) {
+            return "(zero" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
             return "(addr " + place(*current_function_, data.place) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirDeref>) {

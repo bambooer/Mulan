@@ -110,6 +110,26 @@ MU_TEST(types, explicit_conversions_follow_s02_3_r07) {
   CHECK(!t.explicitly_convertible(int_ptr, t.array_of(t.int_type(), 4)));
 }
 
+MU_TEST(types, struct_layout_uses_natural_alignment) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  const muc::TypeId point = t.struct_type(
+      "Point", {{"x", t.int_type()}, {"y", t.int_type()}});
+  const muc::TypeInfo& info = t.info(point);
+  CHECK(t.is_struct(point));
+  CHECK_EQ(info.bits, 64u);
+  CHECK_EQ(info.align, 4u);
+  CHECK_EQ(info.fields.size(), 2u);
+  CHECK_EQ(info.fields[0].offset, 0u);
+  CHECK_EQ(info.fields[1].offset, 4u);
+  CHECK(t.named_type("Point") == point);
+
+  const muc::TypeId mixed =
+      t.struct_type("Mixed", {{"b", t.byte_type()}, {"i", t.int_type()}});
+  CHECK_EQ(t.info(mixed).fields[1].offset, 4u);
+  CHECK_EQ(t.info(mixed).bits, 64u);  // padded to the 4-byte alignment
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

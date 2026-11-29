@@ -150,6 +150,12 @@ class Generator {
       case TypeKind::Pointer: return llvm::PointerType::getUnqual(context_);
       case TypeKind::Array:
         return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
+      case TypeKind::Struct: {
+        std::vector<llvm::Type*> fields;
+        fields.reserve(info.fields.size());
+        for (const StructField& field : info.fields) fields.push_back(type(field.type));
+        return llvm::StructType::get(context_, fields);
+      }
       case TypeKind::Error: break;
     }
     fail("internal: cannot lower type '" + std::string(types_.name(id)) + "' to LLVM");
@@ -230,6 +236,9 @@ class Generator {
         address = builder.CreateInBoundsGEP(array_type, address,
                                             {llvm::ConstantInt::get(index_type, 0), index});
         current = types_.info(current).element;
+      } else if (projection.kind == mir::Projection::Kind::Field) {
+        address = builder.CreateStructGEP(type(current), address, projection.field);
+        current = types_.info(current).fields.at(projection.field).type;
       } else {
         // The address points at the pointer value; load it and use it as the new address.
         address = builder.CreateLoad(type(current), address);
@@ -295,6 +304,8 @@ class Generator {
             return lower_binary(builder, data.op, lhs, rhs, data.lhs.type);
           } else if constexpr (std::is_same_v<T, mir::AddressRvalue>) {
             return place_address(builder, data.place);
+          } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
+            return llvm::Constant::getNullValue(type(data.type));
           } else {
             llvm::Value* inner = operand(builder, data.operand);
             if (inner == nullptr) return nullptr;

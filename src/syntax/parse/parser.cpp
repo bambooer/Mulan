@@ -148,6 +148,11 @@ void Parser::parse_top_item() {
   }
   const bool is_unsafe = match(TokenKind::KwUnsafe);
 
+  if (at(TokenKind::KwStruct)) {
+    parse_struct_decl();
+    return;
+  }
+
   if (at_function_start()) {
     parse_function(visibility, is_unsafe);
     return;
@@ -209,6 +214,71 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
   auto* function = program_.make<ast::FuncDecl>(finish(start), visibility, is_unsafe, returns_ref,
                                                 return_type, name, std::move(params), body);
   program_.functions.push_back(function);
+}
+
+ast::StructDecl* Parser::parse_struct_decl() {
+  const Span start = peek().span;
+  advance();  // 'struct'
+
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken,
+          "expected a struct name, found " + std::string(token_kind_name(peek().kind)));
+    skip_top_item();
+    return nullptr;
+  }
+  const InternedString name = intern(advance());
+
+  if (!expect(TokenKind::LBrace, "'{'")) {
+    skip_top_item();
+    return nullptr;
+  }
+
+  std::vector<ast::FieldDecl> fields;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    // Member visibility sections are accepted and ignored until visibility lands.
+    if ((at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) &&
+        peek(1).kind == TokenKind::Colon) {
+      advance();
+      advance();
+      continue;
+    }
+    if (at(TokenKind::KwStruct)) break;
+    ast::TypeExpr* type = parse_type();
+    if (type == nullptr) {
+      skip_statement();
+      continue;
+    }
+    if (!at(TokenKind::Identifier)) {
+      if (at(TokenKind::LParen)) {
+        error(peek(), DiagId::ParseUnexpectedToken, "struct methods are not implemented yet");
+        skip_statement();
+        continue;
+      }
+      error(peek(), DiagId::ParseExpectedToken, "expected a field name");
+      skip_statement();
+      continue;
+    }
+    do {
+      const Token& field_name = advance();
+      ast::FieldDecl field;
+      field.span = field_name.span;
+      field.type = type;
+      field.name = intern(field_name);
+      fields.push_back(field);
+    } while (match(TokenKind::Comma));
+    if (!expect(TokenKind::Semicolon, "';'")) {
+      skip_statement();
+    }
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_top_item();
+    return nullptr;
+  }
+  match(TokenKind::Semicolon);  // tolerate an optional trailing semicolon
+
+  auto* declaration = program_.make<ast::StructDecl>(finish(start), name, std::move(fields));
+  program_.structs.push_back(declaration);
+  return declaration;
 }
 
 void Parser::skip_top_item() {
@@ -815,6 +885,21 @@ ast::Expr* Parser::parse_primary() {
       return program_.make<ast::ThisExpr>(token.span);
     case TokenKind::Identifier: {
       const std::string_view text = token_text(token);
+      if (text == "offsetof" && peek(1).kind == TokenKind::LParen) {
+        const Span start = token.span;
+        advance();  // offsetof
+        advance();  // '('
+        ast::TypeExpr* type = parse_type();
+        if (type == nullptr) return nullptr;
+        if (!expect(TokenKind::Comma, "','")) return nullptr;
+        if (!at(TokenKind::Identifier)) {
+          error(peek(), DiagId::ParseExpectedToken, "expected a field name in 'offsetof'");
+          return nullptr;
+        }
+        const InternedString field = intern(advance());
+        if (!expect(TokenKind::RParen, "')'")) return nullptr;
+        return program_.make<ast::OffsetofExpr>(finish(start), type, field);
+      }
       if ((text == "sizeof" || text == "alignof") && peek(1).kind == TokenKind::LParen) {
         const Span start = token.span;
         advance();  // sizeof / alignof

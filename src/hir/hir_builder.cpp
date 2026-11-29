@@ -76,6 +76,7 @@ HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources
     : program_(program), sources_(sources), interner_(interner), types_(types), diag_(diag) {}
 
 hir::HirUnit HirBuilder::build() {
+  declare_structs();
   declare_functions();
   for (const auto& [id, function] : bodies_) build_function_body(id, *function);
   return std::move(unit_);
@@ -89,6 +90,34 @@ void HirBuilder::error(Span span, DiagId id, std::string message) {
 
 std::string HirBuilder::type_name(TypeId type) const {
   return types_.valid(type) ? std::string(types_.name(type)) : std::string("<invalid>");
+}
+
+void HirBuilder::declare_structs() {
+  for (const ast::StructDecl* declaration : program_.structs) {
+    const std::string name(interner_.view(declaration->name));
+    if (types_.named_type(name)) {
+      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
+      continue;
+    }
+    std::vector<std::pair<std::string, TypeId>> fields;
+    std::unordered_map<std::string, bool> seen;
+    for (const ast::FieldDecl& field : declaration->fields) {
+      if (!field.name.valid()) continue;
+      const std::string field_name(interner_.view(field.name));
+      if (!seen.emplace(field_name, true).second) {
+        error(field.span, DiagId::SemaDuplicateName,
+              "duplicate field '" + field_name + "' in '" + name + "'");
+        continue;
+      }
+      TypeId type = field.type != nullptr ? lower_type(*field.type) : types_.error_type();
+      if (types_.is_void(type)) {
+        error(field.span, DiagId::SemaVoidValue, "struct field cannot have type 'void'");
+        type = types_.error_type();
+      }
+      fields.emplace_back(field_name, type);
+    }
+    types_.struct_type(name, fields);
+  }
 }
 
 void HirBuilder::declare_functions() {
@@ -199,6 +228,7 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
       const auto& named = static_cast<const ast::NamedType&>(type);
       const std::string_view name = interner_.view(named.name);
       if (const auto builtin = types_.builtin_from(name)) return *builtin;
+      if (const auto user = types_.named_type(name)) return *user;
       error(type.span, DiagId::SemaUnknownType, "unknown type '" + std::string(name) + "'");
       return types_.error_type();
     }
@@ -236,6 +266,10 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
 
 HirExprId HirBuilder::make_error(Span span) {
   return unit_.add_expr(types_.error_type(), span, hir::HirError{});
+}
+
+HirExprId HirBuilder::zero_expr(TypeId type, Span span) {
+  return unit_.add_expr(type, span, hir::HirZero{});
 }
 
 bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
@@ -419,9 +453,15 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
   }
   TypeId type = current_->locals[place.local.value()].type;
   for (const hir::HirProjection& projection : place.projections) {
-    (void)projection;
-    if (types_.kind(type) != TypeKind::Array) return types_.error_type();
-    type = types_.info(type).element;
+    if (projection.kind == hir::HirProjection::Kind::Index) {
+      if (types_.kind(type) != TypeKind::Array) return types_.error_type();
+      type = types_.info(type).element;
+    } else {
+      if (types_.kind(type) != TypeKind::Struct) return types_.error_type();
+      const TypeInfo& info = types_.info(type);
+      if (projection.field >= info.fields.size()) return types_.error_type();
+      type = info.fields[projection.field].type;
+    }
   }
   return type;
 }
@@ -461,7 +501,40 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       error(target.span, DiagId::SemaTypeMismatch, "indexing a value that is not an array");
       return std::nullopt;
     }
-    base->projections.push_back(hir::HirProjection{build_index(*index.index, target.span)});
+    base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Index,
+                                                   build_index(*index.index, target.span), 0});
+    return base;
+  }
+  if (target.kind == ast::NodeKind::Field) {
+    const auto& field = static_cast<const ast::FieldExpr&>(target);
+    if (field.arrow) {
+      error(target.span, DiagId::SemaUnsupported,
+            "pointer member access ('->') is not implemented yet");
+      return std::nullopt;
+    }
+    std::optional<hir::HirPlace> base = resolve_place(*field.base);
+    if (!base) return std::nullopt;
+    const TypeId base_type = place_type(*base);
+    if (types_.kind(base_type) != TypeKind::Struct) {
+      error(target.span, DiagId::SemaTypeMismatch, "field access on a value that is not a struct");
+      return std::nullopt;
+    }
+    const TypeInfo& info = types_.info(base_type);
+    std::optional<std::uint32_t> index;
+    for (std::size_t i = 0; i < info.fields.size(); ++i) {
+      if (info.fields[i].name == interner_.view(field.field)) {
+        index = static_cast<std::uint32_t>(i);
+        break;
+      }
+    }
+    if (!index) {
+      error(target.span, DiagId::SemaUnknownName,
+            "struct '" + std::string(types_.name(base_type)) + "' has no field '" +
+                std::string(interner_.view(field.field)) + "'");
+      return std::nullopt;
+    }
+    base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Field,
+                                                   HirExprId{}, *index});
     return base;
   }
   error(target.span, DiagId::SemaUnsupported, "this place expression is not implemented yet");
@@ -611,6 +684,26 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         value = (info.bits + 7) / 8;
       }
       return finish(add(types_.isize_type(), hir::HirIntLiteral{value}));
+    }
+    case ast::NodeKind::Offsetof: {
+      const auto& offsetof_expr = static_cast<const ast::OffsetofExpr&>(expr);
+      const TypeId struct_type =
+          offsetof_expr.type != nullptr ? lower_type(*offsetof_expr.type) : types_.error_type();
+      if (types_.is_error(struct_type)) return make_error(expr.span);
+      if (!types_.is_struct(struct_type)) {
+        error(expr.span, DiagId::SemaTypeMismatch, "'offsetof' requires a struct type");
+        return make_error(expr.span);
+      }
+      const TypeInfo& info = types_.info(struct_type);
+      for (const StructField& field : info.fields) {
+        if (field.name == interner_.view(offsetof_expr.field)) {
+          return finish(add(types_.isize_type(), hir::HirIntLiteral{field.offset}));
+        }
+      }
+      error(expr.span, DiagId::SemaUnknownName,
+            "struct '" + std::string(types_.name(struct_type)) + "' has no field '" +
+                std::string(interner_.view(offsetof_expr.field)) + "'");
+      return make_error(expr.span);
     }
     case ast::NodeKind::Identifier: {
       const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
@@ -798,9 +891,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       return finish(add(function.return_type, hir::HirCall{*callee, std::move(args)}));
     }
-    case ast::NodeKind::Field:
-      error(expr.span, DiagId::SemaUnsupported, "field access is not implemented yet");
-      return make_error(expr.span);
+    case ast::NodeKind::Field: {
+      std::optional<hir::HirPlace> place = resolve_place(expr);
+      if (!place) return make_error(expr.span);
+      const TypeId type = place_type(*place);
+      return finish(add(type, hir::HirPlaceRead{*place}));
+    }
     case ast::NodeKind::Index: {
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
@@ -809,27 +905,62 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
     }
     case ast::NodeKind::ArrayLiteral: {
       const auto& literal = static_cast<const ast::ArrayLiteralExpr&>(expr);
-      if (!types_.valid(expected) || types_.kind(expected) != TypeKind::Array) {
-        error(expr.span, DiagId::SemaUnsupported,
-              "array literals are only supported as array initializers");
-        return make_error(expr.span);
-      }
-      const TypeInfo& array = types_.info(expected);
-      if (literal.elements.size() != array.length) {
-        error(expr.span, DiagId::SemaTypeMismatch,
-              "array literal has " + std::to_string(literal.elements.size()) +
-                  " element(s), expected " + std::to_string(array.length));
-      }
-      std::vector<HirExprId> elements;
-      elements.reserve(literal.elements.size());
-      if (types_.kind(array.element) == TypeKind::Array) {
-        error(expr.span, DiagId::SemaUnsupported, "nested array literals are not implemented yet");
-      } else {
-        for (const ast::Expr* element : literal.elements) {
-          elements.push_back(build_expr(*element, array.element));
+      if (types_.valid(expected) && types_.kind(expected) == TypeKind::Struct) {
+        const TypeInfo& info = types_.info(expected);
+        if (literal.elements.size() > info.fields.size()) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "struct initializer has " + std::to_string(literal.elements.size()) +
+                    " value(s), but '" + std::string(info.name) + "' has " +
+                    std::to_string(info.fields.size()) + " field(s)");
         }
+        std::vector<HirExprId> values;
+        values.reserve(info.fields.size());
+        for (std::size_t i = 0; i < info.fields.size(); ++i) {
+          const TypeId field_type = info.fields[i].type;
+          if (i < literal.elements.size()) {
+            if (types_.kind(field_type) == TypeKind::Array ||
+                types_.kind(field_type) == TypeKind::Struct) {
+              error(expr.span, DiagId::SemaUnsupported,
+                    "nested aggregate initializers are not implemented yet");
+              values.push_back(zero_expr(field_type, expr.span));
+            } else {
+              values.push_back(build_expr(*literal.elements[i], field_type));
+            }
+          } else {
+            values.push_back(zero_expr(field_type, expr.span));
+          }
+        }
+        return add(expected, hir::HirStructLiteral{std::move(values)});
       }
-      return add(expected, hir::HirArrayLiteral{std::move(elements)});
+      if (types_.valid(expected) && types_.kind(expected) == TypeKind::Array) {
+        const TypeInfo& array = types_.info(expected);
+        if (literal.elements.size() > array.length) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "array initializer has " + std::to_string(literal.elements.size()) +
+                    " element(s), but '" + std::string(array.name) + "' has " +
+                    std::to_string(array.length));
+        }
+        std::vector<HirExprId> elements;
+        elements.reserve(static_cast<std::size_t>(array.length));
+        for (std::uint64_t i = 0; i < array.length; ++i) {
+          if (i < literal.elements.size()) {
+            if (types_.kind(array.element) == TypeKind::Array ||
+                types_.kind(array.element) == TypeKind::Struct) {
+              error(expr.span, DiagId::SemaUnsupported,
+                    "nested aggregate initializers are not implemented yet");
+              elements.push_back(zero_expr(array.element, expr.span));
+            } else {
+              elements.push_back(build_expr(*literal.elements[i], array.element));
+            }
+          } else {
+            elements.push_back(zero_expr(array.element, expr.span));
+          }
+        }
+        return add(expected, hir::HirArrayLiteral{std::move(elements)});
+      }
+      error(expr.span, DiagId::SemaUnsupported,
+            "initializer lists require an array or struct type");
+      return make_error(expr.span);
     }
     case ast::NodeKind::Cast: {
       const auto& cast = static_cast<const ast::CastExpr&>(expr);

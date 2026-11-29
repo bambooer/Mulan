@@ -292,6 +292,26 @@ MU_TEST(mir, lowers_address_deref_and_null_check) {
   CHECK(saw_null_check);
 }
 
+MU_TEST(mir, lowers_struct_fields_to_field_projections) {
+  LoweredMir lowered(
+      "struct Point { int x, y; }\n"
+      "int f() { Point p = {1}; p.y = 2; return p.x + p.y; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t field_stores = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    for (const muc::mir::Stmt& statement : block.stmts) {
+      if (const auto* assign = std::get_if<muc::mir::AssignStmt>(&statement.data)) {
+        for (const muc::mir::Projection& projection : assign->place.projections) {
+          if (projection.kind == muc::mir::Projection::Kind::Field) ++field_stores;
+        }
+      }
+    }
+  }
+  CHECK(field_stores >= 3u);  // two literal fields plus the p.y assignment
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());

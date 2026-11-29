@@ -166,8 +166,8 @@ class Verifier {
       return;
     }
     if (const auto* assign = std::get_if<hir::HirAssign>(&statement.data)) {
-      verify_place(function, assign->place, "assignment");
-      if (!error_.empty()) return;
+      const std::optional<TypeId> target = verify_place(function, assign->place, "assignment");
+      if (!target) return;
       if (function.locals[assign->place.local.value()].is_const) {
         fail("assignment: local is const");
         return;
@@ -178,12 +178,7 @@ class Verifier {
       }
       verify_expr(function, assign->value);
       if (!error_.empty()) return;
-      TypeId type = function.locals[assign->place.local.value()].type;
-      for (const hir::HirProjection& projection : assign->place.projections) {
-        (void)projection;
-        type = types_.info(type).element;
-      }
-      if (!types_.implicitly_convertible(unit_.expr(assign->value).type, type)) {
+      if (!types_.implicitly_convertible(unit_.expr(assign->value).type, *target)) {
         fail("assignment: value type does not match the place");
       }
       return;
@@ -243,26 +238,41 @@ class Verifier {
     fail("statement: unknown node kind");
   }
 
-  void verify_place(const hir::HirFunction& function, const hir::HirPlace& place,
-                    const char* where) {
+  [[nodiscard]] std::optional<TypeId> verify_place(const hir::HirFunction& function,
+                                                   const hir::HirPlace& place,
+                                                   const char* where) {
     if (!place.local.valid() || place.local.value() >= function.locals.size()) {
       fail(std::string(where) + ": local out of range");
-      return;
+      return std::nullopt;
     }
     TypeId type = function.locals[place.local.value()].type;
     for (const hir::HirProjection& projection : place.projections) {
-      if (!types_.valid(type) || types_.kind(type) != TypeKind::Array) {
-        fail(std::string(where) + ": index projection on a non-array");
-        return;
+      if (projection.kind == hir::HirProjection::Kind::Index) {
+        if (!types_.valid(type) || types_.kind(type) != TypeKind::Array) {
+          fail(std::string(where) + ": index projection on a non-array");
+          return std::nullopt;
+        }
+        verify_expr(function, projection.index);
+        if (!error_.empty()) return std::nullopt;
+        if (unit_.expr(projection.index).type != types_.isize_type()) {
+          fail(std::string(where) + ": index is not isize");
+          return std::nullopt;
+        }
+        type = types_.info(type).element;
+      } else {
+        if (!types_.valid(type) || types_.kind(type) != TypeKind::Struct) {
+          fail(std::string(where) + ": field projection on a non-struct");
+          return std::nullopt;
+        }
+        const TypeInfo& info = types_.info(type);
+        if (projection.field >= info.fields.size()) {
+          fail(std::string(where) + ": field index out of range");
+          return std::nullopt;
+        }
+        type = info.fields[projection.field].type;
       }
-      verify_expr(function, projection.index);
-      if (!error_.empty()) return;
-      if (unit_.expr(projection.index).type != types_.isize_type()) {
-        fail(std::string(where) + ": index is not isize");
-        return;
-      }
-      type = types_.info(type).element;
     }
+    return type;
   }
 
   void verify_expr(const hir::HirFunction& function, HirExprId id) {
@@ -303,14 +313,32 @@ class Verifier {
               fail("null literal: type is not null or a pointer");
             }
           } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
-            verify_place(function, data.place, "place read");
-            if (!error_.empty()) return;
-            TypeId type = function.locals[data.place.local.value()].type;
-            for (const hir::HirProjection& projection : data.place.projections) {
-              (void)projection;
-              type = types_.info(type).element;
+            const std::optional<TypeId> type = verify_place(function, data.place, "place read");
+            if (!type) return;
+            if (expr.type != *type) fail("place read: type does not match the place");
+          } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
+            if (types_.kind(expr.type) != TypeKind::Struct) {
+              fail("struct literal: type is not a struct");
+              return;
             }
-            if (expr.type != type) fail("place read: type does not match the place");
+            const TypeInfo& info = types_.info(expr.type);
+            if (data.fields.size() != info.fields.size()) {
+              fail("struct literal: field count mismatch");
+              return;
+            }
+            for (std::size_t i = 0; i < data.fields.size(); ++i) {
+              verify_expr(function, data.fields[i]);
+              if (!error_.empty()) return;
+              if (!types_.implicitly_convertible(unit_.expr(data.fields[i]).type,
+                                                 info.fields[i].type)) {
+                fail("struct literal: field type mismatch");
+                return;
+              }
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirZero>) {
+            if (!types_.valid(expr.type) || types_.is_void(expr.type)) {
+              fail("zero: invalid type");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
             if (types_.kind(expr.type) != TypeKind::Array) {
               fail("array literal: type is not an array");
@@ -330,14 +358,9 @@ class Verifier {
               }
             }
           } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
-            verify_place(function, data.place, "address-of");
-            if (!error_.empty()) return;
-            TypeId type = function.locals[data.place.local.value()].type;
-            for (const hir::HirProjection& projection : data.place.projections) {
-              (void)projection;
-              type = types_.info(type).element;
-            }
-            if (expr.type != types_.pointer_to(type)) fail("address-of: type mismatch");
+            const std::optional<TypeId> type = verify_place(function, data.place, "address-of");
+            if (!type) return;
+            if (expr.type != types_.pointer_to(*type)) fail("address-of: type mismatch");
           } else if constexpr (std::is_same_v<T, hir::HirDeref>) {
             const TypeId pointer = operand_type(data.pointer);
             if (!error_.empty()) return;

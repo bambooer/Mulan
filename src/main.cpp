@@ -167,6 +167,9 @@ struct FrontEnd {
 
     mir_unit = muc::MirLowering(hir_unit, types).lower();
     if (const auto error = muc::verify_mir(mir_unit, types)) {
+      if (std::getenv("MUC_DUMP_ON_FAIL") != nullptr) {
+        std::cerr << muc::print_mir(mir_unit, types, interner);
+      }
       return report_internal("MIR verifier", *error);
     }
     return true;
@@ -180,7 +183,7 @@ struct FrontEnd {
 
   static bool report_internal(const char* phase, const std::string& message) {
     std::cerr << "muc: internal error: " << phase << ": " << message << '\n';
-    return true;
+    return false;
   }
 };
 

@@ -48,6 +48,7 @@ enum class NodeKind : std::uint8_t {
   Question,
   ArrayLiteral,
   SizeofType,
+  Offsetof,
 
   Block,
   Return,
@@ -63,6 +64,7 @@ enum class NodeKind : std::uint8_t {
   UnsafeStmt,
 
   FuncDecl,
+  StructDecl,
 };
 
 // Nodes are owned by Program and never copied; passes use the stable addresses the arena hands
@@ -263,6 +265,13 @@ struct SizeofTypeExpr final : Expr {
   TypeExpr* type = nullptr;
 };
 
+struct OffsetofExpr final : Expr {
+  OffsetofExpr(Span span, TypeExpr* type, InternedString field)
+      : Expr(NodeKind::Offsetof, span), type(type), field(field) {}
+  TypeExpr* type = nullptr;
+  InternedString field;
+};
+
 // ---------------------------------------------------------------------------- statements
 
 struct Stmt : Node {
@@ -370,6 +379,19 @@ struct Param {
   ParamMode mode = ParamMode::Value;
 };
 
+struct FieldDecl {
+  Span span;
+  TypeExpr* type = nullptr;
+  InternedString name;
+};
+
+struct StructDecl final : Node {
+  StructDecl(Span span, InternedString name, std::vector<FieldDecl> fields)
+      : Node(NodeKind::StructDecl, span), name(name), fields(std::move(fields)) {}
+  InternedString name;
+  std::vector<FieldDecl> fields;
+};
+
 struct FuncDecl final : Node {
   FuncDecl(Span span, Visibility visibility, bool is_unsafe, bool returns_ref,
            TypeExpr* return_type, InternedString name, std::vector<Param> params,
@@ -410,6 +432,7 @@ class Program {
   }
 
   FileId file;
+  std::vector<StructDecl*> structs;
   std::vector<FuncDecl*> functions;
 
  private:

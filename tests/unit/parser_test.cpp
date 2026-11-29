@@ -183,7 +183,7 @@ MU_TEST(parser, reports_missing_semicolon) {
 }
 
 MU_TEST(parser, reports_unsupported_top_level_declarations) {
-  Parsed parsed("struct Point { int x; };\n");
+  Parsed parsed("class Point { int x; };\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
 }
 
@@ -257,6 +257,17 @@ MU_TEST(parser, parses_array_literals_and_indexing) {
 
   const auto* ret = static_cast<const muc::ast::ReturnStmt*>(body->stmts[1]);
   CHECK(ret->value->kind == muc::ast::NodeKind::Index);
+}
+
+MU_TEST(parser, parses_struct_declarations) {
+  Parsed parsed("struct Point { int x, y; byte z; }\nint main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.structs.size(), 1u);
+  const muc::ast::StructDecl* decl = parsed.program.structs[0];
+  CHECK_EQ(parsed.name(decl->name), std::string_view("Point"));
+  CHECK_EQ(decl->fields.size(), 3u);
+  CHECK_EQ(parsed.name(decl->fields[0].name), std::string_view("x"));
+  CHECK_EQ(parsed.name(decl->fields[2].name), std::string_view("z"));
 }
 
 MU_TEST(parser, parses_unsafe_blocks_and_safety_comments) {

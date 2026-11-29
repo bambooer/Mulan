@@ -87,6 +87,16 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_structs_and_fields) {
+  Emitted emitted(
+      "struct Point { int x, y; }\n"
+      "int f() { Point p = {1}; p.y = 2; return p.x + p.y; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("{ i32, i32 }") != std::string::npos);
+  CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_pointer_deref_with_null_check) {
   Emitted emitted(
       "int f() { int x = 7; int* p = &x; // SAFETY: x is alive here\n"
