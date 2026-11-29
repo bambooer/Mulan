@@ -294,6 +294,62 @@ class Generator {
     return address;
   }
 
+  // Per-class drop: decrement the refcount; at zero run the user destructor, drop class-typed
+  // fields, then free the object.
+  llvm::Function* class_drop(TypeId id) {
+    const auto found = drop_functions_.find(id.value());
+    if (found != drop_functions_.end()) return found->second;
+
+    llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+    llvm::Type* void_type = llvm::Type::getVoidTy(context_);
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Function* function = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {ptr}, false), llvm::Function::ExternalLinkage,
+        "muc_rt_drop_" + std::to_string(id.value()), *module_);
+    drop_functions_[id.value()] = function;
+
+    llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", function);
+    llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", function);
+    llvm::BasicBlock* destroy = llvm::BasicBlock::Create(context_, "destroy", function);
+    llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", function);
+    llvm::Value* object = function->getArg(0);
+    llvm::IRBuilder<> builder(entry);
+    builder.CreateCondBr(
+        builder.CreateICmpEQ(object, llvm::ConstantPointerNull::get(
+                                         llvm::cast<llvm::PointerType>(ptr))),
+        done, body);
+
+    builder.SetInsertPoint(body);
+    llvm::Value* count = builder.CreateLoad(i64, object);
+    llvm::Value* next = builder.CreateSub(count, llvm::ConstantInt::get(i64, 1));
+    builder.CreateStore(next, object);
+    builder.CreateCondBr(builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0)),
+                         destroy, done);
+
+    builder.SetInsertPoint(destroy);
+    const std::string dtor_name = std::string(types_.name(id)) + ".__dtor";
+    for (std::size_t i = 0; i < unit_.functions.size(); ++i) {
+      if (std::string(interner_.view(unit_.functions[i].name)) == dtor_name) {
+        builder.CreateCall(llvm_functions_[i], {object});
+        break;
+      }
+    }
+    for (std::size_t i = 0; i < types_.info(id).fields.size(); ++i) {
+      const TypeId field_type = types_.info(id).fields[i].type;
+      if (!types_.is_class(field_type)) continue;
+      llvm::Value* field_address =
+          builder.CreateStructGEP(object_type(id), object, i + 1);
+      builder.CreateCall(class_drop(field_type),
+                         {builder.CreateLoad(type(field_type), field_address)});
+    }
+    builder.CreateCall(free_, {object});
+    builder.CreateBr(done);
+
+    builder.SetInsertPoint(done);
+    builder.CreateRetVoid();
+    return function;
+  }
+
   llvm::Type* object_type(TypeId id) {
     const TypeInfo& info = types_.info(id);
     std::vector<llvm::Type*> fields;
@@ -684,7 +740,8 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             builder.CreateCall(retain_hook_, {operand(builder, data.value)});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            builder.CreateCall(release_hook_, {operand(builder, data.value)});
+            builder.CreateCall(class_drop(data.value.type),
+                               {operand(builder, data.value)});
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             llvm::Value* raw = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
@@ -754,6 +811,7 @@ class Generator {
   llvm::FunctionCallee free_;
   llvm::Function* retain_hook_ = nullptr;
   llvm::Function* release_hook_ = nullptr;
+  std::unordered_map<std::uint32_t, llvm::Function*> drop_functions_;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;

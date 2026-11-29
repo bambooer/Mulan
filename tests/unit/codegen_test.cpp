@@ -163,9 +163,21 @@ MU_TEST(codegen, emits_class_reference_counting_hooks) {
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("@muc_rt_retain") != std::string::npos);
-  CHECK(emitted.result.ir.find("@muc_rt_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("muc_rt_drop_") != std::string::npos);
   CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
   CHECK(emitted.result.ir.find("call void @free") != std::string::npos);
+}
+
+MU_TEST(codegen, calls_class_destructors_and_drops_fields) {
+  Emitted emitted(
+      "class Flag { int v; Flag() { v = 0; } void bump() { v = v + 1; } }\n"
+      "class C { Flag f; C(Flag p) { f = p; } ~C() { f.bump(); } }\n"
+      "int f() { Flag x = Flag(); C c = C(x); return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("@C.__dtor") != std::string::npos);
+  CHECK(emitted.result.ir.find("call void @C.__dtor") != std::string::npos);
+  CHECK(emitted.result.ir.find("muc_rt_drop_") != std::string::npos);
 }
 
 MU_TEST(codegen, lowers_variant_match) {

@@ -129,6 +129,7 @@ class HirBuilder {
   std::unordered_map<std::uint64_t, bool> method_private_;
   std::unordered_map<std::uint32_t, FuncId> ctor_ids_;
   std::unordered_map<std::uint32_t, bool> ctor_private_;
+  std::unordered_map<std::uint32_t, FuncId> dtor_ids_;
   std::vector<BodyEntry> bodies_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {

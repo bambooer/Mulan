@@ -689,6 +689,17 @@ MU_TEST(hir, lowers_classes) {
   CHECK(lowered.dump().find("Point.sum") != std::string::npos);
 }
 
+MU_TEST(hir, lowers_class_destructors) {
+  Lowered lowered(
+      "class Flag { int v; Flag() { v = 0; } void bump() { v = v + 1; } }\n"
+      "class C { Flag f; C(Flag p) { f = p; } ~C() { f.bump(); } }\n"
+      "int helper(Flag f) { C c = C(f); return 0; }\n"
+      "int main() { Flag f = Flag(); helper(f); return f.v - 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("C.__dtor") != std::string::npos);
+}
+
 MU_TEST(hir, rejects_class_construction_without_a_constructor) {
   CHECK(Lowered("class C { int x; }\nint f() { C c = C(); return 0; }\n")
             .reports(muc::DiagId::SemaUnsupported));

@@ -495,13 +495,23 @@ void HirBuilder::declare_functions() {
     for (const ast::FuncDecl* method : declaration->methods) {
       const std::string owner_name(interner_.view(declaration->name));
       const std::string display =
-          method->is_constructor ? owner_name + ".__ctor"
-                                 : owner_name + "." + std::string(interner_.view(method->name));
+          method->is_constructor
+              ? owner_name + ".__ctor"
+              : method->is_destructor
+                    ? owner_name + ".__dtor"
+                    : owner_name + "." + std::string(interner_.view(method->name));
       const std::uint64_t key = method_key(owner_type, method->name);
 
       hir::HirFunction lowered;
       lowered.name = interner_.intern(display);
-      if (method->is_constructor) {
+      if (method->is_destructor) {
+        if (dtor_ids_.contains(owner_type.value())) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate destructor for '" + owner_name + "'");
+          continue;
+        }
+        lowered.return_type = types_.void_type();
+      } else if (method->is_constructor) {
         if (ctor_ids_.contains(owner_type.value())) {
           error(method->span, DiagId::SemaDuplicateName,
                 "duplicate constructor for '" + owner_name + "'");
@@ -543,7 +553,9 @@ void HirBuilder::declare_functions() {
       }
 
       const FuncId id = unit_.add_function(std::move(lowered));
-      if (method->is_constructor) {
+      if (method->is_destructor) {
+        dtor_ids_.emplace(owner_type.value(), id);
+      } else if (method->is_constructor) {
         ctor_ids_.emplace(owner_type.value(), id);
         ctor_private_.emplace(owner_type.value(), method->is_private);
       } else {

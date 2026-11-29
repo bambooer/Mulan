@@ -44,7 +44,7 @@ target/build constants and user defines (gated on `use std.comptime;`), `--dump-
 multi-file unit graphs via `use a.b;` with `private`/`internal`/`public` visibility, and
 C-compatible unions, `packed`/`align(N)` layout modifiers, and variant declarations with
 construction (`V.Alt(...)`) and tag/payload `match`, plus reference-counted heap classes with
-constructors, fields, and methods. Not yet supported:
+constructors, destructors, fields, and methods. Not yet supported:
 `try`/`throw`, destructors, by-reference iteration, class/union/variant, generics, strings,
 and postfix `?`.
 

@@ -341,6 +341,19 @@ MU_TEST(parser, parses_class_declarations) {
   CHECK_EQ(parsed.program.structs[0]->methods.size(), 2u);
 }
 
+MU_TEST(parser, parses_destructors) {
+  Parsed parsed(
+      "class C { int x; C() { x = 0; } ~C() { x = 1; } }\n"
+      "int main() { C c = C(); return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.structs[0]->methods.size(), 2u);
+  bool saw_destructor = false;
+  for (const muc::ast::FuncDecl* method : parsed.program.structs[0]->methods) {
+    if (method->is_destructor) saw_destructor = true;
+  }
+  CHECK(saw_destructor);
+}
+
 MU_TEST(parser, parses_python_style_conditionals) {
   Parsed parsed("int f(bool c) { int a = 1 if c else 0; return a; }\n");
   CHECK(!parsed.diag.has_errors());

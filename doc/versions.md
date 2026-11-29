@@ -481,3 +481,15 @@ Add automatic class reference counting.
 - 2 new unit tests (214 total) and a class_rc build-run fixture (41 CLI tests).
 - Not yet: releasing class-typed fields when an object is freed, destructors, and full
   ownership rules for parameters and fields.
+
+#### build 344 — 2026-11-29
+
+Add class destructors and recursive field drop.
+
+- `~C() { ... }` is declared inside a class body, takes no parameters, and runs when the
+  refcount reaches zero.
+- Each class gets a generated `muc_rt_drop_<id>` function: decrement the count, run the user
+  destructor at zero, drop class-typed fields, then `free`. Objects are zeroed at allocation,
+  so field drops are null-safe.
+- 3 new unit tests (217 total) and a class_dtor build-run fixture (42 CLI tests).
+- Not yet: struct destructors, copy/move hooks, and drop ordering for mixed field kinds.

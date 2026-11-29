@@ -342,8 +342,41 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     }
     if (at(TokenKind::KwStruct)) break;
     if (at(TokenKind::Tilde)) {
-      error(peek(), DiagId::SemaUnsupported, "destructors are not implemented yet");
-      skip_statement();
+      const Span dtor_start = peek().span;
+      advance();  // '~'
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected the type name after '~'");
+        skip_statement();
+        continue;
+      }
+      const Token& dtor_name = advance();
+      if (interner_.view(intern(dtor_name)) != interner_.view(name)) {
+        error(dtor_name, DiagId::SemaTypeMismatch,
+              "a destructor must use the enclosing type name");
+      }
+      if (!expect(TokenKind::LParen, "'('")) {
+        skip_statement();
+        continue;
+      }
+      if (!at(TokenKind::RParen)) {
+        error(peek(), DiagId::SemaArgumentCount, "a destructor takes no parameters");
+        while (!at(TokenKind::RParen) && !at_end()) advance();
+      }
+      advance();  // ')'
+      match(TokenKind::KwNoexcept);
+      if (!at(TokenKind::LBrace)) {
+        error_expected("'{' for a destructor body");
+        skip_statement();
+        continue;
+      }
+      ast::BlockStmt* body = parse_block();
+      if (body == nullptr) continue;
+      ast::FuncDecl* dtor = program_.make<ast::FuncDecl>(
+          finish(dtor_start), ast::Visibility::None, false, false, nullptr, name,
+          std::vector<ast::Param>{}, body);
+      dtor->is_destructor = true;
+      dtor->is_private = section_private;
+      methods.push_back(dtor);
       continue;
     }
     // `Name(...)` at member position is a constructor.
