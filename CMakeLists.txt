@@ -211,4 +211,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_ENUM_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/enum${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_enum
     COMMAND muc build "${MUC_ENUM}" -o "${MUC_ENUM_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_MATCH "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/match.mu")
+  set(MUC_MATCH_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/match${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_match
+    COMMAND muc build "${MUC_MATCH}" -o "${MUC_MATCH_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

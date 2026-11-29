@@ -10,7 +10,9 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 
 #include "base/string_interner.hpp"
@@ -223,6 +225,8 @@ bool HirBuilder::always_returns(HirStmtId id) const {
                  always_returns(data.else_branch);
         } else if constexpr (std::is_same_v<T, hir::HirUnsafeBlock>) {
           return always_returns(data.body);
+        } else if constexpr (std::is_same_v<T, hir::HirUnreachable>) {
+          return true;
         } else {
           return false;
         }
@@ -422,6 +426,9 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
         error(statement.span, DiagId::SemaLoopControl, "'continue' outside a loop");
       }
       return unit_.add_stmt(statement.span, hir::HirContinue{});
+    }
+    case ast::NodeKind::MatchStmt: {
+      return build_match(static_cast<const ast::MatchStmt&>(statement));
     }
     case ast::NodeKind::UnsafeStmt: {
       const auto& unsafe_statement = static_cast<const ast::UnsafeStmt&>(statement);
@@ -625,6 +632,106 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       hir::HirBinary{op, lhs, rhs});
   const HirExprId value = coerce(combined, target_type, assign.span);
   return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
+}
+
+HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
+  const HirExprId scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
+  const TypeId type = unit_.expr(scrutinee).type;
+  if (!types_.is_error(type) && !types_.is_integer(type) && !types_.is_bool(type) &&
+      !types_.is_enum(type)) {
+    error(match_stmt.span, DiagId::SemaTypeMismatch,
+          "'match' supports integer, bool, and enum scrutinees for now");
+  }
+
+  const std::string temp_name = "$match" + std::to_string(match_counter_++);
+  const LocalId temp =
+      add_local(interner_.intern(temp_name), type, false, false, match_stmt.span);
+
+  std::vector<HirStmtId> bodies;
+  std::vector<HirExprId> patterns;
+  bodies.reserve(match_stmt.arms.size());
+  patterns.reserve(match_stmt.arms.size());
+  std::optional<std::size_t> wildcard;
+  std::unordered_set<std::uint64_t> seen;
+
+  for (std::size_t i = 0; i < match_stmt.arms.size(); ++i) {
+    const ast::MatchArmAst& arm = match_stmt.arms[i];
+    if (arm.pattern == nullptr) {
+      if (wildcard.has_value()) {
+        error(arm.span, DiagId::SemaDuplicateName, "duplicate '_' match arm");
+      } else {
+        wildcard = i;
+      }
+      bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+      patterns.push_back(HirExprId{});
+      continue;
+    }
+
+    const HirExprId pattern = build_expr(*arm.pattern, type);
+    const hir::HirExpr& pattern_expr = unit_.expr(pattern);
+    std::optional<std::uint64_t> key;
+    if (const auto* literal = std::get_if<hir::HirIntLiteral>(&pattern_expr.data)) {
+      key = literal->value;
+    } else if (const auto* literal = std::get_if<hir::HirBoolLiteral>(&pattern_expr.data)) {
+      key = literal->value ? 1 : 0;
+    } else if (const auto* literal = std::get_if<hir::HirCharLiteral>(&pattern_expr.data)) {
+      key = literal->value;
+    }
+    if (!key.has_value()) {
+      error(arm.span, DiagId::SemaNotConstant, "match patterns must be constants");
+    } else if (!seen.insert(*key).second) {
+      error(arm.span, DiagId::SemaDuplicateName, "duplicate match pattern");
+    }
+    patterns.push_back(pattern);
+    bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+  }
+
+  if (wildcard.has_value() && *wildcard + 1 != match_stmt.arms.size()) {
+    error(match_stmt.arms[*wildcard].span, DiagId::SemaUnsupported,
+          "the '_' match arm must be last");
+  }
+
+  if (!wildcard.has_value()) {
+    if (types_.is_enum(type)) {
+      const TypeInfo& info = types_.info(type);
+      std::string missing;
+      for (const EnumVariant& variant : info.variants) {
+        const auto key = static_cast<std::uint64_t>(variant.value);
+        if (seen.contains(key)) continue;
+        if (!missing.empty()) missing += ", ";
+        missing += variant.name;
+      }
+      if (!missing.empty()) {
+        error(match_stmt.span, DiagId::SemaNonExhaustive,
+              "match on '" + info.name + "' is missing: " + missing);
+      }
+    } else if (!types_.is_error(type)) {
+      error(match_stmt.span, DiagId::SemaNonExhaustive,
+            "'match' requires a '_' arm unless the scrutinee is an enum");
+    }
+  }
+
+  HirStmtId chain = wildcard.has_value()
+                        ? bodies[*wildcard]
+                        : unit_.add_stmt(match_stmt.span, hir::HirUnreachable{});
+
+  for (std::size_t i = match_stmt.arms.size(); i-- > 0;) {
+    if (match_stmt.arms[i].pattern == nullptr) continue;
+    const HirExprId lhs = unit_.add_expr(
+        type, match_stmt.arms[i].span, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
+    const HirExprId equal =
+        unit_.add_expr(types_.bool_type(), match_stmt.arms[i].span,
+                       hir::HirBinary{BinaryOp::Equal, lhs, patterns[i]});
+    chain = unit_.add_stmt(match_stmt.arms[i].span,
+                           hir::HirIf{equal, bodies[i], chain});
+  }
+
+  const HirStmtId init = unit_.add_stmt(
+      match_stmt.span, hir::HirAssign{hir::HirPlace{temp, {}}, scrutinee});
+  hir::HirBlock block;
+  block.stmts.push_back(init);
+  block.stmts.push_back(chain);
+  return unit_.add_stmt(match_stmt.span, std::move(block));
 }
 
 HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {

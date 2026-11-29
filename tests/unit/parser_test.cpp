@@ -188,7 +188,7 @@ MU_TEST(parser, reports_unsupported_top_level_declarations) {
 }
 
 MU_TEST(parser, reports_unsupported_statements) {
-  Parsed parsed("int main() { match (1) { } return 0; }\n");
+  Parsed parsed("int main() { try { } return 0; }\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
 }
 
@@ -257,6 +257,18 @@ MU_TEST(parser, parses_array_literals_and_indexing) {
 
   const auto* ret = static_cast<const muc::ast::ReturnStmt*>(body->stmts[1]);
   CHECK(ret->value->kind == muc::ast::NodeKind::Index);
+}
+
+MU_TEST(parser, parses_match_statements) {
+  Parsed parsed(
+      "enum C { A, B }\nint f(C c) { match c { C.A: { return 1; } _: { return 2; } } }\n");
+  CHECK(!parsed.diag.has_errors());
+  const auto* match_stmt = static_cast<const muc::ast::MatchStmt*>(
+      parsed.program.functions[0]->body->stmts[0]);
+  CHECK(match_stmt->kind == muc::ast::NodeKind::MatchStmt);
+  CHECK_EQ(match_stmt->arms.size(), 2u);
+  CHECK(match_stmt->arms[0].pattern != nullptr);
+  CHECK(match_stmt->arms[1].pattern == nullptr);
 }
 
 MU_TEST(parser, parses_enum_declarations) {

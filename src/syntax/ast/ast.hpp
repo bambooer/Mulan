@@ -62,6 +62,7 @@ enum class NodeKind : std::uint8_t {
   ContinueStmt,
   AssignStmt,
   UnsafeStmt,
+  MatchStmt,
 
   FuncDecl,
   StructDecl,
@@ -344,6 +345,19 @@ struct ForStmt final : Stmt {
   Expr* condition = nullptr;  // nullptr for `for (;;)`
   Stmt* step = nullptr;       // AssignStmt / ExprStmt, or nullptr
   BlockStmt* body = nullptr;
+};
+
+struct MatchArmAst {
+  Span span;
+  Expr* pattern = nullptr;  // nullptr for '_'
+  BlockStmt* body = nullptr;
+};
+
+struct MatchStmt final : Stmt {
+  MatchStmt(Span span, Expr* scrutinee, std::vector<MatchArmAst> arms)
+      : Stmt(NodeKind::MatchStmt, span), scrutinee(scrutinee), arms(std::move(arms)) {}
+  Expr* scrutinee = nullptr;
+  std::vector<MatchArmAst> arms;
 };
 
 struct UnsafeStmt final : Stmt {

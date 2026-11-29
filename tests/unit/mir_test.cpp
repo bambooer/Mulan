@@ -312,6 +312,24 @@ MU_TEST(mir, lowers_struct_fields_to_field_projections) {
   CHECK(field_stores >= 3u);  // two literal fields plus the p.y assignment
 }
 
+MU_TEST(mir, lowers_match_to_a_cfg) {
+  LoweredMir lowered(
+      "enum Color { Red, Green, Blue }\n"
+      "int f(Color c) { match c { Color.Red: { return 1; } Color.Green: { return 2; } "
+      "Color.Blue: { return 3; } } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  std::size_t branches = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    if (block.terminator &&
+        std::holds_alternative<muc::mir::BranchTerminator>(*block.terminator)) {
+      ++branches;
+    }
+  }
+  CHECK(branches >= 3u);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());

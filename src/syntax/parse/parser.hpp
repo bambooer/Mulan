@@ -71,6 +71,7 @@ class Parser {
   ast::Stmt* parse_while_statement();
   ast::Stmt* parse_for_statement();
   ast::Stmt* parse_unsafe_statement();
+  ast::Stmt* parse_match_statement();
   [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
   [[nodiscard]] bool at_decl_statement() const;
   std::vector<ast::Param> parse_params();

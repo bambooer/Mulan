@@ -171,9 +171,12 @@ struct HirUnsafeBlock {
   HirStmtId body;
 };
 
+// A path that cannot be reached (synthesized for exhaustive matches without `_`).
+struct HirUnreachable {};
+
 using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile,
-                 HirFor, HirBreak, HirContinue, HirUnsafeBlock>;
+                 HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable>;
 
 struct HirStmt {
   HirId id;

@@ -235,6 +235,7 @@ class Verifier {
       verify_stmt(function, unsafe_block->body);
       return;
     }
+    if (std::holds_alternative<hir::HirUnreachable>(statement.data)) return;
     fail("statement: unknown node kind");
   }
 

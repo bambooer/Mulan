@@ -41,6 +41,7 @@ class HirBuilder {
   [[nodiscard]] HirStmtId build_block(const ast::BlockStmt& block);
   [[nodiscard]] HirStmtId build_stmt(const ast::Stmt& stmt);
   [[nodiscard]] HirStmtId build_assignment(const ast::AssignStmt& assign);
+  [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
   // Conservative "all paths return": returns, or an `if/else` whose branches both do.
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected);
@@ -73,6 +74,7 @@ class HirBuilder {
   hir::HirFunction* current_ = nullptr;
   int loop_depth_ = 0;
   int unsafe_depth_ = 0;
+  std::uint32_t match_counter_ = 0;
   std::vector<std::pair<FuncId, const ast::FuncDecl*>> bodies_;
 };
 

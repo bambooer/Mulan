@@ -522,6 +522,7 @@ ast::Stmt* Parser::parse_statement() {
     case TokenKind::KwWhile: return parse_while_statement();
     case TokenKind::KwFor: return parse_for_statement();
     case TokenKind::KwUnsafe: return parse_unsafe_statement();
+    case TokenKind::KwMatch: return parse_match_statement();
     case TokenKind::KwBreak: {
       const Span start = peek().span;
       advance();
@@ -534,7 +535,6 @@ ast::Stmt* Parser::parse_statement() {
       if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
       return program_.make<ast::ContinueStmt>(finish(start));
     }
-    case TokenKind::KwMatch:
     case TokenKind::KwThrow:
     case TokenKind::KwTry:
     case TokenKind::KwPara:
@@ -636,6 +636,55 @@ ast::Stmt* Parser::parse_unsafe_statement() {
   ast::BlockStmt* body = parse_block();
   if (body == nullptr) return nullptr;
   return program_.make<ast::UnsafeStmt>(finish(start), body, has_safety);
+}
+
+ast::Stmt* Parser::parse_match_statement() {
+  const Span start = peek().span;
+  advance();  // 'match'
+  ast::Expr* scrutinee = parse_expression();
+  if (!expect(TokenKind::LBrace, "'{'")) {
+    skip_statement();
+    return nullptr;
+  }
+
+  std::vector<ast::MatchArmAst> arms;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    ast::MatchArmAst arm;
+    arm.span = peek().span;
+    const bool wildcard = at(TokenKind::Identifier) && token_text(peek()) == "_";
+    if (wildcard) {
+      advance();
+      arm.pattern = nullptr;
+    } else {
+      arm.pattern = parse_expression();
+      if (arm.pattern == nullptr) {
+        skip_statement();
+        continue;
+      }
+    }
+    if (at(TokenKind::KwIf)) {
+      error(peek(), DiagId::SemaUnsupported, "match guards are not implemented yet");
+      skip_statement();
+      continue;
+    }
+    if (!expect(TokenKind::Colon, "':'")) {
+      skip_statement();
+      continue;
+    }
+    if (!at(TokenKind::LBrace)) {
+      error_expected("'{' for a match arm");
+      skip_statement();
+      continue;
+    }
+    arm.body = parse_block();
+    arms.push_back(arm);
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_statement();
+    return nullptr;
+  }
+  if (scrutinee == nullptr) return nullptr;
+  return program_.make<ast::MatchStmt>(finish(start), scrutinee, std::move(arms));
 }
 
 ast::Stmt* Parser::parse_for_statement() {

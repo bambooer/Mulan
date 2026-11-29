@@ -202,3 +202,16 @@ Add payload-free `enum` types (S03.3).
   recorded in the uncertainty log.
 - `match` is not implemented yet.
 - 5 new unit tests (136 total) and an enum build-run fixture (21 CLI tests).
+
+#### build 321 — 2026-11-29
+
+Add `match` statements over integer, bool, and enum constants.
+
+- `match expr { pattern: { ... } ... }` with integer/bool/char literals, enum `E.V`
+  constants, and `_`. The scrutinee is evaluated once into a hidden local, then desugared to
+  an if-chain in HIR, so MIR/codegen need no new nodes.
+- Enum matches are checked for exhaustiveness; non-enum scrutinees require `_`. Duplicate
+  patterns and a non-final `_` are rejected. Exhaustive enum matches synthesize an
+  `unreachable` else path.
+- 6 new unit tests (142 total) and a match build-run fixture (22 CLI tests).
+- Not yet: match expressions, guards, ranges, type/null patterns, and variant payloads.

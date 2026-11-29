@@ -87,6 +87,15 @@ MU_TEST(codegen, lowers_explicit_casts) {
   }
 }
 
+MU_TEST(codegen, lowers_match_to_branches) {
+  Emitted emitted(
+      "int f(int x) { match x { 0: { return 10; } _: { return 12; } } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("icmp eq i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("br i1") != std::string::npos);
+}
+
 MU_TEST(codegen, lowers_enums) {
   Emitted emitted(
       "enum Color { Red, Green = 3 }\n"

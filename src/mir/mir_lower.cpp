@@ -225,6 +225,9 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           // The HIR already restricted explosion points to this region; MIR records the
           // operations themselves, not the region boundary, for now.
           lower_stmt(hir_.stmt(data.body));
+        } else if constexpr (std::is_same_v<T, hir::HirUnreachable>) {
+          set_terminator(mir::UnreachableTerminator{});
+          current_block_ = BlockId{};
         } else if constexpr (std::is_same_v<T, hir::HirBreak>) {
           if (loop_stack_.empty()) internal("break outside a loop reached MIR lowering");
           set_terminator(mir::GotoTerminator{loop_stack_.back().break_target});

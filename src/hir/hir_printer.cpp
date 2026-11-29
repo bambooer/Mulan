@@ -180,6 +180,10 @@ class Printer {
       print_stmt(function, unsafe_block->body, indent + 1);
       return;
     }
+    if (std::holds_alternative<hir::HirUnreachable>(statement.data)) {
+      line(indent, "unreachable");
+      return;
+    }
     if (std::holds_alternative<hir::HirBreak>(statement.data)) {
       line(indent, "break");
       return;

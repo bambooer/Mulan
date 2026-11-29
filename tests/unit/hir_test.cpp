@@ -370,6 +370,36 @@ MU_TEST(hir, rejects_bad_enums) {
             .reports(muc::DiagId::SemaLiteralRange));
 }
 
+MU_TEST(hir, lowers_exhaustive_enum_match) {
+  Lowered lowered(
+      "enum Color { Red, Green, Blue }\n"
+      "int f(Color c) { match c { Color.Red: { return 1; } Color.Green: { return 2; } "
+      "Color.Blue: { return 3; } } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("unreachable") != std::string::npos);
+}
+
+MU_TEST(hir, lowers_int_match_with_wildcard) {
+  Lowered lowered(
+      "int f(int x) { match x { 0: { return 10; } _: { return 12; } } }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_bad_matches) {
+  CHECK(Lowered(
+            "enum C { A, B }\nint f(C c) { match c { C.A: { return 1; } } }\n")
+            .reports(muc::DiagId::SemaNonExhaustive));
+  CHECK(Lowered("int f(int x) { match x { 0: { return 1; } } }\n")
+            .reports(muc::DiagId::SemaNonExhaustive));
+  CHECK(Lowered(
+            "enum C { A }\nint f(C c) { match c { C.A: { return 1; } C.A: { return 2; } } }\n")
+            .reports(muc::DiagId::SemaDuplicateName));
+  CHECK(Lowered("int f(int x) { match x { _: { return 1; } 0: { return 2; } } }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());
