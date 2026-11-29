@@ -1017,6 +1017,28 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, keeps_self_members_static_only) {
+  Lowered lowered(
+      "interface Cloneable { Self clone(); int id(); }\n"
+      "class Item : Cloneable { int value; Item(int v) { this.value = v; } "
+      "Item clone() { return new Item(this.value); } "
+      "int id() { return this.value; } }\n"
+      "int read(Cloneable item) { return item.id(); }\n"
+      "int main() { Item item = new Item(6); Cloneable view = item; "
+      "return read(view) - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered(
+            "interface Cloneable { Self clone(); int id(); }\n"
+            "class Item : Cloneable { int value; Item(int v) { this.value = v; } "
+            "Item clone() { return new Item(this.value); } "
+            "int id() { return this.value; } }\n"
+            "int main() { Item item = new Item(6); Cloneable view = item; "
+            "Cloneable copy = view.clone(); return copy.id(); }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, selects_constructor_overloads_by_arity) {
   Lowered lowered(
       "class Pair { int x; int y; "
@@ -1246,10 +1268,10 @@ MU_TEST(hir, checks_self_in_interfaces) {
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 
-  CHECK(Lowered("interface I { Self clone() const; }\n"
-                "class C : I { C() {} C clone() const { return C(); } }\n"
-                "int main() { C c = C(); dynamic I d = c; return 0; }\n")
-            .reports(muc::DiagId::SemaUnsupported));
+  CHECK(!Lowered("interface I { Self clone() const; }\n"
+                 "class C : I { C() {} C clone() const { return C(); } }\n"
+                 "int main() { C c = C(); dynamic I d = c; return 0; }\n")
+             .diag.has_errors());
 }
 
 MU_TEST(hir, folds_static_array_length) {

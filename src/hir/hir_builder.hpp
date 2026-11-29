@@ -129,6 +129,8 @@ class HirBuilder {
                        Span span);
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
+  [[nodiscard]] const std::vector<InterfaceSig>* dispatchable_signatures(
+      TypeId interface_type);
   void collect_supers(TypeId interface_type, std::vector<TypeId>& out) const;
   void validate_interface_hierarchy();
   [[nodiscard]] bool requires_unsafe_read(TypeId type) const;
@@ -200,6 +202,7 @@ class HirBuilder {
                                std::uint32_t unit, const std::vector<TypeId>& arguments,
                                Span span);
   std::unordered_map<std::uint32_t, std::vector<InterfaceSig>> interface_sigs_;
+  std::unordered_map<std::uint32_t, std::vector<InterfaceSig>> dispatchable_sigs_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> interface_supers_;
   std::vector<std::pair<TypeId, const ast::InterfaceDecl*>> all_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;

@@ -1132,6 +1132,16 @@ Support constructor overloads.
 - 2 new unit tests (327 total) and a ctor_overload fixture (103 CLI tests).
 - Not yet: overload selection by positional argument types when arities collide.
 
+#### build 407 — 2026-11-30
+
+Make `Self`-typed interface members static-only.
+
+- Interface values can be created from implementors even when the interface has `Self` members;
+  `Self` members are excluded from the itable, and calling one through an interface value is
+  diagnosed as "not dispatchable".
+- 2 new unit tests (328 total) and a self_interface_value fixture (104 CLI tests).
+- Not yet: deep `Self` detection in nested type arguments and `Self`-returning default methods.
+
 #### build 401 — 2026-11-30
 
 Format floating-point values in f-strings.

@@ -46,7 +46,7 @@ functions/globals, methods on generic structs, generic interfaces (including inh
 rvalues, non-capturing lambdas, nested aggregate initializers, named construction arguments, constructor overloads, `new C(...)`, and the `para`
 statement/expression forms.
 
-Not yet supported: `Self`-typed dynamic dispatch, `Self` generic constraints,
+Not yet supported: `Self` generic constraints,
 scoped struct drop elaboration and copy/move
 hooks, parallel
 `para` execution (sections currently run sequentially), general global initializer

@@ -600,6 +600,27 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   return &entry;
 }
 
+const std::vector<HirBuilder::InterfaceSig>* HirBuilder::dispatchable_signatures(
+    TypeId interface_type) {
+  if (const auto cached = dispatchable_sigs_.find(interface_type.value());
+      cached != dispatchable_sigs_.end()) {
+    return &cached->second;
+  }
+  const std::vector<InterfaceSig>* all = interface_signatures(interface_type);
+  if (all == nullptr) return nullptr;
+  std::vector<InterfaceSig> filtered;
+  for (const InterfaceSig& signature : *all) {
+    bool mentions_self = signature.return_type == types_.self_type();
+    for (TypeId param : signature.params) {
+      mentions_self = mentions_self || param == types_.self_type();
+    }
+    if (!mentions_self) filtered.push_back(signature);
+  }
+  auto& entry = dispatchable_sigs_[interface_type.value()];
+  entry = std::move(filtered);
+  return &entry;
+}
+
 void HirBuilder::check_conformance() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
@@ -2103,23 +2124,10 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
             found->second.end()) {
       return false;
     }
-    const std::vector<InterfaceSig>* signatures = interface_signatures(interface_type);
+    const std::vector<InterfaceSig>* signatures =
+        dispatchable_signatures(interface_type);
     if (signatures == nullptr) return false;
     const Span span = unit_.expr(value).span;
-    for (const InterfaceSig& signature : *signatures) {
-      if (signature.return_type == types_.self_type()) {
-        error(span, DiagId::SemaUnsupported,
-              "interfaces with 'Self' members cannot be used as dynamic values yet");
-        return false;
-      }
-      for (TypeId param : signature.params) {
-        if (param == types_.self_type()) {
-          error(span, DiagId::SemaUnsupported,
-                "interfaces with 'Self' members cannot be used as dynamic values yet");
-          return false;
-        }
-      }
-    }
     std::vector<FuncId> methods;
     for (const InterfaceSig& signature : *signatures) {
       const auto method = method_ids_.find(method_key(actual, signature.name));
@@ -3981,7 +3989,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                                             ? types_.info(receiver_type).element
                                             : receiver_type;
           const std::vector<InterfaceSig>* signatures =
-              interface_signatures(interface_type);
+              dispatchable_signatures(interface_type);
           std::optional<std::uint32_t> slot;
           const InterfaceSig* signature = nullptr;
           if (signatures != nullptr) {
@@ -3994,9 +4002,23 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
           }
           if (!slot.has_value() || signature == nullptr) {
-            error(expr.span, DiagId::SemaUnknownName,
-                  "interface '" + type_name(interface_type) + "' has no method '" +
-                      std::string(interner_.view(member.field)) + "'");
+            bool known = false;
+            if (const std::vector<InterfaceSig>* all =
+                    interface_signatures(interface_type);
+                all != nullptr) {
+              for (const InterfaceSig& candidate : *all) {
+                known = known || candidate.name == member.field;
+              }
+            }
+            if (known) {
+              error(expr.span, DiagId::SemaUnsupported,
+                    "method '" + std::string(interner_.view(member.field)) +
+                        "' is not dispatchable through an interface value");
+            } else {
+              error(expr.span, DiagId::SemaUnknownName,
+                    "interface '" + type_name(interface_type) + "' has no method '" +
+                        std::string(interner_.view(member.field)) + "'");
+            }
             return make_error(expr.span);
           }
           if (call.args.size() != signature->params.size()) {

@@ -711,6 +711,15 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_CTOR_OVERLOAD}" -o "${MUC_CTOR_OVERLOAD_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_SELF_INTERFACE_VALUE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/self_interface_value.mu")
+  set(MUC_SELF_INTERFACE_VALUE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/self_interface_value${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_self_interface_value
+    COMMAND muc build "${MUC_SELF_INTERFACE_VALUE}"
+            -o "${MUC_SELF_INTERFACE_VALUE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
