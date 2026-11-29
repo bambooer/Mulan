@@ -81,6 +81,12 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
+// Bounds-checked byte read from a String, used by `String.at`.
+struct HirStringAt {
+  HirExprId string;
+  HirExprId index;
+};
+
 // Address of a named function used as a function value.
 struct HirFunctionValue {
   FuncId function;
@@ -200,7 +206,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirStringAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

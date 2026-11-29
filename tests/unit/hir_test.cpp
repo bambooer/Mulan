@@ -1070,6 +1070,18 @@ MU_TEST(hir, validates_export_functions) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_string_at_with_bounds_errors) {
+  Lowered lowered(
+      "int main() { String s = \"abc\"; int ok = 0; "
+      "try { byte b = s.at(1); ok = (b as int) - 98; } "
+      "catch (IndexError e) { return 1; } "
+      "try { byte c = s.at(5); ok = 99; } "
+      "catch (IndexError e) { ok = ok + 2; } "
+      "return ok - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_string_methods) {
   Lowered lowered(
       "int size_of(String s) { return s.length() as int; }\n"

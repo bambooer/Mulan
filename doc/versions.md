@@ -903,3 +903,12 @@ Add `String.length()` and `String.is_empty()`.
   private.
 - 2 new unit tests (294 total) and a string_methods fixture (77 CLI tests).
 - Not yet: byte indexing (`at`/`char_at`), UTF-8 decoding, concatenation, and interpolation.
+
+#### build 381 — 2026-11-30
+
+Add `String.at(isize)`.
+
+- Bounds-checked byte read from the String's data; an out-of-range index raises `IndexError`
+  through the exception path.
+- 2 new unit tests (295 total) and a string_at fixture (78 CLI tests).
+- Not yet: `char_at` UTF-8 decoding, concatenation, and interpolation.

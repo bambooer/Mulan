@@ -660,6 +660,23 @@ class Verifier {
               } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
               }
+            } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
+              if (!check_operand(function, data.string, "string at")) return;
+              if (data.string.type != types_.string_type()) {
+                fail("string at: receiver is not String");
+              }
+              if (!check_operand(function, data.index, "string at index")) return;
+              if (data.index.type != types_.isize_type()) {
+                fail("string at: index is not isize");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.byte_type()) {
+                fail("string at: destination is not byte");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("string at: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
               if (!check_operand(function, data.callee, "indirect call")) return;
               if (!types_.is_function_pointer(data.callee.type)) {
@@ -760,6 +777,11 @@ class Verifier {
         if (const auto* check = std::get_if<mir::CheckBoundsStmt>(&statement.data)) {
           if (check->fail.valid() && check->fail.value() < blocks) {
             predecessors[check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
+        } else if (const auto* at = std::get_if<mir::StringAtStmt>(&statement.data)) {
+          if (at->fail.valid() && at->fail.value() < blocks) {
+            predecessors[at->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
         } else if (const auto* cast =
@@ -940,6 +962,14 @@ class Verifier {
                 }
               } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt> ||
                                    std::is_same_v<T, mir::CatchBindStmt>) {
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
+                check_operand_initialized(function, function_index, b, data.string,
+                                          initialized);
+                check_operand_initialized(function, function_index, b, data.index,
+                                          initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }

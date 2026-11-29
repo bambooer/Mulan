@@ -457,6 +457,18 @@ class Verifier {
                 return;
               }
             }
+          } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
+            verify_expr(function, data.string);
+            if (!error_.empty()) return;
+            verify_expr(function, data.index);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.string).type != types_.string_type()) {
+              fail("string at: receiver is not String");
+            }
+            if (unit_.expr(data.index).type != types_.isize_type()) {
+              fail("string at: index is not isize");
+            }
+            if (expr.type != types_.byte_type()) fail("string at: result is not byte");
           } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
             if (!data.function.valid() || data.function.value() >= unit_.function_count()) {
               fail("function value: function out of range");

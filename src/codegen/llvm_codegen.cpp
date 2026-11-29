@@ -1126,6 +1126,32 @@ class Generator {
             } else {
               builder.CreateStore(value, slot(data.destination));
             }
+          } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
+            llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value* string_value = operand(builder, data.string);
+            llvm::Value* data_pointer = builder.CreateLoad(
+                ptr, builder.CreateStructGEP(object_type(types_.string_type()),
+                                             string_value, 2));
+            llvm::Value* length = builder.CreateLoad(
+                i64, builder.CreateStructGEP(object_type(types_.string_type()),
+                                             string_value, 1));
+            llvm::Value* index = operand(builder, data.index);
+            if (index->getType() != i64) {
+              index = builder.CreateSExtOrTrunc(index, i64);
+            }
+            llvm::Value* negative =
+                builder.CreateICmpSLT(index, llvm::ConstantInt::get(i64, 0));
+            llvm::Value* too_large = builder.CreateICmpSGE(index, length);
+            llvm::Value* failed = builder.CreateOr(negative, too_large);
+            llvm::BasicBlock* ok =
+                llvm::BasicBlock::Create(context_, "str.ok", current_llvm_function_);
+            builder.CreateCondBr(failed, current_blocks_->at(data.fail.value()), ok);
+            builder.SetInsertPoint(ok);
+            llvm::Value* byte = builder.CreateLoad(
+                llvm::Type::getInt8Ty(context_),
+                builder.CreateGEP(llvm::Type::getInt8Ty(context_), data_pointer, index));
+            builder.CreateStore(byte, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
             llvm::Value* callee = operand(builder, data.callee);
             const TypeInfo& signature = types_.info(data.callee.type);

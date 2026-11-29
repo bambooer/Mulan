@@ -3307,6 +3307,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         if (types_.is_class(receiver_type) && types_.name(receiver_type) == "String") {
           const std::string_view method = interner_.view(member.field);
+          if (method == "at") {
+            if (call.args.size() != 1) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "String 'at' expects one index");
+            }
+            const HirExprId string_value = unit_.add_expr(
+                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            const HirExprId index = call.args.empty()
+                                        ? make_error(expr.span)
+                                        : build_expr(*call.args[0], types_.isize_type());
+            return finish(add(types_.byte_type(),
+                              hir::HirStringAt{string_value, index}));
+          }
           if (method == "length" || method == "is_empty") {
             if (!call.args.empty()) {
               error(expr.span, DiagId::SemaArgumentCount,

@@ -110,6 +110,12 @@ struct FunctionAddressRvalue {
   FuncId function;
   TypeId type;
 };
+struct StringAtStmt {
+  Operand string;
+  Operand index;
+  MirLocalId destination;
+  BlockId fail;
+};
 struct IndirectCallStmt {
   Operand callee;
   std::vector<Operand> args;
@@ -244,7 +250,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, IndirectCallStmt,
+                              DynamicCallStmt, ExternStoreStmt, StringAtStmt,
+                              IndirectCallStmt,
                               RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
