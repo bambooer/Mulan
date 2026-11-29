@@ -123,8 +123,19 @@ struct HirWhile {
   HirStmtId body;
 };
 
-using HirStmtData =
-    std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile>;
+struct HirFor {
+  HirStmtId init;       // invalid when absent
+  HirExprId condition;  // invalid means "true"
+  HirStmtId step;       // invalid when absent
+  HirStmtId body;
+};
+
+struct HirBreak {};
+
+struct HirContinue {};
+
+using HirStmtData = std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign,
+                                 HirIf, HirWhile, HirFor, HirBreak, HirContinue>;
 
 struct HirStmt {
   HirId id;

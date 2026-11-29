@@ -63,10 +63,11 @@ class Parser {
   ast::BlockStmt* parse_block();
   ast::Stmt* parse_statement();
   ast::Stmt* parse_return_statement();
-  ast::Stmt* parse_decl_statement();
-  ast::Stmt* parse_expr_statement();
+  ast::Stmt* parse_decl_statement(bool consume_semicolon = true);
+  ast::Stmt* parse_expr_statement(bool consume_semicolon = true);
   ast::Stmt* parse_if_statement();
   ast::Stmt* parse_while_statement();
+  ast::Stmt* parse_for_statement();
   [[nodiscard]] bool at_decl_statement() const;
   std::vector<ast::Param> parse_params();
 

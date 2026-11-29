@@ -218,6 +218,31 @@ MU_TEST(mir, lowers_if_and_while_to_a_cfg) {
   CHECK(gotos >= 2u);     // branch joins plus the loop back edge
 }
 
+MU_TEST(mir, lowers_for_with_break_and_continue) {
+  LoweredMir lowered(
+      "int f(int n) {\n"
+      "    int s = 0;\n"
+      "    for (int i = 0; i < n; i = i + 1) {\n"
+      "        if (i > 8) { break; }\n"
+      "        if (i % 2 == 0) { continue; }\n"
+      "        s = s + i;\n"
+      "    }\n"
+      "    return s;\n"
+      "}\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  // The loop must have a step block that continue reaches: at least two incoming gotos
+  // (from the body end and from the conditional continue).
+  std::size_t gotos = 0;
+  for (const muc::mir::BasicBlock& block : lowered.function().blocks) {
+    if (block.terminator && std::holds_alternative<muc::mir::GotoTerminator>(*block.terminator)) {
+      ++gotos;
+    }
+  }
+  CHECK(gotos >= 4u);
+}
+
 MU_TEST(mir, verifier_rejects_a_partially_initialized_local) {
   LoweredMir lowered("int f(bool c) { int x = 0; if (c) { x = 1; } return x; }\n");
   CHECK(!lowered.verify().has_value());

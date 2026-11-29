@@ -210,6 +210,30 @@ class Verifier {
       verify_stmt(function, while_statement->body);
       return;
     }
+    if (const auto* for_statement = std::get_if<hir::HirFor>(&statement.data)) {
+      if (for_statement->init.valid()) {
+        verify_stmt(function, for_statement->init);
+        if (!error_.empty()) return;
+      }
+      if (for_statement->condition.valid()) {
+        verify_expr(function, for_statement->condition);
+        if (!error_.empty()) return;
+        if (!types_.is_bool(unit_.expr(for_statement->condition).type)) {
+          fail("for: condition is not bool");
+          return;
+        }
+      }
+      if (for_statement->step.valid()) {
+        verify_stmt(function, for_statement->step);
+        if (!error_.empty()) return;
+      }
+      verify_stmt(function, for_statement->body);
+      return;
+    }
+    if (std::holds_alternative<hir::HirBreak>(statement.data) ||
+        std::holds_alternative<hir::HirContinue>(statement.data)) {
+      return;
+    }
     fail("statement: unknown node kind");
   }
 

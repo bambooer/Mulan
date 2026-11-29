@@ -123,3 +123,15 @@ Add explicit `as` conversions.
 - 5 new unit tests (106 total) and a build-run cast fixture (14 total).
 - Open: float→int `as` must become `ArithmeticError` for NaN/out-of-range in safe code; codegen
   currently emits `fptosi/fptoui` directly.
+
+#### build 315 — 2026-11-29
+
+Add C-style `for` loops and `break`/`continue`.
+
+- Parser: `for (init; cond; step) { ... }` with any header part optional, plus `break;` and
+  `continue;`.
+- HIR keeps `HirFor` intact so `continue` targets the step, not the condition; `break` and
+  `continue` outside a loop are rejected.
+- MIR lowers `for` to header/body/step/exit blocks and threads break/continue targets through a
+  loop stack.
+- 5 new unit tests (111 total) and a for/break/continue build-run fixture (15 CLI tests).

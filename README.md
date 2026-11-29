@@ -31,8 +31,9 @@ int main() {
 Supported today: functions, parameters, local declarations, assignment (including compound
 operators), `if`/`else if`/`else`, `while`, `return`, integer/float/char/bool literals, unary
 and binary operators, `?:`, short-circuit `and`/`or`, direct calls, implicit numeric widening,
-and explicit `as` conversions. Not yet supported: `for`/`match`/`try` statements, aggregates,
-generics, strings, pointers/arrays as values, fields/indexing, and postfix `?`.
+explicit `as` conversions, C-style `for`, and `break`/`continue`. Not yet supported: `match`/
+`try` statements, aggregates, generics, strings, pointers/arrays as values, fields/indexing,
+and postfix `?`.
 
 ## Build
 

@@ -69,6 +69,8 @@ constexpr DiagInfo kDiagnostics[] = {
     {DiagId::SemaVoidValue, Severity::Error, "E_SEMA_VOID_VALUE", "void cannot be used here"},
     {DiagId::SemaConstAssignment, Severity::Error, "E_SEMA_CONST_ASSIGNMENT",
      "cannot assign to a const local"},
+    {DiagId::SemaLoopControl, Severity::Error, "E_SEMA_LOOP_CONTROL",
+     "loop control outside a loop"},
 };
 
 static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==

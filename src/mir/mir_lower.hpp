@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "hir/hir.hpp"
 #include "mir/mir.hpp"
 #include "types/type_table.hpp"
@@ -37,10 +39,16 @@ class MirLowering {
 
   [[noreturn]] static void internal(const char* message);
 
+  struct LoopTargets {
+    BlockId break_target;
+    BlockId continue_target;
+  };
+
   const hir::HirUnit& hir_;
   const TypeTable& types_;
   mir::MirFunction* function_ = nullptr;
   BlockId current_block_;
+  std::vector<LoopTargets> loop_stack_;
 };
 
 }  // namespace muc

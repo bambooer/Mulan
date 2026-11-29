@@ -387,10 +387,20 @@ ast::Stmt* Parser::parse_statement() {
     case TokenKind::KwReturn: return parse_return_statement();
     case TokenKind::KwIf: return parse_if_statement();
     case TokenKind::KwWhile: return parse_while_statement();
-    case TokenKind::KwFor:
+    case TokenKind::KwFor: return parse_for_statement();
+    case TokenKind::KwBreak: {
+      const Span start = peek().span;
+      advance();
+      if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+      return program_.make<ast::BreakStmt>(finish(start));
+    }
+    case TokenKind::KwContinue: {
+      const Span start = peek().span;
+      advance();
+      if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+      return program_.make<ast::ContinueStmt>(finish(start));
+    }
     case TokenKind::KwMatch:
-    case TokenKind::KwBreak:
-    case TokenKind::KwContinue:
     case TokenKind::KwThrow:
     case TokenKind::KwTry:
     case TokenKind::KwUnsafe:
@@ -415,7 +425,7 @@ ast::Stmt* Parser::parse_return_statement() {
   return program_.make<ast::ReturnStmt>(finish(start), value);
 }
 
-ast::Stmt* Parser::parse_decl_statement() {
+ast::Stmt* Parser::parse_decl_statement(bool consume_semicolon) {
   const Span start = peek().span;
   const bool is_const = match(TokenKind::KwConst);
 
@@ -428,7 +438,7 @@ ast::Stmt* Parser::parse_decl_statement() {
     const InternedString name = intern(advance());
     ast::Expr* init = nullptr;
     if (match(TokenKind::Equal)) init = parse_expression();
-    if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+    if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
     return program_.make<ast::DeclStmt>(finish(start), nullptr, is_const, true, name, init);
   }
 
@@ -445,11 +455,11 @@ ast::Stmt* Parser::parse_decl_statement() {
   const InternedString name = intern(advance());
   ast::Expr* init = nullptr;
   if (match(TokenKind::Equal)) init = parse_expression();
-  if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+  if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
   return program_.make<ast::DeclStmt>(finish(start), type, is_const, false, name, init);
 }
 
-ast::Stmt* Parser::parse_expr_statement() {
+ast::Stmt* Parser::parse_expr_statement(bool consume_semicolon) {
   const Span start = peek().span;
   ast::Expr* expr = parse_expression();
   if (expr == nullptr) {
@@ -463,11 +473,51 @@ ast::Stmt* Parser::parse_expr_statement() {
       skip_statement();
       return nullptr;
     }
-    if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+    if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
     return program_.make<ast::AssignStmt>(finish(start), expr, *op, value);
   }
-  if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+  if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
   return program_.make<ast::ExprStmt>(finish(start), expr);
+}
+
+ast::Stmt* Parser::parse_for_statement() {
+  const Span start = peek().span;
+  advance();  // 'for'
+  if (!expect(TokenKind::LParen, "'('")) {
+    skip_statement();
+    return nullptr;
+  }
+
+  ast::Stmt* init = nullptr;
+  if (!at(TokenKind::Semicolon)) {
+    init = at_decl_statement() ? parse_decl_statement(false) : parse_expr_statement(false);
+  }
+  if (!expect(TokenKind::Semicolon, "';'")) {
+    skip_statement();
+    return nullptr;
+  }
+
+  ast::Expr* condition = nullptr;
+  if (!at(TokenKind::Semicolon)) condition = parse_expression();
+  if (!expect(TokenKind::Semicolon, "';'")) {
+    skip_statement();
+    return nullptr;
+  }
+
+  ast::Stmt* step = nullptr;
+  if (!at(TokenKind::RParen)) step = parse_expr_statement(false);
+  if (!expect(TokenKind::RParen, "')'")) {
+    skip_statement();
+    return nullptr;
+  }
+  if (!at(TokenKind::LBrace)) {
+    error_expected("'{' after the 'for' header");
+    skip_statement();
+    return nullptr;
+  }
+  ast::BlockStmt* body = parse_block();
+  if (body == nullptr) return nullptr;
+  return program_.make<ast::ForStmt>(finish(start), init, condition, step, body);
 }
 
 ast::Stmt* Parser::parse_if_statement() {

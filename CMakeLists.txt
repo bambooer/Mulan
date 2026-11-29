@@ -174,4 +174,9 @@ if(MUC_BUILD_TESTS)
   set(MUC_CASTS_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/casts${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_casts
     COMMAND muc build "${MUC_CASTS}" -o "${MUC_CASTS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_FOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/for.mu")
+  set(MUC_FOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/for${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_for
+    COMMAND muc build "${MUC_FOR}" -o "${MUC_FOR_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 endif()

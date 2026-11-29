@@ -249,6 +249,30 @@ MU_TEST(hir, rejects_invalid_casts) {
             .reports(muc::DiagId::SemaTypeMismatch));
 }
 
+MU_TEST(hir, lowers_for_break_continue) {
+  Lowered lowered(
+      "int f(int n) {\n"
+      "    int s = 0;\n"
+      "    for (int i = 0; i < n; i = i + 1) {\n"
+      "        if (i > 8) { break; }\n"
+      "        if (i % 2 == 0) { continue; }\n"
+      "        s = s + i;\n"
+      "    }\n"
+      "    return s;\n"
+      "}\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = lowered.dump();
+  CHECK(dump.find("for") != std::string::npos);
+  CHECK(dump.find("break") != std::string::npos);
+  CHECK(dump.find("continue") != std::string::npos);
+}
+
+MU_TEST(hir, rejects_loop_control_outside_a_loop) {
+  CHECK(Lowered("int f() { break; return 0; }\n").reports(muc::DiagId::SemaLoopControl));
+  CHECK(Lowered("int f() { continue; return 0; }\n").reports(muc::DiagId::SemaLoopControl));
+}
+
 MU_TEST(hir, verifier_rejects_a_mutated_type) {
   Lowered lowered("int main() { return 0; }\n");
   CHECK(!lowered.verify().has_value());

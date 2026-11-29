@@ -188,8 +188,36 @@ MU_TEST(parser, reports_unsupported_top_level_declarations) {
 }
 
 MU_TEST(parser, reports_unsupported_statements) {
-  Parsed parsed("int main() { for (;;) { } return 0; }\n");
+  Parsed parsed("int main() { match (1) { } return 0; }\n");
   CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
+}
+
+MU_TEST(parser, parses_for_break_continue) {
+  Parsed parsed(
+      "int f(int n) { int s = 0; for (int i = 0; i < n; i = i + 1) { if (i > 2) { break; } "
+      "if (i == 1) { continue; } s = s + i; } return s; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const muc::ast::BlockStmt* body = parsed.program.functions[0]->body;
+  CHECK(body->stmts[1]->kind == muc::ast::NodeKind::ForStmt);
+  const auto* loop = static_cast<const muc::ast::ForStmt*>(body->stmts[1]);
+  CHECK(loop->init != nullptr);
+  CHECK(loop->condition != nullptr);
+  CHECK(loop->step != nullptr);
+  CHECK_EQ(loop->body->stmts.size(), 3u);
+  const auto* first_if = static_cast<const muc::ast::IfStmt*>(loop->body->stmts[0]);
+  CHECK_EQ(first_if->then_branch->stmts[0]->kind, muc::ast::NodeKind::BreakStmt);
+  const auto* second_if = static_cast<const muc::ast::IfStmt*>(loop->body->stmts[1]);
+  CHECK_EQ(second_if->then_branch->stmts[0]->kind, muc::ast::NodeKind::ContinueStmt);
+}
+
+MU_TEST(parser, parses_an_empty_for_header) {
+  Parsed parsed("int f() { int i = 0; for (;;) { if (i > 2) { break; } i = i + 1; } return i; }\n");
+  CHECK(!parsed.diag.has_errors());
+  const auto* loop = static_cast<const muc::ast::ForStmt*>(
+      parsed.program.functions[0]->body->stmts[1]);
+  CHECK(loop->init == nullptr);
+  CHECK(loop->condition == nullptr);
+  CHECK(loop->step == nullptr);
 }
 
 MU_TEST(parser, parses_if_else_chain) {

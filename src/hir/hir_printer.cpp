@@ -143,6 +143,27 @@ class Printer {
       print_stmt(function, while_statement->body, indent + 1);
       return;
     }
+    if (const auto* for_statement = std::get_if<hir::HirFor>(&statement.data)) {
+      line(indent, "for");
+      if (for_statement->init.valid()) print_stmt(function, for_statement->init, indent + 1);
+      line(indent + 1, for_statement->condition.valid()
+                           ? "cond " + expr(for_statement->condition)
+                           : "cond true");
+      print_stmt(function, for_statement->body, indent + 1);
+      if (for_statement->step.valid()) {
+        line(indent + 1, "step");
+        print_stmt(function, for_statement->step, indent + 2);
+      }
+      return;
+    }
+    if (std::holds_alternative<hir::HirBreak>(statement.data)) {
+      line(indent, "break");
+      return;
+    }
+    if (std::holds_alternative<hir::HirContinue>(statement.data)) {
+      line(indent, "continue");
+      return;
+    }
   }
 
   std::string expr(HirExprId id) const {

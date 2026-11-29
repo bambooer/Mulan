@@ -316,9 +316,45 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
         error(while_statement.condition->span, DiagId::SemaTypeMismatch,
               "'while' condition must be bool");
       }
-      const HirStmtId body =
-          while_statement.body ? build_block(*while_statement.body) : HirStmtId{};
+      HirStmtId body;
+      ++loop_depth_;
+      if (while_statement.body) body = build_block(*while_statement.body);
+      --loop_depth_;
       return unit_.add_stmt(while_statement.span, hir::HirWhile{condition, body});
+    }
+    case ast::NodeKind::ForStmt: {
+      const auto& for_statement = static_cast<const ast::ForStmt&>(statement);
+      HirStmtId init;
+      if (for_statement.init != nullptr) init = build_stmt(*for_statement.init);
+      HirExprId condition;
+      if (for_statement.condition != nullptr) {
+        condition = build_expr(*for_statement.condition, types_.bool_type());
+        if (!types_.is_bool(unit_.expr(condition).type) &&
+            !types_.is_error(unit_.expr(condition).type)) {
+          error(for_statement.condition->span, DiagId::SemaTypeMismatch,
+                "'for' condition must be bool");
+        }
+      }
+      HirStmtId step;
+      if (for_statement.step != nullptr) step = build_stmt(*for_statement.step);
+      HirStmtId body;
+      ++loop_depth_;
+      if (for_statement.body != nullptr) body = build_block(*for_statement.body);
+      --loop_depth_;
+      return unit_.add_stmt(for_statement.span,
+                            hir::HirFor{init, condition, step, body});
+    }
+    case ast::NodeKind::BreakStmt: {
+      if (loop_depth_ == 0) {
+        error(statement.span, DiagId::SemaLoopControl, "'break' outside a loop");
+      }
+      return unit_.add_stmt(statement.span, hir::HirBreak{});
+    }
+    case ast::NodeKind::ContinueStmt: {
+      if (loop_depth_ == 0) {
+        error(statement.span, DiagId::SemaLoopControl, "'continue' outside a loop");
+      }
+      return unit_.add_stmt(statement.span, hir::HirContinue{});
     }
     case ast::NodeKind::AssignStmt: {
       return build_assignment(static_cast<const ast::AssignStmt&>(statement));

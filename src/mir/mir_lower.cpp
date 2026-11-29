@@ -151,10 +151,48 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           set_terminator(std::move(branch));
 
           current_block_ = body;
+          loop_stack_.push_back({exit_block, header});
           lower_stmt(hir_.stmt(data.body));
+          loop_stack_.pop_back();
           if (current_block_.valid()) set_terminator(mir::GotoTerminator{header});
 
           current_block_ = exit_block;
+        } else if constexpr (std::is_same_v<T, hir::HirFor>) {
+          if (data.init.valid()) lower_stmt(hir_.stmt(data.init));
+
+          const BlockId header = new_block();
+          const BlockId body = new_block();
+          const BlockId step = new_block();
+          const BlockId exit_block = new_block();
+          set_terminator(mir::GotoTerminator{header});
+
+          current_block_ = header;
+          if (data.condition.valid()) {
+            mir::Operand condition = lower_expr(data.condition);
+            set_terminator(mir::BranchTerminator{std::move(condition), body, exit_block});
+          } else {
+            set_terminator(mir::GotoTerminator{body});
+          }
+
+          current_block_ = body;
+          loop_stack_.push_back({exit_block, step});
+          lower_stmt(hir_.stmt(data.body));
+          loop_stack_.pop_back();
+          if (current_block_.valid()) set_terminator(mir::GotoTerminator{step});
+
+          current_block_ = step;
+          if (data.step.valid()) lower_stmt(hir_.stmt(data.step));
+          if (current_block_.valid()) set_terminator(mir::GotoTerminator{header});
+
+          current_block_ = exit_block;
+        } else if constexpr (std::is_same_v<T, hir::HirBreak>) {
+          if (loop_stack_.empty()) internal("break outside a loop reached MIR lowering");
+          set_terminator(mir::GotoTerminator{loop_stack_.back().break_target});
+          current_block_ = BlockId{};
+        } else if constexpr (std::is_same_v<T, hir::HirContinue>) {
+          if (loop_stack_.empty()) internal("continue outside a loop reached MIR lowering");
+          set_terminator(mir::GotoTerminator{loop_stack_.back().continue_target});
+          current_block_ = BlockId{};
         }
       },
       statement.data);

@@ -54,6 +54,9 @@ enum class NodeKind : std::uint8_t {
   EmptyStmt,
   IfStmt,
   WhileStmt,
+  ForStmt,
+  BreakStmt,
+  ContinueStmt,
   AssignStmt,
 
   FuncDecl,
@@ -301,6 +304,27 @@ struct WhileStmt final : Stmt {
       : Stmt(NodeKind::WhileStmt, span), condition(condition), body(body) {}
   Expr* condition = nullptr;
   BlockStmt* body = nullptr;
+};
+
+struct ForStmt final : Stmt {
+  ForStmt(Span span, Stmt* init, Expr* condition, Stmt* step, BlockStmt* body)
+      : Stmt(NodeKind::ForStmt, span),
+        init(init),
+        condition(condition),
+        step(step),
+        body(body) {}
+  Stmt* init = nullptr;       // DeclStmt / AssignStmt / ExprStmt, or nullptr
+  Expr* condition = nullptr;  // nullptr for `for (;;)`
+  Stmt* step = nullptr;       // AssignStmt / ExprStmt, or nullptr
+  BlockStmt* body = nullptr;
+};
+
+struct BreakStmt final : Stmt {
+  explicit BreakStmt(Span span) : Stmt(NodeKind::BreakStmt, span) {}
+};
+
+struct ContinueStmt final : Stmt {
+  explicit ContinueStmt(Span span) : Stmt(NodeKind::ContinueStmt, span) {}
 };
 
 struct AssignStmt final : Stmt {
