@@ -908,6 +908,18 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, lowers_variadic_extern_calls) {
+  Lowered lowered(
+      "extern int _snprintf(byte* buffer, isize count, byte* format, ...);\n"
+      "int main() { byte[8] buf = {0, 0, 0, 0, 0, 0, 0, 0}; "
+      "byte[3] fmt = {37, 100, 0}; // SAFETY: buffer is large enough\n"
+      "unsafe { int n = _snprintf(&buf[0], 8, &fmt[0], 42); "
+      "if (n != 2) { return 1; } } "
+      "return (buf[0] as int) + (buf[1] as int) - 102; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, enforces_generic_constraints) {
   Lowered lowered(
       "interface Ident { int id() const; }\n"

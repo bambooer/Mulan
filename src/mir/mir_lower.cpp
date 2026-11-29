@@ -157,6 +157,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   lowered.return_type = function.return_type;
   lowered.returns_ref = function.returns_ref;
   lowered.is_noexcept = function.is_noexcept;
+  lowered.is_variadic = function.is_variadic;
   lowered.span = function.body.valid() ? hir_.stmt(function.body).span : function.locals.empty()
                                                     ? Span{}
                                                     : function.locals.front().span;

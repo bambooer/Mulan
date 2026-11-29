@@ -474,6 +474,14 @@ MU_TEST(parser, parses_export_functions) {
   CHECK(parsed.program.functions[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_variadic_extern_functions) {
+  Parsed parsed("extern int _snprintf(byte* b, isize n, byte* f, ...);\n"
+                "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(parsed.program.functions[0]->is_variadic);
+  CHECK_EQ(parsed.program.functions[0]->params.size(), 3u);
+}
+
 MU_TEST(parser, parses_extern_variables) {
   Parsed parsed("extern int _commode;\nint main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());

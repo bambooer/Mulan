@@ -146,6 +146,18 @@ MU_TEST(codegen, lowers_match_to_branches) {
   CHECK(emitted.result.ir.find("br i1") != std::string::npos);
 }
 
+MU_TEST(codegen, declares_variadic_extern_functions) {
+  Emitted emitted(
+      "extern int _snprintf(byte* buffer, isize count, byte* format, ...);\n"
+      "int main() { byte[8] buf = {0, 0, 0, 0, 0, 0, 0, 0}; "
+      "byte[3] fmt = {37, 100, 0}; // SAFETY: buffer is large enough\n"
+      "unsafe { return _snprintf(&buf[0], 8, &fmt[0], 42); } }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("declare i32 @_snprintf(ptr, i64, ptr, ...)") !=
+        std::string::npos);
+}
+
 MU_TEST(codegen, reads_and_writes_extern_variables) {
   Emitted emitted(
       "extern int _commode;\n"

@@ -852,3 +852,13 @@ Add interface constraints on generic parameters.
 - Constraints are erased after validation (no runtime representation).
 - 3 new unit tests (284 total) and a constraint fixture (72 CLI tests).
 - Not yet: compound constraints, `Self` constraints, and constraint-driven member resolution.
+
+#### build 376 — 2026-11-30
+
+Add C variadic extern calls.
+
+- `extern` declarations may end with `...`; extra arguments are unchecked and passed with C
+  default promotions (float→double, small integers→int).
+- Variadic parameters on non-extern functions are rejected.
+- 3 new unit tests (287 total) and a varargs fixture (73 CLI tests).
+- Not yet: `va_list` access from Mulan, function pointers, and exported variables.

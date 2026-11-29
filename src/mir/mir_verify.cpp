@@ -374,12 +374,14 @@ class Verifier {
                 return;
               }
               const mir::MirFunction& callee = unit_.functions[data.callee.value()];
-              if (data.args.size() != callee.params.size()) {
+              if ((!callee.is_variadic && data.args.size() != callee.params.size()) ||
+                  (callee.is_variadic && data.args.size() < callee.params.size())) {
                 fail("call: argument count mismatch");
                 return;
               }
               for (std::size_t i = 0; i < data.args.size(); ++i) {
                 if (!check_operand(function, data.args[i], "call argument")) return;
+                if (i >= callee.params.size()) continue;  // varargs are unchecked
                 const TypeId param = callee.locals[callee.params[i].value()].type;
                 if (!types_.implicitly_convertible(data.args[i].type, param)) {
                   fail("call: argument type mismatch");

@@ -375,7 +375,8 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
     skip_top_item();
     return;
   }
-  std::vector<ast::Param> params = parse_params();
+  bool is_variadic = false;
+  std::vector<ast::Param> params = parse_params(&is_variadic);
   if (!expect(TokenKind::RParen, "')'")) {
     skip_top_item();
     return;
@@ -403,6 +404,11 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   function->is_extern = is_extern;
   function->is_export = is_export;
   function->is_noexcept = is_noexcept;
+  function->is_variadic = is_variadic;
+  if (is_variadic && !is_extern) {
+    error(peek(), DiagId::SemaUnsupported,
+          "variadic parameters are only allowed on extern functions");
+  }
   function->type_params = std::move(type_params);
   function->type_constraints = std::move(type_constraints);
   program_.functions.push_back(function);
@@ -1009,11 +1015,16 @@ ast::TypeExpr* Parser::parse_type_core() {
   return nullptr;
 }
 
-std::vector<ast::Param> Parser::parse_params() {
+std::vector<ast::Param> Parser::parse_params(bool* variadic) {
   std::vector<ast::Param> params;
   if (at(TokenKind::RParen)) return params;
 
   do {
+    if (at(TokenKind::Ellipsis)) {
+      advance();
+      if (variadic != nullptr) *variadic = true;
+      break;
+    }
     ast::Param param;
     param.span = peek().span;
     if (match(TokenKind::KwRef)) {

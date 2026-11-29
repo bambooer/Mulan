@@ -618,6 +618,7 @@ struct FuncDecl final : Node {
   bool is_extern = false;
   bool is_export = false;
   bool is_noexcept = false;
+  bool is_variadic = false;
   bool is_const_method = false;
   bool is_private = false;
   bool returns_ref = false;

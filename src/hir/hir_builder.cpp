@@ -941,6 +941,7 @@ void HirBuilder::declare_functions() {
     lowered.returns_ref = function->returns_ref;
     lowered.is_extern = function->is_extern;
     lowered.is_noexcept = function->is_noexcept;
+    lowered.is_variadic = function->is_variadic;
 
     std::unordered_map<InternedString, bool> seen_params;
     for (const ast::Param& param : function->params) {
@@ -3463,7 +3464,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         error(expr.span, DiagId::SemaUnsafeRequired,
               "calling an extern function requires an 'unsafe' block");
       }
-      if (call.args.size() != function.params.size()) {
+      if ((!function.is_variadic && call.args.size() != function.params.size()) ||
+          (function.is_variadic && call.args.size() < function.params.size())) {
         error(expr.span, DiagId::SemaArgumentCount,
               "function '" + std::string(interner_.view(function.name)) + "' expects " +
                   std::to_string(function.params.size()) + " argument(s), got " +

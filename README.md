@@ -47,7 +47,7 @@ functions/globals.
 Not yet supported: `Self`-typed dynamic dispatch, compound/`Self` generic constraints,
 generic interfaces, methods on generic structs, scoped struct drop elaboration and copy/move
 hooks, parallel
-`para` execution (sections currently run sequentially), C varargs/function pointers/exported
+`para` execution (sections currently run sequentially), C function pointers/exported
 variables, String methods and interpolation, and borrow checking.
 
 ## Build

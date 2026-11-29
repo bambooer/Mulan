@@ -198,7 +198,8 @@ class Generator {
     for (MirLocalId param : function.params) {
       params.push_back(type(function.locals[param.value()].type));
     }
-    auto* function_type = llvm::FunctionType::get(return_type, params, false);
+    auto* function_type =
+        llvm::FunctionType::get(return_type, params, function.is_variadic);
     llvm::Function* llvm_function = llvm::Function::Create(
         function_type, llvm::GlobalValue::ExternalLinkage, interner_.view(function.name),
         *module_);
@@ -1162,10 +1163,16 @@ class Generator {
                                 raw);
             builder.CreateStore(raw, slot(data.destination));
           } else {
+            const mir::MirFunction& callee = unit_.functions.at(data.callee.value());
             std::vector<llvm::Value*> args;
             args.reserve(data.args.size());
-            for (const mir::Operand& arg : data.args) {
-              args.push_back(operand(builder, arg));
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              const mir::Operand& arg = data.args[i];
+              llvm::Value* value = operand(builder, arg);
+              if (callee.is_variadic && i >= callee.params.size()) {
+                value = promote_vararg(builder, value, arg.type);
+              }
+              args.push_back(value);
             }
             llvm::Value* call = builder.CreateCall(llvm_functions_.at(data.callee.value()), args);
             if (data.has_destination) builder.CreateStore(call, slot(data.destination.local));
@@ -1197,6 +1204,18 @@ class Generator {
           }
         },
         terminator);
+  }
+
+  llvm::Value* promote_vararg(llvm::IRBuilder<>& builder, llvm::Value* value, TypeId type_id) {
+    if (types_.is_float(type_id) && types_.info(type_id).bits == 32) {
+      return builder.CreateFPExt(value, llvm::Type::getDoubleTy(context_));
+    }
+    if (types_.is_integer(type_id) && types_.info(type_id).bits < 32) {
+      llvm::Type* target = llvm::Type::getInt32Ty(context_);
+      return types_.is_signed_integer(type_id) ? builder.CreateSExt(value, target)
+                                               : builder.CreateZExt(value, target);
+    }
+    return value;
   }
 
   llvm::BasicBlock* block_at(BlockId id) { return current_blocks_->at(id.value()); }

@@ -694,13 +694,15 @@ class Verifier {
               return;
             }
             const hir::HirFunction& callee = unit_.function(data.callee);
-            if (data.args.size() != callee.params.size()) {
+            if ((!callee.is_variadic && data.args.size() != callee.params.size()) ||
+                (callee.is_variadic && data.args.size() < callee.params.size())) {
               fail("call: argument count mismatch");
               return;
             }
             for (std::size_t i = 0; i < data.args.size(); ++i) {
               const TypeId arg = operand_type(data.args[i]);
               if (!error_.empty()) return;
+              if (i >= callee.params.size()) continue;
               const TypeId param = callee.locals[callee.params[i].value()].type;
               if (!types_.implicitly_convertible(arg, param)) {
                 fail("call: argument type mismatch");
