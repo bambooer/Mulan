@@ -2102,6 +2102,19 @@ HirStmtId HirBuilder::build_block(const ast::BlockStmt& block) {
 }
 
 HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
+  auto saved = std::move(pending_stmts_);
+  pending_stmts_.clear();
+  const HirStmtId id = build_stmt_impl(statement);
+  auto local = std::move(pending_stmts_);
+  pending_stmts_ = std::move(saved);
+  if (local.empty()) return id;
+  hir::HirBlock block;
+  block.stmts = std::move(local);
+  if (id.valid()) block.stmts.push_back(id);
+  return unit_.add_stmt(statement.span, std::move(block));
+}
+
+HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
   switch (statement.kind) {
     case ast::NodeKind::Block: {
       return build_block(static_cast<const ast::BlockStmt&>(statement));
@@ -2384,6 +2397,31 @@ HirExprId HirBuilder::build_index(const ast::Expr& index, Span span) {
   return value;
 }
 
+std::optional<hir::HirPlace> HirBuilder::materialize_place(const ast::Expr& target) {
+  const auto place_capable = [](const ast::Expr& expr) {
+    switch (expr.kind) {
+      case ast::NodeKind::Identifier:
+      case ast::NodeKind::This:
+      case ast::NodeKind::Index:
+      case ast::NodeKind::Field: return true;
+      case ast::NodeKind::Unary:
+        return static_cast<const ast::UnaryExpr&>(expr).op == UnaryOp::Deref;
+      default: return false;
+    }
+  };
+  if (place_capable(target)) {
+    if (auto place = resolve_place(target); place.has_value()) return place;
+  }
+  HirExprId value = build_expr(target, TypeId{});
+  const TypeId type = unit_.expr(value).type;
+  if (types_.is_error(type) || types_.is_void(type)) return std::nullopt;
+  const LocalId temp =
+      add_local(interner_.intern("$tmp"), type, false, false, target.span, false);
+  pending_stmts_.push_back(
+      unit_.add_stmt(target.span, hir::HirAssign{hir::HirPlace{temp, {}}, value}));
+  return hir::HirPlace{temp, {}};
+}
+
 std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) {
   if (target.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
@@ -2488,7 +2526,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
         pointer_place = hir::HirPlace{current_this_, {}};
         pointer_type = current_->locals[current_this_.value()].type;
       } else {
-        std::optional<hir::HirPlace> resolved = resolve_place(*field.base);
+        std::optional<hir::HirPlace> resolved = materialize_place(*field.base);
         if (!resolved) return std::nullopt;
         pointer_place = *resolved;
         pointer_type = place_type(pointer_place);
@@ -2506,7 +2544,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
           hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
       base = pointer_place;
     } else {
-      base = resolve_place(*field.base);
+      base = materialize_place(*field.base);
       if (!base) return std::nullopt;
       struct_type = place_type(*base);
       const TypeKind base_kind = types_.kind(struct_type);
@@ -3482,7 +3520,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             pointer_place = hir::HirPlace{current_this_, {}};
             pointer_type = current_->locals[current_this_.value()].type;
           } else {
-            std::optional<hir::HirPlace> resolved = resolve_place(*member.base);
+            std::optional<hir::HirPlace> resolved = materialize_place(*member.base);
             if (!resolved) return make_error(expr.span);
             pointer_place = *resolved;
             pointer_type = place_type(pointer_place);
@@ -3495,7 +3533,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           receiver = pointer_place;
           receiver_type = types_.info(pointer_type).element;
         } else {
-          receiver = resolve_place(*member.base);
+          receiver = materialize_place(*member.base);
           if (!receiver) return make_error(expr.span);
           receiver_type = place_type(*receiver);
         }

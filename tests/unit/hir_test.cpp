@@ -908,6 +908,17 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
+  Lowered lowered(
+      "class Counter { int value; Counter(int v) { this.value = v; } "
+      "Counter next() { return Counter(this.value + 1); } "
+      "int get() { return this.value; } }\n"
+      "Counter base() { return Counter(4); }\n"
+      "int main() { return base().next().get() - 5; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_generic_interfaces) {
   Lowered lowered(
       "interface Getter<T> { T get(); }\n"

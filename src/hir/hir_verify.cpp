@@ -33,7 +33,13 @@ class Verifier {
       if (!error_.empty()) return error_;
     }
     for (std::size_t i = 0; i < expr_seen_.size(); ++i) {
-      if (!expr_seen_[i]) return "orphan expression " + std::to_string(i);
+      if (!expr_seen_[i]) {
+        const hir::HirExpr& orphan =
+            unit_.expr(HirExprId{static_cast<std::uint32_t>(i)});
+        return "orphan expression " + std::to_string(i) + " offset " +
+               std::to_string(orphan.span.begin) + " variant " +
+               std::to_string(orphan.data.index());
+      }
     }
     for (std::size_t i = 0; i < stmt_seen_.size(); ++i) {
       if (!stmt_seen_[i]) return "orphan statement " + std::to_string(i);

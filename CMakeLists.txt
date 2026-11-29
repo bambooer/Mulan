@@ -568,6 +568,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_GENERIC_INTERFACE}" -o "${MUC_GENERIC_INTERFACE_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_CHAIN_CALL
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/chain_call.mu")
+  set(MUC_CHAIN_CALL_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/chain_call${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_chain_call
+    COMMAND muc build "${MUC_CHAIN_CALL}" -o "${MUC_CHAIN_CALL_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

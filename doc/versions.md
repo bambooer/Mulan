@@ -979,3 +979,12 @@ Add generic interfaces.
   do not dispatch.
 - 1 new unit test (304 total) and a generic_interface fixture (85 CLI tests).
 - Not yet: generic interface inheritance and static interface dispatch.
+
+#### build 389 — 2026-11-30
+
+Allow field and method access on rvalue receivers.
+
+- Non-place expressions are materialized into a temp local, with setup statements emitted before
+  the enclosing statement, so chains like `base().next().get()` work.
+- 1 new unit test (305 total) and a chain_call fixture (86 CLI tests).
+- Not yet: compound assignment through array indexes and scoped drop elaboration.
