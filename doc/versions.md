@@ -1197,6 +1197,15 @@ Drop struct locals at block exit.
 - 1 new unit test (336 total) and a block_drop fixture (111 CLI tests).
 - Not yet: path-sensitive drop elaboration and copy/move hooks.
 
+#### build 416 — 2026-11-30
+
+Drop nested block locals on early exits.
+
+- `return`, `break`, and `continue` now destroy struct locals from the blocks being left, in
+  reverse declaration order; return values are snapshotted before destruction.
+- 1 new unit test (337 total) and an early_return_drop fixture (112 CLI tests).
+- Not yet: drops on exception unwinding and copy/move hooks.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

@@ -33,6 +33,9 @@ class MirLowering {
   void lower_stmt(const hir::HirStmt& statement);
   void emit_struct_drop(LocalId local, Span span);
   std::vector<bool> top_level_locals_;
+  std::vector<std::vector<LocalId>> block_scopes_;
+  std::vector<std::size_t> loop_scope_depths_;
+  void emit_scope_drops(std::size_t stop_depth, Span span);
   [[nodiscard]] mir::Operand lower_expr(HirExprId id);
   [[nodiscard]] mir::Place lower_place(const hir::HirPlace& place, TypeId* out_type, Span span);
 

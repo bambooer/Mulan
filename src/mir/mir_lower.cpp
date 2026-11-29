@@ -287,6 +287,18 @@ void MirLowering::emit_struct_drop(LocalId local, Span span) {
   emit(mir::Stmt{span, std::move(call)});
 }
 
+void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span) {
+  for (std::size_t depth = block_scopes_.size(); depth > stop_depth; --depth) {
+    for (auto it = block_scopes_[depth - 1].rbegin();
+         it != block_scopes_[depth - 1].rend(); ++it) {
+      if (it->value() >= top_level_locals_.size() ||
+          !top_level_locals_[it->value()]) {
+        emit_struct_drop(*it, span);
+      }
+    }
+  }
+}
+
 void MirLowering::lower_stmt(const hir::HirStmt& statement) {
   if (!current_block_.valid()) return;  // dead code after a return
 
@@ -300,20 +312,44 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
                     std::get_if<hir::HirLocalDecl>(&hir_.stmt(child).data)) {
               if (decl->local.valid()) declared.push_back(decl->local);
             }
+          }
+          block_scopes_.push_back(std::move(declared));
+          for (HirStmtId child : data.stmts) {
             lower_stmt(hir_.stmt(child));
           }
-          for (auto it = declared.rbegin(); it != declared.rend(); ++it) {
-            if (it->value() >= top_level_locals_.size() ||
-                !top_level_locals_[it->value()]) {
-              emit_struct_drop(*it, statement.span);
-            }
-          }
+          emit_scope_drops(block_scopes_.size() - 1, statement.span);
+          block_scopes_.pop_back();
         } else if constexpr (std::is_same_v<T, hir::HirReturn>) {
           mir::ReturnTerminator terminator;
+          bool drops_before_return = false;
+          for (std::size_t depth = block_scopes_.size();
+               depth > 0 && !drops_before_return; --depth) {
+            for (LocalId local : block_scopes_[depth - 1]) {
+              const TypeId type = function_->locals[local.value()].type;
+              const bool top = local.value() < top_level_locals_.size() &&
+                               top_level_locals_[local.value()];
+              if (!top && types_.is_struct(type) &&
+                  hir_.destructors.contains(type.value())) {
+                drops_before_return = true;
+                break;
+              }
+            }
+          }
           if (data.value.valid()) {
             terminator.has_value = true;
-            terminator.value = lower_expr(data.value);
+            mir::Operand value = lower_expr(data.value);
+            if (drops_before_return) {
+              const MirLocalId snapshot = new_temp(value.type);
+              mir::AssignStmt store;
+              store.place = mir::Place{snapshot, {}};
+              store.rvalue = std::move(value);
+              emit(mir::Stmt{statement.span, std::move(store)});
+              terminator.value = mir::Operand{value.type, mir::Place{snapshot, {}}};
+            } else {
+              terminator.value = std::move(value);
+            }
           }
+          emit_scope_drops(0, statement.span);
           set_terminator(std::move(terminator));
           current_block_ = BlockId{};
         } else if constexpr (std::is_same_v<T, hir::HirExprStmt>) {
@@ -426,7 +462,9 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
 
           current_block_ = body;
           loop_stack_.push_back({exit_block, header});
+          loop_scope_depths_.push_back(block_scopes_.size());
           lower_stmt(hir_.stmt(data.body));
+          loop_scope_depths_.pop_back();
           loop_stack_.pop_back();
           if (current_block_.valid()) set_terminator(mir::GotoTerminator{header});
 
@@ -450,7 +488,9 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
 
           current_block_ = body;
           loop_stack_.push_back({exit_block, step});
+          loop_scope_depths_.push_back(block_scopes_.size());
           lower_stmt(hir_.stmt(data.body));
+          loop_scope_depths_.pop_back();
           loop_stack_.pop_back();
           if (current_block_.valid()) set_terminator(mir::GotoTerminator{step});
 
@@ -493,10 +533,14 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           current_block_ = BlockId{};
         } else if constexpr (std::is_same_v<T, hir::HirBreak>) {
           if (loop_stack_.empty()) internal("break outside a loop reached MIR lowering");
+          emit_scope_drops(loop_scope_depths_.empty() ? 0 : loop_scope_depths_.back(),
+                           statement.span);
           set_terminator(mir::GotoTerminator{loop_stack_.back().break_target});
           current_block_ = BlockId{};
         } else if constexpr (std::is_same_v<T, hir::HirContinue>) {
           if (loop_stack_.empty()) internal("continue outside a loop reached MIR lowering");
+          emit_scope_drops(loop_scope_depths_.empty() ? 0 : loop_scope_depths_.back(),
+                           statement.span);
           set_terminator(mir::GotoTerminator{loop_stack_.back().continue_target});
           current_block_ = BlockId{};
         }
