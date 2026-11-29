@@ -8,14 +8,14 @@
 
 #include "diag/diagnostic.hpp"
 
-#include <array>
 #include <cassert>
+#include <cstddef>
 #include <utility>
 
 namespace muc {
 namespace {
 
-constexpr std::array<DiagInfo, 13> kDiagnostics{{
+constexpr DiagInfo kDiagnostics[] = {
     {DiagId::InvalidTarget, Severity::Error, "E_INVALID_TARGET", "invalid target triple"},
     {DiagId::UnsupportedTarget, Severity::Error, "E_UNSUPPORTED_TARGET", "unsupported target"},
     {DiagId::EhDisabled, Severity::Error, "E_EH_DISABLED",
@@ -33,7 +33,26 @@ constexpr std::array<DiagInfo, 13> kDiagnostics{{
     {DiagId::HintDirective, Severity::Hint, "H_HINT_DIRECTIVE", "hint"},
     {DiagId::AssertFailed, Severity::Error, "E_ASSERT_FAILED", "assertion failed"},
     {DiagId::InternalError, Severity::Error, "E_INTERNAL", "internal compiler error"},
-}};
+    {DiagId::LexInvalidCharacter, Severity::Error, "E_LEX_INVALID_CHARACTER",
+     "invalid character in source"},
+    {DiagId::LexUnterminatedComment, Severity::Error, "E_LEX_UNTERMINATED_COMMENT",
+     "unterminated block comment"},
+    {DiagId::LexUnterminatedLiteral, Severity::Error, "E_LEX_UNTERMINATED_LITERAL",
+     "unterminated literal"},
+    {DiagId::LexInvalidNumber, Severity::Error, "E_LEX_INVALID_NUMBER",
+     "invalid number literal"},
+    {DiagId::LexInvalidEscape, Severity::Error, "E_LEX_INVALID_ESCAPE", "invalid escape sequence"},
+    {DiagId::LexInvalidLiteral, Severity::Error, "E_LEX_INVALID_LITERAL", "invalid literal"},
+    {DiagId::LexInvalidEncoding, Severity::Error, "E_LEX_INVALID_ENCODING",
+     "source is not valid UTF-8"},
+    {DiagId::ParseExpectedToken, Severity::Error, "E_PARSE_EXPECTED_TOKEN",
+     "unexpected token"},
+    {DiagId::ParseUnexpectedToken, Severity::Error, "E_PARSE_UNEXPECTED_TOKEN",
+     "unexpected token"},
+};
+
+static_assert(sizeof(kDiagnostics) / sizeof(kDiagnostics[0]) ==
+              static_cast<std::size_t>(DiagId::Count));
 
 }  // namespace
 
@@ -49,7 +68,7 @@ std::string_view severity_name(Severity severity) noexcept {
 
 const DiagInfo& diag_info(DiagId id) noexcept {
   const auto index = static_cast<std::size_t>(id);
-  assert(index < kDiagnostics.size());
+  assert(index < sizeof(kDiagnostics) / sizeof(kDiagnostics[0]));
   return kDiagnostics[index];
 }
 

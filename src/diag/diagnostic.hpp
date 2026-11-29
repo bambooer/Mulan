@@ -38,6 +38,16 @@ enum class DiagId : std::uint16_t {
   HintDirective,
   AssertFailed,
   InternalError,
+  LexInvalidCharacter,
+  LexUnterminatedComment,
+  LexUnterminatedLiteral,
+  LexInvalidNumber,
+  LexInvalidEscape,
+  LexInvalidLiteral,
+  LexInvalidEncoding,
+  ParseExpectedToken,
+  ParseUnexpectedToken,
+  Count,
 };
 
 struct DiagInfo {

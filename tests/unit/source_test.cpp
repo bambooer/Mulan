@@ -37,13 +37,14 @@ MU_TEST(source, span_text_is_a_half_open_slice) {
   CHECK_EQ(sources.full_span(file).length(), 15u);
 }
 
-MU_TEST(source, line_text_strips_line_endings_only) {
+MU_TEST(source, normalizes_crlf_and_lone_cr_to_lf) {
   muc::SourceManager sources;
-  const muc::FileId file = sources.add_file("crlf.mu", "a\r\nb\r\n");
+  const muc::FileId file = sources.add_file("crlf.mu", "a\r\nb\rc\n");
+  CHECK_EQ(sources.text(file), std::string_view("a\nb\nc\n"));
   CHECK_EQ(sources.line_text(file, 1), std::string_view("a"));
   CHECK_EQ(sources.line_text(file, 2), std::string_view("b"));
-  CHECK_EQ(sources.line_column(file, 3).line, 2u);
-  CHECK_EQ(sources.line_column(file, 3).column, 1u);
+  CHECK_EQ(sources.line_column(file, 2).line, 2u);
+  CHECK_EQ(sources.line_column(file, 2).column, 1u);
 }
 
 MU_TEST(source, trailing_newline_does_not_create_an_empty_last_line) {

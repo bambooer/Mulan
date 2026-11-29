@@ -1,0 +1,701 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the recursive-descent parser implementation
+// not:       see syntax/parse/parser.hpp
+// pass:      syntax
+// concept:   parsing
+
+#include "syntax/parse/parser.hpp"
+
+#include <optional>
+#include <utility>
+
+#include "base/string_interner.hpp"
+
+namespace muc {
+namespace {
+
+bool is_primitive_kind(TokenKind kind) noexcept {
+  switch (kind) {
+    case TokenKind::KwVoid:
+    case TokenKind::KwBool:
+    case TokenKind::KwByte:
+    case TokenKind::KwChar:
+    case TokenKind::KwShort:
+    case TokenKind::KwUShort:
+    case TokenKind::KwInt:
+    case TokenKind::KwUInt:
+    case TokenKind::KwLong:
+    case TokenKind::KwULong:
+    case TokenKind::KwFloat:
+    case TokenKind::KwDouble:
+    case TokenKind::KwUsize:
+    case TokenKind::KwIsize: return true;
+    default: return false;
+  }
+}
+
+std::optional<ast::BinaryOp> comparison_op(TokenKind kind) {
+  switch (kind) {
+    case TokenKind::Less: return ast::BinaryOp::Less;
+    case TokenKind::LessEqual: return ast::BinaryOp::LessEqual;
+    case TokenKind::Greater: return ast::BinaryOp::Greater;
+    case TokenKind::GreaterEqual: return ast::BinaryOp::GreaterEqual;
+    case TokenKind::EqualEqual: return ast::BinaryOp::Equal;
+    case TokenKind::BangEqual: return ast::BinaryOp::NotEqual;
+    default: return std::nullopt;
+  }
+}
+
+}  // namespace
+
+Parser::Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
+               DiagnosticSink& diag)
+    : tokens_(tokens), sources_(sources), interner_(interner), diag_(diag) {
+  program_.file = tokens.file;
+}
+
+const Token& Parser::peek(std::size_t ahead) const {
+  const std::size_t index = pos_ + ahead;
+  return index < tokens_.tokens.size() ? tokens_.tokens[index] : tokens_.tokens.back();
+}
+
+bool Parser::at(TokenKind kind) const { return peek().kind == kind; }
+
+bool Parser::at_end() const { return at(TokenKind::EndOfFile); }
+
+const Token& Parser::advance() {
+  previous_ = pos_;
+  if (pos_ + 1 < tokens_.tokens.size()) ++pos_;
+  return tokens_.tokens[previous_];
+}
+
+bool Parser::match(TokenKind kind) {
+  if (!at(kind)) return false;
+  advance();
+  return true;
+}
+
+const Token& Parser::previous_token() const { return tokens_.tokens[previous_]; }
+
+bool Parser::expect(TokenKind kind, std::string_view what) {
+  if (match(kind)) return true;
+  error_expected(what);
+  return false;
+}
+
+Span Parser::finish(Span start) const {
+  return Span{start.file, start.begin, previous_token().span.end};
+}
+
+std::string_view Parser::token_text(const Token& token) const {
+  return sources_.text(token.span);
+}
+
+InternedString Parser::intern(const Token& token) { return interner_.intern(token_text(token)); }
+
+void Parser::error(const Token& token, DiagId id, std::string message) {
+  Diagnostic diagnostic = make_diagnostic(id, std::move(message));
+  diagnostic.primary = token.span;
+  diag_.report(std::move(diagnostic));
+}
+
+void Parser::error_expected(std::string_view what) {
+  error(peek(), DiagId::ParseExpectedToken,
+        "expected " + std::string(what) + ", found " + std::string(token_kind_name(peek().kind)));
+}
+
+ast::Program Parser::parse_program() {
+  while (!at_end()) {
+    const std::size_t before = pos_;
+    parse_top_item();
+    if (pos_ == before) advance();
+  }
+  return std::move(program_);
+}
+
+bool Parser::at_function_start() const {
+  const TokenKind kind = peek().kind;
+  return is_primitive_kind(kind) || kind == TokenKind::Identifier || kind == TokenKind::KwSelf ||
+         kind == TokenKind::KwRef || kind == TokenKind::KwConst;
+}
+
+void Parser::parse_top_item() {
+  ast::Visibility visibility = ast::Visibility::None;
+  switch (peek().kind) {
+    case TokenKind::KwPublic: visibility = ast::Visibility::Public; advance(); break;
+    case TokenKind::KwPrivate: visibility = ast::Visibility::Private; advance(); break;
+    case TokenKind::KwInternal: visibility = ast::Visibility::Internal; advance(); break;
+    default: break;
+  }
+  const bool is_unsafe = match(TokenKind::KwUnsafe);
+
+  if (at_function_start()) {
+    parse_function(visibility, is_unsafe);
+    return;
+  }
+
+  error(peek(), DiagId::ParseUnexpectedToken,
+        "expected a function declaration, found " + std::string(token_kind_name(peek().kind)) +
+            " (only functions are parsed at this stage)");
+  skip_top_item();
+}
+
+void Parser::parse_function(ast::Visibility visibility, bool is_unsafe) {
+  const Span start = peek().span;
+
+  bool returns_ref = false;
+  if (match(TokenKind::KwRef)) {
+    returns_ref = true;
+  } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
+    advance();
+    advance();
+    returns_ref = true;
+  }
+
+  ast::TypeExpr* return_type = parse_type();
+  if (return_type == nullptr) {
+    skip_top_item();
+    return;
+  }
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken,
+          "expected a function name, found " + std::string(token_kind_name(peek().kind)));
+    skip_top_item();
+    return;
+  }
+  const InternedString name = intern(advance());
+
+  if (!expect(TokenKind::LParen, "'('")) {
+    skip_top_item();
+    return;
+  }
+  std::vector<ast::Param> params = parse_params();
+  if (!expect(TokenKind::RParen, "')'")) {
+    skip_top_item();
+    return;
+  }
+  match(TokenKind::KwNoexcept);
+
+  ast::BlockStmt* body = nullptr;
+  if (match(TokenKind::Semicolon)) {
+    body = nullptr;
+  } else if (at(TokenKind::LBrace)) {
+    body = parse_block();
+  } else {
+    error_expected("'{' or ';'");
+    skip_top_item();
+    return;
+  }
+
+  auto* function = program_.make<ast::FuncDecl>(finish(start), visibility, is_unsafe, returns_ref,
+                                                return_type, name, std::move(params), body);
+  program_.functions.push_back(function);
+}
+
+void Parser::skip_top_item() {
+  int depth = 0;
+  while (!at_end()) {
+    const TokenKind kind = peek().kind;
+    if (kind == TokenKind::LBrace) {
+      ++depth;
+      advance();
+      continue;
+    }
+    if (kind == TokenKind::RBrace) {
+      advance();
+      if (depth > 0) --depth;
+      if (depth == 0) return;
+      continue;
+    }
+    if (kind == TokenKind::Semicolon && depth == 0) {
+      advance();
+      return;
+    }
+    advance();
+  }
+}
+
+void Parser::skip_statement() {
+  int depth = 0;
+  while (!at_end()) {
+    const TokenKind kind = peek().kind;
+    if (kind == TokenKind::LBrace) {
+      ++depth;
+      advance();
+      continue;
+    }
+    if (kind == TokenKind::RBrace) {
+      if (depth == 0) return;  // leave the enclosing block's '}' for parse_block
+      --depth;
+      advance();
+      if (depth == 0) return;
+      continue;
+    }
+    if (kind == TokenKind::Semicolon && depth == 0) {
+      advance();
+      return;
+    }
+    advance();
+  }
+}
+
+bool Parser::at_primitive_type() const { return is_primitive_kind(peek().kind); }
+
+ast::TypeExpr* Parser::parse_type() {
+  const Span start = peek().span;
+  bool is_const = false;
+  bool is_weak = false;
+  while (true) {
+    if (match(TokenKind::KwConst)) {
+      is_const = true;
+    } else if (match(TokenKind::KwWeak)) {
+      is_weak = true;
+    } else {
+      break;
+    }
+  }
+
+  ast::TypeExpr* type = parse_type_core();
+  if (type == nullptr) return nullptr;
+  type->is_const = is_const || type->is_const;
+  type->is_weak = is_weak || type->is_weak;
+
+  while (!at_end()) {
+    if (match(TokenKind::Star)) {
+      type = program_.make<ast::PointerType>(finish(start), type);
+      continue;
+    }
+    if (match(TokenKind::LBracket)) {
+      ast::Expr* length = nullptr;
+      if (!at(TokenKind::RBracket)) length = parse_expression();
+      if (!expect(TokenKind::RBracket, "']'")) return type;
+      type = program_.make<ast::ArrayType>(finish(start), type, length);
+      continue;
+    }
+    break;
+  }
+  return type;
+}
+
+ast::TypeExpr* Parser::parse_type_core() {
+  if (at_primitive_type() || at(TokenKind::KwSelf)) {
+    const Token& token = peek();
+    const InternedString name = intern(token);
+    advance();
+    return program_.make<ast::NamedType>(token.span, name, true);
+  }
+  if (at(TokenKind::Identifier)) {
+    const Token& token = peek();
+    const InternedString name = intern(token);
+    advance();
+    return program_.make<ast::NamedType>(token.span, name, false);
+  }
+  error(peek(), DiagId::ParseExpectedToken,
+        "expected a type, found " + std::string(token_kind_name(peek().kind)));
+  return nullptr;
+}
+
+std::vector<ast::Param> Parser::parse_params() {
+  std::vector<ast::Param> params;
+  if (at(TokenKind::RParen)) return params;
+
+  do {
+    ast::Param param;
+    param.span = peek().span;
+    if (match(TokenKind::KwRef)) {
+      param.mode = ast::ParamMode::Ref;
+    } else if (match(TokenKind::KwMove)) {
+      param.mode = match(TokenKind::KwRef) ? ast::ParamMode::MoveRef : ast::ParamMode::Move;
+    } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
+      advance();
+      advance();
+      param.mode = ast::ParamMode::ConstRef;
+    } else if (match(TokenKind::KwConst)) {
+      param.mode = ast::ParamMode::Const;
+    }
+
+    param.type = parse_type();
+    if (param.type == nullptr) {
+      // Skip to the end of the parameter list so parsing can continue.
+      while (!at_end() && !at(TokenKind::RParen) && !at(TokenKind::Comma)) advance();
+    } else if (at(TokenKind::Identifier)) {
+      param.name = intern(advance());
+      param.span = finish(param.span);
+    } else {
+      error(peek(), DiagId::ParseExpectedToken,
+            "expected a parameter name, found " + std::string(token_kind_name(peek().kind)));
+      while (!at_end() && !at(TokenKind::RParen) && !at(TokenKind::Comma)) advance();
+    }
+    params.push_back(param);
+  } while (match(TokenKind::Comma));
+
+  return params;
+}
+
+ast::BlockStmt* Parser::parse_block() {
+  const Span start = peek().span;
+  if (!expect(TokenKind::LBrace, "'{'")) return nullptr;
+
+  auto* block = program_.make<ast::BlockStmt>(start);
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    const std::size_t before = pos_;
+    ast::Stmt* statement = parse_statement();
+    if (statement != nullptr) block->stmts.push_back(statement);
+    if (pos_ == before) advance();
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    block->span = finish(start);
+    return block;
+  }
+  block->span = finish(start);
+  return block;
+}
+
+bool Parser::at_decl_statement() const {
+  const TokenKind kind = peek().kind;
+  if (kind == TokenKind::KwConst || kind == TokenKind::KwAuto) return true;
+  if (is_primitive_kind(kind) || kind == TokenKind::KwSelf) return true;
+  return kind == TokenKind::Identifier && peek(1).kind == TokenKind::Identifier;
+}
+
+ast::Stmt* Parser::parse_statement() {
+  switch (peek().kind) {
+    case TokenKind::LBrace: return parse_block();
+    case TokenKind::Semicolon: {
+      const Token& token = advance();
+      return program_.make<ast::EmptyStmt>(token.span);
+    }
+    case TokenKind::KwReturn: return parse_return_statement();
+    case TokenKind::KwIf:
+    case TokenKind::KwWhile:
+    case TokenKind::KwFor:
+    case TokenKind::KwMatch:
+    case TokenKind::KwBreak:
+    case TokenKind::KwContinue:
+    case TokenKind::KwThrow:
+    case TokenKind::KwTry:
+    case TokenKind::KwUnsafe:
+    case TokenKind::KwPara:
+    case TokenKind::Hash:
+      error(peek(), DiagId::ParseUnexpectedToken,
+            "statement is not implemented yet: " + std::string(token_kind_name(peek().kind)));
+      skip_statement();
+      return nullptr;
+    default: break;
+  }
+  if (at_decl_statement()) return parse_decl_statement();
+  return parse_expr_statement();
+}
+
+ast::Stmt* Parser::parse_return_statement() {
+  const Span start = peek().span;
+  advance();  // 'return'
+  ast::Expr* value = nullptr;
+  if (!at(TokenKind::Semicolon) && !at_end()) value = parse_expression();
+  if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+  return program_.make<ast::ReturnStmt>(finish(start), value);
+}
+
+ast::Stmt* Parser::parse_decl_statement() {
+  const Span start = peek().span;
+  const bool is_const = match(TokenKind::KwConst);
+
+  if (match(TokenKind::KwAuto)) {
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected a variable name after 'auto'");
+      skip_statement();
+      return nullptr;
+    }
+    const InternedString name = intern(advance());
+    ast::Expr* init = nullptr;
+    if (match(TokenKind::Equal)) init = parse_expression();
+    if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+    return program_.make<ast::DeclStmt>(finish(start), nullptr, is_const, true, name, init);
+  }
+
+  ast::TypeExpr* type = parse_type();
+  if (type == nullptr) {
+    skip_statement();
+    return nullptr;
+  }
+  if (!at(TokenKind::Identifier)) {
+    error(peek(), DiagId::ParseExpectedToken, "expected a variable name");
+    skip_statement();
+    return nullptr;
+  }
+  const InternedString name = intern(advance());
+  ast::Expr* init = nullptr;
+  if (match(TokenKind::Equal)) init = parse_expression();
+  if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+  return program_.make<ast::DeclStmt>(finish(start), type, is_const, false, name, init);
+}
+
+ast::Stmt* Parser::parse_expr_statement() {
+  const Span start = peek().span;
+  ast::Expr* expr = parse_expression();
+  if (expr == nullptr) {
+    skip_statement();
+    return nullptr;
+  }
+  if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
+  return program_.make<ast::ExprStmt>(finish(start), expr);
+}
+
+ast::Expr* Parser::parse_expression() { return parse_conditional(); }
+
+ast::Expr* Parser::parse_conditional() {
+  const Span start = peek().span;
+  ast::Expr* condition = parse_or();
+  if (!match(TokenKind::Question)) return condition;
+
+  ast::Expr* then_expr = parse_expression();
+  if (!expect(TokenKind::Colon, "':'")) return condition;
+  ast::Expr* else_expr = parse_conditional();
+  if (condition == nullptr || then_expr == nullptr || else_expr == nullptr) return nullptr;
+  return program_.make<ast::ConditionalExpr>(finish(start), condition, then_expr, else_expr);
+}
+
+ast::Expr* Parser::parse_or() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_and();
+  while (match(TokenKind::KwOr)) {
+    ast::Expr* rhs = parse_and();
+    lhs = make_binary(finish(start), ast::BinaryOp::LogicalOr, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_and() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_not();
+  while (match(TokenKind::KwAnd)) {
+    ast::Expr* rhs = parse_not();
+    lhs = make_binary(finish(start), ast::BinaryOp::LogicalAnd, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_not() {
+  const Span start = peek().span;
+  if (match(TokenKind::KwNot)) {
+    ast::Expr* operand = parse_not();
+    return make_unary(finish(start), ast::UnaryOp::LogicalNot, operand);
+  }
+  return parse_comparison();
+}
+
+ast::Expr* Parser::parse_comparison() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_bit_or();
+  while (const auto op = comparison_op(peek().kind)) {
+    advance();
+    ast::Expr* rhs = parse_bit_or();
+    lhs = make_binary(finish(start), *op, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_bit_or() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_bit_xor();
+  while (match(TokenKind::Pipe)) {
+    ast::Expr* rhs = parse_bit_xor();
+    lhs = make_binary(finish(start), ast::BinaryOp::BitOr, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_bit_xor() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_bit_and();
+  while (match(TokenKind::Caret)) {
+    ast::Expr* rhs = parse_bit_and();
+    lhs = make_binary(finish(start), ast::BinaryOp::BitXor, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_bit_and() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_shift();
+  while (match(TokenKind::Ampersand)) {
+    ast::Expr* rhs = parse_shift();
+    lhs = make_binary(finish(start), ast::BinaryOp::BitAnd, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_shift() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_additive();
+  while (at(TokenKind::ShiftLeft) || at(TokenKind::ShiftRight)) {
+    const ast::BinaryOp op =
+        at(TokenKind::ShiftLeft) ? ast::BinaryOp::ShiftLeft : ast::BinaryOp::ShiftRight;
+    advance();
+    ast::Expr* rhs = parse_additive();
+    lhs = make_binary(finish(start), op, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_additive() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_multiplicative();
+  while (at(TokenKind::Plus) || at(TokenKind::Minus)) {
+    const ast::BinaryOp op =
+        at(TokenKind::Plus) ? ast::BinaryOp::Add : ast::BinaryOp::Subtract;
+    advance();
+    ast::Expr* rhs = parse_multiplicative();
+    lhs = make_binary(finish(start), op, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_multiplicative() {
+  const Span start = peek().span;
+  ast::Expr* lhs = parse_unary();
+  while (at(TokenKind::Star) || at(TokenKind::Slash) || at(TokenKind::Percent)) {
+    ast::BinaryOp op = ast::BinaryOp::Multiply;
+    if (at(TokenKind::Slash)) {
+      op = ast::BinaryOp::Divide;
+    } else if (at(TokenKind::Percent)) {
+      op = ast::BinaryOp::Remainder;
+    }
+    advance();
+    ast::Expr* rhs = parse_unary();
+    lhs = make_binary(finish(start), op, lhs, rhs);
+  }
+  return lhs;
+}
+
+ast::Expr* Parser::parse_unary() {
+  const Span start = peek().span;
+  ast::UnaryOp op;
+  bool has_op = true;
+  switch (peek().kind) {
+    case TokenKind::Minus: op = ast::UnaryOp::Negate; break;
+    case TokenKind::Plus: op = ast::UnaryOp::Positive; break;
+    case TokenKind::Tilde: op = ast::UnaryOp::BitNot; break;
+    case TokenKind::Ampersand: op = ast::UnaryOp::AddressOf; break;
+    case TokenKind::Star: op = ast::UnaryOp::Deref; break;
+    case TokenKind::KwMove: op = ast::UnaryOp::Move; break;
+    default: has_op = false; break;
+  }
+  if (!has_op) return parse_postfix();
+  advance();
+  ast::Expr* operand = parse_unary();
+  return make_unary(finish(start), op, operand);
+}
+
+ast::Expr* Parser::parse_postfix() {
+  const Span start = peek().span;
+  ast::Expr* expr = parse_primary();
+  if (expr == nullptr) return nullptr;
+
+  while (!at_end()) {
+    if (match(TokenKind::LParen)) {
+      std::vector<ast::Expr*> args;
+      if (!at(TokenKind::RParen)) {
+        do {
+          ast::Expr* arg = parse_expression();
+          if (arg == nullptr) break;
+          args.push_back(arg);
+        } while (match(TokenKind::Comma));
+      }
+      if (!expect(TokenKind::RParen, "')'")) return nullptr;
+      expr = program_.make<ast::CallExpr>(finish(start), expr, std::move(args));
+      continue;
+    }
+    if (match(TokenKind::LBracket)) {
+      ast::Expr* index = parse_expression();
+      if (!expect(TokenKind::RBracket, "']'")) return nullptr;
+      if (index == nullptr) return nullptr;
+      expr = program_.make<ast::IndexExpr>(finish(start), expr, index);
+      continue;
+    }
+    if (at(TokenKind::Dot) || at(TokenKind::Arrow)) {
+      const bool arrow = at(TokenKind::Arrow);
+      advance();
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a field name after '.'");
+        return nullptr;
+      }
+      const InternedString field = intern(advance());
+      expr = program_.make<ast::FieldExpr>(finish(start), expr, field, arrow);
+      continue;
+    }
+    if (match(TokenKind::KwAs)) {
+      ast::TypeExpr* type = parse_type();
+      if (type == nullptr) return nullptr;
+      expr = program_.make<ast::CastExpr>(finish(start), expr, type);
+      continue;
+    }
+    // TODO: postfix `?` (Result early return) is grammatically ambiguous with the `?:`
+    // conditional below. It lands with the errors chapter, after the disambiguation rule is
+    // fixed in the spec.
+    break;
+  }
+  return expr;
+}
+
+ast::Expr* Parser::parse_primary() {
+  const Token& token = peek();
+  switch (token.kind) {
+    case TokenKind::IntegerLiteral:
+      advance();
+      return program_.make<ast::IntLiteral>(token.span, token.int_value, token_text(token));
+    case TokenKind::FloatLiteral:
+      advance();
+      return program_.make<ast::FloatLiteral>(token.span, token.float_value, token_text(token));
+    case TokenKind::CharLiteral:
+      advance();
+      return program_.make<ast::CharLiteral>(token.span, token.char_value);
+    case TokenKind::StringLiteral:
+      advance();
+      return program_.make<ast::StringLiteral>(token.span, token_text(token), token.prefix,
+                                               token.block_string);
+    case TokenKind::KwTrue:
+    case TokenKind::KwFalse: {
+      const bool value = token.kind == TokenKind::KwTrue;
+      advance();
+      return program_.make<ast::BoolLiteral>(token.span, value);
+    }
+    case TokenKind::KwNull:
+      advance();
+      return program_.make<ast::NullLiteral>(token.span);
+    case TokenKind::KwThis:
+      advance();
+      return program_.make<ast::ThisExpr>(token.span);
+    case TokenKind::Identifier: {
+      const InternedString name = intern(token);
+      advance();
+      return program_.make<ast::IdentifierExpr>(token.span, name);
+    }
+    case TokenKind::LParen: {
+      const Span start = token.span;
+      advance();
+      ast::Expr* inner = parse_expression();
+      if (!expect(TokenKind::RParen, "')'")) return nullptr;
+      if (inner == nullptr) return nullptr;
+      return program_.make<ast::ParenExpr>(finish(start), inner);
+    }
+    default:
+      error(token, DiagId::ParseUnexpectedToken,
+            "expected an expression, found " + std::string(token_kind_name(token.kind)));
+      return nullptr;
+  }
+}
+
+ast::Expr* Parser::make_unary(Span span, ast::UnaryOp op, ast::Expr* operand) {
+  if (operand == nullptr) return nullptr;
+  return program_.make<ast::UnaryExpr>(span, op, operand);
+}
+
+ast::Expr* Parser::make_binary(Span span, ast::BinaryOp op, ast::Expr* lhs, ast::Expr* rhs) {
+  if (lhs == nullptr || rhs == nullptr) return nullptr;
+  return program_.make<ast::BinaryExpr>(span, op, lhs, rhs);
+}
+
+}  // namespace muc

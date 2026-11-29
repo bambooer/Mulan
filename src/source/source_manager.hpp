@@ -35,6 +35,8 @@ struct LoadError {
 
 class SourceManager {
  public:
+  // INVARIANT: `contents` uses LF newlines only (CRLF and CR are normalized on add/load), so
+  // every span offset and line table entry is relative to the normalized text.
   struct File {
     std::string path;  // logical path shown in diagnostics; not necessarily on disk
     std::string contents;

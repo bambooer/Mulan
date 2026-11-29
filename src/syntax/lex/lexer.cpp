@@ -1,0 +1,689 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the scanner: trivia, identifiers, numbers, literals, punctuators
+// not:       see syntax/lex/lexer.hpp
+// pass:      syntax
+// concept:   lexing
+
+#include "syntax/lex/lexer.hpp"
+
+#include <charconv>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+namespace muc {
+namespace {
+
+bool is_ascii_digit(char ch) noexcept { return ch >= '0' && ch <= '9'; }
+bool is_hex_digit(char ch) noexcept {
+  return is_ascii_digit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+bool is_alpha(char ch) noexcept {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
+}
+bool is_alpha_numeric(char ch) noexcept { return is_alpha(ch) || is_ascii_digit(ch); }
+
+int hex_value(char ch) noexcept {
+  if (ch >= '0' && ch <= '9') return ch - '0';
+  if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+  return ch - 'A' + 10;
+}
+
+std::size_t utf8_length(unsigned char lead) noexcept {
+  if ((lead & 0xE0) == 0xC0) return 2;
+  if ((lead & 0xF0) == 0xE0) return 3;
+  if ((lead & 0xF8) == 0xF0) return 4;
+  return 1;
+}
+
+// Returns the offset of the first byte that is not part of a valid UTF-8 sequence.
+std::optional<std::size_t> find_invalid_utf8(std::string_view text) {
+  for (std::size_t i = 0; i < text.size();) {
+    const unsigned char lead = static_cast<unsigned char>(text[i]);
+    if (lead < 0x80) {
+      ++i;
+      continue;
+    }
+    const std::size_t length = utf8_length(lead);
+    if (length == 1 || i + length > text.size()) return i;
+    std::uint32_t code_point = lead & (0x7F >> length);
+    for (std::size_t k = 1; k < length; ++k) {
+      const unsigned char continuation = static_cast<unsigned char>(text[i + k]);
+      if ((continuation & 0xC0) != 0x80) return i;
+      code_point = (code_point << 6) | (continuation & 0x3F);
+    }
+    static constexpr std::uint32_t kMinimum[] = {0, 0, 0x80, 0x800, 0x10000};
+    if (code_point < kMinimum[length] || code_point > 0x10FFFF ||
+        (code_point >= 0xD800 && code_point <= 0xDFFF)) {
+      return i;
+    }
+    i += length;
+  }
+  return std::nullopt;
+}
+
+bool is_string_prefix(char ch) noexcept {
+  return ch == 'c' || ch == 'b' || ch == 'r' || ch == 'f';
+}
+
+StringPrefix prefix_from(char ch) noexcept {
+  switch (ch) {
+    case 'c': return StringPrefix::C;
+    case 'b': return StringPrefix::B;
+    case 'r': return StringPrefix::Raw;
+    case 'f': return StringPrefix::F;
+    default: return StringPrefix::None;
+  }
+}
+
+}  // namespace
+
+Lexer::Lexer(const SourceManager& sources, FileId file, DiagnosticSink& diag)
+    : sources_(sources), file_(file), diag_(diag) {}
+
+char Lexer::peek(std::size_t ahead) const noexcept {
+  return pos_ + ahead < text_.size() ? text_[pos_ + ahead] : '\0';
+}
+
+unsigned char Lexer::byte(std::size_t ahead) const noexcept {
+  return pos_ + ahead < text_.size() ? static_cast<unsigned char>(text_[pos_ + ahead]) : 0;
+}
+
+Span Lexer::make_span(std::size_t begin, std::size_t end) const {
+  return Span{file_, static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end)};
+}
+
+void Lexer::report(DiagId id, std::size_t begin, std::size_t end, std::string message) {
+  Diagnostic diagnostic = make_diagnostic(id, std::move(message));
+  diagnostic.primary = make_span(begin, end);
+  diag_.report(std::move(diagnostic));
+}
+
+void Lexer::skip_trivia() {
+  while (!at_end()) {
+    const char ch = text_[pos_];
+    if (ch == ' ' || ch == '\t' || ch == '\r') {
+      ++pos_;
+      continue;
+    }
+    if (ch == '\n') {
+      ++pos_;
+      at_line_start_ = true;
+      continue;
+    }
+    if (ch == '/' && peek(1) == '/') {
+      const std::size_t begin = pos_;
+      pos_ += 2;
+      while (!at_end() && text_[pos_] != '\n') ++pos_;
+      Trivia trivia;
+      trivia.kind = TriviaKind::LineComment;
+      trivia.span = make_span(begin, pos_);
+      std::string_view body = text_.substr(begin + 2, pos_ - (begin + 2));
+      trivia.documentation = body.size() >= 1 && body[0] == '/';
+      if (trivia.documentation) body.remove_prefix(1);
+      while (!body.empty() && (body.front() == ' ' || body.front() == '\t')) body.remove_prefix(1);
+      trivia.safety = body.size() >= 7 && body.substr(0, 7) == "SAFETY:";
+      if (trivia.documentation) {
+        trivia.safety = body.size() >= 8 && body.substr(0, 8) == "# Safety";
+      }
+      stream_.trivia.push_back(trivia);
+      continue;
+    }
+    if (ch == '/' && peek(1) == '*') {
+      const std::size_t begin = pos_;
+      pos_ += 2;
+      int depth = 1;
+      while (!at_end() && depth > 0) {
+        if (peek() == '/' && peek(1) == '*') {
+          pos_ += 2;
+          ++depth;
+        } else if (peek() == '*' && peek(1) == '/') {
+          pos_ += 2;
+          --depth;
+        } else {
+          ++pos_;
+        }
+      }
+      if (depth > 0) {
+        report(DiagId::LexUnterminatedComment, begin, text_.size(),
+               "unterminated block comment; expected '*/'");
+      }
+      Trivia trivia;
+      trivia.kind = TriviaKind::BlockComment;
+      trivia.span = make_span(begin, pos_);
+      stream_.trivia.push_back(trivia);
+      at_line_start_ = false;
+      continue;
+    }
+    break;
+  }
+}
+
+TokenStream Lexer::tokenize() {
+  text_ = sources_.text(file_);
+  stream_.file = file_;
+
+  // A UTF-8 BOM is allowed only at the start of the file (S01.2).
+  if (text_.size() >= 3 && byte(0) == 0xEF && byte(1) == 0xBB && byte(2) == 0xBF) pos_ = 3;
+
+  if (const auto invalid = find_invalid_utf8(text_.substr(pos_))) {
+    report(DiagId::LexInvalidEncoding, pos_ + *invalid, pos_ + *invalid + 1,
+           "source is not valid UTF-8");
+  }
+
+  while (true) {
+    skip_trivia();
+    if (at_end()) break;
+    lex_token();
+  }
+
+  Token eof;
+  eof.kind = TokenKind::EndOfFile;
+  eof.span = make_span(text_.size(), text_.size());
+  stream_.tokens.push_back(eof);
+  return std::move(stream_);
+}
+
+void Lexer::lex_token() {
+  const char ch = text_[pos_];
+  const bool line_start = at_line_start_;
+  at_line_start_ = false;
+  const std::size_t begin = pos_;
+
+  if (ch == '#') {
+    if (!line_start) {
+      // `#` is only a directive start at the first non-whitespace column (S01.11.R02).
+      report(DiagId::LexInvalidCharacter, begin, begin + 1,
+             "unexpected '#' (directives must start a line)");
+      ++pos_;
+      return;
+    }
+    Token token;
+    token.kind = TokenKind::Hash;
+    ++pos_;
+    token.span = make_span(begin, pos_);
+    stream_.tokens.push_back(token);
+    return;
+  }
+
+  if (is_string_prefix(ch) && peek(1) == '"') {
+    ++pos_;  // consume the prefix letter; lex_string sees the quote
+    lex_string(prefix_from(ch));
+    return;
+  }
+  if (ch == '"') {
+    lex_string(StringPrefix::None);
+    return;
+  }
+  if (ch == '\'') {
+    lex_char();
+    return;
+  }
+  if (is_alpha(ch)) {
+    lex_identifier();
+    return;
+  }
+  if (is_ascii_digit(ch)) {
+    lex_number();
+    return;
+  }
+  lex_punct();
+}
+
+void Lexer::lex_identifier() {
+  const std::size_t begin = pos_;
+  while (!at_end() && is_alpha_numeric(text_[pos_])) ++pos_;
+  const std::string_view text = text_.substr(begin, pos_ - begin);
+
+  Token token;
+  if (const auto keyword = keyword_from(text)) {
+    token.kind = *keyword;
+  } else {
+    token.kind = TokenKind::Identifier;
+  }
+  token.span = make_span(begin, pos_);
+  stream_.tokens.push_back(token);
+}
+
+void Lexer::lex_number() {
+  const std::size_t begin = pos_;
+  bool is_float = false;
+  unsigned base = 10;
+  std::size_t digit_begin = pos_;
+
+  if (peek() == '0' && (peek(1) == 'x' || peek(1) == 'X')) {
+    base = 16;
+    pos_ += 2;
+    digit_begin = pos_;
+  } else if (peek() == '0' && (peek(1) == 'b' || peek(1) == 'B')) {
+    base = 2;
+    pos_ += 2;
+    digit_begin = pos_;
+  }
+
+  auto is_digit = [base](char ch) {
+    if (base == 16) return is_hex_digit(ch);
+    if (base == 2) return ch == '0' || ch == '1';
+    return is_ascii_digit(ch);
+  };
+
+  std::size_t digit_count = 0;
+  while (!at_end()) {
+    const char ch = text_[pos_];
+    if (is_digit(ch)) {
+      ++pos_;
+      ++digit_count;
+      continue;
+    }
+    if (ch == '_') {
+      if (digit_count == 0 || !is_digit(peek(1))) {
+        report(DiagId::LexInvalidNumber, begin, pos_ + 1,
+               "'_' in a number literal must be between two digits");
+        ++pos_;
+        continue;
+      }
+      ++pos_;
+      continue;
+    }
+    break;
+  }
+  if (digit_count == 0) {
+    report(DiagId::LexInvalidNumber, begin, pos_, "number literal has no digits");
+  }
+
+  if (base == 10) {
+    // Leading zeros are rejected to avoid the C octal ambiguity (S01.4.R01).
+    std::size_t digits = 0;
+    for (std::size_t i = digit_begin; i < pos_; ++i) {
+      if (is_ascii_digit(text_[i])) ++digits;
+    }
+    if (digits > 1 && text_[digit_begin] == '0') {
+      report(DiagId::LexInvalidNumber, begin, pos_,
+             "decimal literal may not start with a leading zero");
+    }
+
+    if (peek() == '.' && is_ascii_digit(peek(1))) {
+      is_float = true;
+      ++pos_;
+      while (!at_end()) {
+        const char ch = text_[pos_];
+        if (is_ascii_digit(ch)) {
+          ++pos_;
+        } else if (ch == '_' && is_ascii_digit(peek(1))) {
+          ++pos_;
+        } else {
+          break;
+        }
+      }
+    }
+    if (peek() == 'e' || peek() == 'E') {
+      const std::size_t exponent_begin = pos_;
+      ++pos_;
+      if (peek() == '+' || peek() == '-') ++pos_;
+      if (!is_ascii_digit(peek())) {
+        report(DiagId::LexInvalidNumber, exponent_begin, pos_,
+               "float exponent requires at least one digit");
+      } else {
+        is_float = true;
+        while (!at_end()) {
+          const char ch = text_[pos_];
+          if (is_ascii_digit(ch)) {
+            ++pos_;
+          } else if (ch == '_' && is_ascii_digit(peek(1))) {
+            ++pos_;
+          } else {
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const std::size_t numeric_end = pos_;
+
+  // Suffix: ASCII letters only; an underscore here is an invalid identifier character.
+  while (!at_end() && is_alpha(text_[pos_])) ++pos_;
+  const std::string_view suffix = text_.substr(numeric_end, pos_ - numeric_end);
+
+  std::string lowered;
+  lowered.reserve(suffix.size());
+  for (char ch : suffix) lowered.push_back(static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch));
+
+  if (is_float) {
+    if (!lowered.empty() && lowered != "f") {
+      report(DiagId::LexInvalidNumber, numeric_end, pos_,
+             "invalid float suffix '" + std::string(suffix) + "'");
+    }
+  } else if (!lowered.empty() && lowered != "u" && lowered != "l" && lowered != "ul" &&
+             lowered != "lu") {
+    report(DiagId::LexInvalidNumber, numeric_end, pos_,
+           "invalid integer suffix '" + std::string(suffix) + "'");
+  }
+  if (peek() == '_') {
+    report(DiagId::LexInvalidNumber, pos_, pos_ + 1,
+           "'_' may not appear at the end of a number literal");
+    ++pos_;
+  }
+
+  Token token;
+  token.span = make_span(begin, pos_);
+  if (is_float) {
+    token.kind = TokenKind::FloatLiteral;
+    std::string cleaned;
+    cleaned.reserve(numeric_end - begin);
+    for (std::size_t i = begin; i < numeric_end; ++i) {
+      if (text_[i] != '_') cleaned.push_back(text_[i]);
+    }
+    const char* first = cleaned.data();
+    const char* last = cleaned.data() + cleaned.size();
+    double value = 0.0;
+    const auto result = std::from_chars(first, last, value, std::chars_format::general);
+    if (result.ec != std::errc() || result.ptr != last) {
+      report(DiagId::LexInvalidNumber, begin, numeric_end, "invalid float literal");
+    } else {
+      token.float_value = value;
+    }
+  } else {
+    token.kind = TokenKind::IntegerLiteral;
+    std::uint64_t value = 0;
+    bool overflow = false;
+    for (std::size_t i = digit_begin; i < numeric_end; ++i) {
+      const char ch = text_[i];
+      if (ch == '_') continue;
+      const unsigned digit = static_cast<unsigned>(hex_value(ch));
+      if (value > (UINT64_MAX - digit) / base) {
+        overflow = true;
+        break;
+      }
+      value = value * base + digit;
+    }
+    if (overflow) {
+      report(DiagId::LexInvalidNumber, begin, numeric_end, "integer literal is too large");
+    } else {
+      token.int_value = value;
+    }
+  }
+  stream_.tokens.push_back(token);
+}
+
+std::uint32_t Lexer::read_escape(EscapeContext context) {
+  const std::size_t begin = pos_;
+  ++pos_;  // backslash
+  if (at_end()) {
+    report(DiagId::LexInvalidEscape, begin, pos_, "unterminated escape sequence");
+    return 0;
+  }
+  const char ch = text_[pos_++];
+  switch (ch) {
+    case '\\': return '\\';
+    case '"': return '"';
+    case '\'': return '\'';
+    case 'n': return '\n';
+    case 'r': return '\r';
+    case 't': return '\t';
+    case '0':
+      if (context == EscapeContext::CString) {
+        report(DiagId::LexInvalidLiteral, begin, pos_,
+               "NUL is not allowed in a c string literal");
+      }
+      return 0;
+    case 'x': {
+      if (!is_hex_digit(peek()) || !is_hex_digit(peek(1))) {
+        report(DiagId::LexInvalidEscape, begin, pos_ + 1,
+               "'\\x' expects exactly two hexadecimal digits");
+        return 0;
+      }
+      const auto value =
+          static_cast<std::uint32_t>(hex_value(peek()) * 16 + hex_value(peek(1)));
+      pos_ += 2;
+      if (value == 0 && context == EscapeContext::CString) {
+        report(DiagId::LexInvalidLiteral, begin, pos_,
+               "NUL is not allowed in a c string literal");
+      } else if (value > 0x7F && context == EscapeContext::String) {
+        report(DiagId::LexInvalidLiteral, begin, pos_,
+               "'\\xNN' above 0x7F is not allowed in a String literal");
+      }
+      return value;
+    }
+    case 'u': {
+      if (peek() != '{') {
+        report(DiagId::LexInvalidEscape, begin, pos_, "'\\u' must be followed by '{'");
+        return 0;
+      }
+      ++pos_;
+      std::uint32_t value = 0;
+      std::size_t digits = 0;
+      while (!at_end() && digits < 6 && is_hex_digit(peek())) {
+        value = value * 16 + static_cast<std::uint32_t>(hex_value(text_[pos_++]));
+        ++digits;
+      }
+      if (digits == 0 || peek() != '}') {
+        report(DiagId::LexInvalidEscape, begin, pos_,
+               "'\\u{...}' expects 1-6 hexadecimal digits followed by '}'");
+        return 0;
+      }
+      ++pos_;
+      if (value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+        report(DiagId::LexInvalidEscape, begin, pos_, "invalid Unicode scalar value");
+        return 0;
+      }
+      if (value == 0 && context == EscapeContext::CString) {
+        report(DiagId::LexInvalidLiteral, begin, pos_,
+               "NUL is not allowed in a c string literal");
+      } else if (value > 0xFF && context == EscapeContext::Char) {
+        report(DiagId::LexInvalidLiteral, begin, pos_,
+               "character literal must fit in a byte; use a String for Unicode text");
+      }
+      return value;
+    }
+    default:
+      report(DiagId::LexInvalidEscape, begin, pos_,
+             std::string("unknown escape sequence '\\") + ch + "'");
+      return 0;
+  }
+}
+
+void Lexer::lex_char() {
+  const std::size_t begin = pos_;
+  ++pos_;  // opening quote
+
+  std::uint32_t value = 0;
+  bool has_value = false;
+  bool reported = false;
+  if (at_end() || peek() == '\n') {
+    report(DiagId::LexUnterminatedLiteral, begin, pos_, "unterminated character literal");
+    reported = true;
+  } else if (peek() == '\'') {
+    report(DiagId::LexInvalidLiteral, begin, pos_ + 1, "empty character literal");
+    reported = true;
+  } else if (peek() == '\\') {
+    value = read_escape(EscapeContext::Char);
+    has_value = true;
+  } else {
+    value = byte();
+    has_value = true;
+    if (value >= 0x80) {
+      report(DiagId::LexInvalidLiteral, begin, pos_ + utf8_length(byte()),
+             "character literal must be ASCII; use a String for Unicode text");
+      reported = true;
+    }
+    pos_ += utf8_length(byte());
+  }
+
+  if (peek() == '\'') {
+    ++pos_;
+  } else if (at_end() || peek() == '\n') {
+    if (!reported) {
+      report(DiagId::LexUnterminatedLiteral, begin, pos_, "unterminated character literal");
+    }
+  } else {
+    if (!reported) {
+      report(DiagId::LexInvalidLiteral, begin, pos_ + 1,
+             "character literal must contain exactly one character");
+    }
+    while (!at_end() && peek() != '\'' && peek() != '\n') ++pos_;
+    if (peek() == '\'') ++pos_;
+  }
+
+  Token token;
+  token.kind = TokenKind::CharLiteral;
+  token.span = make_span(begin, pos_);
+  if (has_value) token.char_value = static_cast<std::uint8_t>(value & 0xFF);
+  stream_.tokens.push_back(token);
+}
+
+void Lexer::lex_string(StringPrefix prefix) {
+  // The prefix letter (when present) precedes the quote and belongs to the token span.
+  const std::size_t begin = prefix == StringPrefix::None ? pos_ : pos_ - 1;
+  const bool block = peek() == '"' && peek(1) == '"' && peek(2) == '"';
+  pos_ += block ? 3 : 1;
+  const bool raw = prefix == StringPrefix::Raw;
+
+  const EscapeContext context = [&] {
+    switch (prefix) {
+      case StringPrefix::C: return EscapeContext::CString;
+      case StringPrefix::B: return EscapeContext::ByteString;
+      default: return EscapeContext::String;
+    }
+  }();
+
+  bool closed = false;
+  while (!at_end()) {
+    if (block) {
+      if (peek() == '"' && peek(1) == '"' && peek(2) == '"') {
+        pos_ += 3;
+        closed = true;
+        break;
+      }
+    } else if (peek() == '"') {
+      ++pos_;
+      closed = true;
+      break;
+    }
+    if (!block && peek() == '\n') {
+      report(DiagId::LexUnterminatedLiteral, begin, pos_,
+             "unterminated string literal; a short string may not contain a newline");
+      break;
+    }
+    if (!raw && peek() == '\\') {
+      read_escape(context);
+      continue;
+    }
+    pos_ += utf8_length(byte());
+  }
+  if (!closed && at_end()) {
+    report(DiagId::LexUnterminatedLiteral, begin, pos_, "unterminated string literal");
+  }
+
+  Token token;
+  token.kind = TokenKind::StringLiteral;
+  token.span = make_span(begin, pos_);
+  token.prefix = prefix;
+  token.block_string = block;
+  stream_.tokens.push_back(token);
+}
+
+void Lexer::lex_punct() {
+  const std::size_t begin = pos_;
+  auto starts_with = [this](std::string_view text) {
+    return text_.substr(pos_, text.size()) == text;
+  };
+  auto emit = [this, begin](TokenKind kind, std::size_t length) {
+    Token token;
+    token.kind = kind;
+    pos_ += length;
+    token.span = make_span(begin, pos_);
+    stream_.tokens.push_back(token);
+  };
+
+  switch (text_[pos_]) {
+    case '(': emit(TokenKind::LParen, 1); return;
+    case ')': emit(TokenKind::RParen, 1); return;
+    case '{': emit(TokenKind::LBrace, 1); return;
+    case '}': emit(TokenKind::RBrace, 1); return;
+    case '[': emit(TokenKind::LBracket, 1); return;
+    case ']': emit(TokenKind::RBracket, 1); return;
+    case ';': emit(TokenKind::Semicolon, 1); return;
+    case ',': emit(TokenKind::Comma, 1); return;
+    case ':': emit(TokenKind::Colon, 1); return;
+    case '?': emit(TokenKind::Question, 1); return;
+    case '~': emit(TokenKind::Tilde, 1); return;
+    case '.':
+      if (starts_with("...")) emit(TokenKind::Ellipsis, 3);
+      else if (starts_with("..=")) emit(TokenKind::DotDotEqual, 3);
+      else if (starts_with("..")) emit(TokenKind::DotDot, 2);
+      else emit(TokenKind::Dot, 1);
+      return;
+    case '-':
+      if (starts_with("->")) emit(TokenKind::Arrow, 2);
+      else if (starts_with("-=")) emit(TokenKind::MinusEqual, 2);
+      else if (starts_with("--")) emit(TokenKind::MinusMinus, 2);
+      else emit(TokenKind::Minus, 1);
+      return;
+    case '+':
+      if (starts_with("+=")) emit(TokenKind::PlusEqual, 2);
+      else if (starts_with("++")) emit(TokenKind::PlusPlus, 2);
+      else emit(TokenKind::Plus, 1);
+      return;
+    case '=':
+      if (starts_with("==")) emit(TokenKind::EqualEqual, 2);
+      else if (starts_with("=>")) emit(TokenKind::FatArrow, 2);
+      else emit(TokenKind::Equal, 1);
+      return;
+    case '!':
+      if (starts_with("!=")) emit(TokenKind::BangEqual, 2);
+      else emit(TokenKind::Bang, 1);
+      return;
+    case '<':
+      if (starts_with("<<=")) emit(TokenKind::ShiftLeftEqual, 3);
+      else if (starts_with("<<")) emit(TokenKind::ShiftLeft, 2);
+      else if (starts_with("<=")) emit(TokenKind::LessEqual, 2);
+      else emit(TokenKind::Less, 1);
+      return;
+    case '>':
+      if (starts_with(">>=")) emit(TokenKind::ShiftRightEqual, 3);
+      else if (starts_with(">>")) emit(TokenKind::ShiftRight, 2);
+      else if (starts_with(">=")) emit(TokenKind::GreaterEqual, 2);
+      else emit(TokenKind::Greater, 1);
+      return;
+    case '&':
+      if (starts_with("&=")) emit(TokenKind::AmpersandEqual, 2);
+      else emit(TokenKind::Ampersand, 1);
+      return;
+    case '|':
+      if (starts_with("|=")) emit(TokenKind::PipeEqual, 2);
+      else emit(TokenKind::Pipe, 1);
+      return;
+    case '^':
+      if (starts_with("^=")) emit(TokenKind::CaretEqual, 2);
+      else emit(TokenKind::Caret, 1);
+      return;
+    case '%':
+      if (starts_with("%=")) emit(TokenKind::PercentEqual, 2);
+      else emit(TokenKind::Percent, 1);
+      return;
+    case '*':
+      if (starts_with("*=")) emit(TokenKind::StarEqual, 2);
+      else emit(TokenKind::Star, 1);
+      return;
+    case '/':
+      if (starts_with("/=")) emit(TokenKind::SlashEqual, 2);
+      else emit(TokenKind::Slash, 1);
+      return;
+    default: break;
+  }
+
+  // Anything else, including non-ASCII outside literals and comments, is an invalid character.
+  std::size_t length = utf8_length(byte());
+  if (pos_ + length > text_.size()) length = 1;
+  std::string message = "invalid character in source";
+  if (length == 1 && byte() >= 0x20 && byte() < 0x7F) {
+    message = std::string("unexpected character '") + static_cast<char>(byte()) + "'";
+  }
+  report(DiagId::LexInvalidCharacter, begin, begin + length, std::move(message));
+  pos_ += length;
+}
+
+}  // namespace muc

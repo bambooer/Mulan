@@ -44,6 +44,9 @@ add_library(muc_core STATIC
   src/config/target_info.cpp
   src/diag/diagnostic.cpp
   src/diag/diagnostic_sink.cpp
+  src/syntax/lex/token.cpp
+  src/syntax/lex/lexer.cpp
+  src/syntax/parse/parser.cpp
 )
 target_include_directories(muc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_definitions(muc_core PUBLIC
@@ -64,6 +67,8 @@ if(MUC_BUILD_TESTS)
     tests/unit/source_test.cpp
     tests/unit/target_info_test.cpp
     tests/unit/diagnostic_test.cpp
+    tests/unit/lexer_test.cpp
+    tests/unit/parser_test.cpp
   )
   target_link_libraries(muc_unit_tests PRIVATE muc_core)
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
@@ -78,4 +83,12 @@ if(MUC_BUILD_TESTS)
     PASS_REGULAR_EXPRESSION "x86_64-pc-windows-msvc")
   set_tests_properties(cli_dump_target PROPERTIES
     PASS_REGULAR_EXPRESSION "target aarch64-unknown-linux-gnu")
+
+  set(MUC_MINIMAL "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/minimal.mu")
+  add_test(NAME cli_check_minimal COMMAND muc --check "${MUC_MINIMAL}")
+  set_tests_properties(cli_check_minimal PROPERTIES
+    PASS_REGULAR_EXPRESSION "ok: .*1 functions")
+  add_test(NAME cli_dump_tokens COMMAND muc --dump-tokens "${MUC_MINIMAL}")
+  set_tests_properties(cli_dump_tokens PROPERTIES
+    PASS_REGULAR_EXPRESSION "'int'")
 endif()

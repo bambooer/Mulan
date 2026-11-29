@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      recursive-descent parsing of the 0.1 subset the walking skeleton needs
+// not:       name/type resolution, `#if` splicing, or the full grammar
+// pass:      syntax
+// concept:   parsing
+
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "diag/diagnostic_sink.hpp"
+#include "source/source_manager.hpp"
+#include "syntax/ast/ast.hpp"
+#include "syntax/lex/token.hpp"
+
+namespace muc {
+
+class StringInterner;
+
+class Parser {
+ public:
+  Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
+         DiagnosticSink& diag);
+
+  // Always returns a Program; failures are reported to the sink and the offending construct is
+  // skipped so parsing can continue.
+  ast::Program parse_program();
+
+ private:
+  // token cursor
+  [[nodiscard]] const Token& peek(std::size_t ahead = 0) const;
+  [[nodiscard]] bool at(TokenKind kind) const;
+  [[nodiscard]] bool at_end() const;
+  const Token& advance();
+  bool match(TokenKind kind);
+  bool expect(TokenKind kind, std::string_view what);
+  [[nodiscard]] const Token& previous_token() const;
+  [[nodiscard]] Span finish(Span start) const;
+  [[nodiscard]] std::string_view token_text(const Token& token) const;
+  [[nodiscard]] InternedString intern(const Token& token);
+
+  void error(const Token& token, DiagId id, std::string message);
+  void error_expected(std::string_view what);
+
+  // declarations
+  void parse_top_item();
+  void parse_function(ast::Visibility visibility, bool is_unsafe);
+  [[nodiscard]] bool at_function_start() const;
+  void skip_top_item();
+  void skip_statement();
+
+  // types
+  ast::TypeExpr* parse_type();
+  ast::TypeExpr* parse_type_core();
+  [[nodiscard]] bool at_primitive_type() const;
+
+  // statements
+  ast::BlockStmt* parse_block();
+  ast::Stmt* parse_statement();
+  ast::Stmt* parse_return_statement();
+  ast::Stmt* parse_decl_statement();
+  ast::Stmt* parse_expr_statement();
+  [[nodiscard]] bool at_decl_statement() const;
+  std::vector<ast::Param> parse_params();
+
+  // expressions
+  ast::Expr* parse_expression();
+  ast::Expr* parse_conditional();
+  ast::Expr* parse_or();
+  ast::Expr* parse_and();
+  ast::Expr* parse_not();
+  ast::Expr* parse_comparison();
+  ast::Expr* parse_bit_or();
+  ast::Expr* parse_bit_xor();
+  ast::Expr* parse_bit_and();
+  ast::Expr* parse_shift();
+  ast::Expr* parse_additive();
+  ast::Expr* parse_multiplicative();
+  ast::Expr* parse_unary();
+  ast::Expr* parse_postfix();
+  ast::Expr* parse_primary();
+  ast::Expr* make_unary(Span span, ast::UnaryOp op, ast::Expr* operand);
+  ast::Expr* make_binary(Span span, ast::BinaryOp op, ast::Expr* lhs, ast::Expr* rhs);
+
+  const TokenStream& tokens_;
+  const SourceManager& sources_;
+  StringInterner& interner_;
+  DiagnosticSink& diag_;
+  std::size_t pos_ = 0;
+  std::size_t previous_ = 0;
+  ast::Program program_;
+};
+
+}  // namespace muc

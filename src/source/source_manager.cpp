@@ -17,6 +17,23 @@
 namespace muc {
 namespace {
 
+// The grammar requires CRLF and lone CR to be normalized to LF before lexing; doing it here
+// keeps one definition of "what a source file is" for lexer, diagnostics, and spans.
+std::string normalize_newlines(std::string text) {
+  if (text.find('\r') == std::string::npos) return text;
+  std::string normalized;
+  normalized.reserve(text.size());
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\r') {
+      if (i + 1 < text.size() && text[i + 1] == '\n') ++i;
+      normalized.push_back('\n');
+    } else {
+      normalized.push_back(text[i]);
+    }
+  }
+  return normalized;
+}
+
 std::vector<std::uint32_t> build_line_starts(std::string_view contents) {
   std::vector<std::uint32_t> starts{0};
   for (std::size_t i = 0; i < contents.size(); ++i) {
@@ -33,7 +50,7 @@ FileId SourceManager::add_file(std::string path, std::string contents, bool synt
   const auto id = static_cast<std::uint32_t>(files_.size());
   File file;
   file.path = std::move(path);
-  file.contents = std::move(contents);
+  file.contents = normalize_newlines(std::move(contents));
   file.line_starts = build_line_starts(file.contents);
   file.synthetic = synthetic;
   files_.push_back(std::move(file));

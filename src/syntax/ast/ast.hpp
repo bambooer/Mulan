@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Zhang Guolong
+
+// owns:      the source-shaped AST produced by the parser and its stable arena
+// not:       resolved names/types (HIR) or grammar policy (syntax/parse)
+// pass:      syntax
+// concept:   AST
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "base/id.hpp"
+#include "syntax/lex/token.hpp"
+
+namespace muc::ast {
+
+enum class NodeKind : std::uint8_t {
+  NamedType,
+  PointerType,
+  ArrayType,
+
+  IntLiteral,
+  FloatLiteral,
+  CharLiteral,
+  StringLiteral,
+  BoolLiteral,
+  NullLiteral,
+  Identifier,
+  This,
+  Paren,
+  Unary,
+  Binary,
+  Conditional,
+  Call,
+  Field,
+  Index,
+  Cast,
+  Question,
+
+  Block,
+  Return,
+  ExprStmt,
+  DeclStmt,
+  EmptyStmt,
+
+  FuncDecl,
+};
+
+// Nodes are owned by Program and never copied; passes use the stable addresses the arena hands
+// out. `kind` is explicit so HIR lowering switches on it instead of relying on RTTI.
+struct Node {
+  NodeKind kind;
+  Span span;
+
+  virtual ~Node() = default;
+
+ protected:
+  Node(NodeKind kind, Span span) : kind(kind), span(span) {}
+};
+
+enum class Visibility : std::uint8_t { None, Public, Private, Internal };
+
+enum class ParamMode : std::uint8_t { Value, Ref, ConstRef, MoveRef, Move, Const };
+
+// ---------------------------------------------------------------------------- types
+
+struct TypeExpr : Node {
+  bool is_const = false;  // `const T`
+  bool is_weak = false;   // `weak T`
+
+ protected:
+  TypeExpr(NodeKind kind, Span span) : Node(kind, span) {}
+};
+
+struct NamedType final : TypeExpr {
+  NamedType(Span span, InternedString name, bool builtin)
+      : TypeExpr(NodeKind::NamedType, span), name(name), builtin(builtin) {}
+  InternedString name;
+  bool builtin = false;
+};
+
+struct PointerType final : TypeExpr {
+  PointerType(Span span, TypeExpr* element)
+      : TypeExpr(NodeKind::PointerType, span), element(element) {}
+  TypeExpr* element = nullptr;
+};
+
+struct ArrayType final : TypeExpr {
+  ArrayType(Span span, TypeExpr* element, Node* length)
+      : TypeExpr(NodeKind::ArrayType, span), element(element), length(length) {}
+  TypeExpr* element = nullptr;
+  Node* length = nullptr;  // nullptr for `[]`
+};
+
+// ---------------------------------------------------------------------------- expressions
+
+enum class UnaryOp : std::uint8_t { Negate, Positive, BitNot, LogicalNot, AddressOf, Deref, Move };
+
+enum class BinaryOp : std::uint8_t {
+  LogicalOr,
+  LogicalAnd,
+  BitOr,
+  BitXor,
+  BitAnd,
+  ShiftLeft,
+  ShiftRight,
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Remainder,
+  Less,
+  LessEqual,
+  Greater,
+  GreaterEqual,
+  Equal,
+  NotEqual,
+};
+
+struct Expr : Node {
+ protected:
+  Expr(NodeKind kind, Span span) : Node(kind, span) {}
+};
+
+struct IntLiteral final : Expr {
+  IntLiteral(Span span, std::uint64_t value, std::string_view text)
+      : Expr(NodeKind::IntLiteral, span), value(value), text(text) {}
+  std::uint64_t value = 0;
+  std::string_view text;  // as written, including suffix; type selection happens in sema
+};
+
+struct FloatLiteral final : Expr {
+  FloatLiteral(Span span, double value, std::string_view text)
+      : Expr(NodeKind::FloatLiteral, span), value(value), text(text) {}
+  double value = 0.0;
+  std::string_view text;
+};
+
+struct CharLiteral final : Expr {
+  CharLiteral(Span span, std::uint8_t value)
+      : Expr(NodeKind::CharLiteral, span), value(value) {}
+  std::uint8_t value = 0;
+};
+
+struct StringLiteral final : Expr {
+  StringLiteral(Span span, std::string_view text, StringPrefix prefix, bool block)
+      : Expr(NodeKind::StringLiteral, span),
+        text(text),
+        prefix(prefix),
+        block(block) {}
+  std::string_view text;  // as written, including the delimiters
+  StringPrefix prefix = StringPrefix::None;
+  bool block = false;
+};
+
+struct BoolLiteral final : Expr {
+  BoolLiteral(Span span, bool value) : Expr(NodeKind::BoolLiteral, span), value(value) {}
+  bool value = false;
+};
+
+struct NullLiteral final : Expr {
+  explicit NullLiteral(Span span) : Expr(NodeKind::NullLiteral, span) {}
+};
+
+struct IdentifierExpr final : Expr {
+  IdentifierExpr(Span span, InternedString name)
+      : Expr(NodeKind::Identifier, span), name(name) {}
+  InternedString name;
+};
+
+struct ThisExpr final : Expr {
+  explicit ThisExpr(Span span) : Expr(NodeKind::This, span) {}
+};
+
+struct ParenExpr final : Expr {
+  ParenExpr(Span span, Expr* inner) : Expr(NodeKind::Paren, span), inner(inner) {}
+  Expr* inner = nullptr;
+};
+
+struct UnaryExpr final : Expr {
+  UnaryExpr(Span span, UnaryOp op, Expr* operand)
+      : Expr(NodeKind::Unary, span), op(op), operand(operand) {}
+  UnaryOp op = UnaryOp::Positive;
+  Expr* operand = nullptr;
+};
+
+struct BinaryExpr final : Expr {
+  BinaryExpr(Span span, BinaryOp op, Expr* lhs, Expr* rhs)
+      : Expr(NodeKind::Binary, span), op(op), lhs(lhs), rhs(rhs) {}
+  BinaryOp op = BinaryOp::Add;
+  Expr* lhs = nullptr;
+  Expr* rhs = nullptr;
+};
+
+struct ConditionalExpr final : Expr {
+  ConditionalExpr(Span span, Expr* condition, Expr* then_expr, Expr* else_expr)
+      : Expr(NodeKind::Conditional, span),
+        condition(condition),
+        then_expr(then_expr),
+        else_expr(else_expr) {}
+  Expr* condition = nullptr;
+  Expr* then_expr = nullptr;
+  Expr* else_expr = nullptr;
+};
+
+struct CallExpr final : Expr {
+  CallExpr(Span span, Expr* callee, std::vector<Expr*> args)
+      : Expr(NodeKind::Call, span), callee(callee), args(std::move(args)) {}
+  Expr* callee = nullptr;
+  std::vector<Expr*> args;
+};
+
+struct FieldExpr final : Expr {
+  FieldExpr(Span span, Expr* base, InternedString field, bool arrow)
+      : Expr(NodeKind::Field, span), base(base), field(field), arrow(arrow) {}
+  Expr* base = nullptr;
+  InternedString field;
+  bool arrow = false;
+};
+
+struct IndexExpr final : Expr {
+  IndexExpr(Span span, Expr* base, Expr* index)
+      : Expr(NodeKind::Index, span), base(base), index(index) {}
+  Expr* base = nullptr;
+  Expr* index = nullptr;
+};
+
+struct CastExpr final : Expr {
+  CastExpr(Span span, Expr* value, TypeExpr* type)
+      : Expr(NodeKind::Cast, span), value(value), type(type) {}
+  Expr* value = nullptr;
+  TypeExpr* type = nullptr;
+};
+
+struct QuestionExpr final : Expr {
+  QuestionExpr(Span span, Expr* value) : Expr(NodeKind::Question, span), value(value) {}
+  Expr* value = nullptr;
+};
+
+// ---------------------------------------------------------------------------- statements
+
+struct Stmt : Node {
+ protected:
+  Stmt(NodeKind kind, Span span) : Node(kind, span) {}
+};
+
+struct BlockStmt final : Stmt {
+  explicit BlockStmt(Span span) : Stmt(NodeKind::Block, span) {}
+  std::vector<Stmt*> stmts;
+};
+
+struct ReturnStmt final : Stmt {
+  ReturnStmt(Span span, Expr* value) : Stmt(NodeKind::Return, span), value(value) {}
+  Expr* value = nullptr;
+};
+
+struct ExprStmt final : Stmt {
+  ExprStmt(Span span, Expr* expr) : Stmt(NodeKind::ExprStmt, span), expr(expr) {}
+  Expr* expr = nullptr;
+};
+
+struct DeclStmt final : Stmt {
+  DeclStmt(Span span, TypeExpr* type, bool is_const, bool is_auto, InternedString name,
+           Expr* init)
+      : Stmt(NodeKind::DeclStmt, span),
+        type(type),
+        is_const(is_const),
+        is_auto(is_auto),
+        name(name),
+        init(init) {}
+  TypeExpr* type = nullptr;  // nullptr when `is_auto`
+  bool is_const = false;
+  bool is_auto = false;
+  InternedString name;
+  Expr* init = nullptr;
+};
+
+struct EmptyStmt final : Stmt {
+  explicit EmptyStmt(Span span) : Stmt(NodeKind::EmptyStmt, span) {}
+};
+
+// ---------------------------------------------------------------------------- declarations
+
+struct Param {
+  Span span;
+  TypeExpr* type = nullptr;
+  InternedString name;
+  ParamMode mode = ParamMode::Value;
+};
+
+struct FuncDecl final : Node {
+  FuncDecl(Span span, Visibility visibility, bool is_unsafe, bool returns_ref,
+           TypeExpr* return_type, InternedString name, std::vector<Param> params,
+           BlockStmt* body)
+      : Node(NodeKind::FuncDecl, span),
+        visibility(visibility),
+        is_unsafe(is_unsafe),
+        returns_ref(returns_ref),
+        return_type(return_type),
+        name(name),
+        params(std::move(params)),
+        body(body) {}
+  Visibility visibility = Visibility::None;
+  bool is_unsafe = false;
+  bool returns_ref = false;
+  TypeExpr* return_type = nullptr;
+  InternedString name;
+  std::vector<Param> params;
+  BlockStmt* body = nullptr;  // nullptr for a declaration (`;`)
+};
+
+// Owns every node. `make` returns a stable pointer; nodes live until the Program dies.
+class Program {
+ public:
+  Program() = default;
+  Program(Program&&) = default;
+  Program& operator=(Program&&) = default;
+  Program(const Program&) = delete;
+  Program& operator=(const Program&) = delete;
+
+  template <class T, class... Args>
+  T* make(Args&&... args) {
+    static_assert(std::is_base_of_v<Node, T>, "AST nodes must derive from ast::Node");
+    auto node = std::make_unique<T>(std::forward<Args>(args)...);
+    T* raw = node.get();
+    nodes_.push_back(std::move(node));
+    return raw;
+  }
+
+  FileId file;
+  std::vector<FuncDecl*> functions;
+
+ private:
+  std::vector<std::unique_ptr<Node>> nodes_;
+};
+
+}  // namespace muc::ast
