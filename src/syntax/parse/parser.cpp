@@ -521,8 +521,24 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       skip_statement();
       continue;
     }
-    if (peek(1).kind == TokenKind::LParen) {
+    if (peek(1).kind == TokenKind::LParen || peek(1).kind == TokenKind::Less) {
       const InternedString method_name = intern(advance());
+      std::vector<InternedString> method_type_params;
+      if (match(TokenKind::Less)) {
+        do {
+          if (!at(TokenKind::Identifier)) {
+            error(peek(), DiagId::ParseExpectedToken,
+                  "expected a method type parameter name");
+            break;
+          }
+          method_type_params.push_back(intern(advance()));
+        } while (match(TokenKind::Comma));
+        if (!consume_greater()) {
+          error_expected("'>'");
+          skip_statement();
+          continue;
+        }
+      }
       if (!expect(TokenKind::LParen, "'('")) {
         skip_statement();
         continue;
@@ -544,6 +560,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       ast::FuncDecl* method = program_.make<ast::FuncDecl>(
           finish(member_start), ast::Visibility::None, false, false, type, method_name,
           std::move(params), body);
+      method->type_params = std::move(method_type_params);
       method->is_const_method = is_const_method;
       method->is_noexcept = method_noexcept;
       method->is_private = section_private;

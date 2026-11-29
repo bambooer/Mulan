@@ -908,6 +908,18 @@ MU_TEST(hir, enforces_noexcept_functions) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, instantiates_user_generic_methods) {
+  Lowered lowered(
+      "struct Adder { int add_one<T>(T v) const { return (v as int) + 1; } }\n"
+      "int main() { Adder a = {}; return a.add_one(4) - 5 + a.add_one(9L) - 10; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  CHECK(Lowered("struct Adder { int pick<T>(T v) const { return v as int; } }\n"
+                "int main() { Adder a = {}; return a.pick(); }\n")
+            .reports(muc::DiagId::SemaArgumentCount));
+}
+
 MU_TEST(hir, lowers_para_sections) {
   Lowered lowered(
       "int main() { int a = 0; int b = 0; "

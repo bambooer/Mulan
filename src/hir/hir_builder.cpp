@@ -1020,6 +1020,21 @@ void HirBuilder::declare_functions() {
                     : owner_name + "." + std::string(interner_.view(method->name));
       const std::uint64_t key = method_key(owner_type, method->name);
 
+      if (!method->type_params.empty()) {
+        if (method->is_constructor || method->is_destructor) {
+          error(method->span, DiagId::SemaUnsupported,
+                "constructors and destructors cannot be generic");
+          continue;
+        }
+        if (generic_methods_.contains(key)) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate generic method '" + display + "'");
+          continue;
+        }
+        generic_methods_.emplace(key, GenericMethodDecl{method, current_unit_, owner_type});
+        continue;
+      }
+
       hir::HirFunction lowered;
       lowered.name = interner_.intern(display);
       if (method->is_destructor) {
@@ -1200,6 +1215,111 @@ std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) 
     result = symbol.id;
   }
   return result;
+}
+
+std::optional<FuncId> HirBuilder::resolve_generic_method(
+    TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
+    const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
+    std::vector<HirExprId>& args) {
+  const ast::FuncDecl* declaration = generic.declaration;
+  if (call.args.size() != declaration->params.size()) {
+    error(span, DiagId::SemaArgumentCount,
+          "method '" + std::string(interner_.view(member.field)) + "' expects " +
+              std::to_string(declaration->params.size()) + " argument(s), got " +
+              std::to_string(call.args.size()));
+  }
+  const auto saved_bindings = type_bindings_;
+  args.clear();
+  const auto is_type_param = [&](const ast::TypeExpr* type) -> std::optional<InternedString> {
+    if (type == nullptr || type->kind != ast::NodeKind::NamedType) return std::nullopt;
+    const auto& named = static_cast<const ast::NamedType&>(*type);
+    if (std::find(declaration->type_params.begin(), declaration->type_params.end(),
+                  named.name) != declaration->type_params.end()) {
+      return named.name;
+    }
+    return std::nullopt;
+  };
+  for (std::size_t i = 0; i < call.args.size(); ++i) {
+    const ast::Param& param = declaration->params[i];
+    const std::optional<InternedString> parameter = is_type_param(param.type);
+    if (parameter.has_value()) {
+      if (const auto bound = type_bindings_.find(*parameter);
+          bound != type_bindings_.end()) {
+        args.push_back(build_expr(*call.args[i], bound->second));
+        continue;
+      }
+      const HirExprId argument = build_expr(*call.args[i], TypeId{});
+      const TypeId actual = unit_.expr(argument).type;
+      if (!types_.is_error(actual)) type_bindings_[*parameter] = actual;
+      args.push_back(argument);
+      continue;
+    }
+    const TypeId expected = param.type != nullptr ? lower_type(*param.type)
+                                                  : types_.error_type();
+    args.push_back(build_expr(*call.args[i], expected));
+  }
+
+  const TypeId this_type = types_.is_class(owner) ? owner : types_.pointer_to(owner);
+  std::vector<HirExprId> call_args;
+  call_args.reserve(args.size() + 1);
+  if (types_.is_class(owner)) {
+    call_args.push_back(
+        unit_.add_expr(owner, member.base->span, hir::HirPlaceRead{receiver}));
+  } else if (via_pointer) {
+    call_args.push_back(unit_.add_expr(types_.pointer_to(owner), member.base->span,
+                                       hir::HirPlaceRead{receiver}));
+  } else {
+    call_args.push_back(
+        unit_.add_expr(types_.pointer_to(owner), member.base->span,
+                       hir::HirAddressOf{receiver}));
+  }
+  for (HirExprId argument : args) call_args.push_back(argument);
+
+  const TypeId return_type =
+      declaration->return_type != nullptr ? lower_type(*declaration->return_type)
+                                          : types_.void_type();
+  std::string instance_key = std::string(interner_.view(member.field)) + "$";
+  std::vector<std::pair<InternedString, TypeId>> bindings;
+  for (InternedString parameter : declaration->type_params) {
+    const auto bound = type_bindings_.find(parameter);
+    const TypeId argument = bound != type_bindings_.end() ? bound->second
+                                                         : types_.error_type();
+    bindings.emplace_back(parameter, argument);
+    instance_key += std::to_string(argument.value()) + "_";
+  }
+  instance_key = std::string(types_.name(owner)) + "." + instance_key;
+  if (const auto cached = generic_method_instances_.find(instance_key);
+      cached != generic_method_instances_.end()) {
+    type_bindings_ = saved_bindings;
+    args = std::move(call_args);
+    return cached->second;
+  }
+
+  hir::HirFunction lowered;
+  lowered.name = interner_.intern(instance_key);
+  lowered.return_type = return_type;
+  lowered.is_noexcept = declaration->is_noexcept;
+  lowered.is_const_method = declaration->is_const_method;
+  const LocalId this_local{0};
+  lowered.locals.push_back(
+      {interner_.intern("this"), this_type, true, false, declaration->span, false});
+  lowered.params.push_back(this_local);
+  for (const ast::Param& param : declaration->params) {
+    TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
+    if (!param.name.valid()) continue;
+    const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+    lowered.locals.push_back({param.name, type, true,
+                              param.mode == ast::ParamMode::Const, param.span, false});
+    lowered.params.push_back(local);
+  }
+  const FuncId id = unit_.add_function(std::move(lowered));
+  if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
+  generic_method_instances_.emplace(instance_key, id);
+  bodies_.push_back({id, declaration, nullptr, owner, this_local,
+                     declaration->is_const_method, generic.unit, std::move(bindings)});
+  type_bindings_ = saved_bindings;
+  args = std::move(call_args);
+  return id;
 }
 
 std::optional<FuncId> HirBuilder::resolve_generic_call(
@@ -2897,6 +3017,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         const auto found = method_ids_.find(method_key(receiver_type, member.field));
         if (found == method_ids_.end()) {
+          if (const auto generic =
+                  generic_methods_.find(method_key(receiver_type, member.field));
+              generic != generic_methods_.end()) {
+            std::vector<HirExprId> generic_args;
+            if (auto instance = resolve_generic_method(
+                    receiver_type, generic->second, member, *receiver, via_pointer, call,
+                    expr.span, generic_args)) {
+              const TypeId result = unit_.function(*instance).return_type;
+              return finish(add(result,
+                                hir::HirCall{*instance, std::move(generic_args)}));
+            }
+            return make_error(expr.span);
+          }
           error(expr.span, DiagId::SemaUnknownName,
                 "struct '" + std::string(types_.name(receiver_type)) + "' has no method '" +
                     std::string(interner_.view(member.field)) + "'");

@@ -438,6 +438,14 @@ MU_TEST(parser, parses_noexcept_functions) {
   CHECK(parsed.program.structs[0]->methods[0]->is_noexcept);
 }
 
+MU_TEST(parser, parses_generic_methods) {
+  Parsed parsed(
+      "struct Adder { int add_one<T>(T v) const { return (v as int) + 1; } }\n"
+      "int main() { Adder a = {}; return a.add_one(4); }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.structs[0]->methods[0]->type_params.size(), 1u);
+}
+
 MU_TEST(parser, parses_para_statements) {
   Parsed parsed(
       "int main() { int a = 0; para { { a = 1; } { a = 2; } } return a; }\n");

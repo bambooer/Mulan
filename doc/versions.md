@@ -790,3 +790,13 @@ Add `para` fixed sections (sequential bootstrap).
 - Capture/sendability checks, the `para` expression form, and `para for` are not implemented.
 - 3 new unit tests (276 total) and a para fixture (66 CLI tests).
 - Not yet: actual parallel execution and its memory model.
+
+#### build 370 — 2026-11-29
+
+Add user-defined generic methods.
+
+- Methods may declare type parameters; calls infer them from argument types and monomorphize
+  per binding, including the receiver ABI (`this` handle for classes, address for structs).
+- Empty struct literals now zero-initialize their local.
+- 3 new unit tests (278 total) and a generic_method fixture (67 CLI tests).
+- Not yet: explicit type arguments, constraints, and generic constructors/classes.

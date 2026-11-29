@@ -96,6 +96,11 @@ class HirBuilder {
   [[nodiscard]] std::optional<LocalId> find_local(InternedString name) const;
   [[nodiscard]] std::optional<FuncId> find_function(InternedString name, Span span);
   struct GenericFuncDecl;
+  struct GenericMethodDecl;
+  [[nodiscard]] std::optional<FuncId> resolve_generic_method(
+      TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
+      const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
+      std::vector<HirExprId>& args);
   [[nodiscard]] std::optional<FuncId> resolve_generic_call(
       const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
       std::vector<HirExprId>& args);
@@ -178,6 +183,13 @@ class HirBuilder {
   };
   std::unordered_map<std::string, GenericFuncDecl> generic_funcs_;
   std::unordered_map<std::string, FuncId> generic_func_instances_;
+  struct GenericMethodDecl {
+    const ast::FuncDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+    TypeId owner;
+  };
+  std::unordered_map<std::uint64_t, GenericMethodDecl> generic_methods_;
+  std::unordered_map<std::string, FuncId> generic_method_instances_;
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;
   std::unordered_map<InternedString, TypeId> type_bindings_;

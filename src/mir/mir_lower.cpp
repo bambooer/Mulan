@@ -234,6 +234,12 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
         } else if constexpr (std::is_same_v<T, hir::HirLocalDecl>) {
           const hir::HirExpr& init_expr = hir_.expr(data.init);
           if (const auto* literal = std::get_if<hir::HirStructLiteral>(&init_expr.data)) {
+            // Zero the whole value first so empty literals still initialize the local and
+            // omitted fields are well defined.
+            mir::AssignStmt zero;
+            zero.place = mir::Place{MirLocalId{data.local.value()}, {}};
+            zero.rvalue = mir::ZeroRvalue{init_expr.type};
+            emit(mir::Stmt{statement.span, std::move(zero)});
             for (std::size_t i = 0; i < literal->fields.size(); ++i) {
               mir::Place place{
                   MirLocalId{data.local.value()},
