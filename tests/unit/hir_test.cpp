@@ -1830,6 +1830,16 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(interface_mismatch.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_dynamic_interface_arrays) {
+  Lowered lowered(
+      "interface I { int f() const; }\n"
+      "class C : I { int v; C(int x) { v = x; } int f() const { return v; } }\n"
+      "int main() { C a = new C(1); C b = new C(2); I[] xs = new I[2]; "
+      "xs[0] = a; xs[1] = b; return xs[0].f() + xs[1].f() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, indexes_dynamic_interfaces) {
   Lowered good(
       "interface I { int operator[](isize i) const; }\n"

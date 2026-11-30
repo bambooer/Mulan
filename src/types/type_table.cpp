@@ -327,8 +327,8 @@ TypeId TypeTable::interface_type(std::string key, std::string display_name) cons
   TypeInfo info;
   info.kind = TypeKind::Interface;
   info.name = display_name;
-  info.bits = 0;
-  info.align = 1;
+  info.bits = pointer_bits_ * 3;  // data, itable, class tag
+  info.align = static_cast<std::uint32_t>(pointer_align_);
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
   named_types_.emplace(std::move(key), id);

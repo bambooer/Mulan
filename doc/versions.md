@@ -1898,6 +1898,16 @@ Write through dynamic interface ref subscripts.
 - interface_index now covers ref reads and writes; 407 unit tests and 153 CTests pass. Build 481.
 - Not yet: alias-based moved reads, formal borrow pass.
 
+#### build 482 — 2026-11-30
+
+Fix dynamic arrays of interface values.
+
+- Interface value types now report a 3-word (data/itable/tag) size and pointer alignment, so
+  `I[]` element strides and allocation sizes are correct. Dynamic array release uses a dedicated
+  interface hook that destroys each element through its itable.
+- 1 new unit test (408 total) and a dynamic_interface_array fixture (154 CTests). Build 482.
+- Not yet: alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

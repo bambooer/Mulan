@@ -613,6 +613,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_INTERFACE_INDEX}" -o "${MUC_INTERFACE_INDEX_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_DYNAMIC_INTERFACE_ARRAY
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/dynamic_interface_array.mu")
+  set(MUC_DYNAMIC_INTERFACE_ARRAY_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/dynamic_interface_array${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_dynamic_interface_array
+    COMMAND muc build "${MUC_DYNAMIC_INTERFACE_ARRAY}" -o "${MUC_DYNAMIC_INTERFACE_ARRAY_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
