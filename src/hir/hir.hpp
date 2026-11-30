@@ -100,6 +100,14 @@ struct HirFloatToString {
   bool left_align = false;
 };
 
+// Pad a formatted String to a minimum width with a fill character.
+struct HirPadString {
+  HirExprId value;
+  int width = 0;
+  char fill = ' ';
+  char align = '>';  // '<' left, '>' right, '^' center
+};
+
 // `left.concat(right)`: allocates a fresh String with both byte ranges.
 struct HirStringConcat {
   HirExprId left;
@@ -253,7 +261,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeDelegate, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

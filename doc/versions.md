@@ -1233,6 +1233,15 @@ Support left/right alignment in f-string specs.
 - 1 new unit test (340 total) and an fstring_align fixture (115 CLI tests).
 - Not yet: custom fill characters and centering.
 
+#### build 420 — 2026-11-30
+
+Center f-string fields.
+
+- `{x:^8}` centers integers and floats within the width using a generated padding helper
+  (space fill).
+- 1 new unit test (341 total) and an fstring_center fixture (116 CLI tests).
+- Not yet: custom fill characters.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

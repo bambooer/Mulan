@@ -482,6 +482,17 @@ class Verifier {
               fail("int to string: value is not an integer");
             }
             if (expr.type != types_.string_type()) fail("int to string: result is not String");
+          } else if constexpr (std::is_same_v<T, hir::HirPadString>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.value).type != types_.string_type()) {
+              fail("pad string: value is not String");
+            }
+            if (data.width <= 0) fail("pad string: width must be positive");
+            if (data.align != '<' && data.align != '>' && data.align != '^') {
+              fail("pad string: invalid alignment");
+            }
+            if (expr.type != types_.string_type()) fail("pad string: result is not String");
           } else if constexpr (std::is_same_v<T, hir::HirDelegateEquals>) {
             verify_expr(function, data.left);
             if (!error_.empty()) return;

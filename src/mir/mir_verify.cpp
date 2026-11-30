@@ -673,6 +673,20 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.string_type()) {
                 fail("int to string: destination is not String");
               }
+            } else if constexpr (std::is_same_v<T, mir::PadStringStmt>) {
+              if (!check_operand(function, data.value, "pad string")) return;
+              if (data.value.type != types_.string_type()) {
+                fail("pad string: value is not String");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.string_type()) {
+                fail("pad string: destination is not String");
+              }
+              if (data.width <= 0) fail("pad string: width must be positive");
+              if (data.align != '<' && data.align != '>' && data.align != '^') {
+                fail("pad string: invalid alignment");
+              }
             } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
               if (!check_operand(function, data.left, "delegate equals")) return;
               if (!check_operand(function, data.right, "delegate equals")) return;
@@ -1057,6 +1071,12 @@ class Verifier {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::PadStringStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
                 if (data.destination.valid()) {

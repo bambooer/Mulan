@@ -255,6 +255,9 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = str " +
                         operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::PadStringStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = pad " +
+                        operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = delegateeq " +
                         operand(function, data.left) + " " +

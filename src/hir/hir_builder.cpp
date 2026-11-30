@@ -3537,6 +3537,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             int width = 0;
             bool zero_pad = false;
             bool left_align = false;
+            bool center = false;
             const std::string& spec = part.format;
             if (!spec.empty()) {
               std::size_t pos = 0;
@@ -3544,6 +3545,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                 left_align = true;
                 pos = 1;
               } else if (spec[0] == '>') {
+                pos = 1;
+              } else if (spec[0] == '^') {
+                center = true;
                 pos = 1;
               }
               if (pos < spec.size() && spec[pos] == '0') {
@@ -3572,13 +3576,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
             piece = unit_.add_expr(
                 types_.string_type(), part.expression->span,
-                hir::HirIntToString{piece, base, uppercase, width, zero_pad,
-                                    left_align});
+                hir::HirIntToString{piece, base, uppercase, center ? 0 : width,
+                                    zero_pad, left_align});
+            if (center) {
+              piece = unit_.add_expr(
+                  types_.string_type(), part.expression->span,
+                  hir::HirPadString{piece, width, ' ', '^'});
+            }
           } else if (types_.is_float(type)) {
             char format = 'f';
             int width = 0;
             int precision = -1;
             bool left_align = false;
+            bool center = false;
             const std::string& spec = part.format;
             if (!spec.empty()) {
               std::size_t pos = 0;
@@ -3586,6 +3596,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                 left_align = true;
                 pos = 1;
               } else if (spec[0] == '>') {
+                pos = 1;
+              } else if (spec[0] == '^') {
+                center = true;
                 pos = 1;
               }
               const std::size_t digits = pos;
@@ -3618,7 +3631,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
             piece = unit_.add_expr(
                 types_.string_type(), part.expression->span,
-                hir::HirFloatToString{piece, format, width, precision, left_align});
+                hir::HirFloatToString{piece, format, center ? 0 : width, precision,
+                                      left_align});
+            if (center) {
+              piece = unit_.add_expr(
+                  types_.string_type(), part.expression->span,
+                  hir::HirPadString{piece, width, ' ', '^'});
+            }
           } else if (types_.is_bool(type)) {
             const HirExprId yes = unit_.add_expr(
                 types_.string_type(), part.expression->span,

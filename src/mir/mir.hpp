@@ -153,6 +153,13 @@ struct DelegateIsNullStmt {
   Operand value;
   MirLocalId destination;
 };
+struct PadStringStmt {
+  Operand value;
+  MirLocalId destination;
+  int width = 0;
+  char fill = ' ';
+  char align = '>';
+};
 struct MakeDelegateStmt {
   Operand value;
   MirLocalId destination;
@@ -291,7 +298,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, DelegateIsNullStmt,
+                              DynamicCallStmt, ExternStoreStmt, PadStringStmt,
+                              DelegateIsNullStmt,
                               DelegateEqualsStmt,
                               MakeDelegateStmt,
                               IntToStringStmt,
