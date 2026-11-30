@@ -153,6 +153,12 @@ struct HirStringAt {
   HirExprId index;
 };
 
+// Content equality for two immutable String values.
+struct HirStringEquals {
+  HirExprId left;
+  HirExprId right;
+};
+
 // Allocate a NUL-terminated C copy of a String, used by `String.cstr`.
 struct HirStringCstr {
   HirExprId string;
@@ -309,7 +315,7 @@ using HirExprData =
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirStringEquals, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

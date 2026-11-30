@@ -2332,6 +2332,16 @@ Support trailing default arguments.
 - default_params fixture and HIR tests added; 422 unit tests and 176 CTests pass. Build 522.
 - Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 523 — 2026-12-01
+
+Add String content equality.
+
+- `==` / `!=` on two String values compare length and bytes through a generated runtime helper;
+  mixed String/non-String comparisons stay errors.
+- string_equality fixture added; 422 unit tests and 177 CTests pass. Build 523.
+- Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

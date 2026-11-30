@@ -842,6 +842,76 @@ class Generator {
       builder.CreateRet(buffer);
     }
 
+    string_equals_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(
+            llvm::Type::getInt8Ty(context_),
+            {llvm::PointerType::getUnqual(context_),
+             llvm::PointerType::getUnqual(context_)},
+            false),
+        llvm::GlobalValue::ExternalLinkage, "muc_rt_string_equals", *module_);
+    {
+      llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+      llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+      llvm::BasicBlock* entry =
+          llvm::BasicBlock::Create(context_, "entry", string_equals_hook_);
+      llvm::IRBuilder<> builder(entry);
+      llvm::Value* result = builder.CreateAlloca(i8);
+      builder.CreateStore(llvm::ConstantInt::get(i8, 1), result);
+      llvm::Value* left = string_equals_hook_->getArg(0);
+      llvm::Value* right = string_equals_hook_->getArg(1);
+      llvm::Value* left_len = builder.CreateLoad(
+          i64, builder.CreateStructGEP(object_type(types_.string_type()), left, 1));
+      llvm::Value* right_len = builder.CreateLoad(
+          i64, builder.CreateStructGEP(object_type(types_.string_type()), right, 1));
+      llvm::Value* left_data = builder.CreateLoad(
+          llvm::PointerType::getUnqual(context_),
+          builder.CreateStructGEP(object_type(types_.string_type()), left, 2));
+      llvm::Value* right_data = builder.CreateLoad(
+          llvm::PointerType::getUnqual(context_),
+          builder.CreateStructGEP(object_type(types_.string_type()), right, 2));
+      llvm::BasicBlock* length_diff =
+          llvm::BasicBlock::Create(context_, "eq.diff", string_equals_hook_);
+      llvm::BasicBlock* loop_cond =
+          llvm::BasicBlock::Create(context_, "eq.cond", string_equals_hook_);
+      llvm::BasicBlock* loop_body =
+          llvm::BasicBlock::Create(context_, "eq.body", string_equals_hook_);
+      llvm::BasicBlock* differ =
+          llvm::BasicBlock::Create(context_, "eq.false", string_equals_hook_);
+      llvm::BasicBlock* next =
+          llvm::BasicBlock::Create(context_, "eq.next", string_equals_hook_);
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "eq.done", string_equals_hook_);
+      llvm::BasicBlock* loop_entry =
+          llvm::BasicBlock::Create(context_, "eq.entry", string_equals_hook_);
+      builder.CreateCondBr(builder.CreateICmpNE(left_len, right_len), length_diff,
+                           loop_entry);
+      builder.SetInsertPoint(loop_entry);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(length_diff);
+      builder.CreateStore(llvm::ConstantInt::get(i8, 0), result);
+      builder.CreateBr(done);
+      builder.SetInsertPoint(loop_cond);
+      llvm::PHINode* index = builder.CreatePHI(i64, 2);
+      index->addIncoming(llvm::ConstantInt::get(i64, 0), loop_entry);
+      builder.CreateCondBr(builder.CreateICmpULT(index, left_len), loop_body, done);
+      builder.SetInsertPoint(loop_body);
+      llvm::Value* left_byte = builder.CreateLoad(
+          i8, builder.CreateGEP(i8, left_data, index));
+      llvm::Value* right_byte = builder.CreateLoad(
+          i8, builder.CreateGEP(i8, right_data, index));
+      builder.CreateCondBr(builder.CreateICmpNE(left_byte, right_byte), differ, next);
+      builder.SetInsertPoint(differ);
+      builder.CreateStore(llvm::ConstantInt::get(i8, 0), result);
+      builder.CreateBr(done);
+      builder.SetInsertPoint(next);
+      llvm::Value* index_next = builder.CreateAdd(index, llvm::ConstantInt::get(i64, 1));
+      index->addIncoming(index_next, next);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(done);
+      llvm::Value* answer = builder.CreateLoad(i8, result);
+      builder.CreateRet(answer);
+    }
+
     const auto make_float_string_helper = [&](const char* name,
                                               const char* format_text) {
       llvm::Function* function = llvm::Function::Create(
@@ -2390,6 +2460,11 @@ class Generator {
                 llvm::Type::getInt8Ty(context_),
                 builder.CreateGEP(llvm::Type::getInt8Ty(context_), data_pointer, index));
             builder.CreateStore(byte, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
+            llvm::Value* left = operand(builder, data.left);
+            llvm::Value* right = operand(builder, data.right);
+            llvm::Value* result = builder.CreateCall(string_equals_hook_, {left, right});
+            builder.CreateStore(result, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
             llvm::Value* string_value = operand(builder, data.string);
             llvm::Value* result = builder.CreateCall(string_cstr_hook_, {string_value});
@@ -2611,6 +2686,7 @@ class Generator {
   std::unordered_map<std::string, llvm::GlobalVariable*> extern_globals_;
   llvm::Function* int_to_string_hook_ = nullptr;
   llvm::Function* string_cstr_hook_ = nullptr;
+  llvm::Function* string_equals_hook_ = nullptr;
   llvm::Function* int_to_string_hex_hook_ = nullptr;
   llvm::Function* int_to_string_hex_upper_hook_ = nullptr;
   llvm::Function* int_to_string_oct_hook_ = nullptr;

@@ -797,6 +797,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_DEFAULT_PARAMS}" -o "${MUC_DEFAULT_PARAMS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STRING_EQUALITY
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/string_equality.mu")
+  set(MUC_STRING_EQUALITY_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/string_equality${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_string_equality
+    COMMAND muc build "${MUC_STRING_EQUALITY}" -o "${MUC_STRING_EQUALITY_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

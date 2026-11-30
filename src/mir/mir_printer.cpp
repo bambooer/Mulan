@@ -297,6 +297,10 @@ class Printer {
             line(3, place(function, mir::Place{data.destination, {}}) + " = concat " +
                         operand(function, data.left) + " " +
                         operand(function, data.right));
+          } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = string-eq " +
+                        operand(function, data.left) + " " +
+                        operand(function, data.right));
           } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = cstr " +
                         operand(function, data.string));

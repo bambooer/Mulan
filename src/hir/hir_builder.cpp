@@ -7861,6 +7861,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           raw_rhs == types_.string_type()) {
         return finish(add(types_.string_type(), hir::HirStringConcat{lhs, rhs}));
       }
+      if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
+          raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
+        HirExprId result = add(types_.bool_type(), hir::HirStringEquals{lhs, rhs});
+        if (binary.op == BinaryOp::NotEqual) {
+          const HirExprId truth =
+              add(types_.bool_type(), hir::HirBoolLiteral{true});
+          result = add(types_.bool_type(),
+                       hir::HirBinary{BinaryOp::NotEqual, result, truth});
+        }
+        return finish(result);
+      }
       if ((binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract) &&
           types_.is_pointer(raw_lhs) && types_.is_integer(raw_rhs)) {
         if (unsafe_depth_ == 0) {
