@@ -1466,6 +1466,15 @@ Reject returning lambdas that capture frame-local references.
 - 1 new unit test (354 total); CLI tests unchanged at 130.
 - Not yet: ref-capture escapes through locals, fields, or globals, and `[weak]` captures.
 
+#### build 447 — 2026-11-30
+
+Reject indirect ref-capture escapes through locals and fields.
+
+- A local initialized or assigned from a frame-ref lambda is tracked, and returning it is rejected;
+  storing such a lambda into a field or element is rejected immediately.
+- 1 new unit test (355 total); CLI tests unchanged at 130.
+- Not yet: escapes through parameters/globals and `[weak]` captures.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

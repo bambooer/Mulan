@@ -2377,13 +2377,9 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
         error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");
       }
-      if (value.valid()) {
-        if (const auto* make =
-                std::get_if<hir::HirMakeCapturingDelegate>(&unit_.expr(value).data);
-            make != nullptr && make->has_frame_ref) {
-          error(ret.span, DiagId::SemaUnsupported,
-                "a ref capture of a function-local cannot escape by return");
-        }
+      if (expr_has_frame_ref(value)) {
+        error(ret.span, DiagId::SemaUnsupported,
+              "a ref capture of a function-local cannot escape by return");
       }
       return unit_.add_stmt(ret.span, hir::HirReturn{value});
     }
@@ -2585,6 +2581,7 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         type = types_.error_type();
       }
       const LocalId local = add_local(decl.name, type, false, decl.is_const, decl.span);
+      if (expr_has_frame_ref(init)) frame_ref_locals_.insert(local.value());
       return unit_.add_stmt(decl.span, hir::HirLocalDecl{local, init});
     }
     default:
@@ -2876,6 +2873,14 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 
   if (assign.op == ast::AssignOp::Assign) {
     const HirExprId value = build_expr(*assign.value, target_type);
+    if (expr_has_frame_ref(value)) {
+      if (place->projections.empty()) {
+        frame_ref_locals_.insert(place->local.value());
+      } else {
+        error(assign.span, DiagId::SemaUnsupported,
+              "a ref capture of a function-local cannot escape into a field or element");
+      }
+    }
     return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
   }
 
@@ -3606,6 +3611,20 @@ std::optional<TypeId> HirBuilder::statement_return_type(HirStmtId statement) {
         }
       },
       stmt.data);
+}
+
+bool HirBuilder::expr_has_frame_ref(HirExprId value) const {
+  if (!value.valid()) return false;
+  const hir::HirExpr& expression = unit_.expr(value);
+  if (const auto* make =
+          std::get_if<hir::HirMakeCapturingDelegate>(&expression.data)) {
+    return make->has_frame_ref;
+  }
+  if (const auto* read = std::get_if<hir::HirPlaceRead>(&expression.data)) {
+    return read->place.projections.empty() &&
+           frame_ref_locals_.contains(read->place.local.value());
+  }
+  return false;
 }
 
 HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,

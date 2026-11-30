@@ -1017,6 +1017,14 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, rejects_indirect_ref_capture_returns) {
+  CHECK(Lowered(
+            "delegate (int) => int make() { int value = 1; "
+            "auto f = [ref value](int x) => x + value; return f; }\n"
+            "int main() { auto f = make(); return f(1); }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, rejects_ref_captures_escaping_by_return) {
   CHECK(Lowered(
             "delegate (int) => int make() { int value = 1; "

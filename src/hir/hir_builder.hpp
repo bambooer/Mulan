@@ -88,6 +88,8 @@ class HirBuilder {
   [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);
   std::optional<TypeId> statement_return_type(HirStmtId statement);
   std::uint32_t lambda_counter_ = 0;
+  std::unordered_set<std::uint32_t> frame_ref_locals_;
+  [[nodiscard]] bool expr_has_frame_ref(HirExprId value) const;
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);
