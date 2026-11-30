@@ -3306,6 +3306,56 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
       return peek_type(interner_.view(callee.name));
     }
+    case ast::NodeKind::Cast: {
+      const auto& cast = static_cast<const ast::CastExpr&>(expr);
+      return cast.type != nullptr ? std::optional<TypeId>(lower_type(*cast.type))
+                                  : std::nullopt;
+    }
+    case ast::NodeKind::Unary: {
+      const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+      const auto operand = guess_expr_type(*unary.operand);
+      if (!operand.has_value()) return std::nullopt;
+      if (unary.op == UnaryOp::Deref) {
+        return (types_.is_pointer(*operand) ||
+                types_.kind(*operand) == TypeKind::Array)
+                   ? std::optional<TypeId>(types_.info(*operand).element)
+                   : std::nullopt;
+      }
+      return operand;
+    }
+    case ast::NodeKind::Binary: {
+      const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
+      switch (binary.op) {
+        case BinaryOp::LogicalOr:
+        case BinaryOp::LogicalAnd:
+        case BinaryOp::Less:
+        case BinaryOp::LessEqual:
+        case BinaryOp::Greater:
+        case BinaryOp::GreaterEqual:
+        case BinaryOp::Equal:
+        case BinaryOp::NotEqual: return types_.bool_type();
+        default: break;
+      }
+      if (const auto lhs = guess_expr_type(*binary.lhs); lhs.has_value()) return lhs;
+      return guess_expr_type(*binary.rhs);
+    }
+    case ast::NodeKind::Conditional: {
+      const auto& conditional = static_cast<const ast::ConditionalExpr&>(expr);
+      if (const auto then_type = guess_expr_type(*conditional.then_expr);
+          then_type.has_value()) {
+        return then_type;
+      }
+      return guess_expr_type(*conditional.else_expr);
+    }
+    case ast::NodeKind::Is: return types_.bool_type();
+    case ast::NodeKind::Index: {
+      const auto& index = static_cast<const ast::IndexExpr&>(expr);
+      const auto base = guess_expr_type(*index.base);
+      if (!base.has_value()) return std::nullopt;
+      return (types_.is_pointer(*base) || types_.kind(*base) == TypeKind::Array)
+                 ? std::optional<TypeId>(types_.info(*base).element)
+                 : std::nullopt;
+    }
     default: return std::nullopt;
   }
 }

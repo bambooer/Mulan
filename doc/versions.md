@@ -1280,6 +1280,15 @@ Select constructor overloads by argument type when arities collide.
 - 1 new unit test (346 total) and a ctor_typed fixture (121 CLI tests).
 - Not yet: type inference for complex argument expressions during overload selection.
 
+#### build 426 — 2026-11-30
+
+Extend constructor overload selection to expression arguments.
+
+- Casts, unary/binary/conditional expressions, `is`, and array/pointer indexing now contribute a
+  guessed type when disambiguating same-arity constructors.
+- 346 unit tests and 121 CLI tests pass (ctor_typed now includes expression arguments).
+- Not yet: field-access and call-return type inference during overload selection.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.
