@@ -8,6 +8,11 @@ int main() {
     String raw = r"a\nb";
     if raw.length() as int != 4 { return 3; }
 
+    String escaped = "\x41";
+    if escaped != "A" { return 7; }
+    String unicode = "\u{1F600}";
+    if unicode.length() as int != 4 { return 8; }
+
     String normal = "a\nb";
     if normal.length() as int != 3 { return 4; }
 

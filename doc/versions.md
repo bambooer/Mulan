@@ -2435,6 +2435,16 @@ Add lexicographic String ordering.
 - string_equality fixture extended; 422 unit tests and 180 CTests pass. Build 532.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 533 — 2026-12-01
+
+Decode byte and Unicode escapes in string literals.
+
+- HIR string decoding now expands `\xNN`, `\u{...}`, rejects unknown escapes, and rejects NUL in
+  `c"..."`; the lexer still performs its own range/validity diagnostics.
+- string_prefixes fixture extended; 422 unit tests and 180 CTests pass. Build 533.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
