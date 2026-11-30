@@ -127,10 +127,7 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
           const TypeId destination =
               mirror_place_type(types_, function, assign->place);
           const bool zero_initialization =
-              std::holds_alternative<mir::ZeroRvalue>(assign->rvalue) ||
-              (std::get_if<mir::Operand>(&assign->rvalue) != nullptr &&
-               std::holds_alternative<mir::NullConstant>(
-                   std::get_if<mir::Operand>(&assign->rvalue)->value));
+              std::holds_alternative<mir::ZeroRvalue>(assign->rvalue);
           if ((types_.is_class(destination) ||
                types_.is_interface_value(destination) ||
                types_.is_dynamic_array(destination) ||

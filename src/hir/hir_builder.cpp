@@ -3818,6 +3818,13 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
               std::to_string(arguments[1].value()) + ">";
         display = "Result<" + type_name(arguments[0]) + ", " +
                   type_name(arguments[1]) + ">";
+      } else if (name == "Weak" && arguments.size() == 1) {
+        if (!types_.is_class(arguments[0])) {
+          error(type.span, DiagId::SemaTypeMismatch,
+                "Weak<T> requires a class type argument");
+          return types_.error_type();
+        }
+        return types_.weak_to(arguments[0]);
       } else if (const auto generic_interface =
                      generic_interfaces_.find(std::string(name));
                  generic_interface != generic_interfaces_.end()) {

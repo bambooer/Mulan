@@ -2414,6 +2414,17 @@ Allow for-move over ranges.
 - range_forin fixture extended; 422 unit tests and 179 CTests pass. Build 530.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 531 — 2026-12-01
+
+Add explicit Weak<T> values.
+
+- `Weak<T>` lowers to the existing weak-reference representation (class argument only); locals
+  can hold weak handles, be assigned from classes/null, and call `upgrade()`. Null assignments to
+  managed locals now release their previous value instead of being treated as zero-init.
+- weak_type fixture added; 422 unit tests and 180 CTests pass. Build 531.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

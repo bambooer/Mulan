@@ -821,6 +821,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FOR_MOVE}" -o "${MUC_FOR_MOVE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_WEAK_TYPE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/weak_type.mu")
+  set(MUC_WEAK_TYPE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/weak_type${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_weak_type
+    COMMAND muc build "${MUC_WEAK_TYPE}" -o "${MUC_WEAK_TYPE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

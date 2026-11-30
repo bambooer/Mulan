@@ -1715,6 +1715,7 @@ bool Parser::at_decl_statement() const {
   if (declared_types_.contains(std::string(token_text(peek())))) return true;
   if (peek(1).kind == TokenKind::Less &&
       (token_text(peek()) == "Option" || token_text(peek()) == "Result" ||
+       token_text(peek()) == "Weak" ||
        declared_types_.contains(std::string(token_text(peek()))))) {
     return true;
   }
