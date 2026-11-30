@@ -925,6 +925,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::MakeDelegateStmt make;
           make.value = lower_expr(data.value);
           make.destination = destination;
+          make.source = data.source;
           emit(mir::Stmt{expr.span, std::move(make)});
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {

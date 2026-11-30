@@ -149,6 +149,12 @@ struct DelegateEqualsStmt {
   Operand right;
   MirLocalId destination;
 };
+struct MakeCapturingDelegateStmt {
+  FuncId function;
+  TypeId env_type;
+  std::vector<Operand> captures;
+  MirLocalId destination;
+};
 struct DelegateIsNullStmt {
   Operand value;
   MirLocalId destination;
@@ -163,6 +169,7 @@ struct PadStringStmt {
 struct MakeDelegateStmt {
   Operand value;
   MirLocalId destination;
+  FuncId source;
 };
 struct IndirectCallStmt {
   Operand callee;
@@ -298,7 +305,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, PadStringStmt,
+                              DynamicCallStmt, ExternStoreStmt, MakeCapturingDelegateStmt,
+                              PadStringStmt,
                               DelegateIsNullStmt,
                               DelegateEqualsStmt,
                               MakeDelegateStmt,

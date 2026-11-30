@@ -550,6 +550,7 @@ struct LambdaExpr final : Expr {
         body(body),
         body_block(body_block) {}
   std::vector<Param> params;
+  std::vector<InternedString> captures;
   Expr* body = nullptr;
   BlockStmt* body_block = nullptr;
 };
