@@ -1603,6 +1603,18 @@ Allow structs to satisfy interface constraints and operators on constrained gene
 - Not yet: definition-time witness checking for operators, dynamic-interface dispatch, default
   operator bodies.
 
+#### build 457 — 2026-11-30
+
+Support default operator method bodies in interfaces.
+
+- Default operators declared in an interface are synthesized per implementing type and registered
+  as operators (not ordinary methods), so `-value` resolves to the inherited default body.
+- Synthesized default methods now use the correct receiver type for struct implementers
+  (`T*` rather than `T`), fixing struct default-method calls as well.
+- 1 new unit test (385 total), 136 CTests unchanged. Build 457.
+- Not yet: definition-time witness checking for operators, dynamic-interface operator dispatch,
+  ref-returning `operator[]` writes.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

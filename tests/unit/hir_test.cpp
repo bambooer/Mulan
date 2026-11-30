@@ -1797,6 +1797,17 @@ MU_TEST(hir, lowers_operator_on_constrained_type_parameter) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, lowers_default_interface_operator) {
+  Lowered lowered(
+      "interface INeg { Self negate() const; "
+      "Self operator-() const { return negate(); } }\n"
+      "struct V : INeg { int v; V negate() const { return V(-v); } }\n"
+      "int main() { V a = V(1); V b = -a; return b.v + 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("__op_sub_") != std::string_view::npos);
+}
+
 MU_TEST(hir, rejects_missing_operator) {
   Lowered lowered(
       "struct S { int v; }\n"

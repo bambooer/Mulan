@@ -1029,10 +1029,6 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   const bool saved_allow_self = allow_self_in_types_;
   allow_self_in_types_ = true;
   for (const ast::InterfaceMethodDecl& method : found->second.first->methods) {
-    if (method.is_operator && method.body != nullptr) {
-      error(method.span, DiagId::SemaUnsupported,
-            "default operator methods are not implemented yet");
-    }
     InterfaceSig signature;
     signature.name = method.name;
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
@@ -1228,19 +1224,55 @@ void HirBuilder::check_conformance() {
           if (implementation == nullptr) {
             const bool has_default = required.declaration != nullptr &&
                                      required.declaration->body != nullptr;
-            const std::uint64_t key = method_key(owner_type, required.name);
-            if (has_default && !types_.is_error(owner_type)) {
-              if (!method_ids_.contains(key)) {
+            const std::uint64_t key =
+                required.is_operator ? method_key(owner_type, required.operator_symbol)
+                                     : method_key(owner_type, required.name);
+            bool already_synthesized = false;
+            if (required.is_operator) {
+              for (FuncId existing : operator_ids_[key]) {
+                const hir::HirFunction& function = unit_.function(existing);
+                if (function.params.size() != required.params.size() + 1) continue;
+                bool same = function.is_const_method == required.is_const;
+                for (std::size_t i = 0; same && i < required.params.size(); ++i) {
+                  const TypeId required_type =
+                      required.params[i] == types_.self_type() ? owner_type
+                                                               : required.params[i];
+                  same = function.locals[function.params[i + 1].value()].type ==
+                         required_type;
+                }
+                if (same) {
+                  already_synthesized = true;
+                  break;
+                }
+              }
+            } else {
+              already_synthesized = method_ids_.contains(key);
+            }
+            if (has_default && !types_.is_error(owner_type) && !already_synthesized) {
+              {
                 hir::HirFunction synthesized;
-                synthesized.name = interner_.intern(
-                    std::string(interner_.view(declaration->name)) + "." +
-                    std::string(interner_.view(required.name)));
+                if (required.is_operator) {
+                  const std::uint32_t ordinal = operator_counts_[key]++;
+                  synthesized.name = interner_.intern(
+                      std::string(interner_.view(declaration->name)) + ".__op_" +
+                      operator_tag(interner_.view(required.operator_symbol)) + "_" +
+                      std::to_string(ordinal));
+                } else {
+                  synthesized.name = interner_.intern(
+                      std::string(interner_.view(declaration->name)) + "." +
+                      std::string(interner_.view(required.name)));
+                }
                 synthesized.return_type =
                     required.return_type == types_.self_type() ? owner_type
                                                                : required.return_type;
                 synthesized.is_const_method = required.is_const;
+                synthesized.is_operator = required.is_operator;
+                synthesized.operator_symbol = required.operator_symbol;
                 const LocalId this_local{0};
-                synthesized.locals.push_back({interner_.intern("this"), owner_type,
+                const TypeId this_type = types_.is_class(owner_type)
+                                             ? owner_type
+                                             : types_.pointer_to(owner_type);
+                synthesized.locals.push_back({interner_.intern("this"), this_type,
                                               true, false, required.declaration->span,
                                               false});
                 synthesized.params.push_back(this_local);
@@ -1262,8 +1294,13 @@ void HirBuilder::check_conformance() {
                   synthesized.params.push_back(local);
                 }
                 const FuncId id = unit_.add_function(std::move(synthesized));
-                method_ids_.emplace(key, id);
-                method_private_.emplace(key, false);
+                if (required.is_operator) {
+                  operator_ids_[key].push_back(id);
+                  operator_types_.insert(owner_type.value());
+                } else {
+                  method_ids_.emplace(key, id);
+                  method_private_.emplace(key, false);
+                }
                 bodies_.push_back({id, nullptr, required.declaration->body, owner_type,
                                    this_local, required.is_const, current_unit_, {}});
               }
