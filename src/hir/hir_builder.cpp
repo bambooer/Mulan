@@ -2416,6 +2416,7 @@ void HirBuilder::declare_functions() {
       }
 
       lowered.is_noexcept = method->is_noexcept || method->is_destructor;
+      lowered.is_class_method = declaration->is_class;
       const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);

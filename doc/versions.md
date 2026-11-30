@@ -2141,6 +2141,17 @@ Support nullable interface values.
 - interface_null fixture added; 420 unit tests and 167 CTests pass. Build 504.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 505 — 2026-12-01
+
+Check null receivers on class method calls.
+
+- Direct class method calls now null-check the receiver and raise catchable
+  NullReferenceError before entering the method, matching interface dispatch.
+- interface_null fixture covers class and interface null calls; 420 unit tests and 167 CTests
+  pass. Build 505.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

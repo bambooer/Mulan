@@ -963,6 +963,13 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           std::vector<mir::Operand> args;
           args.reserve(data.args.size());
           for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+          if (hir_.function(data.callee).is_class_method && !args.empty() &&
+              types_.is_class(args.front().type)) {
+            mir::CheckNullStmt null_check;
+            null_check.pointer = args.front();
+            null_check.fail = emit_raise(types_.null_reference_error_type(), expr.span);
+            emit(mir::Stmt{expr.span, std::move(null_check)});
+          }
 
           mir::CallStmt call;
           call.callee = data.callee;

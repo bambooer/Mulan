@@ -438,6 +438,7 @@ struct HirFunction {
   bool is_noexcept = false;
   bool is_variadic = false;
   bool is_const_method = false;
+  bool is_class_method = false;
   bool is_operator = false;
   InternedString operator_symbol;  // e.g. "+", "+=", "[]"
   std::vector<LocalId> params;  // indices into `locals`, params first
