@@ -27,6 +27,7 @@ int interface_match(I i) {
         null: { return 9; }
         else: { return 8; }
     }
+    return 8;
 }
 
 int main() {

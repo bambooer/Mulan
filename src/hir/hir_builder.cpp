@@ -5853,147 +5853,193 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         false, false, match_stmt.span);
     const HirStmtId nullable_init = unit_.add_stmt(
         match_stmt.span, hir::HirLocalDecl{nullable_temp, scrutinee});
+    const LocalId done_local = add_local(
+        interner_.intern("$match_done" + std::to_string(match_counter_++)),
+        types_.bool_type(), false, false, match_stmt.span);
     const auto nullable_value = [&]() {
       return unit_.add_expr(type, match_stmt.span,
                             hir::HirPlaceRead{hir::HirPlace{nullable_temp, {}}});
     };
-    bool saw_null = false;
+    const auto done_value = [&]() {
+      return unit_.add_expr(types_.bool_type(), match_stmt.span,
+                            hir::HirPlaceRead{hir::HirPlace{done_local, {}}});
+    };
+    const auto not_done = [&]() {
+      return unit_.add_expr(types_.bool_type(), match_stmt.span,
+                            hir::HirUnary{UnaryOp::LogicalNot, done_value()});
+    };
+    const auto mark_done = [&]() {
+      const HirExprId truth = unit_.add_expr(types_.bool_type(), match_stmt.span,
+                                             hir::HirBoolLiteral{true});
+      return unit_.add_stmt(
+          match_stmt.span,
+          hir::HirAssign{hir::HirPlace{done_local, {}}, truth});
+    };
+    const auto with_guard = [&](const ast::Expr* guard_expr,
+                                HirExprId condition) -> HirExprId {
+      if (guard_expr == nullptr) return condition;
+      const HirExprId guard = build_expr(*guard_expr, types_.bool_type());
+      if (unit_.expr(guard).type != types_.bool_type()) {
+        error(guard_expr->span, DiagId::SemaTypeMismatch,
+              "a match guard must be bool");
+      }
+      return unit_.add_expr(
+          types_.bool_type(), match_stmt.span,
+          hir::HirBinary{BinaryOp::LogicalAnd, condition, guard});
+    };
+    const TypeId source_interface =
+        types_.is_dynamic_interface(type) ? types_.info(type).element : type;
+    std::vector<HirStmtId> nullable_stmts{nullable_init};
+    {
+      const HirExprId false_value = unit_.add_expr(
+          types_.bool_type(), match_stmt.span, hir::HirBoolLiteral{false});
+      nullable_stmts.push_back(unit_.add_stmt(
+          match_stmt.span,
+          hir::HirAssign{hir::HirPlace{done_local, {}}, false_value}));
+    }
     bool saw_else = false;
-    HirStmtId tail{};
-    for (auto arm = match_stmt.arms.rbegin(); arm != match_stmt.arms.rend(); ++arm) {
-      const bool type_pattern_arm =
-          arm->pattern != nullptr &&
-          arm->pattern->kind == ast::NodeKind::TypePatternExpr;
-      const HirStmtId body =
-          type_pattern_arm ? HirStmtId{}
-                           : (arm->body != nullptr ? build_block(*arm->body) : HirStmtId{});
-      if (arm->pattern == nullptr) {
+    bool saw_unguarded_null = false;
+    for (const ast::MatchArmAst& arm : match_stmt.arms) {
+      if (arm.pattern == nullptr) {
         if (saw_else) {
-          error(arm->span, DiagId::SemaDuplicateName, "duplicate match fallback arm");
+          error(arm.span, DiagId::SemaDuplicateName, "duplicate match fallback arm");
         }
         saw_else = true;
-        if (arm->guard != nullptr) {
-          const HirExprId guard = build_expr(*arm->guard, types_.bool_type());
-          if (unit_.expr(guard).type != types_.bool_type()) {
-            error(arm->guard->span, DiagId::SemaTypeMismatch,
-                  "a match guard must be bool");
-          }
-          tail = unit_.add_stmt(arm->span, hir::HirIf{guard, body, tail});
-        } else {
-          tail = body;
-        }
-        continue;
-      }
-      if (arm->pattern->kind == ast::NodeKind::TypePatternExpr) {
-        if (arm->guard != nullptr) {
-          error(arm->guard->span, DiagId::SemaUnsupported,
-                "guards on type patterns are not supported yet");
-          continue;
-        }
-        const auto& type_pattern =
-            static_cast<const ast::TypePatternExpr&>(*arm->pattern);
-        if (type_pattern.type == nullptr) continue;
-        const TypeId target = lower_type(*type_pattern.type);
-        if (types_.is_error(target)) continue;
-        if (!types_.is_class(target) && !types_.is_interface(target)) {
-          error(type_pattern.type->span, DiagId::SemaTypeMismatch,
-                "a type pattern must name a class or interface");
-          continue;
-        }
-        const TypeId source_interface =
-            types_.is_dynamic_interface(type) ? types_.info(type).element : type;
-        HirExprId type_condition;
-        if (types_.is_class(type)) {
-          const bool possible = types_.is_class(target)
-                                    ? target == type
-                                    : class_conforms(type, target);
-          if (!possible) {
-            type_condition = unit_.add_expr(types_.bool_type(), arm->span,
-                                            hir::HirBoolLiteral{false});
-          } else {
-            const HirExprId null_value =
-                unit_.add_expr(type, arm->span, hir::HirNullLiteral{});
-            type_condition = unit_.add_expr(
-                types_.bool_type(), arm->span,
-                hir::HirBinary{BinaryOp::NotEqual, nullable_value(), null_value});
-          }
-        } else {
-          if (types_.is_class(target) &&
-              !class_conforms(target, source_interface)) {
-            type_condition = unit_.add_expr(types_.bool_type(), arm->span,
-                                            hir::HirBoolLiteral{false});
-          } else {
-            type_condition = unit_.add_expr(
-                types_.bool_type(), arm->span,
-                hir::HirDynamicIs{nullable_value(), target});
-          }
-        }
-        const auto saved_scope = scope_;
+        HirExprId condition = with_guard(arm.guard, not_done());
+        const HirStmtId body =
+            arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
         hir::HirBlock wrapped;
-        if (type_pattern.binding.valid()) {
-          TypeId binding_type = target;
-          HirExprId binding_value;
-          if (types_.is_class(type)) {
-            binding_value = nullable_value();
-            if (types_.is_interface(target) && !convert_to(binding_value, target)) {
-              scope_ = saved_scope;
-              continue;
-            }
-          } else if (types_.is_class(target)) {
-            binding_value = unit_.add_expr(
-                target, arm->span, hir::HirDynamicCast{nullable_value(), target});
-          } else {
-            binding_type = types_.dynamic_interface_type(target);
-            binding_value = unit_.add_expr(
-                binding_type, arm->span,
-                hir::HirDynamicCast{nullable_value(), target});
-          }
-          const LocalId binding =
-              add_local(type_pattern.binding, binding_type, false, false, arm->span);
-          scope_[type_pattern.binding] = binding;
-          wrapped.stmts.push_back(
-              unit_.add_stmt(arm->span, hir::HirLocalDecl{binding, binding_value}));
-        }
-        const HirStmtId arm_body =
-            arm->body != nullptr ? build_block(*arm->body) : HirStmtId{};
-        scope_ = saved_scope;
-        if (arm_body.valid()) wrapped.stmts.push_back(arm_body);
-        tail = unit_.add_stmt(
-            arm->span, hir::HirIf{type_condition,
-                                  unit_.add_stmt(arm->span, std::move(wrapped)),
-                                  tail});
+        if (body.valid()) wrapped.stmts.push_back(body);
+        wrapped.stmts.push_back(mark_done());
+        nullable_stmts.push_back(unit_.add_stmt(
+            arm.span, hir::HirIf{condition,
+                                 unit_.add_stmt(arm.span, std::move(wrapped)),
+                                 HirStmtId{}}));
         continue;
       }
-      if (arm->pattern->kind != ast::NodeKind::NullLiteral) {
-        error(arm->pattern->span, DiagId::SemaUnsupported,
+      if (arm.pattern->kind == ast::NodeKind::NullLiteral) {
+        if (saw_unguarded_null && arm.guard == nullptr) {
+          error(arm.span, DiagId::SemaDuplicateName, "duplicate null match arm");
+        }
+        if (arm.guard == nullptr) saw_unguarded_null = true;
+        const HirExprId null_value =
+            unit_.add_expr(type, arm.span, hir::HirNullLiteral{});
+        HirExprId condition = unit_.add_expr(
+            types_.bool_type(), arm.span,
+            hir::HirBinary{BinaryOp::Equal, nullable_value(), null_value});
+        condition = unit_.add_expr(
+            types_.bool_type(), arm.span,
+            hir::HirBinary{BinaryOp::LogicalAnd, not_done(), condition});
+        condition = with_guard(arm.guard, condition);
+        const HirStmtId body =
+            arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
+        hir::HirBlock wrapped;
+        if (body.valid()) wrapped.stmts.push_back(body);
+        wrapped.stmts.push_back(mark_done());
+        nullable_stmts.push_back(unit_.add_stmt(
+            arm.span, hir::HirIf{condition,
+                                 unit_.add_stmt(arm.span, std::move(wrapped)),
+                                 HirStmtId{}}));
+        continue;
+      }
+      if (arm.pattern->kind != ast::NodeKind::TypePatternExpr) {
+        error(arm.pattern->span, DiagId::SemaUnsupported,
               "class/interface match patterns only support null, type, and else");
         continue;
       }
-      if (saw_null && arm->guard == nullptr) {
-        error(arm->span, DiagId::SemaDuplicateName, "duplicate null match arm");
+      const auto& type_pattern =
+          static_cast<const ast::TypePatternExpr&>(*arm.pattern);
+      if (type_pattern.type == nullptr) continue;
+      const TypeId target = lower_type(*type_pattern.type);
+      if (types_.is_error(target)) continue;
+      if (!types_.is_class(target) && !types_.is_interface(target)) {
+        error(type_pattern.type->span, DiagId::SemaTypeMismatch,
+              "a type pattern must name a class or interface");
+        continue;
       }
-      if (arm->guard == nullptr) saw_null = true;
-      const HirExprId null_value = unit_.add_expr(type, arm->span, hir::HirNullLiteral{});
+      HirExprId type_condition;
+      if (types_.is_class(type)) {
+        const bool possible = types_.is_class(target)
+                                  ? target == type
+                                  : class_conforms(type, target);
+        if (!possible) {
+          type_condition = unit_.add_expr(types_.bool_type(), arm.span,
+                                          hir::HirBoolLiteral{false});
+        } else {
+          const HirExprId null_value =
+              unit_.add_expr(type, arm.span, hir::HirNullLiteral{});
+          type_condition = unit_.add_expr(
+              types_.bool_type(), arm.span,
+              hir::HirBinary{BinaryOp::NotEqual, nullable_value(), null_value});
+        }
+      } else {
+        if (types_.is_class(target) &&
+            !class_conforms(target, source_interface)) {
+          type_condition = unit_.add_expr(types_.bool_type(), arm.span,
+                                          hir::HirBoolLiteral{false});
+        } else {
+          type_condition = unit_.add_expr(
+              types_.bool_type(), arm.span,
+              hir::HirDynamicIs{nullable_value(), target});
+        }
+      }
       HirExprId condition = unit_.add_expr(
-          types_.bool_type(), arm->span,
-          hir::HirBinary{BinaryOp::Equal, nullable_value(), null_value});
-      if (arm->guard != nullptr) {
-        const HirExprId guard = build_expr(*arm->guard, types_.bool_type());
+          types_.bool_type(), arm.span,
+          hir::HirBinary{BinaryOp::LogicalAnd, not_done(), type_condition});
+      const auto saved_scope = scope_;
+      hir::HirBlock wrapped;
+      if (type_pattern.binding.valid()) {
+        TypeId binding_type = target;
+        HirExprId binding_value;
+        if (types_.is_class(type)) {
+          binding_value = nullable_value();
+          if (types_.is_interface(target) && !convert_to(binding_value, target)) {
+            scope_ = saved_scope;
+            continue;
+          }
+        } else if (types_.is_class(target)) {
+          binding_value = unit_.add_expr(
+              target, arm.span, hir::HirDynamicCast{nullable_value(), target});
+        } else {
+          binding_type = types_.dynamic_interface_type(target);
+          binding_value = unit_.add_expr(
+              binding_type, arm.span,
+              hir::HirDynamicCast{nullable_value(), target});
+        }
+        const LocalId binding =
+            add_local(type_pattern.binding, binding_type, false, false, arm.span);
+        scope_[type_pattern.binding] = binding;
+        wrapped.stmts.push_back(
+            unit_.add_stmt(arm.span, hir::HirLocalDecl{binding, binding_value}));
+      }
+      const HirStmtId body =
+          arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
+      if (arm.guard != nullptr) {
+        const HirExprId guard = build_expr(*arm.guard, types_.bool_type());
         if (unit_.expr(guard).type != types_.bool_type()) {
-          error(arm->guard->span, DiagId::SemaTypeMismatch,
+          error(arm.guard->span, DiagId::SemaTypeMismatch,
                 "a match guard must be bool");
         }
-        condition = unit_.add_expr(
-            types_.bool_type(), arm->span,
-            hir::HirBinary{BinaryOp::LogicalAnd, condition, guard});
+        hir::HirBlock guarded;
+        if (body.valid()) guarded.stmts.push_back(body);
+        guarded.stmts.push_back(mark_done());
+        wrapped.stmts.push_back(unit_.add_stmt(
+            arm.span, hir::HirIf{guard,
+                                 unit_.add_stmt(arm.span, std::move(guarded)),
+                                 HirStmtId{}}));
+      } else {
+        if (body.valid()) wrapped.stmts.push_back(body);
+        wrapped.stmts.push_back(mark_done());
       }
-      tail = unit_.add_stmt(arm->span, hir::HirIf{condition, body, tail});
+      scope_ = saved_scope;
+      nullable_stmts.push_back(unit_.add_stmt(
+          arm.span, hir::HirIf{condition,
+                               unit_.add_stmt(arm.span, std::move(wrapped)),
+                               HirStmtId{}}));
     }
-    if (!saw_null && !saw_else && !types_.is_error(type)) {
-      error(match_stmt.span, DiagId::SemaUnsupported,
-            "class/interface match requires a null or else arm");
-    }
-    return unit_.add_stmt(match_stmt.span, hir::HirBlock{{nullable_init, tail}});
+    hir::HirBlock nullable_block;
+    nullable_block.stmts = std::move(nullable_stmts);
+    return unit_.add_stmt(match_stmt.span, std::move(nullable_block));
   }
   if (!types_.is_error(type) && !types_.is_integer(type) && !types_.is_bool(type) &&
       !types_.is_enum(type) && !variant_match) {

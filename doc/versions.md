@@ -2342,6 +2342,17 @@ Add String content equality.
 - string_equality fixture added; 422 unit tests and 177 CTests pass. Build 523.
 - Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 524 — 2026-12-01
+
+Support guards on class/interface type patterns.
+
+- Nullable matches now lower to a sequential done-flag chain, so type-pattern bindings, guards,
+  null arms, and fallbacks can appear in any order; guard failure continues to later arms.
+  Variant guards remain unsupported.
+- match_type_guard fixture added; 422 unit tests and 178 CTests pass. Build 524.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

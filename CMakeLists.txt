@@ -781,6 +781,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MATCH_TYPE_PATTERN}" -o "${MUC_MATCH_TYPE_PATTERN_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MATCH_TYPE_GUARD
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/match_type_guard.mu")
+  set(MUC_MATCH_TYPE_GUARD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/match_type_guard${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_match_type_guard
+    COMMAND muc build "${MUC_MATCH_TYPE_GUARD}" -o "${MUC_MATCH_TYPE_GUARD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CLASS_IS_AS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/class_is_as.mu")
   set(MUC_CLASS_IS_AS_EXE
