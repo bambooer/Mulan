@@ -1948,6 +1948,17 @@ Compute copyability, movability, and default-construction predicates.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
   alias-based moved reads, formal borrow pass.
 
+#### build 487 — 2026-12-01
+
+Derive the `is_pod` predicate.
+
+- `is_pod(T)` now rejects lifecycle-hook structs, non-POD fields, classes, interfaces, variants,
+  dynamic arrays, delegates and weak handles, while keeping enums, numeric types, pointers and
+  arrays of PODs true.
+- predicates fixture covers `is_pod`; 412 unit tests and 158 CTests pass. Build 487.
+- Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
+  alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

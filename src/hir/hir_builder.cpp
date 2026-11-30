@@ -2700,6 +2700,51 @@ bool HirBuilder::type_has_default(TypeId type,
   }
 }
 
+
+bool HirBuilder::type_is_pod(TypeId type,
+                             std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  if (types_.is_void(type)) return false;
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
+          move_ctor_ids_.contains(type.value()) ||
+          copy_assign_ids_.contains(type.value()) ||
+          move_assign_ids_.contains(type.value())) {
+        return false;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_is_pod(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_is_pod(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Array: return type_is_pod(types_.info(type).element, seen);
+    case TypeKind::Enum:
+    case TypeKind::Bool:
+    case TypeKind::Byte:
+    case TypeKind::Char:
+    case TypeKind::Short:
+    case TypeKind::UShort:
+    case TypeKind::Int:
+    case TypeKind::UInt:
+    case TypeKind::Long:
+    case TypeKind::ULong:
+    case TypeKind::Float:
+    case TypeKind::Double:
+    case TypeKind::USize:
+    case TypeKind::ISize:
+    case TypeKind::Pointer:
+    case TypeKind::FunctionPointer: return true;
+    default: return false;
+  }
+}
+
 void HirBuilder::check_type_constraints(const std::vector<InternedString>& params,
                                          const std::vector<ast::ConstraintExpr*>& constraints,
                                          const std::vector<TypeId>& arguments, Span span) {
@@ -2731,9 +2776,8 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
         return types_.is_interface_value(subject) || types_.is_pointer(subject);
       }
       if (name == "is_pod") {
-        return types_.kind(subject) != TypeKind::Class &&
-               types_.kind(subject) != TypeKind::Interface &&
-               types_.kind(subject) != TypeKind::DynamicInterface;
+        std::unordered_set<std::uint32_t> seen;
+        return type_is_pod(subject, seen);
       }
       if (name == "copyable") {
         std::unordered_set<std::uint32_t> seen;

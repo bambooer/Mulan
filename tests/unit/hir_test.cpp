@@ -1940,6 +1940,20 @@ MU_TEST(hir, computes_type_predicates) {
       "void d<T: has_default(T)>(T x) { }\n"
       "int main() { M v = M(); d(v); return 0; }\n");
   CHECK(no_default.diag.has_errors());
+  Lowered pod(
+      "struct S { int v; }\n"
+      "void p<T: is_pod(T)>(T x) { }\n"
+      "int main() { S s = S(1); p(s); p(3); return 0; }\n");
+  CHECK(!pod.diag.has_errors());
+  Lowered hook_not_pod(
+      "struct M { ~M() { } }\n"
+      "void p<T: is_pod(T)>(T x) { }\n"
+      "int main() { M m = M(); p(m); return 0; }\n");
+  CHECK(hook_not_pod.diag.has_errors());
+  Lowered array_not_pod(
+      "void p<T: is_pod(T)>(T x) { }\n"
+      "int main() { int[] a = {1}; p(a); return 0; }\n");
+  CHECK(array_not_pod.diag.has_errors());
 }
 
 MU_TEST(hir, tracks_partial_moves_of_elements) {
