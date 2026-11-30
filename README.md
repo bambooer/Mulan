@@ -48,7 +48,7 @@ arguments, constructor overloads, `new C(...)`, and the `para`
 statement/expression forms.
 
 Not yet supported: capturing lambdas/delegates, parallel `para` execution (sections currently run
-sequentially), borrow checking, copy/move hooks and throwing-destructor termination semantics,
+sequentially), borrow checking, copy/move hooks,
 dynamic-length interface slices, variant payload assignment, and non-printf f-string formatting
 extensions. `Self` generic
 constraints remain open, and static interface values use a 3-word representation rather than the

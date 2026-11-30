@@ -286,6 +286,8 @@ void MirLowering::emit_struct_drop(LocalId local, Span span) {
   call.args.push_back(mir::Operand{pointer_type, mir::Place{pointer, {}}});
   emitting_drop_ = true;
   emit(mir::Stmt{span, std::move(call)});
+  // Destructors are implicitly noexcept: an escaping exception terminates.
+  emit(mir::Stmt{span, mir::UncaughtCheckStmt{}});
   emitting_drop_ = false;
 }
 

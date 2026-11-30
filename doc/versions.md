@@ -1324,6 +1324,15 @@ Infer generic-call results for overload selection.
 - 346 unit tests and 121 CLI tests pass (ctor_typed covers inferred generic arguments).
 - Not yet: nested generic inference beyond direct type-parameter parameters.
 
+#### build 431 — 2026-11-30
+
+Terminate when a destructor lets an exception escape.
+
+- Each struct-destructor call is followed by an uncaught-exception check, so a throwing destructor
+  terminates instead of unwinding normally (implicit noexcept).
+- 346 unit tests and 121 CLI tests still pass.
+- Not yet: copy/move hooks and the remaining capture/`para`/borrow work.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.
