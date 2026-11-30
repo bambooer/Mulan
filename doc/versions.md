@@ -1289,6 +1289,15 @@ Extend constructor overload selection to expression arguments.
 - 346 unit tests and 121 CLI tests pass (ctor_typed now includes expression arguments).
 - Not yet: field-access and call-return type inference during overload selection.
 
+#### build 427 — 2026-11-30
+
+Extend overload selection to field and call-result arguments.
+
+- Field accesses and direct function-call results now provide a type when disambiguating same-arity
+  constructors.
+- 346 unit tests and 121 CLI tests pass (ctor_typed now covers field and call arguments).
+- Not yet: method-call return types and generic inference during overload selection.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.

@@ -3304,7 +3304,29 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
       if (call.callee->kind != ast::NodeKind::Identifier) return std::nullopt;
       const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
-      return peek_type(interner_.view(callee.name));
+      if (const auto type = peek_type(interner_.view(callee.name));
+          type.has_value()) {
+        return type;
+      }
+      if (const auto functions = function_symbols_.find(callee.name);
+          functions != function_symbols_.end() && !functions->second.empty()) {
+        return unit_.function(functions->second.front().id).return_type;
+      }
+      return std::nullopt;
+    }
+    case ast::NodeKind::Field: {
+      const auto& field = static_cast<const ast::FieldExpr&>(expr);
+      const auto base = guess_expr_type(*field.base);
+      if (!base.has_value()) return std::nullopt;
+      const TypeKind kind = types_.kind(*base);
+      if (kind != TypeKind::Struct && kind != TypeKind::Class &&
+          kind != TypeKind::Union) {
+        return std::nullopt;
+      }
+      for (const StructField& candidate : types_.info(*base).fields) {
+        if (candidate.name == interner_.view(field.field)) return candidate.type;
+      }
+      return std::nullopt;
     }
     case ast::NodeKind::Cast: {
       const auto& cast = static_cast<const ast::CastExpr&>(expr);

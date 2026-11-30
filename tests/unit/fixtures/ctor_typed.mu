@@ -1,3 +1,11 @@
+struct Holder {
+    int x;
+}
+
+int make_int() {
+    return 5;
+}
+
 class Pick {
     int value;
 
@@ -19,5 +27,9 @@ int main() {
     Pick b = new Pick(true);
     Pick c = new Pick(1 + 2);
     Pick d = new Pick(not false);
-    return a.get() - 7 + b.get() - 10 + c.get() - 3 + d.get() - 10;
+    Holder h = {4};
+    Pick e = new Pick(h.x);
+    Pick f = new Pick(make_int());
+    return a.get() - 7 + b.get() - 10 + c.get() - 3 + d.get() - 10
+         + e.get() - 4 + f.get() - 5;
 }
