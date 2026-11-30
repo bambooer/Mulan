@@ -2404,6 +2404,16 @@ Allow for-move over cursors.
 - for_move fixture extended; 422 unit tests and 179 CTests pass. Build 529.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 530 — 2026-12-01
+
+Allow for-move over ranges.
+
+- `for move x in a..b` binds generated values like a value iteration; there is no source storage
+  to clear.
+- range_forin fixture extended; 422 unit tests and 179 CTests pass. Build 530.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

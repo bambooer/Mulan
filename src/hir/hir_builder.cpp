@@ -5604,10 +5604,6 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
 
 HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
   const Span span = for_in.span;
-  if (for_in.by_move) {
-    error(span, DiagId::SemaUnsupported, "a range for-in cannot bind by move");
-    return {};
-  }
   if (for_in.by_reference) {
     error(span, DiagId::SemaUnsupported, "a range for-in cannot bind by reference");
     return {};
