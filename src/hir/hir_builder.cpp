@@ -3268,9 +3268,52 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   return unit_.add_stmt(match_stmt.span, std::move(block));
 }
 
-std::optional<FuncId> HirBuilder::select_constructor(TypeId type, std::size_t argc,
-                                                     const std::vector<InternedString>& names,
-                                                     bool any_named, Span span) {
+std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
+  switch (expr.kind) {
+    case ast::NodeKind::IntLiteral: {
+      const auto& literal = static_cast<const ast::IntLiteral&>(expr);
+      switch (literal.suffix) {
+        case IntSuffix::U: return types_.uint_type();
+        case IntSuffix::L: return types_.long_type();
+        case IntSuffix::UL: return types_.ulong_type();
+        default: return types_.int_type();
+      }
+    }
+    case ast::NodeKind::FloatLiteral:
+      return static_cast<const ast::FloatLiteral&>(expr).is_float32
+                 ? types_.float_type()
+                 : types_.double_type();
+    case ast::NodeKind::BoolLiteral: return types_.bool_type();
+    case ast::NodeKind::CharLiteral: return types_.char_type();
+    case ast::NodeKind::StringLiteral: return types_.string_type();
+    case ast::NodeKind::NullLiteral: return types_.null_type();
+    case ast::NodeKind::Paren:
+      return guess_expr_type(*static_cast<const ast::ParenExpr&>(expr).inner);
+    case ast::NodeKind::Identifier: {
+      const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+      if (const auto local = find_local(identifier.name); local.has_value()) {
+        return current_->locals[local->value()].type;
+      }
+      if (const auto external = find_extern_var(identifier.name);
+          external.has_value()) {
+        return external;
+      }
+      return std::nullopt;
+    }
+    case ast::NodeKind::Call: {
+      const auto& call = static_cast<const ast::CallExpr&>(expr);
+      if (call.callee->kind != ast::NodeKind::Identifier) return std::nullopt;
+      const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
+      return peek_type(interner_.view(callee.name));
+    }
+    default: return std::nullopt;
+  }
+}
+
+std::optional<FuncId> HirBuilder::select_constructor(
+    TypeId type, const std::vector<ast::Expr*>& args,
+    const std::vector<InternedString>& names, bool any_named, Span span) {
+  const std::size_t argc = args.size();
   const auto found = ctor_lists_.find(type.value());
   if (found == ctor_lists_.end()) return std::nullopt;
   std::vector<FuncId> matches;
@@ -3306,6 +3349,25 @@ std::optional<FuncId> HirBuilder::select_constructor(TypeId type, std::size_t ar
       seen[*slot] = true;
     }
     if (ok) matches.push_back(id);
+  }
+  if (matches.size() > 1 && !any_named) {
+    std::vector<FuncId> typed;
+    for (FuncId id : matches) {
+      const hir::HirFunction& function = unit_.function(id);
+      bool ok = true;
+      for (std::size_t i = 0; i < args.size() && ok; ++i) {
+        const auto argument_type = guess_expr_type(*args[i]);
+        if (!argument_type.has_value()) {
+          ok = false;
+          break;
+        }
+        const TypeId param = function.locals[function.params[i + 1].value()].type;
+        ok = types_.implicitly_convertible(*argument_type, param);
+      }
+      if (ok) typed.push_back(id);
+    }
+    if (typed.size() == 1) return typed.front();
+    if (!typed.empty()) matches = std::move(typed);
   }
   if (matches.size() == 1) return matches.front();
   if (matches.empty()) {
@@ -3720,7 +3782,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         return make_error(expr.span);
       }
       const std::optional<FuncId> ctor_id =
-          select_constructor(class_type, new_expr.args.size(), new_expr.arg_names,
+          select_constructor(class_type, new_expr.args, new_expr.arg_names,
                              any_named, expr.span);
       if (!ctor_id.has_value()) return make_error(expr.span);
       if (ctor_private_by_id_[ctor_id->value()] &&
@@ -4548,7 +4610,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         if (has_ctor) {
           const std::optional<FuncId> ctor_id =
-              select_constructor(struct_type, call.args.size(), call.arg_names,
+              select_constructor(struct_type, call.args, call.arg_names,
                                  any_named, expr.span);
           if (!ctor_id.has_value()) return make_error(expr.span);
           if (ctor_private_by_id_[ctor_id->value()] &&

@@ -1017,6 +1017,16 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, selects_constructor_overloads_by_argument_type) {
+  Lowered lowered(
+      "class Pick { int value; Pick(int x) { this.value = x; } "
+      "Pick(bool b) { this.value = 10; } int get() { return this.value; } }\n"
+      "int main() { Pick a = new Pick(7); Pick b = new Pick(true); "
+      "return a.get() - 7 + b.get() - 10; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, drops_top_level_locals_when_leaving_by_exception) {
   Lowered lowered(
       "struct Guard { int* flag; ~Guard() { "
@@ -1226,7 +1236,7 @@ MU_TEST(hir, selects_constructor_overloads_by_arity) {
 
   CHECK(Lowered(
             "class Pair { int x; Pair(int a, int b) { this.x = a + b; } "
-            "Pair(int a, bool b) { this.x = a; } }\n"
+            "Pair(long a, long b) { this.x = a; } }\n"
             "int main() { Pair p = new Pair(1, 2); return p.x; }\n")
             .reports(muc::DiagId::SemaArgumentCount));
 }

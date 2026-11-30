@@ -175,9 +175,11 @@ class HirBuilder {
   std::unordered_map<std::uint32_t, FuncId> ctor_ids_;
   std::unordered_map<std::uint32_t, std::vector<FuncId>> ctor_lists_;
   std::unordered_map<std::uint32_t, bool> ctor_private_by_id_;
-  std::optional<FuncId> select_constructor(TypeId type, std::size_t argc,
+  std::optional<FuncId> select_constructor(TypeId type,
+                                           const std::vector<ast::Expr*>& args,
                                            const std::vector<InternedString>& names,
                                            bool any_named, Span span);
+  std::optional<TypeId> guess_expr_type(const ast::Expr& expr);
   std::unordered_map<std::uint32_t, bool> ctor_private_;
   std::unordered_map<std::uint32_t, FuncId> dtor_ids_;
   struct InterfaceSig {

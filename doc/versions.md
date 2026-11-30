@@ -1271,6 +1271,15 @@ Drop block locals when a call or safety check raises.
 - 1 new unit test (344 total) and a call_throw_drop fixture (119 CLI tests).
 - Not yet: copy/move hooks and throwing-destructor termination semantics.
 
+#### build 425 — 2026-11-30
+
+Select constructor overloads by argument type when arities collide.
+
+- When several constructors accept the same number of arguments, literal/local argument types are
+  used to disambiguate; still-ambiguous calls are diagnosed.
+- 1 new unit test (346 total) and a ctor_typed fixture (121 CLI tests).
+- Not yet: type inference for complex argument expressions during overload selection.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.
