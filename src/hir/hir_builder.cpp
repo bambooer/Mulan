@@ -3428,6 +3428,17 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       }
     }
   }
+  if (assign.target->kind == ast::NodeKind::Index) {
+    const auto& index_target = static_cast<const ast::IndexExpr&>(*assign.target);
+    const auto base_guess = guess_expr_type(*index_target.base);
+    if (base_guess.has_value() &&
+        (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
+        operator_types_.contains(base_guess->value())) {
+      error(assign.span, DiagId::SemaUnsupported,
+            "assignment through user-defined operator[] is not implemented yet");
+      return {};
+    }
+  }
   std::optional<hir::HirPlace> place = resolve_place(*assign.target);
   if (!place) return {};
   if (current_method_is_const_ && place->local == current_this_) {
@@ -6220,6 +6231,41 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       return finish(add(type, hir::HirPlaceRead{*place}));
     }
     case ast::NodeKind::Index: {
+      const auto& index_expr = static_cast<const ast::IndexExpr&>(expr);
+      const auto base_guess = guess_expr_type(*index_expr.base);
+      if (base_guess.has_value() &&
+          (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
+          operator_types_.contains(base_guess->value())) {
+        std::optional<hir::HirPlace> place;
+        HirExprId base_value;
+        if (place_capable_expr(*index_expr.base)) {
+          place = resolve_place(*index_expr.base);
+        }
+        if (!place.has_value()) base_value = build_expr(*index_expr.base, TypeId{});
+        const TypeId owner = place.has_value() ? place_type(*place)
+                                               : unit_.expr(base_value).type;
+        const HirExprId index_value = build_index(*index_expr.index, expr.span);
+        const std::vector<FuncId> found = matching_operators(
+            owner, interner_.intern("[]"), types_.isize_type(), true);
+        if (found.size() == 1) {
+          if (unit_.function(found.front()).returns_ref) {
+            error(expr.span, DiagId::SemaUnsupported,
+                  "ref-returning operator[] is not implemented yet");
+            return make_error(expr.span);
+          }
+          return finish(build_operator_call(found.front(), place, base_value,
+                                            index_value, true, expr.span));
+        }
+        if (found.size() > 1) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "call to operator '[]' is ambiguous");
+        } else {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "no matching operator '[]' for '" +
+                    std::string(types_.name(owner)) + "'");
+        }
+        return make_error(expr.span);
+      }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
       const TypeId type = place_type(*place);

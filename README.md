@@ -51,7 +51,7 @@ statement/expression forms.
 
 Not yet supported: `[weak]` captures, parallel `para` execution (sections currently run
 sequentially), borrow checking, full manual-lifecycle completeness checks, interface operator
-declarations, user-defined `operator[]` lowering,
+declarations, ref-returning `operator[]` writes,
 dynamic-array literals and multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting
 extensions. `Self` generic
 constraints remain open, and static interface values use a 3-word representation rather than the

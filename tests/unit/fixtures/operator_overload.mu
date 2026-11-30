@@ -44,6 +44,15 @@ struct Sum {
     }
 }
 
+struct Buf {
+    int a;
+    int b;
+
+    int operator[](isize i) const {
+        return a if i == 0 else b;
+    }
+}
+
 int main() {
     Vec a = Vec(1, 2);
     Vec b = Vec(3, 4);
@@ -69,5 +78,9 @@ int main() {
     Sum q = Sum(2);
     p += q;
     if p.v != 3 { return 13; }
+
+    Buf buf = Buf(7, 9);
+    if buf[0] != 7 { return 14; }
+    if buf[1] != 9 { return 15; }
     return 0;
 }

@@ -1563,6 +1563,19 @@ Implement member operator overloading.
 - Not yet: interface operator declarations, user-defined `operator[]` lowering, dynamic-interface
   operator dispatch, `()`, `++/--`, conversion operators, and free-function operators.
 
+#### build 454 — 2026-11-30
+
+Lower user-defined `operator[]` reads.
+
+- A struct/class index expression with a matching member `operator[]` becomes a normal operator
+  call (receiver place/value plus an isize index). The built-in array/pointer paths are unchanged.
+- Value-returning `operator[]` works; `ref`-returning views and assignment through a user
+  `operator[]` report a dedicated not-implemented diagnostic instead of the old
+  "neither an array nor a pointer" error.
+- 2 new unit tests (381 total); the operator_overload fixture now covers `b[0]`/`b[1]` (136 CTests).
+  Build 454.
+- Not yet: ref-returning `operator[]` writes, interface operator declarations and constraints.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

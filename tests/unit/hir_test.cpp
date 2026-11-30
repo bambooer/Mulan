@@ -1754,6 +1754,23 @@ MU_TEST(hir, rejects_invalid_operator_shapes) {
   CHECK(duplicate.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_user_index_operator) {
+  Lowered lowered(
+      "struct Buf { int a; int b; "
+      "int operator[](isize i) const { return a if i == 0 else b; } }\n"
+      "int main() { Buf b = Buf(7, 9); return b[0] + b[1] - 16; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("__op_index_") != std::string_view::npos);
+}
+
+MU_TEST(hir, rejects_index_assignment_to_user_operator) {
+  Lowered lowered(
+      "struct Buf { int a; int operator[](isize i) const { return a; } }\n"
+      "int main() { Buf b = Buf(7); b[0] = 1; return 0; }\n");
+  CHECK(lowered.diag.has_errors());
+}
+
 MU_TEST(hir, rejects_missing_operator) {
   Lowered lowered(
       "struct S { int v; }\n"
