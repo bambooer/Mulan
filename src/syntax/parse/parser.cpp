@@ -1028,6 +1028,42 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
       skip_statement();
       continue;
     }
+    if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
+      std::string symbol;
+      std::size_t symbol_tokens = 0;
+      if (peek(1).kind == TokenKind::LBracket && peek(2).kind == TokenKind::RBracket) {
+        symbol = "[]";
+        symbol_tokens = 3;
+      } else if (const char* text = operator_symbol_text(peek(1).kind);
+                 text != nullptr) {
+        symbol = text;
+        symbol_tokens = 2;
+      }
+      if (!symbol.empty()) {
+        advance();  // 'operator'
+        for (std::size_t i = 1; i < symbol_tokens; ++i) advance();
+        if (!expect(TokenKind::LParen, "'('")) {
+          skip_statement();
+          continue;
+        }
+        method.params = parse_params();
+        if (!expect(TokenKind::RParen, "')'")) {
+          skip_statement();
+          continue;
+        }
+        method.is_const = match(TokenKind::KwConst);
+        if (at(TokenKind::LBrace)) {
+          method.body = parse_block();
+        } else if (!expect(TokenKind::Semicolon, "';'")) {
+          skip_statement();
+        }
+        method.name = interner_.intern("operator" + symbol);
+        method.is_operator = true;
+        method.operator_symbol = interner_.intern(symbol);
+        methods.push_back(method);
+        continue;
+      }
+    }
     if (!at(TokenKind::Identifier)) {
       error(peek(), DiagId::ParseExpectedToken, "expected an interface method name");
       skip_statement();

@@ -1004,6 +1004,12 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   const std::uint32_t saved_unit = current_unit_;
   current_unit_ = found->second.second;
   std::vector<InterfaceSig> signatures;
+  const auto same_signature = [](const InterfaceSig& left, const InterfaceSig& right) {
+    if (left.name != right.name) return false;
+    if (!left.is_operator) return true;
+    return left.params == right.params && left.return_type == right.return_type &&
+           left.is_const == right.is_const;
+  };
   std::vector<TypeId> supers;
   collect_supers(interface_type, supers);
   for (TypeId super : supers) {
@@ -1013,7 +1019,7 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
       for (const InterfaceSig& signature : *inherited) {
         if (std::none_of(signatures.begin(), signatures.end(),
                          [&](const InterfaceSig& existing) {
-                           return existing.name == signature.name;
+                           return same_signature(existing, signature);
                          })) {
           signatures.push_back(signature);
         }
@@ -1023,6 +1029,10 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   const bool saved_allow_self = allow_self_in_types_;
   allow_self_in_types_ = true;
   for (const ast::InterfaceMethodDecl& method : found->second.first->methods) {
+    if (method.is_operator && method.body != nullptr) {
+      error(method.span, DiagId::SemaUnsupported,
+            "default operator methods are not implemented yet");
+    }
     InterfaceSig signature;
     signature.name = method.name;
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
@@ -1037,10 +1047,14 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.is_const = method.is_const;
     signature.is_virtual = method.is_virtual || method.body == nullptr;
     signature.is_final = method.is_final;
+    signature.is_operator = method.is_operator;
+    signature.operator_symbol = method.operator_symbol;
     signature.declaration = &method;
     const auto existing = std::find_if(
         signatures.begin(), signatures.end(),
-        [&](const InterfaceSig& candidate) { return candidate.name == method.name; });
+        [&](const InterfaceSig& candidate) {
+          return same_signature(candidate, signature);
+        });
     if (existing != signatures.end()) {
       *existing = std::move(signature);
     } else {
@@ -1178,10 +1192,35 @@ void HirBuilder::check_conformance() {
             interface_signatures(interface_type);
         if (required_sigs == nullptr) continue;
         for (const InterfaceSig& required : *required_sigs) {
+          const auto matches_type = [&](TypeId required_type, TypeId actual) {
+            return required_type == actual ||
+                   (required_type == types_.self_type() && actual == owner_type);
+          };
           const ast::FuncDecl* implementation = nullptr;
           for (const ast::FuncDecl* method : declaration->methods) {
-            if (!method->is_constructor && !method->is_destructor &&
-                method->name == required.name) {
+            if (method->is_constructor || method->is_destructor ||
+                method->name != required.name) {
+              continue;
+            }
+            if (!required.is_operator) {
+              implementation = method;
+              break;
+            }
+            const TypeId actual_return =
+                method->return_type != nullptr ? lower_type(*method->return_type)
+                                               : types_.void_type();
+            bool operator_matches =
+                matches_type(required.return_type, actual_return) &&
+                method->is_const_method == required.is_const &&
+                method->params.size() == required.params.size();
+            for (std::size_t i = 0; operator_matches && i < required.params.size(); ++i) {
+              const TypeId actual =
+                  method->params[i].type != nullptr
+                      ? lower_type(*method->params[i].type)
+                      : types_.error_type();
+              operator_matches = matches_type(required.params[i], actual);
+            }
+            if (operator_matches) {
               implementation = method;
               break;
             }
@@ -1236,10 +1275,6 @@ void HirBuilder::check_conformance() {
                       std::string(interner_.view(required.name)) + "'");
             continue;
           }
-          const auto matches_type = [&](TypeId required, TypeId actual) {
-            return required == actual ||
-                   (required == types_.self_type() && actual == owner_type);
-          };
           const TypeId actual_return =
               implementation->return_type != nullptr
                   ? lower_type(*implementation->return_type)
@@ -1293,9 +1328,31 @@ void HirBuilder::check_conformance() {
               interface_signatures(interface_type);
           signatures != nullptr) {
         for (const InterfaceSig& signature : *signatures) {
-          if (const auto method =
-                  method_ids_.find(method_key(TypeId{concrete}, signature.name));
-              method != method_ids_.end()) {
+          if (signature.is_operator) {
+            const auto found = operator_ids_.find(
+                method_key(TypeId{concrete}, signature.operator_symbol));
+            if (found == operator_ids_.end()) continue;
+            for (FuncId candidate : found->second) {
+              const hir::HirFunction& function = unit_.function(candidate);
+              if (function.params.size() != signature.params.size() + 1) continue;
+              bool matches = function.is_const_method == signature.is_const;
+              for (std::size_t i = 0; matches && i < signature.params.size(); ++i) {
+                const TypeId required = signature.params[i] == types_.self_type()
+                                            ? TypeId{concrete}
+                                            : signature.params[i];
+                matches = function.locals[function.params[i + 1].value()].type == required;
+              }
+              const TypeId required_return =
+                  signature.return_type == types_.self_type() ? TypeId{concrete}
+                                                              : signature.return_type;
+              if (matches && function.return_type == required_return) {
+                conformance.methods.push_back(candidate);
+                break;
+              }
+            }
+          } else if (const auto method =
+                         method_ids_.find(method_key(TypeId{concrete}, signature.name));
+                     method != method_ids_.end()) {
             conformance.methods.push_back(method->second);
           }
         }

@@ -269,6 +269,8 @@ class HirBuilder {
     bool is_const = false;
     bool is_virtual = false;
     bool is_final = false;
+    bool is_operator = false;
+    InternedString operator_symbol;
     const ast::InterfaceMethodDecl* declaration = nullptr;
   };
   std::unordered_map<std::string, std::pair<const ast::InterfaceDecl*, std::uint32_t>>

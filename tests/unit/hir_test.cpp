@@ -1771,6 +1771,21 @@ MU_TEST(hir, rejects_index_assignment_to_user_operator) {
   CHECK(lowered.diag.has_errors());
 }
 
+MU_TEST(hir, checks_interface_operator_conformance) {
+  Lowered good(
+      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "struct V : IAdd { int v; "
+      "V operator+(const ref V other) const { return V(v + other.v); } }\n"
+      "int main() { V a = V(1); V b = V(2); return (a + b).v - 3; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered bad(
+      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "struct W : IAdd { int v; }\n"
+      "int main() { return 0; }\n");
+  CHECK(bad.diag.has_errors());
+}
+
 MU_TEST(hir, rejects_missing_operator) {
   Lowered lowered(
       "struct S { int v; }\n"

@@ -428,6 +428,16 @@ MU_TEST(parser, parses_member_operators) {
   CHECK_EQ(operators, 4u);
 }
 
+MU_TEST(parser, parses_interface_operators) {
+  Parsed parsed(
+      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.interfaces.size(), 1u);
+  CHECK_EQ(parsed.program.interfaces[0]->methods.size(), 1u);
+  CHECK(parsed.program.interfaces[0]->methods[0].is_operator);
+}
+
 MU_TEST(parser, parses_increment_and_compound_assignment) {
   Parsed parsed(
       "int f() { int i = 0; i++; ++i; i += 2; i -= 1; i *= 3; i /= 2; i %= 5; "

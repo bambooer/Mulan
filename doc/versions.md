@@ -1576,6 +1576,21 @@ Lower user-defined `operator[]` reads.
   Build 454.
 - Not yet: ref-returning `operator[]` writes, interface operator declarations and constraints.
 
+#### build 455 — 2026-11-30
+
+Declare operators in interfaces and check static conformance.
+
+- Interface members accept the same operator declarations as struct/class members
+  (`Self operator+(const ref Self other) const;` and the rest of the supported set). A symbol may
+  appear several times with different parameter types.
+- Interface signatures keep operator overloads distinct by parameter/return/const, and struct/class
+  conformance matches the implementation by signature (including `Self` substitution) rather than
+  by name alone; missing or mismatched operators are reported.
+- Default operator method bodies are rejected with a not-implemented diagnostic.
+- 2 new unit tests (383 total), 136 CTests unchanged. Build 455.
+- Not yet: resolving operator calls on constrained generic type parameters, dynamic-interface
+  operator dispatch, default operator bodies.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

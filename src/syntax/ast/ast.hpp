@@ -648,6 +648,8 @@ struct InterfaceMethodDecl {
   bool is_virtual = false;
   bool is_override = false;
   bool is_final = false;
+  bool is_operator = false;
+  InternedString operator_symbol;  // e.g. "+", "[]"
   BlockStmt* body = nullptr;  // default method body, if any
 };
 
