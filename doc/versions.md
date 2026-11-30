@@ -1615,6 +1615,19 @@ Support default operator method bodies in interfaces.
 - Not yet: definition-time witness checking for operators, dynamic-interface operator dispatch,
   ref-returning `operator[]` writes.
 
+#### build 458 — 2026-11-30
+
+Pack strong and weak reference counts into 32-bit halves.
+
+- The class/String object header remains one 64-bit word, now interpreted as
+  `[strong:u32 | weak:u32]`; field offsets and object size are unchanged.
+- Retain/release and class drop operate on the strong half and preserve the weak half;
+  strong overflow aborts instead of wrapping. A zero strong count destroys the object but
+  only frees it when the weak half is zero.
+- No weak API is exposed yet; all existing allocation paths leave the weak half at zero.
+- 385 unit tests and 136 CTests still pass. Build 458.
+- Next: weak type, weak retain/release/upgrade hooks, and `[weak x]` capture.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

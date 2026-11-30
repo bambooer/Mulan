@@ -391,7 +391,6 @@ class Generator {
 
     llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
     llvm::Type* void_type = llvm::Type::getVoidTy(context_);
-    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
     llvm::Function* function = llvm::Function::Create(
         llvm::FunctionType::get(void_type, {ptr}, false), llvm::Function::ExternalLinkage,
         "muc_rt_drop_" + std::to_string(id.value()), *module_);
@@ -400,6 +399,7 @@ class Generator {
     llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", function);
     llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", function);
     llvm::BasicBlock* destroy = llvm::BasicBlock::Create(context_, "destroy", function);
+    llvm::BasicBlock* free_block = llvm::BasicBlock::Create(context_, "free", function);
     llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", function);
     llvm::Value* object = function->getArg(0);
     llvm::IRBuilder<> builder(entry);
@@ -409,11 +409,14 @@ class Generator {
         done, body);
 
     builder.SetInsertPoint(body);
-    llvm::Value* count = builder.CreateLoad(i64, object);
-    llvm::Value* next = builder.CreateSub(count, llvm::ConstantInt::get(i64, 1));
-    builder.CreateStore(next, object);
-    builder.CreateCondBr(builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0)),
-                         destroy, done);
+    const auto [strong, weak] = load_rc_counts(builder, object);
+    llvm::Value* next = builder.CreateSub(
+        strong, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), 1));
+    builder.CreateStore(pack_rc_counts(builder, next, weak), object);
+    builder.CreateCondBr(
+        builder.CreateICmpEQ(next, llvm::ConstantInt::get(
+                                       llvm::Type::getInt32Ty(context_), 0)),
+        destroy, done);
 
     builder.SetInsertPoint(destroy);
     const std::string dtor_name = std::string(types_.name(id)) + ".__dtor";
@@ -431,6 +434,11 @@ class Generator {
       builder.CreateCall(class_drop(field_type),
                          {builder.CreateLoad(type(field_type), field_address)});
     }
+    builder.CreateCondBr(
+        builder.CreateICmpEQ(weak, llvm::ConstantInt::get(
+                                       llvm::Type::getInt32Ty(context_), 0)),
+        free_block, done);
+    builder.SetInsertPoint(free_block);
     builder.CreateCall(free_, {object});
     builder.CreateBr(done);
 
@@ -529,13 +537,15 @@ class Generator {
         "free", llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
                                         {llvm::PointerType::getUnqual(context_)}, false));
 
-    llvm::Type* i64_type = llvm::Type::getInt64Ty(context_);
     retain_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(void_type, {ptr}, false),
         llvm::Function::ExternalLinkage, "muc_rt_retain", *module_);
     {
       llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", retain_hook_);
       llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", retain_hook_);
+      llvm::BasicBlock* grow = llvm::BasicBlock::Create(context_, "grow", retain_hook_);
+      llvm::BasicBlock* overflow =
+          llvm::BasicBlock::Create(context_, "overflow", retain_hook_);
       llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", retain_hook_);
       llvm::IRBuilder<> builder(entry);
       llvm::Value* null =
@@ -544,10 +554,19 @@ class Generator {
                                    llvm::PointerType::getUnqual(context_)));
       builder.CreateCondBr(null, done, body);
       builder.SetInsertPoint(body);
-      llvm::Value* count = builder.CreateLoad(i64_type, retain_hook_->getArg(0));
-      builder.CreateStore(builder.CreateAdd(count, llvm::ConstantInt::get(i64_type, 1)),
-                          retain_hook_->getArg(0));
+      const auto [strong, weak] = load_rc_counts(builder, retain_hook_->getArg(0));
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(
+                                           llvm::Type::getInt32Ty(context_), 0xFFFFFFFFu)),
+          overflow, grow);
+      builder.SetInsertPoint(grow);
+      llvm::Value* next = builder.CreateAdd(
+          strong, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), 1));
+      builder.CreateStore(pack_rc_counts(builder, next, weak), retain_hook_->getArg(0));
       builder.CreateBr(done);
+      builder.SetInsertPoint(overflow);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
       builder.SetInsertPoint(done);
       builder.CreateRetVoid();
     }
@@ -558,7 +577,9 @@ class Generator {
     {
       llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", release_hook_);
       llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", release_hook_);
-      llvm::BasicBlock* drop = llvm::BasicBlock::Create(context_, "drop", release_hook_);
+      llvm::BasicBlock* last = llvm::BasicBlock::Create(context_, "last", release_hook_);
+      llvm::BasicBlock* free_block =
+          llvm::BasicBlock::Create(context_, "free", release_hook_);
       llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", release_hook_);
       llvm::IRBuilder<> builder(entry);
       llvm::Value* pointer = release_hook_->getArg(0);
@@ -567,12 +588,20 @@ class Generator {
                        llvm::PointerType::getUnqual(context_)));
       builder.CreateCondBr(null, done, body);
       builder.SetInsertPoint(body);
-      llvm::Value* count = builder.CreateLoad(i64_type, pointer);
-      llvm::Value* next = builder.CreateSub(count, llvm::ConstantInt::get(i64_type, 1));
-      builder.CreateStore(next, pointer);
-      builder.CreateCondBr(builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64_type, 0)),
-                           drop, done);
-      builder.SetInsertPoint(drop);
+      const auto [strong, weak] = load_rc_counts(builder, pointer);
+      llvm::Value* next = builder.CreateSub(
+          strong, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), 1));
+      builder.CreateStore(pack_rc_counts(builder, next, weak), pointer);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(
+                                         llvm::Type::getInt32Ty(context_), 0)),
+          last, done);
+      builder.SetInsertPoint(last);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(weak, llvm::ConstantInt::get(
+                                         llvm::Type::getInt32Ty(context_), 0)),
+          free_block, done);
+      builder.SetInsertPoint(free_block);
       builder.CreateCall(free_, {pointer});
       builder.CreateBr(done);
       builder.SetInsertPoint(done);
@@ -2231,6 +2260,27 @@ class Generator {
                                                : builder.CreateZExt(value, target);
     }
     return value;
+  }
+
+  std::pair<llvm::Value*, llvm::Value*> load_rc_counts(llvm::IRBuilder<>& builder,
+                                                       llvm::Value* pointer) {
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+    llvm::Value* word = builder.CreateLoad(i64, pointer);
+    llvm::Value* strong = builder.CreateTrunc(word, i32);
+    llvm::Value* weak = builder.CreateTrunc(
+        builder.CreateLShr(word, llvm::ConstantInt::get(i64, 32)), i32);
+    return {strong, weak};
+  }
+
+  // Low 32 bits are the strong count; high 32 bits are the weak count.
+  llvm::Value* pack_rc_counts(llvm::IRBuilder<>& builder, llvm::Value* strong,
+                              llvm::Value* weak) {
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Value* strong64 = builder.CreateZExt(strong, i64);
+    llvm::Value* weak64 =
+        builder.CreateShl(builder.CreateZExt(weak, i64), llvm::ConstantInt::get(i64, 32));
+    return builder.CreateOr(strong64, weak64);
   }
 
   llvm::BasicBlock* block_at(BlockId id) { return current_blocks_->at(id.value()); }
