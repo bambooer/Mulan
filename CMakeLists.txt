@@ -605,6 +605,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MOVED_ELEMENT}" -o "${MUC_MOVED_ELEMENT_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_INTERFACE_INDEX
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface_index.mu")
+  set(MUC_INTERFACE_INDEX_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/interface_index${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface_index
+    COMMAND muc build "${MUC_INTERFACE_INDEX}" -o "${MUC_INTERFACE_INDEX_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

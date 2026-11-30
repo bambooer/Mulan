@@ -1878,6 +1878,16 @@ Track partial moves of constant array elements.
 - 1 new unit test (406 total) and a moved_element fixture (152 CTests). Build 479.
 - Not yet: alias-based moved reads, formal borrow pass.
 
+#### build 480 — 2026-11-30
+
+Index dynamic interface values.
+
+- `i[0]` on an interface value dispatches the interface's single-index `operator[]` through the
+  itable; value returns read normally, ref returns require `unsafe` and auto-dereference.
+  Dynamic interface conversion now resolves operator members as well.
+- 1 new unit test (407 total) and an interface_index fixture (153 CTests). Build 480.
+- Not yet: writes through dynamic interface subscripts, alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

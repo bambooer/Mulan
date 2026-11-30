@@ -3158,6 +3158,37 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
     const Span span = unit_.expr(value).span;
     std::vector<FuncId> methods;
     for (const InterfaceSig& signature : *signatures) {
+      if (signature.is_operator) {
+        const auto operators =
+            operator_ids_.find(method_key(actual, signature.operator_symbol));
+        if (operators == operator_ids_.end()) return false;
+        bool found_match = false;
+        for (FuncId candidate : operators->second) {
+          const hir::HirFunction& function = unit_.function(candidate);
+          if (function.params.size() != signature.params.size() + 1) continue;
+          bool matches = function.is_const_method == signature.is_const &&
+                         function.returns_ref == signature.returns_ref;
+          for (std::size_t i = 0; matches && i < signature.params.size(); ++i) {
+            const TypeId required = signature.params[i] == types_.self_type()
+                                        ? actual
+                                        : signature.params[i];
+            const hir::HirLocal& parameter =
+                function.locals[function.params[i + 1].value()];
+            const TypeId value_type =
+                parameter.is_ref && types_.is_pointer(parameter.type)
+                    ? types_.info(parameter.type).element
+                    : parameter.type;
+            matches = value_type == required;
+          }
+          if (matches) {
+            methods.push_back(candidate);
+            found_match = true;
+            break;
+          }
+        }
+        if (!found_match) return false;
+        continue;
+      }
       const auto method = method_ids_.find(method_key(actual, signature.name));
       if (method == method_ids_.end()) return false;
       methods.push_back(method->second);
@@ -7092,6 +7123,55 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     case ast::NodeKind::Index: {
       const auto& index_expr = static_cast<const ast::IndexExpr&>(expr);
       const auto base_guess = guess_expr_type(*index_expr.base);
+      if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
+        std::optional<hir::HirPlace> receiver = materialize_place(*index_expr.base);
+        if (!receiver) return make_error(expr.span);
+        check_moved_place(*receiver, expr.span);
+        const TypeId interface_type =
+            types_.is_dynamic_interface(*base_guess)
+                ? types_.info(*base_guess).element
+                : *base_guess;
+        const std::vector<InterfaceSig>* signatures =
+            dispatchable_signatures(interface_type);
+        std::optional<std::uint32_t> slot;
+        const InterfaceSig* signature = nullptr;
+        if (signatures != nullptr) {
+          for (std::size_t i = 0; i < signatures->size(); ++i) {
+            const InterfaceSig& candidate = (*signatures)[i];
+            if (candidate.name != interner_.intern("operator[]")) continue;
+            if (candidate.params.size() != 1 ||
+                candidate.params[0] != types_.isize_type()) {
+              continue;
+            }
+            slot = static_cast<std::uint32_t>(i);
+            signature = &candidate;
+            break;
+          }
+        }
+        if (!slot.has_value() || signature == nullptr) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "interface '" + std::string(types_.name(interface_type)) +
+                    "' has no single-index operator[]");
+          return make_error(expr.span);
+        }
+        const HirExprId index_value = build_index(*index_expr.index, expr.span);
+        const HirExprId receiver_value = add(
+            *base_guess, hir::HirPlaceRead{*receiver});
+        const TypeId result_type =
+            signature->returns_ref ? types_.pointer_to(signature->return_type)
+                                   : signature->return_type;
+        HirExprId call = add(result_type,
+                             hir::HirDynamicCall{receiver_value, interface_type, *slot,
+                                                 {index_value}});
+        if (signature->returns_ref) {
+          if (unsafe_depth_ == 0) {
+            error(expr.span, DiagId::SemaUnsafeRequired,
+                  "dynamic ref-returning subscript requires an 'unsafe' block");
+          }
+          call = read_ref_result(call, expr.span);
+        }
+        return finish(call);
+      }
       if (base_guess.has_value() &&
           (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
           operator_types_.contains(base_guess->value())) {

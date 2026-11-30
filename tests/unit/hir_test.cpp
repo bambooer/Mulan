@@ -1830,6 +1830,30 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(interface_mismatch.diag.has_errors());
 }
 
+MU_TEST(hir, indexes_dynamic_interfaces) {
+  Lowered good(
+      "interface I { int operator[](isize i) const; }\n"
+      "class C : I { int v; C(int x) { v = x; } "
+      "int operator[](isize i) const { return v; } }\n"
+      "int main() { C c = new C(5); dynamic I i = c; return i[0] - 5; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered ref_good(
+      "interface I { ref int operator[](isize i) const; }\n"
+      "class C : I { int v; C(int x) { v = x; } "
+      "ref int operator[](isize i) const { return v; } }\n"
+      "int main() { C c = new C(5); dynamic I i = c; "
+      "// SAFETY: i is live\n unsafe { return i[0] - 5; } }\n");
+  CHECK(!ref_good.diag.has_errors());
+  CHECK(!ref_good.verify().has_value());
+  Lowered ref_unsafe(
+      "interface I { ref int operator[](isize i) const; }\n"
+      "class C : I { int v; C(int x) { v = x; } "
+      "ref int operator[](isize i) const { return v; } }\n"
+      "int main() { C c = new C(5); dynamic I i = c; return i[0] - 5; }\n");
+  CHECK(ref_unsafe.diag.has_errors());
+}
+
 MU_TEST(hir, tracks_partial_moves_of_elements) {
   Lowered good(
       "int main() { int[2] a = {1, 2}; int x = move a[0]; "
