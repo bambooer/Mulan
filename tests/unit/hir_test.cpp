@@ -1648,6 +1648,41 @@ MU_TEST(hir, drops_struct_locals_with_destructors) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, calls_copy_and_move_lifecycle_hooks) {
+  Lowered lowered(
+      "struct S { int* counter; ~S() {} "
+      "S(const ref S other) { counter = other.counter; } "
+      "void operator=(const ref S other) { counter = other.counter; } "
+      "S(move S other) { counter = other.counter; } "
+      "void operator=(move S other) { counter = other.counter; } }\n"
+      "int main() { int n = 0; S a = {&n}; "
+      "S b = a; b = a; S c = move b; c = move a; return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK_EQ(lowered.unit.copy_constructors.size(), 1u);
+  CHECK_EQ(lowered.unit.move_constructors.size(), 1u);
+  CHECK_EQ(lowered.unit.copy_assignments.size(), 1u);
+  CHECK_EQ(lowered.unit.move_assignments.size(), 1u);
+  const std::string dump = std::string(lowered.dump());
+  CHECK(dump.find("(call S.__copy_ctor ") != std::string::npos);
+  CHECK(dump.find("(call S.__copy_assign ") != std::string::npos);
+  CHECK(dump.find("(call S.__move_ctor ") != std::string::npos);
+  CHECK(dump.find("(call S.__move_assign ") != std::string::npos);
+}
+
+MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
+  Lowered lowered(
+      "struct S { int* counter; ~S() {} "
+      "S(const ref S other) { counter = other.counter; } "
+      "void operator=(const ref S other) { counter = other.counter; } "
+      "S(move S other) { counter = other.counter; } "
+      "void operator=(move S other) { counter = other.counter; } }\n"
+      "int main() { int n = 0; S a = {&n}; return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("(call S.__copy_ctor ") == std::string_view::npos);
+}
+
 MU_TEST(hir, instantiates_generic_classes_and_explicit_arguments) {
   Lowered lowered(
       "class Box<T> { T v; Box(T x) { v = x; } T get() const { return v; } "

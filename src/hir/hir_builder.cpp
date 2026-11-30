@@ -234,6 +234,13 @@ hir::HirUnit HirBuilder::build() {
   for (const auto& [type, dtor] : dtor_ids_) {
     unit_.destructors.emplace(type, dtor);
   }
+  const auto publish = [&](const auto& from, auto& to) {
+    for (const auto& [type, function] : from) to.emplace(type, function);
+  };
+  publish(copy_ctor_ids_, unit_.copy_constructors);
+  publish(move_ctor_ids_, unit_.move_constructors);
+  publish(copy_assign_ids_, unit_.copy_assignments);
+  publish(move_assign_ids_, unit_.move_assignments);
   return std::move(unit_);
 }
 
@@ -241,6 +248,26 @@ void HirBuilder::error(Span span, DiagId id, std::string message) {
   Diagnostic diagnostic = make_diagnostic(id, std::move(message));
   diagnostic.primary = span;
   diag_.report(std::move(diagnostic));
+}
+
+hir::ParamMode HirBuilder::param_mode(ast::ParamMode mode) const {
+  switch (mode) {
+    case ast::ParamMode::Const: return hir::ParamMode::Const;
+    case ast::ParamMode::Ref: return hir::ParamMode::Ref;
+    case ast::ParamMode::ConstRef: return hir::ParamMode::ConstRef;
+    case ast::ParamMode::MoveRef: return hir::ParamMode::MoveRef;
+    case ast::ParamMode::Move: return hir::ParamMode::Move;
+    case ast::ParamMode::Value: break;
+  }
+  return hir::ParamMode::Value;
+}
+
+std::optional<FuncId> HirBuilder::hook_for(TypeId type, bool is_move, bool assignment) const {
+  const auto& hooks = assignment ? (is_move ? move_assign_ids_ : copy_assign_ids_)
+                                 : (is_move ? move_ctor_ids_ : copy_ctor_ids_);
+  const auto found = hooks.find(type.value());
+  if (found == hooks.end()) return std::nullopt;
+  return found->second;
 }
 
 std::string HirBuilder::type_name(TypeId type) const {
@@ -1250,7 +1277,7 @@ void HirBuilder::declare_functions() {
       }
       const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
       lowered.locals.push_back({param.name, type, true,
-                                param.mode == ast::ParamMode::Const, param.span, false});
+                                false, param.span, false, param_mode(param.mode)});
       lowered.params.push_back(local);
     }
 
@@ -1324,15 +1351,34 @@ void HirBuilder::declare_functions() {
 
     for (const ast::FuncDecl* method : declaration->methods) {
       const std::string owner_name(interner_.view(declaration->name));
+      const bool copy_ctor = method->is_copy_constructor;
+      const bool move_ctor = method->is_move_constructor;
+      const bool copy_assign = method->is_copy_assignment;
+      const bool move_assign = method->is_move_assignment;
+      const bool lifecycle_hook = copy_ctor || move_ctor || copy_assign || move_assign;
       const std::string display =
-          method->is_constructor
-              ? owner_name + ".__ctor"
-              : method->is_destructor
-                    ? owner_name + ".__dtor"
-                    : owner_name + "." + std::string(interner_.view(method->name));
+          copy_ctor
+              ? owner_name + ".__copy_ctor"
+              : move_ctor
+                    ? owner_name + ".__move_ctor"
+                    : copy_assign
+                          ? owner_name + ".__copy_assign"
+                          : move_assign
+                                ? owner_name + ".__move_assign"
+                                : method->is_constructor
+                                      ? owner_name + ".__ctor"
+                                      : method->is_destructor
+                                            ? owner_name + ".__dtor"
+                                            : owner_name + "." +
+                                                  std::string(interner_.view(method->name));
       const std::uint64_t key = method_key(owner_type, method->name);
 
       if (!method->type_params.empty()) {
+        if (lifecycle_hook) {
+          error(method->span, DiagId::SemaUnsupported,
+                "lifecycle hooks cannot be generic");
+          continue;
+        }
         if (method->is_constructor || method->is_destructor) {
           error(method->span, DiagId::SemaUnsupported,
                 "constructors and destructors cannot be generic");
@@ -1357,6 +1403,8 @@ void HirBuilder::declare_functions() {
         }
         lowered.return_type = types_.void_type();
       } else if (method->is_constructor) {
+        lowered.return_type = types_.void_type();
+      } else if (copy_assign || move_assign) {
         lowered.return_type = types_.void_type();
       } else {
         if (method_ids_.contains(key)) {
@@ -1390,12 +1438,49 @@ void HirBuilder::declare_functions() {
         }
         const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
         lowered.locals.push_back({param.name, type, true,
-                                  param.mode == ast::ParamMode::Const, param.span, false});
+                                  false, param.span, false, param_mode(param.mode)});
         lowered.params.push_back(local);
       }
 
+      if (lifecycle_hook) {
+        if (types_.is_class(owner_type)) {
+          error(method->span, DiagId::SemaUnsupported,
+                "lifecycle hooks are only supported on structs");
+        }
+        const bool is_ctor = copy_ctor || move_ctor;
+        const hir::ParamMode expected_mode =
+            (copy_ctor || copy_assign) ? hir::ParamMode::ConstRef : hir::ParamMode::Move;
+        const hir::ParamMode actual_mode =
+            lowered.params.size() > 1
+                ? lowered.locals[lowered.params[1].value()].mode
+                : hir::ParamMode::Value;
+        const TypeId actual_type = lowered.params.size() > 1
+                                       ? lowered.locals[lowered.params[1].value()].type
+                                       : types_.error_type();
+        if (method->params.size() != 1 || actual_type != owner_type ||
+            actual_mode != expected_mode) {
+          error(method->span, DiagId::SemaTypeMismatch,
+                std::string(is_ctor ? "a copy/move constructor" : "an assignment operator") +
+                    " must take a single '" + owner_name +
+                    "' parameter by " + (expected_mode == hir::ParamMode::Move ? "move" : "const ref"));
+        }
+        if (!is_ctor && method->return_type != nullptr &&
+            !types_.is_void(lower_type(*method->return_type))) {
+          error(method->span, DiagId::SemaTypeMismatch,
+                "an assignment operator must return void");
+        }
+        auto& hooks = copy_ctor   ? copy_ctor_ids_
+                      : move_ctor ? move_ctor_ids_
+                      : copy_assign ? copy_assign_ids_
+                                    : move_assign_ids_;
+        if (hooks.contains(owner_type.value())) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate lifecycle hook for '" + owner_name + "'");
+        }
+      }
+
       bool duplicate_constructor = false;
-      if (method->is_constructor) {
+      if (method->is_constructor && !(copy_ctor || move_ctor)) {
         for (FuncId existing : ctor_lists_[owner_type.value()]) {
           const hir::HirFunction& other = unit_.function(existing);
           if (other.params.size() != lowered.params.size()) continue;
@@ -1419,6 +1504,12 @@ void HirBuilder::declare_functions() {
       const FuncId id = unit_.add_function(std::move(lowered));
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
+      } else if (copy_ctor || move_ctor) {
+        (copy_ctor ? copy_ctor_ids_ : move_ctor_ids_).emplace(owner_type.value(), id);
+        constructor_functions_.insert(id.value());
+        ctor_private_by_id_[id.value()] = method->is_private;
+      } else if (copy_assign || move_assign) {
+        (copy_assign ? copy_assign_ids_ : move_assign_ids_).emplace(owner_type.value(), id);
       } else if (method->is_constructor) {
         ctor_lists_[owner_type.value()].push_back(id);
         constructor_functions_.insert(id.value());
@@ -1648,7 +1739,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
     if (!param.name.valid()) continue;
     const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
     lowered.locals.push_back({param.name, type, true,
-                              param.mode == ast::ParamMode::Const, param.span, false});
+                              false, param.span, false, param_mode(param.mode)});
     lowered.params.push_back(local);
   }
   const FuncId id = unit_.add_function(std::move(lowered));
@@ -1745,7 +1836,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     if (!param.name.valid()) continue;
     const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
     lowered.locals.push_back({param.name, type, true,
-                              param.mode == ast::ParamMode::Const, param.span, false});
+                              false, param.span, false, param_mode(param.mode)});
     lowered.params.push_back(local);
   }
   const FuncId id = unit_.add_function(std::move(lowered));
@@ -2017,7 +2108,7 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
       if (!param.name.valid()) continue;
       const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
       lowered.locals.push_back({param.name, type, true,
-                                param.mode == ast::ParamMode::Const, param.span, false});
+                                false, param.span, false, param_mode(param.mode)});
       lowered.params.push_back(local);
     }
     const FuncId id = unit_.add_function(std::move(lowered));
@@ -2590,6 +2681,23 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       }
       const LocalId local = add_local(decl.name, type, false, decl.is_const, decl.span);
       merge_origins(local, expr_origins(init));
+      const bool from_lvalue = init.valid() &&
+                               std::holds_alternative<hir::HirPlaceRead>(unit_.expr(init).data);
+      if (types_.is_struct(type) && from_lvalue && unit_.expr(init).type == type) {
+        if (const auto hook = hook_for(type, move_exprs_.contains(init.value()), false)) {
+          const hir::HirPlace destination{local, {}};
+          const HirExprId slot =
+              unit_.add_expr(types_.pointer_to(type), decl.span, hir::HirAddressOf{destination});
+          const HirExprId call = unit_.add_expr(types_.void_type(), decl.span,
+                                                hir::HirCall{*hook, {slot, init}});
+          note_call_arguments(*hook, 0, {slot, init}, decl.span);
+          return unit_.add_stmt(
+              decl.span,
+              hir::HirBlock{{unit_.add_stmt(decl.span,
+                                            hir::HirLocalDecl{local, zero_expr(type, decl.span)}),
+                             unit_.add_stmt(decl.span, hir::HirExprStmt{call})}});
+        }
+      }
       return unit_.add_stmt(decl.span, hir::HirLocalDecl{local, init});
     }
     default:
@@ -2906,6 +3014,18 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         note_escape(origins);
       } else {
         merge_origins(place->local, origins);
+      }
+    }
+    const bool from_lvalue =
+        std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data);
+    if (types_.is_struct(target_type) && from_lvalue && unit_.expr(value).type == target_type) {
+      if (const auto hook = hook_for(target_type, move_exprs_.contains(value.value()), true)) {
+        const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type), assign.span,
+                                              hir::HirAddressOf{*place});
+        const HirExprId call = unit_.add_expr(types_.void_type(), assign.span,
+                                              hir::HirCall{*hook, {slot, value}});
+        note_call_arguments(*hook, 0, {slot, value}, assign.span);
+        return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
       }
     }
     return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
@@ -4590,6 +4710,18 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         return finish(add(type, hir::HirDeref{pointer}));
       }
+      if (unary.op == UnaryOp::Move) {
+        std::optional<hir::HirPlace> place = resolve_place(*unary.operand);
+        if (!place) {
+          error(expr.span, DiagId::SemaUnsupported, "'move' needs a variable name");
+          return make_error(expr.span);
+        }
+        const TypeId moved_type = place_type(*place);
+        if (types_.is_error(moved_type)) return make_error(expr.span);
+        const HirExprId moved = unit_.add_expr(moved_type, expr.span, hir::HirPlaceRead{*place});
+        move_exprs_.insert(moved.value());
+        return finish(moved);
+      }
       const TypeId operand_expected = unary.op == UnaryOp::LogicalNot ? types_.bool_type() : TypeId{};
       const HirExprId operand = build_expr(*unary.operand, operand_expected);
       const TypeId operand_type = unit_.expr(operand).type;
@@ -4617,9 +4749,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             error(expr.span, DiagId::SemaInvalidOperand, "'~' requires an integer operand");
           }
           break;
-        case UnaryOp::Move:
-          error(expr.span, DiagId::SemaUnsupported, "'move' is not implemented yet");
-          break;
+        case UnaryOp::Move: break;  // handled above
         case UnaryOp::AddressOf:
         case UnaryOp::Deref:
           break;  // handled above

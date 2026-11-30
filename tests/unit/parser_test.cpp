@@ -389,6 +389,29 @@ MU_TEST(parser, parses_destructors) {
   CHECK(saw_destructor);
 }
 
+MU_TEST(parser, parses_lifecycle_hooks) {
+  Parsed parsed(
+      "struct S { int x; ~S() {} S(const ref S other) { x = other.x; } "
+      "void operator=(const ref S other) { x = other.x; } "
+      "S(move S other) { x = other.x; } void operator=(move S other) { x = other.x; } }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  bool copy_ctor = false;
+  bool move_ctor = false;
+  bool copy_assign = false;
+  bool move_assign = false;
+  for (const muc::ast::FuncDecl* method : parsed.program.structs[0]->methods) {
+    copy_ctor = copy_ctor || method->is_copy_constructor;
+    move_ctor = move_ctor || method->is_move_constructor;
+    copy_assign = copy_assign || method->is_copy_assignment;
+    move_assign = move_assign || method->is_move_assignment;
+  }
+  CHECK(copy_ctor);
+  CHECK(move_ctor);
+  CHECK(copy_assign);
+  CHECK(move_assign);
+}
+
 MU_TEST(parser, parses_increment_and_compound_assignment) {
   Parsed parsed(
       "int f() { int i = 0; i++; ++i; i += 2; i -= 1; i *= 3; i /= 2; i %= 5; "

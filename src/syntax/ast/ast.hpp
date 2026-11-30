@@ -726,6 +726,10 @@ struct FuncDecl final : Node {
   bool is_unsafe = false;
   bool is_constructor = false;
   bool is_destructor = false;
+  bool is_copy_constructor = false;
+  bool is_move_constructor = false;
+  bool is_copy_assignment = false;
+  bool is_move_assignment = false;
   bool is_extern = false;
   bool is_export = false;
   bool is_noexcept = false;

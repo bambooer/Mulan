@@ -230,6 +230,14 @@ class HirBuilder {
   std::optional<TypeId> guess_expr_type(const ast::Expr& expr);
   std::unordered_map<std::uint32_t, bool> ctor_private_;
   std::unordered_map<std::uint32_t, FuncId> dtor_ids_;
+  std::unordered_map<std::uint32_t, FuncId> copy_ctor_ids_;
+  std::unordered_map<std::uint32_t, FuncId> move_ctor_ids_;
+  std::unordered_map<std::uint32_t, FuncId> copy_assign_ids_;
+  std::unordered_map<std::uint32_t, FuncId> move_assign_ids_;
+  // HIR ids of `move x` expressions; a consuming read selects the move hooks.
+  std::unordered_set<std::uint32_t> move_exprs_;
+  [[nodiscard]] hir::ParamMode param_mode(ast::ParamMode mode) const;
+  [[nodiscard]] std::optional<FuncId> hook_for(TypeId type, bool is_move, bool assignment) const;
   struct InterfaceSig {
     InternedString name;
     TypeId return_type;

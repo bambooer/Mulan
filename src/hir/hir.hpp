@@ -379,6 +379,8 @@ struct HirStmt {
   HirStmtData data;
 };
 
+enum class ParamMode : std::uint8_t { Value, Const, Ref, ConstRef, MoveRef, Move };
+
 struct HirLocal {
   InternedString name;
   TypeId type;
@@ -386,6 +388,7 @@ struct HirLocal {
   bool is_const = false;
   Span span;
   bool is_ref = false;  // the local holds a pointer; name access dereferences it
+  ParamMode mode = ParamMode::Value;
 };
 
 struct GlobalInitializer {
@@ -447,6 +450,10 @@ class HirUnit {
   std::vector<HirFunction> functions;
   std::vector<Conformance> conformances;
   std::unordered_map<std::uint32_t, FuncId> destructors;
+  std::unordered_map<std::uint32_t, FuncId> copy_constructors;
+  std::unordered_map<std::uint32_t, FuncId> move_constructors;
+  std::unordered_map<std::uint32_t, FuncId> copy_assignments;
+  std::unordered_map<std::uint32_t, FuncId> move_assignments;
   std::vector<DefinedGlobal> defined_globals;
 
  private:

@@ -778,6 +778,14 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           finish(ctor_start), ast::Visibility::None, false, false, nullptr, name,
           std::move(params), body);
       ctor->is_constructor = true;
+      if (ctor->params.size() == 1) {
+        if (ctor->params[0].mode == ast::ParamMode::ConstRef ||
+            ctor->params[0].mode == ast::ParamMode::Ref) {
+          ctor->is_copy_constructor = true;
+        } else if (ctor->params[0].mode == ast::ParamMode::Move) {
+          ctor->is_move_constructor = true;
+        }
+      }
       ctor->is_noexcept = ctor_noexcept;
       ctor->is_private = section_private;
       methods.push_back(ctor);
@@ -788,6 +796,43 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     ast::TypeExpr* type = parse_type();
     if (type == nullptr) {
       skip_statement();
+      continue;
+    }
+    if (at(TokenKind::Identifier) && token_text(peek()) == "operator" &&
+        peek(1).kind == TokenKind::Equal) {
+      advance();  // 'operator'
+      advance();  // '='
+      if (!expect(TokenKind::LParen, "'('")) {
+        skip_statement();
+        continue;
+      }
+      std::vector<ast::Param> params = parse_params();
+      if (!expect(TokenKind::RParen, "')'")) {
+        skip_statement();
+        continue;
+      }
+      const bool op_noexcept = match(TokenKind::KwNoexcept);
+      if (!at(TokenKind::LBrace)) {
+        error_expected("'{' for an assignment operator body");
+        skip_statement();
+        continue;
+      }
+      ast::BlockStmt* body = parse_block();
+      if (body == nullptr) continue;
+      ast::FuncDecl* op = program_.make<ast::FuncDecl>(
+          finish(member_start), ast::Visibility::None, false, false, type,
+          interner_.intern("operator="), std::move(params), body);
+      if (!op->params.empty()) {
+        if (op->params[0].mode == ast::ParamMode::ConstRef ||
+            op->params[0].mode == ast::ParamMode::Ref) {
+          op->is_copy_assignment = true;
+        } else if (op->params[0].mode == ast::ParamMode::Move) {
+          op->is_move_assignment = true;
+        }
+      }
+      op->is_noexcept = op_noexcept;
+      op->is_private = section_private;
+      methods.push_back(op);
       continue;
     }
     if (!at(TokenKind::Identifier)) {

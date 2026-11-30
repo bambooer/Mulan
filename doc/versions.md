@@ -1517,6 +1517,20 @@ Track parameter escape effects so borrowed delegates cannot cross call boundarie
 - 6 new unit tests (370 total) and 1 CLI fixture (134 tests).
 - Not yet: `[weak]` captures.
 
+#### build 451 — 2026-11-30
+
+Call user-defined struct copy/move lifecycle hooks.
+
+- `S(const ref S other)`, `S(move S other)`, `void operator=(const ref S other)`, and
+  `void operator=(move S other)` are parsed and registered per struct; hook calls replace raw
+  struct copies for local initialization and assignment from an lvalue or a `move` expression.
+  `move x` is now lowered as a consuming read at those sites.
+- Aggregate literals and other prvalues do not invoke the copy hook. Hook calls go through the
+  existing call/exception machinery, so a throwing hook unwinds like any other call.
+- 3 new unit tests (373 total) and 1 CLI fixture (135 tests).
+- Not yet: hook calls for by-value arguments/returns, source zeroing after move, and full
+  manual-lifecycle completeness validation (dtor-only structs remain valid).
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -461,6 +461,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRUCT_DTOR}" -o "${MUC_STRUCT_DTOR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STRUCT_LIFECYCLE_HOOKS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/struct_lifecycle_hooks.mu")
+  set(MUC_STRUCT_LIFECYCLE_HOOKS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/struct_lifecycle_hooks${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_struct_lifecycle_hooks
+    COMMAND muc build "${MUC_STRUCT_LIFECYCLE_HOOKS}" -o "${MUC_STRUCT_LIFECYCLE_HOOKS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

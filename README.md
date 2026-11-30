@@ -44,11 +44,12 @@ with postfix `?`, user-defined generic structs/functions, builtin `String` liter
 multi-file unit graphs via `use` with visibility, comptime directives, `extern` C
 functions/globals, methods on generic structs, generic interfaces (including inheritance), interface arrays, compound and predicate constraints, chained access on
 rvalues, non-capturing lambdas and delegates, nested aggregate initializers, named construction
-arguments, constructor overloads, `new C(...)`, and the `para`
-statement/expression forms.
+arguments, constructor overloads, `new C(...)`, user-defined struct copy/move lifecycle hooks
+(copy/move constructors and `operator=`), and the `para` statement/expression forms.
 
 Not yet supported: `[weak]` captures, parallel `para` execution (sections currently run
-sequentially), borrow checking, copy/move hooks,
+sequentially), borrow checking, hook calls for by-value arguments and returns, full manual-lifecycle
+completeness checks,
 dynamic-array literals and multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting
 extensions. `Self` generic
 constraints remain open, and static interface values use a 3-word representation rather than the
