@@ -5281,11 +5281,6 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
                                           const hir::HirPlace& iterable,
                                           TypeId owner) {
-  if (for_in.by_move) {
-    error(for_in.span, DiagId::SemaUnsupported,
-          "for move over cursors is not supported yet");
-    return {};
-  }
   const Span span = for_in.span;
   const auto receiver = [&](TypeId type, const hir::HirPlace& place) {
     return types_.is_class(type)
@@ -5345,6 +5340,11 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
           "for ref requires cursor current() to return ref");
     return {};
   }
+  if (for_in.by_move && !current_fn.returns_ref) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for move requires cursor current() to return ref");
+    return {};
+  }
   const TypeId value_type =
       for_in.by_reference ? types_.pointer_to(element) : element;
   const std::optional<LocalId> previous_value = find_local(for_in.value_name);
@@ -5359,7 +5359,31 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
   HirExprId element_value = unit_.add_expr(
       current_fn.return_type, span,
       hir::HirCall{current->second, std::move(current_args)});
-  if (!for_in.by_reference) element_value = read_ref_result(element_value, span);
+  if (for_in.by_move) {
+    const bool handle_move = types_.is_class(element) ||
+                             types_.is_interface_value(element) ||
+                             types_.is_delegate(element) ||
+                             types_.is_dynamic_array(element) ||
+                             types_.is_weak(element);
+    if (types_.is_struct(element) && hook_for(element, true, false).has_value()) {
+      error(span, DiagId::SemaUnsupported,
+            "for move over hook-bearing structs is not supported yet");
+    }
+    const LocalId pointer_local = add_local(
+        interner_.intern("$move_cur" + std::to_string(match_counter_++)),
+        current_fn.return_type, false, false, span, false);
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirLocalDecl{pointer_local, element_value}));
+    const hir::HirPlace move_place{
+        pointer_local,
+        {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+    element_value =
+        handle_move
+            ? unit_.add_expr(element, span, hir::HirMove{move_place})
+            : unit_.add_expr(element, span, hir::HirPlaceRead{move_place});
+  } else if (!for_in.by_reference) {
+    element_value = read_ref_result(element_value, span);
+  }
   body_block.stmts.push_back(unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
   ++loop_depth_;

@@ -2394,6 +2394,16 @@ Allow for-move over user containers.
 - for_move fixture extended; 422 unit tests and 179 CTests pass. Build 528.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 529 — 2026-12-01
+
+Allow for-move over cursors.
+
+- `for move x in cursor` now works when current() returns ref; each element is moved through the
+  reference and cleared. Hook-bearing struct elements are still rejected.
+- for_move fixture extended; 422 unit tests and 179 CTests pass. Build 529.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
