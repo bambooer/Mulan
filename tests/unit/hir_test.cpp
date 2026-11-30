@@ -1830,6 +1830,14 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(interface_mismatch.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_dynamic_array_literals) {
+  Lowered lowered(
+      "int main() { int[] a = {1, 2, 3}; if a.length() != 3 { return 1; } "
+      "return a[0] + a[1] + a[2] - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, iterates_user_containers) {
   Lowered good(
       "struct A { int[3] d; int length() const { return 3; } "

@@ -1918,6 +1918,15 @@ Iterate user containers with for-in.
 - 1 new unit test (409 total) and a container_forin fixture (155 CTests). Build 483.
 - Not yet: cursor-based (`next`/`current`) iteration, alias-based moved reads, formal borrow pass.
 
+#### build 484 — 2026-11-30
+
+Support dynamic array literals.
+
+- `T[] a = { ... }` allocates a new dynamic array and stores each element; element assignment uses
+  the normal RC/element-release paths. Empty literals allocate a zero-length array.
+- 1 new unit test (410 total) and a dynamic_array_literal fixture (156 CTests). Build 484.
+- Not yet: multi-dimensional arrays, cursor-based for-in, alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

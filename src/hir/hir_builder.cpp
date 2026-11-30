@@ -7431,6 +7431,31 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::ArrayLiteral: {
       const auto& literal = static_cast<const ast::ArrayLiteralExpr&>(expr);
+      if (types_.valid(expected) && types_.is_dynamic_array(expected)) {
+        const TypeId element = types_.info(expected).element;
+        const TypeId isize = types_.isize_type();
+        const LocalId temp = add_local(
+            interner_.intern("$dynlit" + std::to_string(match_counter_++)), expected,
+            false, false, expr.span, false);
+        const HirExprId length = unit_.add_expr(
+            isize, expr.span,
+            hir::HirIntLiteral{static_cast<std::uint64_t>(literal.elements.size())});
+        const HirExprId allocation =
+            unit_.add_expr(expected, expr.span, hir::HirNewArray{element, length});
+        pending_stmts_.push_back(unit_.add_stmt(
+            expr.span, hir::HirLocalDecl{temp, allocation}));
+        for (std::size_t i = 0; i < literal.elements.size(); ++i) {
+          const HirExprId index = unit_.add_expr(
+              isize, expr.span,
+              hir::HirIntLiteral{static_cast<std::uint64_t>(i)});
+          const hir::HirPlace place{
+              temp, {hir::HirProjection{hir::HirProjection::Kind::Index, index, 0}}};
+          pending_stmts_.push_back(unit_.add_stmt(
+              expr.span, hir::HirAssign{place,
+                                        build_expr(*literal.elements[i], element)}));
+        }
+        return add(expected, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
+      }
       if (types_.valid(expected) && types_.kind(expected) == TypeKind::Union) {
         const TypeInfo& info = types_.info(expected);
         if (info.fields.empty()) {
