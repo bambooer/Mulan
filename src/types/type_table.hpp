@@ -50,6 +50,7 @@ enum class TypeKind : std::uint8_t {
   FunctionPointer,
   Delegate,
   DynamicArray,
+  Weak,
 };
 
 struct VariantAlt {
@@ -131,6 +132,7 @@ class TypeTable {
   // Composite types are interned: equal (element, length) pairs return the same TypeId.
   // The interning cache is mutable, so these are logically const queries.
   TypeId pointer_to(TypeId element) const;
+  TypeId weak_to(TypeId element) const;
   TypeId array_of(TypeId element, std::uint64_t length) const;
   TypeId dynamic_array_of(TypeId element) const;
 
@@ -190,6 +192,7 @@ class TypeTable {
   [[nodiscard]] bool is_union(TypeId id) const { return kind(id) == TypeKind::Union; }
   [[nodiscard]] bool is_variant(TypeId id) const { return kind(id) == TypeKind::Variant; }
   [[nodiscard]] bool is_class(TypeId id) const { return kind(id) == TypeKind::Class; }
+  [[nodiscard]] bool is_weak(TypeId id) const { return kind(id) == TypeKind::Weak; }
   [[nodiscard]] bool is_interface(TypeId id) const {
     return kind(id) == TypeKind::Interface;
   }
@@ -228,6 +231,7 @@ class TypeTable {
   mutable std::unordered_map<std::uint64_t, TypeId> composites_;
   mutable std::unordered_map<std::string, TypeId> named_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> dynamic_types_;
+  mutable std::unordered_map<std::uint32_t, TypeId> weak_types_;
   std::uint32_t pointer_bits_ = 64;
   std::uint32_t pointer_align_ = 8;
   TypeId index_error_{};

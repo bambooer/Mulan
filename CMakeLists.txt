@@ -485,6 +485,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_LAMBDA_WEAK_CAPTURE}" -o "${MUC_LAMBDA_WEAK_CAPTURE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_WEAK_FIELD
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/weak_field.mu")
+  set(MUC_WEAK_FIELD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/weak_field${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_weak_field
+    COMMAND muc build "${MUC_WEAK_FIELD}" -o "${MUC_WEAK_FIELD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

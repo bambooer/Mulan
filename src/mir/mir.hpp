@@ -228,6 +228,7 @@ struct WeakUpgradeStmt {
   MirLocalId destination;
   Operand weak;
   BlockId fail;
+  bool throwing = true;  // false: explicit upgrade, null is a normal result
 };
 
 // Raises a language-provided error (used by the safety checks above).

@@ -83,6 +83,21 @@ TypeId TypeTable::pointer_to(TypeId element) const {
   return composite(key, std::move(info));
 }
 
+TypeId TypeTable::weak_to(TypeId element) const {
+  const auto found = weak_types_.find(element.value());
+  if (found != weak_types_.end()) return found->second;
+  TypeInfo info;
+  info.kind = TypeKind::Weak;
+  info.bits = pointer_bits_;
+  info.align = static_cast<std::uint32_t>(pointer_align_);
+  info.element = element;
+  info.name = "weak " + types_[element.value()].name;
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  weak_types_.emplace(element.value(), id);
+  return id;
+}
+
 TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   TypeInfo info;
   info.kind = TypeKind::Array;
@@ -447,7 +462,11 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   if (from == to) return true;
   // An error type silences follow-up diagnostics instead of producing cascades.
   if (is_error(from) || is_error(to)) return true;
-  if (is_null(from) && (is_pointer(to) || is_function_pointer(to) || is_delegate(to))) return true;
+  if (is_null(from) && (is_pointer(to) || is_function_pointer(to) || is_delegate(to) ||
+                        is_weak(to))) {
+    return true;
+  }
+  if (is_class(from) && is_weak(to)) return info(to).element == from;
 
   const TypeKind target = kind(to);
   switch (kind(from)) {

@@ -139,7 +139,9 @@ class Verifier {
           if constexpr (std::is_same_v<T, mir::Place>) {
             const auto type = place_type(function, value, where);
             if (!type) return false;
-            if (*type != operand.type) {
+            if (*type != operand.type &&
+                !(types_.is_weak(operand.type) && types_.is_class(*type) &&
+                  types_.info(operand.type).element == *type)) {
               return fail(std::string(where) + ": operand type does not match its place");
             }
             return true;
@@ -166,7 +168,9 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
             if (!types_.is_null(operand.type) && !types_.is_pointer(operand.type) &&
                 !types_.is_function_pointer(operand.type) &&
-                !types_.is_delegate(operand.type)) {
+                !types_.is_delegate(operand.type) && !types_.is_class(operand.type) &&
+                !types_.is_interface_value(operand.type) &&
+                !types_.is_weak(operand.type)) {
               return fail(std::string(where) + ": null constant with a non-pointer type");
             }
             return true;
@@ -452,11 +456,18 @@ class Verifier {
                 return;
               }
               if (!check_operand(function, data.weak, "weak upgrade")) return;
-              if (!types_.is_class(data.weak.type) ||
-                  function.locals[data.destination.value()].type != data.weak.type) {
-                fail("weak upgrade: expected matching class handle types");
+              const TypeId destination_type =
+                  function.locals[data.destination.value()].type;
+              const bool weak_source =
+                  types_.is_weak(data.weak.type) &&
+                  destination_type == types_.info(data.weak.type).element;
+              const bool strong_source =
+                  types_.is_class(data.weak.type) && destination_type == data.weak.type;
+              if (!weak_source && !strong_source) {
+                fail("weak upgrade: expected a weak value of the result type");
               }
-              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+              if (data.throwing &&
+                  (!data.fail.valid() || data.fail.value() >= function.blocks.size())) {
                 fail("weak upgrade: fail block out of range");
               }
             } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
@@ -900,7 +911,8 @@ class Verifier {
               if (!types_.is_class(data.value.type) &&
                   !types_.is_interface_value(data.value.type) &&
                   !types_.is_dynamic_array(data.value.type) &&
-                  !types_.is_delegate(data.value.type)) {
+                  !types_.is_delegate(data.value.type) &&
+                  !types_.is_weak(data.value.type)) {
                 fail("reference count: operand is not a managed value");
               }
             }
@@ -986,7 +998,8 @@ class Verifier {
           }
         } else if (const auto* weak_upgrade =
                        std::get_if<mir::WeakUpgradeStmt>(&statement.data)) {
-          if (weak_upgrade->fail.valid() && weak_upgrade->fail.value() < blocks) {
+          if (weak_upgrade->throwing && weak_upgrade->fail.valid() &&
+              weak_upgrade->fail.value() < blocks) {
             predecessors[weak_upgrade->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }

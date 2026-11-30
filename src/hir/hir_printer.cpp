@@ -255,6 +255,8 @@ class Printer {
             return "(null" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
             return "(read " + place(*current_function_, data.place) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirWeakUpgrade>) {
+            return "(weak-upgrade " + expr(data.value) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirArrayLiteral>) {
             std::string text = "(array [";
             for (std::size_t i = 0; i < data.elements.size(); ++i) {

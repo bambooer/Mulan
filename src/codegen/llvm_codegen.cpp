@@ -157,6 +157,7 @@ class Generator {
       case TypeKind::Array:
         return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
       case TypeKind::Class: return llvm::PointerType::getUnqual(context_);
+      case TypeKind::Weak: return llvm::PointerType::getUnqual(context_);
       case TypeKind::DynamicInterface:
       case TypeKind::Interface:
         return llvm::StructType::get(context_,
@@ -428,6 +429,13 @@ class Generator {
     }
     for (std::size_t i = 0; i < types_.info(id).fields.size(); ++i) {
       const TypeId field_type = types_.info(id).fields[i].type;
+      if (types_.is_weak(field_type)) {
+        llvm::Value* field_address =
+            builder.CreateStructGEP(object_type(id), object, i + 1);
+        builder.CreateCall(weak_release_hook_,
+                           {builder.CreateLoad(type(field_type), field_address)});
+        continue;
+      }
       if (!types_.is_class(field_type)) continue;
       llvm::Value* field_address =
           builder.CreateStructGEP(object_type(id), object, i + 1);
@@ -1440,6 +1448,8 @@ class Generator {
                           TypeId to) {
     if (from == to) return value;
     if (types_.is_null(from)) return value;  // the null constant is already a pointer
+    if (types_.is_weak(to) && types_.is_class(from)) return value;  // same pointer
+    if (types_.is_weak(from) && types_.is_class(to)) return value;
     const TypeInfo& source = types_.info(from);
     const TypeInfo& destination = types_.info(to);
     llvm::Type* target_type = type(to);
@@ -1515,10 +1525,12 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
             llvm::Value* weak = operand(builder, data.weak);
             llvm::Value* upgraded = builder.CreateCall(weak_upgrade_hook_, {weak});
-            llvm::Value* failed = builder.CreateICmpEQ(
-                upgraded, llvm::ConstantPointerNull::get(
-                              llvm::PointerType::getUnqual(context_)));
-            branch_on_failure(builder, failed, data.fail);
+            if (data.throwing) {
+              llvm::Value* failed = builder.CreateICmpEQ(
+                  upgraded, llvm::ConstantPointerNull::get(
+                                llvm::PointerType::getUnqual(context_)));
+              branch_on_failure(builder, failed, data.fail);
+            }
             builder.CreateStore(upgraded, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
             builder.CreateStore(
@@ -2261,7 +2273,9 @@ class Generator {
                 extern_global(data.name, data.type));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             llvm::Value* value = operand(builder, data.value);
-            if (types_.is_delegate(data.value.type)) {
+            if (types_.is_weak(data.value.type)) {
+              builder.CreateCall(weak_retain_hook_, {value});
+            } else if (types_.is_delegate(data.value.type)) {
               value = builder.CreateExtractValue(value, {1});
               builder.CreateCall(array_retain_hook_, {value});
             } else {
@@ -2271,7 +2285,9 @@ class Generator {
               builder.CreateCall(retain_hook_, {value});
             }
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            if (types_.is_delegate(data.value.type)) {
+            if (types_.is_weak(data.value.type)) {
+              builder.CreateCall(weak_release_hook_, {operand(builder, data.value)});
+            } else if (types_.is_delegate(data.value.type)) {
               llvm::Value* env =
                   builder.CreateExtractValue(operand(builder, data.value), {1});
               builder.CreateCall(env_release_hook_, {env});

@@ -433,7 +433,8 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
             if (!types_.is_null(expr.type) && !types_.is_pointer(expr.type) &&
                 !types_.is_function_pointer(expr.type) &&
-                !types_.is_delegate(expr.type)) {
+                !types_.is_delegate(expr.type) && !types_.is_class(expr.type) &&
+                !types_.is_interface_value(expr.type) && !types_.is_weak(expr.type)) {
               fail("null literal: type is not null or a pointer");
             }
           } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
@@ -443,6 +444,13 @@ class Verifier {
               fail("place read: type does not match the place (" +
                    std::string(types_.name(expr.type)) + " vs " +
                    std::string(types_.name(*type)) + ")");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirWeakUpgrade>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            const TypeId source = unit_.expr(data.value).type;
+            if (!types_.is_weak(source) || expr.type != types_.info(source).element) {
+              fail("weak upgrade: expected a weak value of the result type");
             }
           } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
             if (types_.kind(expr.type) != TypeKind::Struct) {

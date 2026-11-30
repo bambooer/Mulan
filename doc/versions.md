@@ -1656,6 +1656,22 @@ Support `[weak x]` lambda captures and propagate delegate-call exceptions.
 - 2 new unit tests (388 total) and a lambda_weak_capture fixture (137 CTests). Build 460.
 - Not yet: `weak T` source type and weak class fields; explicit `Weak<T>` library type.
 
+#### build 461 — 2026-11-30
+
+Support `weak T` class fields and explicit `upgrade()`.
+
+- Add a distinct `TypeKind::Weak` (pointer representation, no deref/arithmetic); `weak T` is
+  accepted only for class fields. Strong class handles convert implicitly to weak on
+  initialization/assignment; weak fields retain/release through the weak counters on
+  assignment and class drop.
+- `w.upgrade()` returns `Option<T>`: `None` after the target has been destroyed, `Some(handle)`
+  while it is alive. Class handles can be compared with `null` directly.
+- Lowering keeps the environment/field weak conversion ownership-free so weak counts stay
+  balanced; weak values participate in the normal managed-local RC insertion.
+- 1 new unit test (389 total) and a weak_field fixture (138 CTests). Build 461.
+- Not yet: explicit `Weak<T>` library type, weak locals/parameters as source-level values,
+  atomic/Arc versions.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

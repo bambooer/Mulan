@@ -1754,6 +1754,23 @@ MU_TEST(hir, rejects_invalid_operator_shapes) {
   CHECK(duplicate.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_weak_class_fields) {
+  Lowered good(
+      "class Box { int v; Box(int x) { v = x; } int get() const { return v; } }\n"
+      "class Holder { weak Box b; Holder(Box x) { b = x; } "
+      "Option<Box> peek() const { return b.upgrade(); } }\n"
+      "int main() { Box b = new Box(7); Holder h = new Holder(b); "
+      "match h.peek() { Some(x): { return x.get() - 7; } None: { return 1; } } }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  CHECK(good.dump().find("weak-upgrade") != std::string_view::npos);
+  Lowered bad(
+      "class Box { int v; Box(int x) { v = x; } }\n"
+      "struct S { weak Box b; }\n"
+      "int main() { return 0; }\n");
+  CHECK(bad.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_weak_capture_and_rejects_non_class) {
   Lowered good(
       "class C { int v; C(int x) { v = x; } }\n"

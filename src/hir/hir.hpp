@@ -67,6 +67,11 @@ struct HirPlaceRead {
   HirPlace place;
 };
 
+// Non-throwing weak upgrade: null when the target has been destroyed.
+struct HirWeakUpgrade {
+  HirExprId value;
+};
+
 struct HirArrayLiteral {
   std::vector<HirExprId> elements;
 };
@@ -278,7 +283,7 @@ struct HirCast {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
+                 HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
                  HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
