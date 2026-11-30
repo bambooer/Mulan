@@ -2927,11 +2927,11 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
       if (name == "is_class") return types_.is_class(subject);
       if (name == "is_value") {
         return !types_.is_class(subject) && !types_.is_interface_value(subject) &&
-               !types_.is_pointer(subject) && !types_.is_function_pointer(subject) &&
-               !types_.is_void(subject);
+               !types_.is_dynamic_array(subject) && !types_.is_void(subject);
       }
       if (name == "is_reference") {
-        return types_.is_interface_value(subject) || types_.is_pointer(subject);
+        return types_.is_class(subject) || types_.is_interface_value(subject) ||
+               types_.is_dynamic_array(subject);
       }
       if (name == "is_pod") {
         std::unordered_set<std::uint32_t> seen;

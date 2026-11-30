@@ -1983,6 +1983,17 @@ Derive the nothrow predicates and propagate hook noexcept.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
   alias-based moved reads, formal borrow pass.
 
+#### build 490 — 2026-12-01
+
+Align is_value/is_reference with the storage model.
+
+- Dynamic arrays now report is_reference and not is_value; raw and function pointers report
+  is_value; class and interface values remain references.
+- predicates fixture and HIR tests cover both directions; 412 unit tests and 158 CTests pass.
+  Build 490.
+- Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
+  alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

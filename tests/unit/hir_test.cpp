@@ -1996,6 +1996,16 @@ MU_TEST(hir, computes_type_predicates) {
       "void a<T: nothrow_moveable(T)>(T x) { }\n"
       "int main() { M m = M(1); a(m); return 0; }\n");
   CHECK(throwing_manual.diag.has_errors());
+  Lowered value_reference(
+      "struct S { int v; }\n"
+      "void v<T: is_value(T)>(T x) { }\n"
+      "void r<T: is_reference(T)>(T x) { }\n"
+      "int main() { S s = S(1); v(s); int[] a = {1}; r(a); return 0; }\n");
+  CHECK(!value_reference.diag.has_errors());
+  Lowered array_not_value(
+      "void v<T: is_value(T)>(T x) { }\n"
+      "int main() { int[] a = {1}; v(a); return 0; }\n");
+  CHECK(array_not_value.diag.has_errors());
 }
 
 MU_TEST(hir, tracks_partial_moves_of_elements) {
