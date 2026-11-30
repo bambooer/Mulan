@@ -2089,6 +2089,9 @@ MU_TEST(hir, lowers_multidimensional_static_arrays) {
       "// SAFETY: i is live\n unsafe { i[0, 1] = 5; return i[0, 1] - 5; } }\n");
   CHECK(!interface_operator.diag.has_errors());
   CHECK(!interface_operator.verify().has_value());
+  Lowered row_iteration(
+      "int main() { int[2,2] m = {}; for x in m { } return 0; }\n");
+  CHECK(row_iteration.diag.has_errors());
 }
 
 MU_TEST(hir, computes_type_predicates) {

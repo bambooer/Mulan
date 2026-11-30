@@ -5486,6 +5486,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   }
   const TypeInfo& array = types_.info(array_type);
   const TypeId element_type = array.element;
+  if (types_.kind(element_type) == TypeKind::Array) {
+    error(for_in.iterable->span, DiagId::SemaUnsupported,
+          "static multi-dimensional arrays cannot be iterated; use indexes");
+    return {};
+  }
   const TypeId isize = types_.isize_type();
   const Span span = for_in.span;
   const auto integer = [&](std::uint64_t value, TypeId type) {

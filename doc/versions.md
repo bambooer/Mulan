@@ -2121,6 +2121,16 @@ Support extend conformance declarations.
   Build 502.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 503 — 2026-12-01
+
+Reject row iteration of static multi-dimensional arrays.
+
+- `for x in m` on a static `T[m,n]` array is now a compile error, matching the spec rule that
+  multi-dimensional static arrays have no row views; index-based loops remain available.
+- HIR test extended; 420 unit tests and 166 CTests pass. Build 503.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
