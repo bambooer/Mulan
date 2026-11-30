@@ -8190,6 +8190,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     case ast::NodeKind::Unary: {
       const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
       if (unary.op == UnaryOp::AddressOf) {
+        if (unary.operand->kind == ast::NodeKind::Identifier) {
+          const auto& identifier =
+              static_cast<const ast::IdentifierExpr&>(*unary.operand);
+          if (!find_local(identifier.name)) {
+            if (const auto external = find_extern_var(identifier.name);
+                external.has_value()) {
+              return finish(add(types_.pointer_to(*external),
+                                hir::HirGlobalAddress{identifier.name, *external}));
+            }
+          }
+        }
         std::optional<hir::HirPlace> place = resolve_place(*unary.operand);
         if (!place) return make_error(expr.span);
         const TypeId place_type_ = place_type(*place);

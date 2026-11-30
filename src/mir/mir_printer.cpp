@@ -163,6 +163,8 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::FunctionAddressRvalue>) {
             return "&" + std::string(interner_.view(
                              unit_.functions.at(value.function.value()).name));
+          } else if constexpr (std::is_same_v<T, mir::GlobalAddressRvalue>) {
+            return "&global " + std::string(interner_.view(value.name));
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
             return "extern " + std::string(interner_.view(value.name));
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {

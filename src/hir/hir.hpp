@@ -315,6 +315,12 @@ struct HirCast {
   HirExprId value;
 };
 
+// Address of a unit/extern global variable.
+struct HirGlobalAddress {
+  InternedString name;
+  TypeId base_type;
+};
+
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
                  HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirMove, HirAddressOfRead,
@@ -322,7 +328,7 @@ using HirExprData =
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirStringEquals, HirStringCompare, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirStringEquals, HirStringCompare, HirGlobalAddress, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

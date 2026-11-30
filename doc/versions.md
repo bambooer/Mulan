@@ -2508,6 +2508,16 @@ Allow pointer arithmetic compound assignment on globals.
 - unit_variables fixture extended; 422 unit tests and 182 CTests pass. Build 539.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 540 — 2026-12-01
+
+Support taking the address of unit/extern globals.
+
+- `&global` now lowers to a global-address rvalue and yields a pointer to the variable; the
+  resulting pointer can be stored, passed, and dereferenced under normal unsafe rules.
+- unit_variables fixture extended; 422 unit tests and 182 CTests pass. Build 540.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

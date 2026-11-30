@@ -110,6 +110,11 @@ struct ExternGlobalRvalue {
   InternedString name;
   TypeId type;
 };
+struct GlobalAddressRvalue {
+  InternedString name;
+  TypeId base_type;
+  TypeId type;
+};
 struct FunctionAddressRvalue {
   FuncId function;
   TypeId type;
@@ -212,7 +217,7 @@ struct ExternStoreStmt {
 };
 
 using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue, AddressRvalue,
-                            ZeroRvalue, ExternGlobalRvalue, FunctionAddressRvalue>;
+                            ZeroRvalue, ExternGlobalRvalue, GlobalAddressRvalue, FunctionAddressRvalue>;
 
 struct AssignStmt {
   Place place;

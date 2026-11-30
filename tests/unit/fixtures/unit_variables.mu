@@ -16,6 +16,10 @@ int main() {
         ptr = &a[0];
         ptr++;
         if ptr != &a[1] { return 4; }
+
+        int* addr = &counter;
+        *addr = 9;
+        if counter != 9 { return 5; }
         return 0;
     }
 }

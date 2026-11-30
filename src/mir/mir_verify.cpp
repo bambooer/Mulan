@@ -281,6 +281,13 @@ class Verifier {
             }
             *out = value.type;
             return true;
+          } else if constexpr (std::is_same_v<T, mir::GlobalAddressRvalue>) {
+            if (!types_.is_pointer(value.type) ||
+                types_.info(value.type).element != value.base_type) {
+              return fail(std::string(where) + ": invalid global address type");
+            }
+            *out = value.type;
+            return true;
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
             if (!types_.valid(value.type) || types_.is_void(value.type)) {
               return fail(std::string(where) + ": invalid extern type");
@@ -1426,7 +1433,8 @@ class Verifier {
                    std::to_string(block_index) + ": address of uninitialized local " +
                    std::to_string(value.place.local.value()));
             }
-          } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue> ||
+          } else if constexpr (std::is_same_v<T, mir::GlobalAddressRvalue> ||
+                               std::is_same_v<T, mir::ExternGlobalRvalue> ||
                                std::is_same_v<T, mir::FunctionAddressRvalue> ||
                                std::is_same_v<T, mir::ZeroRvalue>) {
             // No operands to check.

@@ -692,6 +692,11 @@ class Verifier {
               verify_expr(function, arg);
               if (!error_.empty()) return;
             }
+          } else if constexpr (std::is_same_v<T, hir::HirGlobalAddress>) {
+            if (!types_.is_pointer(expr.type) ||
+                types_.info(expr.type).element != data.base_type) {
+              fail("global address: type mismatch");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
             if (!types_.valid(expr.type)) fail("extern read: invalid type");
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {

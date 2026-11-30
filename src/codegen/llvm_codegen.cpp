@@ -1596,6 +1596,8 @@ class Generator {
             return place_address(builder, data.place);
           } else if constexpr (std::is_same_v<T, mir::FunctionAddressRvalue>) {
             return llvm_functions_.at(data.function.value());
+          } else if constexpr (std::is_same_v<T, mir::GlobalAddressRvalue>) {
+            return extern_global(data.name, data.base_type);
           } else if constexpr (std::is_same_v<T, mir::ExternGlobalRvalue>) {
             return builder.CreateLoad(type(data.type),
                                       extern_global(data.name, data.type));
