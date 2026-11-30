@@ -1298,6 +1298,14 @@ Extend overload selection to field and call-result arguments.
 - 346 unit tests and 121 CLI tests pass (ctor_typed now covers field and call arguments).
 - Not yet: method-call return types and generic inference during overload selection.
 
+#### build 428 — 2026-11-30
+
+Use method-call return types in overload selection.
+
+- `obj.method()` results now provide a type when disambiguating same-arity constructors.
+- 346 unit tests and 121 CLI tests pass (ctor_typed covers method-call arguments).
+- Not yet: generic-call inference during overload selection.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.

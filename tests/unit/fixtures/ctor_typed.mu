@@ -1,5 +1,9 @@
 struct Holder {
     int x;
+
+    int get() {
+        return this->x;
+    }
 }
 
 int make_int() {
@@ -30,6 +34,7 @@ int main() {
     Holder h = {4};
     Pick e = new Pick(h.x);
     Pick f = new Pick(make_int());
+    Pick g = new Pick(h.get());
     return a.get() - 7 + b.get() - 10 + c.get() - 3 + d.get() - 10
-         + e.get() - 4 + f.get() - 5;
+         + e.get() - 4 + f.get() - 5 + g.get() - 4;
 }

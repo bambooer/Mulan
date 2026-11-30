@@ -3302,6 +3302,14 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
     }
     case ast::NodeKind::Call: {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
+      if (call.callee->kind == ast::NodeKind::Field) {
+        const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
+        const auto base = guess_expr_type(*member.base);
+        if (!base.has_value()) return std::nullopt;
+        const auto method = method_ids_.find(method_key(*base, member.field));
+        if (method == method_ids_.end()) return std::nullopt;
+        return unit_.function(method->second).return_type;
+      }
       if (call.callee->kind != ast::NodeKind::Identifier) return std::nullopt;
       const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
       if (const auto type = peek_type(interner_.view(callee.name));
