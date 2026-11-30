@@ -1017,6 +1017,19 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, drops_block_locals_on_call_exceptions) {
+  Lowered lowered(
+      "struct Guard { int* flag; ~Guard() { "
+      "// SAFETY: flag points at a live caller local\n"
+      "unsafe { *flag = *flag + 1; } } }\n"
+      "int boom() { int[2] a = {1, 2}; return a[5]; }\n"
+      "int main() { int flag = 0; "
+      "try { { Guard g = {&flag}; int x = boom(); } } "
+      "catch (IndexError e) { } return flag - 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, drops_block_locals_on_throw) {
   Lowered lowered(
       "struct Guard { int* flag; ~Guard() { "

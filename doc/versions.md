@@ -1260,6 +1260,17 @@ Drop block locals on `throw` paths.
 - 1 new unit test (343 total) and a throw_drop fixture (118 CLI tests).
 - Not yet: drops when a call raises an exception, and copy/move hooks.
 
+#### build 423 — 2026-11-30
+
+Drop block locals when a call or safety check raises.
+
+- Exception paths from calls and bounds/null/cast failures now destroy the struct locals of the
+  blocks being unwound before transferring to the catch handler.
+- Destructor calls themselves suppress further unwind drops, so a throwing destructor cannot
+  recurse.
+- 1 new unit test (344 total) and a call_throw_drop fixture (119 CLI tests).
+- Not yet: copy/move hooks and throwing-destructor termination semantics.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

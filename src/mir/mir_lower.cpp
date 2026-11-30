@@ -284,7 +284,9 @@ void MirLowering::emit_struct_drop(LocalId local, Span span) {
   mir::CallStmt call;
   call.callee = hir_.destructors.at(type.value());
   call.args.push_back(mir::Operand{pointer_type, mir::Place{pointer, {}}});
+  emitting_drop_ = true;
   emit(mir::Stmt{span, std::move(call)});
+  emitting_drop_ = false;
 }
 
 void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span) {
@@ -1257,12 +1259,19 @@ void MirLowering::emit_exception_check() {
 
   const BlockId target =
       exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
+  const BlockId failure = new_block();
   const BlockId cont = new_block();
   mir::BranchTerminator branch;
   branch.condition = mir::Operand{types_.bool_type(), mir::Place{flag, {}}};
-  branch.then_block = target;
+  branch.then_block = failure;
   branch.else_block = cont;
   set_terminator(std::move(branch));
+  current_block_ = failure;
+  if (!emitting_drop_) {
+    emit_scope_drops(
+        try_scope_depths_.empty() ? 0 : try_scope_depths_.back(), function_->span);
+  }
+  set_terminator(mir::GotoTerminator{target});
   current_block_ = cont;
 }
 
@@ -1276,6 +1285,8 @@ BlockId MirLowering::emit_raise(TypeId tag, Span span) {
   const BlockId saved = current_block_;
   current_block_ = fail;
   emit(mir::Stmt{span, mir::RaiseExceptionStmt{tag}});
+  emit_scope_drops(
+      try_scope_depths_.empty() ? 0 : try_scope_depths_.back(), span);
   const BlockId target =
       exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
   set_terminator(mir::GotoTerminator{target});
