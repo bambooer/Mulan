@@ -2374,6 +2374,16 @@ Support String +=.
 - string_equality fixture extended; 422 unit tests and 179 CTests pass. Build 526.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 527 — 2026-12-01
+
+Fix range for-in index bindings.
+
+- `for i, x in a..b` now binds `i` as a zero-based isize counter and `x` as the range value,
+  matching the sequence index rule; the index is advanced with the step.
+- range_forin fixture extended; 422 unit tests and 179 CTests pass. Build 527.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

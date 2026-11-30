@@ -5600,8 +5600,11 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
       add_local(for_in.value_name, value_type, false, false, span);
   scope_[for_in.value_name] = value_local;
   LocalId index_local;
+  LocalId counter_local;
   if (for_in.index_name.valid()) {
-    index_local = add_local(for_in.index_name, value_type, false, false, span);
+    index_local = add_local(for_in.index_name, types_.isize_type(), false, false, span);
+    counter_local = add_local(interner_.intern(hidden_name + "n"),
+                               types_.isize_type(), false, false, span);
     scope_[for_in.index_name] = index_local;
   }
   hir::HirBlock body_block;
@@ -5609,7 +5612,10 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
       span, hir::HirAssign{hir::HirPlace{value_local, {}}, read(hidden)}));
   if (index_local.valid()) {
     body_block.stmts.push_back(unit_.add_stmt(
-        span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden)}));
+        span, hir::HirAssign{
+                  hir::HirPlace{index_local, {}},
+                  unit_.add_expr(types_.isize_type(), span,
+                                 hir::HirPlaceRead{hir::HirPlace{counter_local, {}}})}));
   }
   ++loop_depth_;
   ++control_depth_;
@@ -5636,16 +5642,37 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
       scope_.erase(for_in.index_name);
     }
   }
-  const HirStmtId init = unit_.add_stmt(
+  HirStmtId init = unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{hidden, {}}, begin});
+  if (index_local.valid()) {
+    const HirStmtId counter_init = unit_.add_stmt(
+        span,
+        hir::HirAssign{hir::HirPlace{counter_local, {}},
+                       unit_.add_expr(types_.isize_type(), span,
+                                      hir::HirIntLiteral{0})});
+    init = unit_.add_stmt(span, hir::HirBlock{{init, counter_init}});
+  }
   const HirExprId condition = unit_.add_expr(
       types_.bool_type(), span,
       hir::HirBinary{for_in.range_inclusive ? BinaryOp::LessEqual : BinaryOp::Less,
                      read(hidden), end});
   const HirExprId next = unit_.add_expr(
       value_type, span, hir::HirBinary{BinaryOp::Add, read(hidden), stride});
-  const HirStmtId step = unit_.add_stmt(
+  HirStmtId step = unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{hidden, {}}, next});
+  if (index_local.valid()) {
+    const HirExprId counter = unit_.add_expr(
+        types_.isize_type(), span,
+        hir::HirPlaceRead{hir::HirPlace{counter_local, {}}});
+    const HirExprId counter_next = unit_.add_expr(
+        types_.isize_type(), span,
+        hir::HirBinary{BinaryOp::Add, counter,
+                       unit_.add_expr(types_.isize_type(), span,
+                                      hir::HirIntLiteral{1})});
+    const HirStmtId counter_step = unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{counter_local, {}}, counter_next});
+    step = unit_.add_stmt(span, hir::HirBlock{{step, counter_step}});
+  }
   hir::HirBlock outer;
   outer.stmts.push_back(unit_.add_stmt(
       span, hir::HirFor{init, condition, step, body}));

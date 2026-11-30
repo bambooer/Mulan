@@ -7,6 +7,10 @@ int main() {
     for x in 1..=3 { closed = closed + x; }
     if closed != 6 { return 2; }
 
+    int indexed = 0;
+    for i, x in 1..4 { indexed = indexed + (i as int); }
+    if indexed != 3 { return 4; }
+
     int stepped = 0;
     for x in 0..6 step 2 { stepped = stepped + x; }
     if stepped != 6 { return 3; }
