@@ -1360,6 +1360,15 @@ Add RC retain/release for dynamic arrays.
 - 347 unit tests and 122 CLI tests pass.
 - Not yet: releasing element payloads, dynamic-array literals, and multi-dimensional arrays.
 
+#### build 435 — 2026-11-30
+
+Release class elements when a dynamic array is freed.
+
+- The array release helper loops over the elements and calls the element class drop before freeing the
+  block; non-class element payloads are not dropped yet.
+- 347 unit tests and 123 CLI tests pass (dynamic_array_class fixture).
+- Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.

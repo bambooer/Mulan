@@ -753,7 +753,8 @@ class Generator {
     }
 
     array_release_hook_ = llvm::Function::Create(
-        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr}, false),
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                {ptr, i64, ptr}, false),
         llvm::GlobalValue::ExternalLinkage, "muc_rt_array_release", *module_);
     {
       llvm::IRBuilder<> builder(
@@ -762,6 +763,18 @@ class Generator {
           llvm::BasicBlock::Create(context_, "done", array_release_hook_);
       llvm::BasicBlock* decrement =
           llvm::BasicBlock::Create(context_, "dec", array_release_hook_);
+      llvm::BasicBlock* drop_check =
+          llvm::BasicBlock::Create(context_, "drop.check", array_release_hook_);
+      llvm::BasicBlock* loop_entry =
+          llvm::BasicBlock::Create(context_, "drop.entry", array_release_hook_);
+      llvm::BasicBlock* loop_cond =
+          llvm::BasicBlock::Create(context_, "drop.cond", array_release_hook_);
+      llvm::BasicBlock* loop_body =
+          llvm::BasicBlock::Create(context_, "drop.body", array_release_hook_);
+      llvm::BasicBlock* call_drop =
+          llvm::BasicBlock::Create(context_, "drop.call", array_release_hook_);
+      llvm::BasicBlock* loop_next =
+          llvm::BasicBlock::Create(context_, "drop.next", array_release_hook_);
       llvm::BasicBlock* release =
           llvm::BasicBlock::Create(context_, "free", array_release_hook_);
       builder.CreateCondBr(
@@ -774,7 +787,48 @@ class Generator {
       llvm::Value* next = builder.CreateSub(rc, llvm::ConstantInt::get(i64, 1));
       builder.CreateStore(next, array_release_hook_->getArg(0));
       builder.CreateCondBr(
-          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0)), release, done);
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0)), drop_check,
+          done);
+      builder.SetInsertPoint(drop_check);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(
+              array_release_hook_->getArg(2),
+              llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_))),
+          release, loop_entry);
+      builder.SetInsertPoint(loop_entry);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(loop_cond);
+      llvm::PHINode* index = builder.CreatePHI(i64, 2);
+      index->addIncoming(llvm::ConstantInt::get(i64, 0), loop_entry);
+      llvm::Value* length = builder.CreateLoad(
+          i64, builder.CreateGEP(llvm::Type::getInt8Ty(context_),
+                                 array_release_hook_->getArg(0),
+                                 llvm::ConstantInt::get(i64, 8)));
+      builder.CreateCondBr(builder.CreateICmpUGE(index, length), release, loop_body);
+      builder.SetInsertPoint(loop_body);
+      llvm::Value* element_address = builder.CreateGEP(
+          llvm::Type::getInt8Ty(context_), array_release_hook_->getArg(0),
+          builder.CreateAdd(
+              llvm::ConstantInt::get(i64, 16),
+              builder.CreateMul(index, array_release_hook_->getArg(1))));
+      llvm::Value* element =
+          builder.CreateLoad(llvm::PointerType::getUnqual(context_), element_address);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(
+              element,
+              llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_))),
+          loop_next, call_drop);
+      builder.SetInsertPoint(call_drop);
+      builder.CreateCall(
+          llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                  {llvm::PointerType::getUnqual(context_)}, false),
+          array_release_hook_->getArg(2), {element});
+      builder.CreateBr(loop_next);
+      builder.SetInsertPoint(loop_next);
+      llvm::Value* index_next =
+          builder.CreateAdd(index, llvm::ConstantInt::get(i64, 1));
+      index->addIncoming(index_next, loop_next);
+      builder.CreateBr(loop_cond);
       builder.SetInsertPoint(release);
       builder.CreateCall(free_, {array_release_hook_->getArg(0)});
       builder.CreateBr(done);
@@ -1842,8 +1896,18 @@ class Generator {
             builder.CreateCall(retain_hook_, {value});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
             if (types_.is_dynamic_array(data.value.type)) {
+              const TypeId element = types_.info(data.value.type).element;
+              llvm::Value* element_size = llvm::ConstantInt::get(
+                  llvm::Type::getInt64Ty(context_),
+                  (types_.info(element).bits + 7) / 8);
+              llvm::Value* element_drop =
+                  types_.is_class(element)
+                      ? static_cast<llvm::Value*>(class_drop(element))
+                      : llvm::ConstantPointerNull::get(
+                            llvm::PointerType::getUnqual(context_));
               builder.CreateCall(array_release_hook_,
-                                 {operand(builder, data.value)});
+                                 {operand(builder, data.value), element_size,
+                                  element_drop});
             } else if (types_.is_interface_value(data.value.type)) {
               llvm::Value* value = operand(builder, data.value);
               llvm::Value* data_pointer = builder.CreateExtractValue(value, {0});
