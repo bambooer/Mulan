@@ -1134,6 +1134,11 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.is_final = method.is_final;
     signature.returns_ref = method.returns_ref;
     signature.returns_const_ref = method.returns_const_ref;
+    if (signature.is_const && signature.returns_ref &&
+        !signature.returns_const_ref) {
+      error(method.span, DiagId::SemaConstAssignment,
+            "a const interface method must return a const ref, not a mutable ref");
+    }
     signature.is_operator = method.is_operator;
     signature.operator_symbol = method.operator_symbol;
     signature.declaration = &method;
@@ -2461,6 +2466,11 @@ void HirBuilder::declare_functions() {
 
       lowered.is_noexcept = method->is_noexcept || method->is_destructor;
       lowered.is_class_method = declaration->is_class;
+      if (lowered.is_const_method && lowered.returns_ref &&
+          !lowered.returns_const_ref) {
+        error(method->span, DiagId::SemaConstAssignment,
+              "a const method must return a const ref, not a mutable ref");
+      }
       const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
@@ -3471,6 +3481,11 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
     signature.is_final = method.is_final;
     signature.returns_ref = method.returns_ref;
     signature.returns_const_ref = method.returns_const_ref;
+    if (signature.is_const && signature.returns_ref &&
+        !signature.returns_const_ref) {
+      error(method.span, DiagId::SemaConstAssignment,
+            "a const interface method must return a const ref, not a mutable ref");
+    }
     signature.declaration = &method;
     if (const auto existing = std::find_if(
             signatures.begin(), signatures.end(),

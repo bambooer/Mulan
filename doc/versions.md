@@ -2309,6 +2309,17 @@ Support class/interface match type patterns.
 - match_type_pattern fixture added; 420 unit tests and 175 CTests pass. Build 520.
 - Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 521 — 2026-12-01
+
+Require const ref returns from const methods.
+
+- Const struct/class methods and const interface methods now reject mutable `ref` returns;
+  `const ref` returns remain valid. Mutable-ref operator fixtures were adjusted to non-const
+  methods.
+- 1 new unit test (421 total); 175 CTests pass. Build 521.
+- Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

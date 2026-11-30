@@ -3,7 +3,7 @@ interface IGet {
 }
 
 interface IRef {
-    ref int operator[](isize i) const;
+    ref int operator[](isize i);
 }
 
 class Getter : IGet {
@@ -18,7 +18,7 @@ class RefGetter : IRef {
 
     RefGetter(int x) { v = x; }
     int get() const { return v; }
-    ref int operator[](isize i) const { return v; }
+    ref int operator[](isize i) { return v; }
 }
 
 int main() {

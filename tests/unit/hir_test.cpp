@@ -1904,17 +1904,17 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(!good.diag.has_errors());
   CHECK(!good.verify().has_value());
   Lowered ref_good(
-      "interface I { ref int operator[](isize i) const; }\n"
+      "interface I { ref int operator[](isize i); }\n"
       "class C : I { int v; C(int x) { v = x; } "
-      "ref int operator[](isize i) const { return v; } }\n"
+      "ref int operator[](isize i) { return v; } }\n"
       "int main() { C c = new C(5); dynamic I i = c; "
       "// SAFETY: i is live\n unsafe { i[0] = 9; return i[0] - 9; } }\n");
   CHECK(!ref_good.diag.has_errors());
   CHECK(!ref_good.verify().has_value());
   Lowered ref_unsafe(
-      "interface I { ref int operator[](isize i) const; }\n"
+      "interface I { ref int operator[](isize i); }\n"
       "class C : I { int v; C(int x) { v = x; } "
-      "ref int operator[](isize i) const { return v; } }\n"
+      "ref int operator[](isize i) { return v; } }\n"
       "int main() { C c = new C(5); dynamic I i = c; i[0] = 9; return 0; }\n");
   CHECK(ref_unsafe.diag.has_errors());
 }
@@ -1952,6 +1952,17 @@ MU_TEST(hir, extends_conformance) {
       "extend C with I;\nextend C with I;\n"
       "int main() { return 0; }\n");
   CHECK(duplicate.diag.has_errors());
+}
+
+MU_TEST(hir, rejects_mutable_ref_return_from_const_methods) {
+  Lowered bad(
+      "struct S { int v; ref int f() const { return v; } } "
+      "int main() { return 0; }");
+  CHECK(bad.diag.has_errors());
+  Lowered good(
+      "struct S { int v; const ref int f() const { return v; } } "
+      "int main() { return 0; }");
+  CHECK(!good.diag.has_errors());
 }
 
 MU_TEST(hir, requires_complete_manual_lifecycle) {
