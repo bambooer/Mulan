@@ -83,6 +83,9 @@ class HirBuilder {
   [[nodiscard]] HirStmtId build_assignment(const ast::AssignStmt& assign);
   [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
   [[nodiscard]] HirStmtId build_for_in(const ast::ForInStmt& for_in);
+  [[nodiscard]] HirStmtId build_for_in_container(const ast::ForInStmt& for_in,
+                                                 const hir::HirPlace& iterable,
+                                                 TypeId owner);
   // Conservative "all paths return": returns, or an `if/else` whose branches both do.
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected,

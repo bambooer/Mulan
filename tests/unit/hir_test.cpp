@@ -1830,6 +1830,25 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(interface_mismatch.diag.has_errors());
 }
 
+MU_TEST(hir, iterates_user_containers) {
+  Lowered good(
+      "struct A { int[3] d; int length() const { return 3; } "
+      "ref int operator[](isize i) { return d[i]; } }\n"
+      "int main() { A a = {{1, 2, 3}}; int s = 0; for x in a { s = s + x; } "
+      "for ref y in a { s = s + y; } return s - 12; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered no_index(
+      "struct A { int v; int length() const { return 1; } }\n"
+      "int main() { A a = A(1); for x in a { } return 0; }\n");
+  CHECK(no_index.diag.has_errors());
+  Lowered ref_value(
+      "struct A { int[1] d; int length() const { return 1; } "
+      "int operator[](isize i) const { return d[i]; } }\n"
+      "int main() { A a = {{1}}; for ref x in a { } return 0; }\n");
+  CHECK(ref_value.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_dynamic_interface_arrays) {
   Lowered lowered(
       "interface I { int f() const; }\n"

@@ -1908,6 +1908,16 @@ Fix dynamic arrays of interface values.
 - 1 new unit test (408 total) and a dynamic_interface_array fixture (154 CTests). Build 482.
 - Not yet: alias-based moved reads, formal borrow pass.
 
+#### build 483 — 2026-11-30
+
+Iterate user containers with for-in.
+
+- `for x in c` / `for ref x in c` accept struct/class containers with `length()` and a single-index
+  `operator[](isize)`; the length is read once, iteration uses calls, and `for ref` requires a
+  ref-returning operator[].
+- 1 new unit test (409 total) and a container_forin fixture (155 CTests). Build 483.
+- Not yet: cursor-based (`next`/`current`) iteration, alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

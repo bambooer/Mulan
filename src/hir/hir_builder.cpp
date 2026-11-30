@@ -4355,6 +4355,162 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   return unit_.add_stmt(assign.span, hir::HirAssign{write_place, value});
 }
 
+
+HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
+                                             const hir::HirPlace& iterable,
+                                             TypeId owner) {
+  const TypeId isize = types_.isize_type();
+  const Span span = for_in.span;
+  const auto integer = [&](std::uint64_t value, TypeId type) {
+    return unit_.add_expr(type, span, hir::HirIntLiteral{value});
+  };
+  const auto read = [&](LocalId local, TypeId type) {
+    return unit_.add_expr(type, span, hir::HirPlaceRead{hir::HirPlace{local, {}}});
+  };
+  const auto length_method = method_ids_.find(
+      method_key(owner, interner_.intern("length")));
+  if (length_method == method_ids_.end()) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for-in container requires a length() method");
+    return {};
+  }
+  const std::vector<FuncId> index_ops =
+      matching_operators(owner, interner_.intern("[]"), isize, true);
+  if (index_ops.size() != 1) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          index_ops.empty() ? "for-in container requires operator[](isize)"
+                            : "container operator[](isize) is ambiguous");
+    return {};
+  }
+  const hir::HirFunction& index_fn = unit_.function(index_ops.front());
+  if (for_in.by_reference && !index_fn.returns_ref) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for ref requires a container operator[](isize) that returns ref");
+    return {};
+  }
+  const TypeId index_return = index_fn.return_type;
+  const TypeId element =
+      index_fn.returns_ref && types_.is_pointer(index_return)
+          ? types_.info(index_return).element
+          : index_return;
+  if (types_.is_void(element) || types_.is_error(element)) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "container operator[] has no element type");
+    return {};
+  }
+  const TypeId value_type =
+      for_in.by_reference ? types_.pointer_to(element) : element;
+
+  const HirExprId stride =
+      for_in.step != nullptr ? build_index(*for_in.step, span) : integer(1, isize);
+  const std::optional<LocalId> previous_value = find_local(for_in.value_name);
+  const std::optional<LocalId> previous_index =
+      for_in.index_name.valid() ? find_local(for_in.index_name) : std::nullopt;
+
+  const std::string hidden_name = "$citer" + std::to_string(match_counter_++);
+  const LocalId hidden_index =
+      add_local(interner_.intern(hidden_name), isize, false, false, span);
+  const LocalId hidden_length =
+      add_local(interner_.intern(hidden_name + "len"), isize, false, false, span);
+  const LocalId value_local = add_local(for_in.value_name, value_type, false,
+                                        for_in.is_const_ref, span,
+                                        for_in.by_reference);
+  scope_[for_in.value_name] = value_local;
+  LocalId index_local;
+  if (for_in.index_name.valid()) {
+    index_local = add_local(for_in.index_name, isize, false, false, span);
+    scope_[for_in.index_name] = index_local;
+  }
+
+  const auto receiver = [&]() {
+    return types_.is_class(owner)
+               ? unit_.add_expr(owner, span, hir::HirPlaceRead{iterable})
+               : unit_.add_expr(types_.pointer_to(owner), span,
+                                hir::HirAddressOf{iterable});
+  };
+  const hir::HirFunction& length_fn = unit_.function(length_method->second);
+  const TypeId length_result = length_fn.return_type;
+  std::vector<HirExprId> length_args{receiver()};
+  note_call_arguments(length_method->second, 0, length_args, span);
+  HirExprId length_value = unit_.add_expr(
+      length_result, span,
+      hir::HirCall{length_method->second, std::move(length_args)});
+  if (length_result != isize) {
+    if (types_.is_integer(length_result)) {
+      length_value = unit_.add_expr(isize, span, hir::HirCast{length_value});
+    } else {
+      error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+            "container length() must return an integer");
+      return {};
+    }
+  }
+  const HirStmtId length_init =
+      unit_.add_stmt(span, hir::HirAssign{hir::HirPlace{hidden_length, {}}, length_value});
+
+  std::vector<HirExprId> index_args{receiver(), read(hidden_index, isize)};
+  note_call_arguments(index_ops.front(), 0, index_args, span);
+  HirExprId element_value = unit_.add_expr(
+      index_return, span, hir::HirCall{index_ops.front(), std::move(index_args)});
+  if (!for_in.by_reference) {
+    element_value = read_ref_result(element_value, span);
+  }
+
+  hir::HirBlock body_block;
+  body_block.stmts.push_back(unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
+  if (index_local.valid()) {
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));
+  }
+  ++loop_depth_;
+  ++control_depth_;
+  ++move_barrier_depth_;
+  if (for_in.body != nullptr) {
+    for (const ast::Stmt* statement : for_in.body->stmts) {
+      const HirStmtId id = build_stmt(*statement);
+      if (id.valid()) body_block.stmts.push_back(id);
+    }
+  }
+  --move_barrier_depth_;
+  --control_depth_;
+  --loop_depth_;
+  const HirStmtId body = unit_.add_stmt(span, std::move(body_block));
+
+  if (previous_value.has_value()) {
+    scope_[for_in.value_name] = *previous_value;
+  } else {
+    scope_.erase(for_in.value_name);
+  }
+  if (for_in.index_name.valid()) {
+    if (previous_index.has_value()) {
+      scope_[for_in.index_name] = *previous_index;
+    } else {
+      scope_.erase(for_in.index_name);
+    }
+  }
+
+  const HirExprId zero = integer(0, isize);
+  const HirStmtId index_init = unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, zero});
+  hir::HirBlock init_block;
+  init_block.stmts.push_back(length_init);
+  init_block.stmts.push_back(index_init);
+  const HirStmtId init = unit_.add_stmt(span, std::move(init_block));
+  const HirExprId condition = unit_.add_expr(
+      types_.bool_type(), span,
+      hir::HirBinary{BinaryOp::Less, read(hidden_index, isize),
+                     read(hidden_length, isize)});
+  const HirExprId next_index = unit_.add_expr(
+      isize, span,
+      hir::HirBinary{BinaryOp::Add, read(hidden_index, isize), stride});
+  const HirStmtId step = unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, next_index});
+  hir::HirBlock outer;
+  outer.stmts.push_back(unit_.add_stmt(
+      span, hir::HirFor{init, condition, step, body}));
+  return unit_.add_stmt(span, std::move(outer));
+}
+
 HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   std::optional<hir::HirPlace> iterable = resolve_place(*for_in.iterable);
   if (!iterable) return {};
@@ -4362,8 +4518,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   const TypeId array_type = place_type(*iterable);
   const bool dynamic = types_.is_dynamic_array(array_type);
   if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
+    if (types_.is_struct(array_type) || types_.is_class(array_type)) {
+      return build_for_in_container(for_in, *iterable, array_type);
+    }
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
-          "for-in currently iterates arrays only");
+          "for-in requires an array, a dynamic array, or a container with length() and operator[]");
     return {};
   }
   const TypeInfo& array = types_.info(array_type);
