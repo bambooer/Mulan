@@ -86,6 +86,8 @@ class HirBuilder {
   std::vector<HirStmtId> pending_stmts_;
   [[nodiscard]] HirStmtId build_assignment(const ast::AssignStmt& assign);
   [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
+  [[nodiscard]] HirStmtId build_variant_guarded_match(
+      const ast::MatchStmt& match_stmt, HirExprId scrutinee, TypeId type);
   [[nodiscard]] HirStmtId build_for_in(const ast::ForInStmt& for_in);
   [[nodiscard]] HirStmtId build_for_in_range(const ast::ForInStmt& for_in);
   [[nodiscard]] HirStmtId build_for_in_container(const ast::ForInStmt& for_in,

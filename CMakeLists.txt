@@ -829,6 +829,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_WEAK_TYPE}" -o "${MUC_WEAK_TYPE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_VARIANT_GUARD
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant_guard.mu")
+  set(MUC_VARIANT_GUARD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/variant_guard${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_variant_guard
+    COMMAND muc build "${MUC_VARIANT_GUARD}" -o "${MUC_VARIANT_GUARD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

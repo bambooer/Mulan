@@ -5895,6 +5895,201 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   return unit_.add_stmt(span, std::move(outer));
 }
 
+HirStmtId HirBuilder::build_variant_guarded_match(
+    const ast::MatchStmt& match_stmt, HirExprId scrutinee, TypeId type) {
+  const TypeInfo& info = types_.info(type);
+  const LocalId temp = add_local(
+      interner_.intern("$match_guard" + std::to_string(match_counter_++)), type,
+      false, false, match_stmt.span);
+  const HirStmtId init =
+      unit_.add_stmt(match_stmt.span, hir::HirLocalDecl{temp, scrutinee});
+  const LocalId done_local = add_local(
+      interner_.intern("$match_done" + std::to_string(match_counter_++)),
+      types_.bool_type(), false, false, match_stmt.span);
+  const auto done_value = [&]() {
+    return unit_.add_expr(types_.bool_type(), match_stmt.span,
+                          hir::HirPlaceRead{hir::HirPlace{done_local, {}}});
+  };
+  const auto not_done = [&]() {
+    return unit_.add_expr(types_.bool_type(), match_stmt.span,
+                          hir::HirUnary{UnaryOp::LogicalNot, done_value()});
+  };
+  const auto mark_done = [&]() {
+    const HirExprId truth = unit_.add_expr(types_.bool_type(), match_stmt.span,
+                                           hir::HirBoolLiteral{true});
+    return unit_.add_stmt(
+        match_stmt.span,
+        hir::HirAssign{hir::HirPlace{done_local, {}}, truth});
+  };
+  const auto with_and = [&](HirExprId left, HirExprId right) {
+    return unit_.add_expr(types_.bool_type(), match_stmt.span,
+                          hir::HirBinary{BinaryOp::LogicalAnd, left, right});
+  };
+  const auto payload_place = [&](std::uint32_t alternative, std::uint32_t position) {
+    return hir::HirPlace{
+        temp, {hir::HirProjection{hir::HirProjection::Kind::VariantPayload,
+                                  HirExprId{}, alternative, position}}};
+  };
+  std::vector<HirStmtId> stmts{init};
+  {
+    const HirExprId false_value = unit_.add_expr(
+        types_.bool_type(), match_stmt.span, hir::HirBoolLiteral{false});
+    stmts.push_back(unit_.add_stmt(
+        match_stmt.span, hir::HirAssign{hir::HirPlace{done_local, {}}, false_value}));
+  }
+  bool wildcard_seen = false;
+  std::unordered_set<std::uint32_t> guaranteed;
+  for (const ast::MatchArmAst& arm : match_stmt.arms) {
+    if (arm.pattern == nullptr) {
+      wildcard_seen = true;
+      HirExprId condition = not_done();
+      if (arm.guard != nullptr) condition = with_and(condition, build_expr(*arm.guard, types_.bool_type()));
+      const HirStmtId body =
+          arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
+      hir::HirBlock wrapped;
+      if (body.valid()) wrapped.stmts.push_back(body);
+      wrapped.stmts.push_back(mark_done());
+      stmts.push_back(unit_.add_stmt(
+          arm.span, hir::HirIf{condition,
+                               unit_.add_stmt(arm.span, std::move(wrapped)),
+                               HirStmtId{}}));
+      continue;
+    }
+    const ast::Expr* base = nullptr;
+    const ast::FieldExpr* field_pattern = nullptr;
+    const ast::CallExpr* call_pattern = nullptr;
+    InternedString alternative_name{};
+    bool have_name = false;
+    if (arm.pattern->kind == ast::NodeKind::Field) {
+      field_pattern = static_cast<const ast::FieldExpr*>(arm.pattern);
+      base = field_pattern->base;
+      alternative_name = field_pattern->field;
+      have_name = true;
+    } else if (arm.pattern->kind == ast::NodeKind::Identifier) {
+      alternative_name = static_cast<const ast::IdentifierExpr&>(*arm.pattern).name;
+      have_name = true;
+    } else if (arm.pattern->kind == ast::NodeKind::Call) {
+      call_pattern = static_cast<const ast::CallExpr*>(arm.pattern);
+      if (call_pattern->callee->kind == ast::NodeKind::Field) {
+        field_pattern = static_cast<const ast::FieldExpr*>(call_pattern->callee);
+        base = field_pattern->base;
+        alternative_name = field_pattern->field;
+        have_name = true;
+      } else if (call_pattern->callee->kind == ast::NodeKind::Identifier) {
+        alternative_name =
+            static_cast<const ast::IdentifierExpr&>(*call_pattern->callee).name;
+        have_name = true;
+      }
+    }
+    if (!have_name) {
+      error(arm.span, DiagId::SemaUnsupported,
+            "variant patterns must name an alternative");
+      continue;
+    }
+    std::optional<std::uint32_t> alternative;
+    for (std::size_t a = 0; a < info.alternatives.size(); ++a) {
+      if (info.alternatives[a].name == interner_.view(alternative_name)) {
+        alternative = static_cast<std::uint32_t>(a);
+        break;
+      }
+    }
+    if (!alternative.has_value()) {
+      error(arm.span, DiagId::SemaUnknownName,
+            "variant '" + info.name + "' has no alternative '" +
+                std::string(interner_.view(alternative_name)) + "'");
+      continue;
+    }
+    if (base != nullptr && base->kind == ast::NodeKind::Identifier) {
+      const auto& base_name = static_cast<const ast::IdentifierExpr&>(*base);
+      const auto pattern_type = peek_type(interner_.view(base_name.name));
+      if (!pattern_type.has_value() || *pattern_type != type) {
+        error(arm.span, DiagId::SemaTypeMismatch,
+              "variant pattern names a different variant type");
+      }
+    }
+    if (arm.guard == nullptr) guaranteed.insert(*alternative);
+    const VariantAlt& alt = info.alternatives[*alternative];
+    const std::size_t binding_count =
+        call_pattern != nullptr ? call_pattern->args.size() : 0;
+    if (binding_count != alt.payload.size()) {
+      error(arm.span, DiagId::SemaArgumentCount,
+            "alternative '" + alt.name + "' expects " +
+                std::to_string(alt.payload.size()) + " binding(s), got " +
+                std::to_string(binding_count));
+    }
+    const HirExprId tag = unit_.add_expr(
+        types_.int_type(), arm.span,
+        hir::HirPlaceRead{hir::HirPlace{
+            temp, {hir::HirProjection{hir::HirProjection::Kind::VariantTag,
+                                      HirExprId{}, 0, 0}}}});
+    const HirExprId tag_value = unit_.add_expr(
+        types_.int_type(), arm.span, hir::HirIntLiteral{*alternative});
+    const HirExprId tag_equal = unit_.add_expr(
+        types_.bool_type(), arm.span,
+        hir::HirBinary{BinaryOp::Equal, tag, tag_value});
+    HirExprId condition = with_and(not_done(), tag_equal);
+    const auto saved_scope = scope_;
+    hir::HirBlock wrapped;
+    bool skip_arm = false;
+    for (std::size_t bindex = 0; bindex < binding_count && bindex < alt.payload.size();
+         ++bindex) {
+      const ast::Expr* argument = call_pattern->args[bindex];
+      if (argument->kind == ast::NodeKind::BindingRefExpr) {
+        error(argument->span, DiagId::SemaUnsupported,
+              "ref payload bindings with guards are not supported yet");
+        skip_arm = true;
+        break;
+      }
+      if (argument->kind != ast::NodeKind::Identifier) {
+        error(argument->span, DiagId::SemaUnsupported,
+              "variant payload bindings must be identifiers");
+        skip_arm = true;
+        break;
+      }
+      const auto& binding_name = static_cast<const ast::IdentifierExpr&>(*argument);
+      const LocalId local =
+          add_local(binding_name.name, alt.payload[bindex], false, false, argument->span);
+      scope_[binding_name.name] = local;
+      const HirExprId value = unit_.add_expr(
+          alt.payload[bindex], argument->span,
+          hir::HirPlaceRead{payload_place(*alternative,
+                                          static_cast<std::uint32_t>(bindex))});
+      wrapped.stmts.push_back(
+          unit_.add_stmt(argument->span, hir::HirLocalDecl{local, value}));
+    }
+    if (skip_arm) {
+      scope_ = saved_scope;
+      continue;
+    }
+    const HirStmtId body =
+        arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
+    if (arm.guard != nullptr) {
+      const HirExprId guard = build_expr(*arm.guard, types_.bool_type());
+      hir::HirBlock guarded;
+      if (body.valid()) guarded.stmts.push_back(body);
+      guarded.stmts.push_back(mark_done());
+      wrapped.stmts.push_back(unit_.add_stmt(
+          arm.span, hir::HirIf{guard,
+                               unit_.add_stmt(arm.span, std::move(guarded)),
+                               HirStmtId{}}));
+    } else {
+      if (body.valid()) wrapped.stmts.push_back(body);
+      wrapped.stmts.push_back(mark_done());
+    }
+    scope_ = saved_scope;
+    stmts.push_back(unit_.add_stmt(
+        arm.span, hir::HirIf{condition,
+                             unit_.add_stmt(arm.span, std::move(wrapped)),
+                             HirStmtId{}}));
+  }
+  if (wildcard_seen || guaranteed.size() == info.alternatives.size()) {
+    stmts.push_back(unit_.add_stmt(match_stmt.span, hir::HirUnreachable{}));
+  }
+  hir::HirBlock block;
+  block.stmts = std::move(stmts);
+  return unit_.add_stmt(match_stmt.span, std::move(block));
+}
+
 HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const HirExprId scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
   const TypeId type = unit_.expr(scrutinee).type;
@@ -5909,9 +6104,7 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     if (arm.guard != nullptr) has_guard = true;
   }
   if (has_guard && variant_match) {
-    error(match_stmt.span, DiagId::SemaUnsupported,
-          "match guards on variant patterns are not supported yet");
-    return {};
+    return build_variant_guarded_match(match_stmt, scrutinee, type);
   }
   const bool nullable_match = !types_.is_error(type) &&
                               (types_.is_class(type) || types_.is_interface_value(type));

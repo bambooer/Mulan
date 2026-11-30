@@ -2445,6 +2445,17 @@ Decode byte and Unicode escapes in string literals.
 - string_prefixes fixture extended; 422 unit tests and 180 CTests pass. Build 533.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 534 — 2026-12-01
+
+Support guards on variant patterns.
+
+- Variant guards lower to a sequential done-flag chain that binds payload values, evaluates the
+  guard, and continues to later arms on failure; exhaustive unguarded coverage emits an
+  unreachable tail. Ref payload bindings with guards remain unsupported.
+- variant_guard fixture added; 422 unit tests and 181 CTests pass. Build 534.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
