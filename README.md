@@ -47,7 +47,7 @@ rvalues, non-capturing lambdas and delegates, nested aggregate initializers, nam
 arguments, constructor overloads, `new C(...)`, and the `para`
 statement/expression forms.
 
-Not yet supported: capturing delegates and capture modes, parallel `para` execution (sections currently run
+Not yet supported: capturing delegates and `[weak]`/`[this]` captures, parallel `para` execution (sections currently run
 sequentially), borrow checking, copy/move hooks,
 dynamic-array literals and multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting
 extensions. `Self` generic

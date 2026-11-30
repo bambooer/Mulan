@@ -544,6 +544,13 @@ struct Param {
   ParamMode mode = ParamMode::Value;
 };
 
+enum class CaptureMode : std::uint8_t { Value, Ref };
+
+struct LambdaCapture {
+  InternedString name;
+  CaptureMode mode = CaptureMode::Value;
+};
+
 struct LambdaExpr final : Expr {
   LambdaExpr(Span span, std::vector<Param> params, Expr* body, BlockStmt* body_block)
       : Expr(NodeKind::LambdaExpr, span),
@@ -551,7 +558,7 @@ struct LambdaExpr final : Expr {
         body(body),
         body_block(body_block) {}
   std::vector<Param> params;
-  std::vector<InternedString> captures;
+  std::vector<LambdaCapture> captures;
   Expr* body = nullptr;
   BlockStmt* body_block = nullptr;
 };

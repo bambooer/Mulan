@@ -1430,6 +1430,15 @@ Capture class handles by value in lambdas.
 - 1 new unit test (350 total) and a lambda_class_capture fixture (127 CLI tests).
 - Not yet: `[ref]`/`[weak]`/`[this]`, delegate captures, and parameter retention.
 
+#### build 443 — 2026-11-30
+
+Support `[ref x]` lambda captures.
+
+- A `ref` capture stores the variable's address in the environment; the hidden lambda binds an
+  address-holding local so reads observe later writes.
+- 1 new unit test (351 total) and a lambda_ref_capture fixture (128 CLI tests).
+- Not yet: escape/lifetime checks for ref captures, `[weak]`/`[this]`, and delegate captures.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

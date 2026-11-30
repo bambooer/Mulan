@@ -3606,6 +3606,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     InternedString name;
     LocalId local;
     TypeId type;
+    bool is_ref = false;
   };
   std::vector<CaptureInfo> capture_infos;
   TypeId env_type{};
@@ -3613,11 +3614,12 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     std::vector<StructFieldSpec> fields;
     fields.push_back({"$rc", types_.long_type(), false});
     fields.push_back({"$drop", types_.pointer_to(types_.byte_type()), false});
-    for (InternedString capture : lambda.captures) {
-      const auto local = find_local(capture);
+    for (const ast::LambdaCapture& capture : lambda.captures) {
+      const bool is_ref = capture.mode == ast::CaptureMode::Ref;
+      const auto local = find_local(capture.name);
       if (!local.has_value()) {
         error(lambda.span, DiagId::SemaUnknownName,
-              "captured variable '" + std::string(interner_.view(capture)) +
+              "captured variable '" + std::string(interner_.view(capture.name)) +
                   "' is not in the enclosing scope");
         continue;
       }
@@ -3628,8 +3630,10 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
               "capturing this type in a lambda is not implemented yet");
         continue;
       }
-      capture_infos.push_back({capture, *local, type});
-      fields.push_back({std::string(interner_.view(capture)), type, false});
+      const TypeId field_type = is_ref ? types_.pointer_to(type) : type;
+      capture_infos.push_back({capture.name, *local, type, is_ref});
+      fields.push_back({std::string(interner_.view(capture.name)), field_type,
+                        false});
     }
     env_type = types_.struct_type("_mulan_lambda_env_" + name, name + " env",
                                   fields);
@@ -3673,15 +3677,17 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   std::vector<HirStmtId> prologue;
   for (std::size_t i = 0; i < capture_infos.size(); ++i) {
     const CaptureInfo& capture = capture_infos[i];
-    const LocalId copy = add_local(capture.name, capture.type, false, false,
-                                   lambda.span, false);
+    const TypeId local_type =
+        capture.is_ref ? types_.pointer_to(capture.type) : capture.type;
+    const LocalId copy = add_local(capture.name, local_type, false, false,
+                                   lambda.span, capture.is_ref);
     hir::HirPlace place{
         env_local,
         {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
          hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
                             static_cast<std::uint32_t>(i + 2)}}};
     const HirExprId value =
-        unit_.add_expr(capture.type, lambda.span, hir::HirPlaceRead{place});
+        unit_.add_expr(local_type, lambda.span, hir::HirPlaceRead{place});
     prologue.push_back(unit_.add_stmt(
         lambda.span, hir::HirAssign{hir::HirPlace{copy, {}}, value}));
   }
@@ -3740,9 +3746,20 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const TypeId delegate_type = types_.delegate_type(user_params, return_type);
     std::vector<HirExprId> capture_values;
     for (const CaptureInfo& capture : capture_infos) {
-      capture_values.push_back(unit_.add_expr(
-          capture.type, lambda.span,
-          hir::HirPlaceRead{hir::HirPlace{capture.local, {}}}));
+      if (capture.is_ref) {
+        const bool outer_is_ref = current_->locals[capture.local.value()].is_ref;
+        const TypeId pointer_type = types_.pointer_to(capture.type);
+        capture_values.push_back(
+            outer_is_ref
+                ? unit_.add_expr(pointer_type, lambda.span,
+                                 hir::HirPlaceRead{hir::HirPlace{capture.local, {}}})
+                : unit_.add_expr(pointer_type, lambda.span,
+                                 hir::HirAddressOf{hir::HirPlace{capture.local, {}}}));
+      } else {
+        capture_values.push_back(unit_.add_expr(
+            capture.type, lambda.span,
+            hir::HirPlaceRead{hir::HirPlace{capture.local, {}}}));
+      }
     }
     return coerce(unit_.add_expr(
                       delegate_type, lambda.span,

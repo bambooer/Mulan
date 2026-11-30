@@ -1587,15 +1587,17 @@ bool Parser::has_safety_comment_before(const Token& token) const {
 
 ast::Expr* Parser::parse_lambda_expression() {
   const Span start = peek().span;
-  std::vector<InternedString> captures;
+  std::vector<ast::LambdaCapture> captures;
   if (match(TokenKind::LBracket)) {
     while (!at(TokenKind::RBracket) && !at_end()) {
+      ast::CaptureMode mode = ast::CaptureMode::Value;
+      if (match(TokenKind::KwRef)) mode = ast::CaptureMode::Ref;
       if (!at(TokenKind::Identifier)) {
         error(peek(), DiagId::ParseExpectedToken,
               "expected a captured variable name");
         break;
       }
-      captures.push_back(intern(advance()));
+      captures.push_back({intern(advance()), mode});
       if (!match(TokenKind::Comma)) break;
     }
     if (!expect(TokenKind::RBracket, "']'")) return nullptr;

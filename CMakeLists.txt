@@ -906,6 +906,15 @@ if(MUC_BUILD_TESTS)
             -o "${MUC_LAMBDA_CLASS_CAPTURE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_LAMBDA_REF_CAPTURE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/lambda_ref_capture.mu")
+  set(MUC_LAMBDA_REF_CAPTURE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/lambda_ref_capture${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_lambda_ref_capture
+    COMMAND muc build "${MUC_LAMBDA_REF_CAPTURE}"
+            -o "${MUC_LAMBDA_REF_CAPTURE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
