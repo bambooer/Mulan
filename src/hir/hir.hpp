@@ -100,6 +100,17 @@ struct HirFloatToString {
   bool left_align = false;
 };
 
+// Runtime length of a dynamic array handle.
+struct HirDynamicLength {
+  HirExprId value;
+};
+
+// `new T[n]`: allocate a dynamic array of `length` elements.
+struct HirNewArray {
+  TypeId element;
+  HirExprId length;
+};
+
 // Pad a formatted String to a minimum width with a fill character.
 struct HirPadString {
   HirExprId value;
@@ -261,7 +272,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

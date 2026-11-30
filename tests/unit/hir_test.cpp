@@ -1017,6 +1017,14 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, allocates_dynamic_arrays) {
+  Lowered lowered(
+      "int main() { int[] values = new int[4]; "
+      "return values.length() as int - 4; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, selects_constructor_overloads_by_argument_type) {
   Lowered lowered(
       "class Pick { int value; Pick(int x) { this.value = x; } "

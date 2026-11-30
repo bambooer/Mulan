@@ -2139,6 +2139,17 @@ ast::Expr* Parser::parse_primary() {
       advance();
       ast::TypeExpr* type = parse_type();
       if (type == nullptr) return nullptr;
+      ast::Expr* array_length = nullptr;
+      if (type->kind == ast::NodeKind::ArrayType) {
+        auto* array_type = static_cast<ast::ArrayType*>(type);
+        if (array_type->length == nullptr) {
+          error(peek(), DiagId::ParseExpectedToken,
+                "'new T[]' needs a length, e.g. 'new T[n]'");
+          return nullptr;
+        }
+        array_length = static_cast<ast::Expr*>(array_type->length);
+        type = program_.make<ast::ArrayType>(array_type->span, array_type->element, nullptr);
+      }
       std::vector<ast::Expr*> args;
       std::vector<InternedString> arg_names;
       if (match(TokenKind::LParen)) {
@@ -2157,8 +2168,11 @@ ast::Expr* Parser::parse_primary() {
         }
         if (!expect(TokenKind::RParen, "')'")) return nullptr;
       }
-      return program_.make<ast::NewExpr>(finish(start), type, std::move(args),
-                                         std::move(arg_names));
+      auto* expression =
+          program_.make<ast::NewExpr>(finish(start), type, std::move(args),
+                                      std::move(arg_names));
+      expression->array_length = array_length;
+      return expression;
     }
     case TokenKind::KwTrue:
     case TokenKind::KwFalse: {

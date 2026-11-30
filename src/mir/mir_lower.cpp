@@ -923,6 +923,21 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           check.destination = destination;
           emit(mir::Stmt{expr.span, std::move(check)});
           return copy_of(destination, types_.bool_type());
+        } else if constexpr (std::is_same_v<T, hir::HirDynamicLength>) {
+          const MirLocalId destination = new_temp(types_.isize_type());
+          mir::DynamicLengthStmt length;
+          length.value = lower_expr(data.value);
+          length.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(length)});
+          return copy_of(destination, types_.isize_type());
+        } else if constexpr (std::is_same_v<T, hir::HirNewArray>) {
+          const MirLocalId destination = new_temp(expr.type);
+          mir::NewArrayStmt allocate;
+          allocate.element = data.element;
+          allocate.length = lower_expr(data.length);
+          allocate.destination = destination;
+          emit(mir::Stmt{expr.span, std::move(allocate)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::MakeDelegateStmt make;

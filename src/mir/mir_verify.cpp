@@ -709,6 +709,27 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.bool_type()) {
                 fail("delegate is-null: destination is not bool");
               }
+            } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
+              if (!check_operand(function, data.value, "dynamic length")) return;
+              if (!types_.is_dynamic_array(data.value.type)) {
+                fail("dynamic length: value is not a dynamic array");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.isize_type()) {
+                fail("dynamic length: destination is not isize");
+              }
+            } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  !types_.is_dynamic_array(
+                      function.locals[data.destination.value()].type)) {
+                fail("new array: destination is not a dynamic array");
+              }
+              if (!check_operand(function, data.length, "new array length")) return;
+              if (data.length.type != types_.isize_type()) {
+                fail("new array: length is not isize");
+              }
             } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
@@ -1092,6 +1113,18 @@ class Verifier {
                 }
               } else if constexpr (std::is_same_v<T, mir::DelegateIsNullStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
+                check_operand_initialized(function, function_index, b, data.length,
                                           initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;

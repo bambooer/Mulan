@@ -184,7 +184,8 @@ class Generator {
       case TypeKind::Variant:
         return llvm::ArrayType::get(llvm::Type::getInt8Ty(context_),
                                     (info.bits + 7) / 8);
-      case TypeKind::FunctionPointer: return llvm::PointerType::getUnqual(context_);
+      case TypeKind::FunctionPointer:
+      case TypeKind::DynamicArray: return llvm::PointerType::getUnqual(context_);
       case TypeKind::Delegate:
         return llvm::StructType::get(context_,
                                      {llvm::PointerType::getUnqual(context_),
@@ -1419,6 +1420,30 @@ class Generator {
                     code, llvm::ConstantPointerNull::get(
                               llvm::PointerType::getUnqual(context_))),
                 slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value* handle = operand(builder, data.value);
+            llvm::Value* length = builder.CreateLoad(
+                i64, builder.CreateGEP(llvm::Type::getInt8Ty(context_), handle,
+                                       llvm::ConstantInt::get(i64, 8)));
+            builder.CreateStore(length, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value* length = operand(builder, data.length);
+            const std::uint64_t element_bytes =
+                (types_.info(data.element).bits + 7) / 8;
+            llvm::Value* bytes = builder.CreateAdd(
+                llvm::ConstantInt::get(i64, 16),
+                builder.CreateMul(
+                    length, llvm::ConstantInt::get(i64, element_bytes)));
+            llvm::Value* block = builder.CreateCall(
+                calloc_, {llvm::ConstantInt::get(i64, 1), bytes});
+            builder.CreateStore(llvm::ConstantInt::get(i64, 1), block);
+            builder.CreateStore(
+                length,
+                builder.CreateGEP(llvm::Type::getInt8Ty(context_), block,
+                                  llvm::ConstantInt::get(i64, 8)));
+            builder.CreateStore(block, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             const TypeId delegate = current_function_->locals[data.destination.value()].type;

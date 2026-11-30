@@ -160,6 +160,15 @@ struct PadStringStmt {
   char fill = ' ';
   char align = '>';
 };
+struct DynamicLengthStmt {
+  Operand value;
+  MirLocalId destination;
+};
+struct NewArrayStmt {
+  TypeId element;
+  Operand length;
+  MirLocalId destination;
+};
 struct MakeDelegateStmt {
   Operand value;
   MirLocalId destination;
@@ -301,6 +310,8 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               DynamicCallStmt, ExternStoreStmt, PadStringStmt,
                               DelegateIsNullStmt,
                               DelegateEqualsStmt,
+                              DynamicLengthStmt,
+                              NewArrayStmt,
                               MakeDelegateStmt,
                               IntToStringStmt,
                               FloatToStringStmt,

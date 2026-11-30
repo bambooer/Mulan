@@ -312,6 +312,7 @@ struct NewExpr final : Expr {
   TypeExpr* type = nullptr;
   std::vector<Expr*> args;
   std::vector<InternedString> arg_names;
+  Expr* array_length = nullptr;  // `new T[n]`
 };
 
 struct FieldExpr final : Expr {

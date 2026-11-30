@@ -510,6 +510,26 @@ class Verifier {
               fail("delegate is-null: value is not delegate");
             }
             if (!types_.is_bool(expr.type)) fail("delegate is-null: result is not bool");
+          } else if constexpr (std::is_same_v<T, hir::HirDynamicLength>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (!types_.is_dynamic_array(unit_.expr(data.value).type)) {
+              fail("dynamic length: value is not a dynamic array");
+            }
+            if (expr.type != types_.isize_type()) {
+              fail("dynamic length: result is not isize");
+            }
+          } else if constexpr (std::is_same_v<T, hir::HirNewArray>) {
+            verify_expr(function, data.length);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.length).type != types_.isize_type()) {
+              fail("new array: length is not isize");
+            }
+            if (!types_.valid(data.element)) fail("new array: invalid element type");
+            if (!types_.is_dynamic_array(expr.type) ||
+                types_.info(expr.type).element != data.element) {
+              fail("new array: result type does not match the element");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;

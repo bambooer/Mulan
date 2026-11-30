@@ -49,6 +49,7 @@ enum class TypeKind : std::uint8_t {
   Self,
   FunctionPointer,
   Delegate,
+  DynamicArray,
 };
 
 struct VariantAlt {
@@ -128,6 +129,7 @@ class TypeTable {
   // The interning cache is mutable, so these are logically const queries.
   TypeId pointer_to(TypeId element) const;
   TypeId array_of(TypeId element, std::uint64_t length) const;
+  TypeId dynamic_array_of(TypeId element) const;
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
   // Re-declaring the same name returns the existing type.
@@ -190,6 +192,9 @@ class TypeTable {
   }
   [[nodiscard]] bool is_interface_value(TypeId id) const {
     return is_interface(id) || is_dynamic_interface(id);
+  }
+  [[nodiscard]] bool is_dynamic_array(TypeId id) const {
+    return kind(id) == TypeKind::DynamicArray;
   }
   [[nodiscard]] bool is_delegate(TypeId id) const {
     return kind(id) == TypeKind::Delegate;

@@ -1333,6 +1333,15 @@ Terminate when a destructor lets an exception escape.
 - 346 unit tests and 121 CLI tests still pass.
 - Not yet: copy/move hooks and the remaining capture/`para`/borrow work.
 
+#### build 432 — 2026-11-30
+
+Add dynamic array allocation and length.
+
+- `T[]` types and `new T[n]` allocate an RC block `{rc, d0, data...}`; `.length()` reads `d0`
+  at runtime.
+- 1 new unit test (347 total) and a dynamic_array fixture (122 CLI tests).
+- Not yet: dynamic-array indexing/literals, multi-dimensional arrays, and release. 
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.

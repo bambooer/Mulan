@@ -2228,7 +2228,10 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         error(type.span, DiagId::SemaVoidValue, "array element cannot have type 'void'");
         return types_.error_type();
       }
-      if (array.length == nullptr || array.length->kind != ast::NodeKind::IntLiteral) {
+      if (array.length == nullptr) {
+        return types_.dynamic_array_of(element);
+      }
+      if (array.length->kind != ast::NodeKind::IntLiteral) {
         error(type.span, DiagId::SemaNotConstant, "array length must be an integer constant");
         return types_.error_type();
       }
@@ -3896,6 +3899,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       const TypeId class_type =
           new_expr.type != nullptr ? lower_type(*new_expr.type) : types_.error_type();
       if (types_.is_error(class_type)) return make_error(expr.span);
+      if (new_expr.array_length != nullptr) {
+        if (!types_.is_dynamic_array(class_type)) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "'new T[n]' requires a dynamic array element type");
+          return make_error(expr.span);
+        }
+        const HirExprId length =
+            build_expr(*new_expr.array_length, types_.isize_type());
+        return finish(add(class_type, hir::HirNewArray{
+                                         types_.info(class_type).element, length}));
+      }
       if (!types_.is_class(class_type)) {
         error(expr.span, DiagId::SemaTypeMismatch,
               "'new' requires a class type");
@@ -4585,6 +4599,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           return finish(add(types_.isize_type(),
                             hir::HirIntLiteral{types_.info(receiver_type).length}));
+        }
+        if (types_.is_dynamic_array(receiver_type) &&
+            interner_.view(member.field) == "length") {
+          if (!call.args.empty()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "'length()' takes no arguments");
+          }
+          const HirExprId value = unit_.add_expr(
+              receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+          return finish(add(types_.isize_type(), hir::HirDynamicLength{value}));
         }
         if (types_.is_class(receiver_type) && types_.name(receiver_type) == "String") {
           const std::string_view method = interner_.view(member.field);

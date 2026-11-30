@@ -275,6 +275,10 @@ class Printer {
                    suffix;
           } else if constexpr (std::is_same_v<T, hir::HirDelegateIsNull>) {
             return "(delegate-null " + expr(data.value) + ")" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirDynamicLength>) {
+            return "(dyn-length " + expr(data.value) + ")" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirNewArray>) {
+            return "(new-array " + expr(data.length) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
             return "(delegate " + expr(data.value) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
