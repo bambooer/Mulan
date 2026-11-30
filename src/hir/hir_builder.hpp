@@ -220,6 +220,9 @@ class HirBuilder {
   int catch_depth_ = 0;
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
+  std::unordered_map<std::uint64_t, std::vector<FuncId>> operator_ids_;
+  std::unordered_set<std::uint32_t> operator_types_;
+  std::unordered_map<std::uint64_t, std::uint32_t> operator_counts_;
   std::unordered_map<std::uint64_t, bool> method_private_;
   std::unordered_map<std::uint32_t, FuncId> ctor_ids_;
   std::unordered_map<std::uint32_t, std::vector<FuncId>> ctor_lists_;
@@ -239,6 +242,25 @@ class HirBuilder {
   std::unordered_set<std::uint32_t> move_exprs_;
   [[nodiscard]] hir::ParamMode param_mode(ast::ParamMode mode) const;
   [[nodiscard]] std::optional<FuncId> hook_for(TypeId type, bool is_move, bool assignment) const;
+  [[nodiscard]] std::vector<FuncId> matching_operators(TypeId owner, InternedString symbol,
+                                                       TypeId operand,
+                                                       bool has_operand) const;
+  [[nodiscard]] std::optional<FuncId> select_operator(TypeId owner, std::string_view symbol,
+                                                      TypeId operand, bool has_operand,
+                                                      Span span);
+  [[nodiscard]] HirExprId build_operator_call(FuncId callee,
+                                              const std::optional<hir::HirPlace>& receiver_place,
+                                              HirExprId receiver_value, HirExprId operand,
+                                              bool has_operand, Span span);
+  [[nodiscard]] std::optional<HirExprId> build_user_binary(
+      const std::optional<hir::HirPlace>& lhs_place, HirExprId lhs_value,
+      const std::optional<hir::HirPlace>& rhs_place, HirExprId rhs_value, BinaryOp op,
+      Span span);
+  [[nodiscard]] std::optional<HirExprId> build_user_unary(
+      const std::optional<hir::HirPlace>& operand_place, HirExprId operand_value,
+      UnaryOp op, Span span);
+  [[nodiscard]] hir::HirPlace materialize_operator_receiver(
+      const std::optional<hir::HirPlace>& place, HirExprId value, Span span);
   struct InterfaceSig {
     InternedString name;
     TypeId return_type;

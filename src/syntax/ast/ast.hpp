@@ -730,6 +730,8 @@ struct FuncDecl final : Node {
   bool is_move_constructor = false;
   bool is_copy_assignment = false;
   bool is_move_assignment = false;
+  bool is_operator = false;
+  InternedString operator_symbol;  // e.g. "+", "+=", "[]", "=", "<"
   bool is_extern = false;
   bool is_export = false;
   bool is_noexcept = false;

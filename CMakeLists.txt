@@ -469,6 +469,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRUCT_LIFECYCLE_HOOKS}" -o "${MUC_STRUCT_LIFECYCLE_HOOKS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_OPERATOR_OVERLOAD
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/operator_overload.mu")
+  set(MUC_OPERATOR_OVERLOAD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/operator_overload${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_operator_overload
+    COMMAND muc build "${MUC_OPERATOR_OVERLOAD}" -o "${MUC_OPERATOR_OVERLOAD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

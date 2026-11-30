@@ -1705,6 +1705,62 @@ MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
   CHECK(lowered.dump().find("(call S.__copy_ctor ") == std::string_view::npos);
 }
 
+MU_TEST(hir, lowers_member_operators_and_derives_comparisons) {
+  Lowered lowered(
+      "struct S { int v; "
+      "S operator+(const ref S other) const { return S(v + other.v); } "
+      "bool operator<(const ref S other) const { return v < other.v; } "
+      "void operator+=(const ref S other) { v = v + other.v; } }\n"
+      "int main() { S a = S(1); S b = S(2); S c = a + b; "
+      "if a != b { return 1; } if not (b > a) { return 2; } "
+      "a += b; return c.v - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = std::string(lowered.dump());
+  CHECK(dump.find("__op_add_") != std::string::npos);
+  CHECK(dump.find("__op_add_assign_") != std::string::npos);
+  CHECK(dump.find("__op_lt_") != std::string::npos);
+}
+
+MU_TEST(hir, derives_compound_assignment_from_binary_operator) {
+  Lowered lowered(
+      "struct S { int v; "
+      "S operator+(const ref S other) const { return S(v + other.v); } }\n"
+      "int main() { S a = S(1); S b = S(2); a += b; return a.v - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("__op_add_") != std::string_view::npos);
+  CHECK(lowered.dump().find("__op_add_assign_") == std::string_view::npos);
+}
+
+MU_TEST(hir, rejects_invalid_operator_shapes) {
+  Lowered non_const(
+      "struct S { int v; S operator+(const ref S other) { return S(v); } }\n"
+      "int main() { return 0; }\n");
+  CHECK(non_const.diag.has_errors());
+  Lowered bad_compare(
+      "struct S { int v; int operator<(const ref S other) const { return v; } }\n"
+      "int main() { return 0; }\n");
+  CHECK(bad_compare.diag.has_errors());
+  Lowered const_compound(
+      "struct S { int v; void operator+=(const ref S other) const { } }\n"
+      "int main() { return 0; }\n");
+  CHECK(const_compound.diag.has_errors());
+  Lowered duplicate(
+      "struct S { int v; "
+      "S operator+(const ref S other) const { return S(v); } "
+      "S operator+(const ref S other) const { return S(v); } }\n"
+      "int main() { return 0; }\n");
+  CHECK(duplicate.diag.has_errors());
+}
+
+MU_TEST(hir, rejects_missing_operator) {
+  Lowered lowered(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); S b = S(2); S c = a + b; return 0; }\n");
+  CHECK(lowered.diag.has_errors());
+}
+
 MU_TEST(hir, instantiates_generic_classes_and_explicit_arguments) {
   Lowered lowered(
       "class Box<T> { T v; Box(T x) { v = x; } T get() const { return v; } "

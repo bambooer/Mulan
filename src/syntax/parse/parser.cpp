@@ -67,6 +67,39 @@ std::optional<ast::BinaryOp> comparison_op(TokenKind kind) {
   }
 }
 
+const char* operator_symbol_text(TokenKind kind) {
+  switch (kind) {
+    case TokenKind::Plus: return "+";
+    case TokenKind::Minus: return "-";
+    case TokenKind::Star: return "*";
+    case TokenKind::Slash: return "/";
+    case TokenKind::Percent: return "%";
+    case TokenKind::Ampersand: return "&";
+    case TokenKind::Pipe: return "|";
+    case TokenKind::Caret: return "^";
+    case TokenKind::ShiftLeft: return "<<";
+    case TokenKind::ShiftRight: return ">>";
+    case TokenKind::EqualEqual: return "==";
+    case TokenKind::BangEqual: return "!=";
+    case TokenKind::Less: return "<";
+    case TokenKind::LessEqual: return "<=";
+    case TokenKind::Greater: return ">";
+    case TokenKind::GreaterEqual: return ">=";
+    case TokenKind::PlusEqual: return "+=";
+    case TokenKind::MinusEqual: return "-=";
+    case TokenKind::StarEqual: return "*=";
+    case TokenKind::SlashEqual: return "/=";
+    case TokenKind::PercentEqual: return "%=";
+    case TokenKind::AmpersandEqual: return "&=";
+    case TokenKind::PipeEqual: return "|=";
+    case TokenKind::CaretEqual: return "^=";
+    case TokenKind::ShiftLeftEqual: return "<<=";
+    case TokenKind::ShiftRightEqual: return ">>=";
+    case TokenKind::Equal: return "=";
+    default: return nullptr;
+  }
+}
+
 }  // namespace
 
 Parser::Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
@@ -798,42 +831,57 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       skip_statement();
       continue;
     }
-    if (at(TokenKind::Identifier) && token_text(peek()) == "operator" &&
-        peek(1).kind == TokenKind::Equal) {
-      advance();  // 'operator'
-      advance();  // '='
-      if (!expect(TokenKind::LParen, "'('")) {
-        skip_statement();
-        continue;
+    if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
+      std::string symbol;
+      std::size_t symbol_tokens = 0;
+      if (peek(1).kind == TokenKind::LBracket && peek(2).kind == TokenKind::RBracket) {
+        symbol = "[]";
+        symbol_tokens = 3;
+      } else if (const char* text = operator_symbol_text(peek(1).kind);
+                 text != nullptr) {
+        symbol = text;
+        symbol_tokens = 2;
       }
-      std::vector<ast::Param> params = parse_params();
-      if (!expect(TokenKind::RParen, "')'")) {
-        skip_statement();
-        continue;
-      }
-      const bool op_noexcept = match(TokenKind::KwNoexcept);
-      if (!at(TokenKind::LBrace)) {
-        error_expected("'{' for an assignment operator body");
-        skip_statement();
-        continue;
-      }
-      ast::BlockStmt* body = parse_block();
-      if (body == nullptr) continue;
-      ast::FuncDecl* op = program_.make<ast::FuncDecl>(
-          finish(member_start), ast::Visibility::None, false, false, type,
-          interner_.intern("operator="), std::move(params), body);
-      if (!op->params.empty()) {
-        if (op->params[0].mode == ast::ParamMode::ConstRef ||
-            op->params[0].mode == ast::ParamMode::Ref) {
-          op->is_copy_assignment = true;
-        } else if (op->params[0].mode == ast::ParamMode::Move) {
-          op->is_move_assignment = true;
+      if (!symbol.empty()) {
+        advance();  // 'operator'
+        for (std::size_t i = 1; i < symbol_tokens; ++i) advance();
+        if (!expect(TokenKind::LParen, "'('")) {
+          skip_statement();
+          continue;
         }
+        std::vector<ast::Param> params = parse_params();
+        if (!expect(TokenKind::RParen, "')'")) {
+          skip_statement();
+          continue;
+        }
+        const bool op_const = match(TokenKind::KwConst);
+        const bool op_noexcept = match(TokenKind::KwNoexcept);
+        if (!at(TokenKind::LBrace)) {
+          error_expected("'{' for an operator body");
+          skip_statement();
+          continue;
+        }
+        ast::BlockStmt* body = parse_block();
+        if (body == nullptr) continue;
+        ast::FuncDecl* op = program_.make<ast::FuncDecl>(
+            finish(member_start), ast::Visibility::None, false, false, type,
+            interner_.intern("operator" + symbol), std::move(params), body);
+        op->is_operator = true;
+        op->operator_symbol = interner_.intern(symbol);
+        if (symbol == "=" && !op->params.empty()) {
+          if (op->params[0].mode == ast::ParamMode::ConstRef ||
+              op->params[0].mode == ast::ParamMode::Ref) {
+            op->is_copy_assignment = true;
+          } else if (op->params[0].mode == ast::ParamMode::Move) {
+            op->is_move_assignment = true;
+          }
+        }
+        op->is_const_method = op_const;
+        op->is_noexcept = op_noexcept;
+        op->is_private = section_private;
+        methods.push_back(op);
+        continue;
       }
-      op->is_noexcept = op_noexcept;
-      op->is_private = section_private;
-      methods.push_back(op);
-      continue;
     }
     if (!at(TokenKind::Identifier)) {
       error(peek(), DiagId::ParseExpectedToken, "expected a field or method name");

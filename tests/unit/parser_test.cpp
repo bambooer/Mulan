@@ -412,6 +412,22 @@ MU_TEST(parser, parses_lifecycle_hooks) {
   CHECK(move_assign);
 }
 
+MU_TEST(parser, parses_member_operators) {
+  Parsed parsed(
+      "struct S { int v; "
+      "S operator+(const ref S other) const { return S(v + other.v); } "
+      "bool operator==(const ref S other) const { return v == other.v; } "
+      "void operator+=(const ref S other) { v = v + other.v; } "
+      "S operator-() const { return S(-v); } }\n"
+      "int main() { return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+  std::size_t operators = 0;
+  for (const muc::ast::FuncDecl* method : parsed.program.structs[0]->methods) {
+    if (method->is_operator) ++operators;
+  }
+  CHECK_EQ(operators, 4u);
+}
+
 MU_TEST(parser, parses_increment_and_compound_assignment) {
   Parsed parsed(
       "int f() { int i = 0; i++; ++i; i += 2; i -= 1; i *= 3; i /= 2; i %= 5; "

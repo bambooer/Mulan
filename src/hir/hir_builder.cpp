@@ -15,6 +15,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 
@@ -22,6 +23,108 @@
 
 namespace muc {
 namespace {
+
+const char* binary_symbol(BinaryOp op) {
+  switch (op) {
+    case BinaryOp::Add: return "+";
+    case BinaryOp::Subtract: return "-";
+    case BinaryOp::Multiply: return "*";
+    case BinaryOp::Divide: return "/";
+    case BinaryOp::Remainder: return "%";
+    case BinaryOp::BitAnd: return "&";
+    case BinaryOp::BitOr: return "|";
+    case BinaryOp::BitXor: return "^";
+    case BinaryOp::ShiftLeft: return "<<";
+    case BinaryOp::ShiftRight: return ">>";
+    case BinaryOp::Equal: return "==";
+    case BinaryOp::NotEqual: return "!=";
+    case BinaryOp::Less: return "<";
+    case BinaryOp::LessEqual: return "<=";
+    case BinaryOp::Greater: return ">";
+    case BinaryOp::GreaterEqual: return ">=";
+    case BinaryOp::LogicalOr:
+    case BinaryOp::LogicalAnd: return nullptr;
+  }
+  return nullptr;
+}
+
+const char* assign_symbol(ast::AssignOp op) {
+  switch (op) {
+    case ast::AssignOp::Add: return "+=";
+    case ast::AssignOp::Subtract: return "-=";
+    case ast::AssignOp::Multiply: return "*=";
+    case ast::AssignOp::Divide: return "/=";
+    case ast::AssignOp::Remainder: return "%=";
+    case ast::AssignOp::ShiftLeft: return "<<=";
+    case ast::AssignOp::ShiftRight: return ">>=";
+    case ast::AssignOp::BitAnd: return "&=";
+    case ast::AssignOp::BitOr: return "|=";
+    case ast::AssignOp::BitXor: return "^=";
+    case ast::AssignOp::Assign: return nullptr;
+  }
+  return nullptr;
+}
+
+std::optional<BinaryOp> assign_binary(ast::AssignOp op) {
+  switch (op) {
+    case ast::AssignOp::Add: return BinaryOp::Add;
+    case ast::AssignOp::Subtract: return BinaryOp::Subtract;
+    case ast::AssignOp::Multiply: return BinaryOp::Multiply;
+    case ast::AssignOp::Divide: return BinaryOp::Divide;
+    case ast::AssignOp::Remainder: return BinaryOp::Remainder;
+    case ast::AssignOp::ShiftLeft: return BinaryOp::ShiftLeft;
+    case ast::AssignOp::ShiftRight: return BinaryOp::ShiftRight;
+    case ast::AssignOp::BitAnd: return BinaryOp::BitAnd;
+    case ast::AssignOp::BitOr: return BinaryOp::BitOr;
+    case ast::AssignOp::BitXor: return BinaryOp::BitXor;
+    case ast::AssignOp::Assign: return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+bool place_capable_expr(const ast::Expr& expr) {
+  switch (expr.kind) {
+    case ast::NodeKind::Identifier:
+    case ast::NodeKind::This:
+    case ast::NodeKind::Index:
+    case ast::NodeKind::Field: return true;
+    case ast::NodeKind::Unary:
+      return static_cast<const ast::UnaryExpr&>(expr).op == UnaryOp::Deref;
+    default: return false;
+  }
+}
+
+std::string operator_tag(std::string_view symbol) {
+  if (symbol == "+") return "add";
+  if (symbol == "-") return "sub";
+  if (symbol == "*") return "mul";
+  if (symbol == "/") return "div";
+  if (symbol == "%") return "rem";
+  if (symbol == "&") return "band";
+  if (symbol == "|") return "bor";
+  if (symbol == "^") return "bxor";
+  if (symbol == "<<") return "shl";
+  if (symbol == ">>") return "shr";
+  if (symbol == "==") return "eq";
+  if (symbol == "!=") return "ne";
+  if (symbol == "<") return "lt";
+  if (symbol == "<=") return "le";
+  if (symbol == ">") return "gt";
+  if (symbol == ">=") return "ge";
+  if (symbol == "+=") return "add_assign";
+  if (symbol == "-=") return "sub_assign";
+  if (symbol == "*=") return "mul_assign";
+  if (symbol == "/=") return "div_assign";
+  if (symbol == "%=") return "rem_assign";
+  if (symbol == "&=") return "band_assign";
+  if (symbol == "|=") return "bor_assign";
+  if (symbol == "^=") return "bxor_assign";
+  if (symbol == "<<=") return "shl_assign";
+  if (symbol == ">>=") return "shr_assign";
+  if (symbol == "[]") return "index";
+  if (symbol == "=") return "assign";
+  return "op";
+}
 
 struct ConstValue {
   enum class Kind { Integer, Float, Bool, Null } kind = Kind::Integer;
@@ -241,6 +344,9 @@ hir::HirUnit HirBuilder::build() {
   publish(move_ctor_ids_, unit_.move_constructors);
   publish(copy_assign_ids_, unit_.copy_assignments);
   publish(move_assign_ids_, unit_.move_assignments);
+  for (const auto& [key, functions] : operator_ids_) {
+    unit_.operators.emplace(key, functions);
+  }
   return std::move(unit_);
 }
 
@@ -268,6 +374,199 @@ std::optional<FuncId> HirBuilder::hook_for(TypeId type, bool is_move, bool assig
   const auto found = hooks.find(type.value());
   if (found == hooks.end()) return std::nullopt;
   return found->second;
+}
+
+std::vector<FuncId> HirBuilder::matching_operators(TypeId owner, InternedString symbol,
+                                                   TypeId operand,
+                                                   bool has_operand) const {
+  const auto found = operator_ids_.find(method_key(owner, symbol));
+  if (found == operator_ids_.end()) return {};
+  std::vector<FuncId> matches;
+  for (FuncId id : found->second) {
+    const hir::HirFunction& function = unit_.function(id);
+    if (function.params.size() != (has_operand ? 2u : 1u)) continue;
+    if (has_operand) {
+      const TypeId param = function.locals[function.params[1].value()].type;
+      if (!types_.implicitly_convertible(operand, param)) continue;
+    }
+    matches.push_back(id);
+  }
+  return matches;
+}
+
+std::optional<FuncId> HirBuilder::select_operator(TypeId owner, std::string_view symbol,
+                                                  TypeId operand, bool has_operand,
+                                                  Span span) {
+  const InternedString id = interner_.intern(symbol);
+  std::vector<FuncId> matches = matching_operators(owner, id, operand, has_operand);
+  if (matches.size() == 1) return matches.front();
+  if (matches.empty()) {
+    error(span, DiagId::SemaTypeMismatch,
+          "no matching operator '" + std::string(symbol) + "' for '" +
+              std::string(types_.name(owner)) + "'");
+  } else {
+    error(span, DiagId::SemaTypeMismatch,
+          "call to operator '" + std::string(symbol) + "' is ambiguous");
+  }
+  return std::nullopt;
+}
+
+hir::HirPlace HirBuilder::materialize_operator_receiver(
+    const std::optional<hir::HirPlace>& place, HirExprId value, Span span) {
+  if (place.has_value()) return *place;
+  if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data);
+      read != nullptr) {
+    return read->place;
+  }
+  const TypeId type = unit_.expr(value).type;
+  const LocalId temp = add_local(interner_.intern("$op"), type, false, false, span, false);
+  pending_stmts_.push_back(
+      unit_.add_stmt(span, hir::HirLocalDecl{temp, value}));
+  return hir::HirPlace{temp, {}};
+}
+
+HirExprId HirBuilder::build_operator_call(
+    FuncId callee, const std::optional<hir::HirPlace>& receiver_place,
+    HirExprId receiver_value, HirExprId operand, bool has_operand, Span span) {
+  const TypeId receiver_type = receiver_place.has_value()
+                                   ? place_type(*receiver_place)
+                                   : unit_.expr(receiver_value).type;
+  std::vector<HirExprId> args;
+  if (types_.is_class(receiver_type)) {
+    args.push_back(receiver_value.valid()
+                       ? receiver_value
+                       : unit_.add_expr(receiver_type, span,
+                                        hir::HirPlaceRead{*receiver_place}));
+  } else {
+    const hir::HirPlace place =
+        materialize_operator_receiver(receiver_place, receiver_value, span);
+    args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), span,
+                                  hir::HirAddressOf{place}));
+  }
+  if (has_operand) args.push_back(operand);
+  note_call_arguments(callee, 0, args, span);
+  return unit_.add_expr(unit_.function(callee).return_type, span,
+                        hir::HirCall{callee, std::move(args)});
+}
+
+std::optional<HirExprId> HirBuilder::build_user_binary(
+    const std::optional<hir::HirPlace>& lhs_place, HirExprId lhs_value,
+    const std::optional<hir::HirPlace>& rhs_place, HirExprId rhs_value, BinaryOp op,
+    Span span) {
+  const TypeId left = lhs_place.has_value() ? place_type(*lhs_place)
+                                            : unit_.expr(lhs_value).type;
+  if (!types_.is_struct(left) && !types_.is_class(left)) return std::nullopt;
+  const char* symbol = binary_symbol(op);
+  if (symbol == nullptr) return std::nullopt;
+  const InternedString sym = interner_.intern(symbol);
+  const TypeId right = rhs_place.has_value() ? place_type(*rhs_place)
+                                             : unit_.expr(rhs_value).type;
+  const auto value_of = [&](const std::optional<hir::HirPlace>& place,
+                            HirExprId value) -> HirExprId {
+    if (value.valid()) return value;
+    return unit_.add_expr(place_type(*place), span, hir::HirPlaceRead{*place});
+  };
+  std::vector<FuncId> matches = matching_operators(left, sym, right, true);
+  if (matches.size() == 1) {
+    return build_operator_call(matches.front(), lhs_place, lhs_value,
+                               value_of(rhs_place, rhs_value), true, span);
+  }
+  if (matches.size() > 1) {
+    error(span, DiagId::SemaTypeMismatch,
+          "call to operator '" + std::string(symbol) + "' is ambiguous");
+    return std::nullopt;
+  }
+
+  const bool comparison = op == BinaryOp::Equal || op == BinaryOp::NotEqual ||
+                          op == BinaryOp::Less || op == BinaryOp::LessEqual ||
+                          op == BinaryOp::Greater || op == BinaryOp::GreaterEqual;
+  if (comparison && left == right) {
+    const InternedString eq = interner_.intern("==");
+    const InternedString lt = interner_.intern("<");
+    const auto direct = [&](InternedString tag,
+                            const std::optional<hir::HirPlace>& receiver_place,
+                            HirExprId receiver_value,
+                            const std::optional<hir::HirPlace>& operand_place,
+                            HirExprId operand_value) -> std::optional<HirExprId> {
+      std::vector<FuncId> found = matching_operators(left, tag, right, true);
+      if (found.size() != 1) return std::nullopt;
+      return build_operator_call(found.front(), receiver_place, receiver_value,
+                                 value_of(operand_place, operand_value), true, span);
+    };
+    const auto logical_not = [&](HirExprId value) {
+      return unit_.add_expr(types_.bool_type(), span,
+                            hir::HirUnary{UnaryOp::LogicalNot, value});
+    };
+    const HirExprId lhs_read = lhs_value;
+    const HirExprId rhs_read = rhs_value;
+    if (op == BinaryOp::NotEqual) {
+      if (auto equal = direct(eq, lhs_place, lhs_read, rhs_place, rhs_read)) {
+        return logical_not(*equal);
+      }
+      if (auto less_ab = direct(lt, lhs_place, lhs_read, rhs_place, rhs_read)) {
+        if (auto less_ba = direct(lt, rhs_place, rhs_read, lhs_place, lhs_read)) {
+          return unit_.add_expr(types_.bool_type(), span,
+                                hir::HirBinary{BinaryOp::LogicalOr, *less_ab, *less_ba});
+        }
+      }
+    } else if (op == BinaryOp::Equal) {
+      if (auto less_ab = direct(lt, lhs_place, lhs_read, rhs_place, rhs_read)) {
+        if (auto less_ba = direct(lt, rhs_place, rhs_read, lhs_place, lhs_read)) {
+          const HirExprId either = unit_.add_expr(
+              types_.bool_type(), span,
+              hir::HirBinary{BinaryOp::LogicalOr, *less_ab, *less_ba});
+          return logical_not(either);
+        }
+      }
+    } else if (op == BinaryOp::Greater) {
+      if (auto less = direct(lt, rhs_place, rhs_read, lhs_place, lhs_read)) {
+        return *less;
+      }
+    } else if (op == BinaryOp::LessEqual) {
+      if (auto less = direct(lt, rhs_place, rhs_read, lhs_place, lhs_read)) {
+        return logical_not(*less);
+      }
+    } else if (op == BinaryOp::GreaterEqual) {
+      if (auto less = direct(lt, lhs_place, lhs_read, rhs_place, rhs_read)) {
+        return logical_not(*less);
+      }
+    }
+  }
+
+  if (types_.is_class(left) && (op == BinaryOp::Equal || op == BinaryOp::NotEqual)) {
+    return std::nullopt;  // class handles keep their built-in identity comparison
+  }
+  error(span, DiagId::SemaTypeMismatch,
+        "no matching operator '" + std::string(symbol) + "' for '" +
+            std::string(types_.name(left)) + "'");
+  return std::nullopt;
+}
+
+std::optional<HirExprId> HirBuilder::build_user_unary(
+    const std::optional<hir::HirPlace>& operand_place, HirExprId operand_value,
+    UnaryOp op, Span span) {
+  const TypeId type = operand_place.has_value() ? place_type(*operand_place)
+                                                : unit_.expr(operand_value).type;
+  if (!types_.is_struct(type) && !types_.is_class(type)) return std::nullopt;
+  const char* symbol = op == UnaryOp::Negate    ? "-"
+                       : op == UnaryOp::Positive ? "+"
+                       : op == UnaryOp::BitNot   ? "~"
+                                                 : nullptr;
+  if (symbol == nullptr) return std::nullopt;
+  const auto found = matching_operators(type, interner_.intern(symbol), TypeId{}, false);
+  if (found.size() == 1) {
+    return build_operator_call(found.front(), operand_place, operand_value,
+                               HirExprId{}, false, span);
+  }
+  if (found.size() > 1) {
+    error(span, DiagId::SemaTypeMismatch,
+          "call to operator '" + std::string(symbol) + "' is ambiguous");
+  } else {
+    error(span, DiagId::SemaTypeMismatch,
+          "no matching operator '" + std::string(symbol) + "' for '" +
+              std::string(types_.name(type)) + "'");
+  }
+  return std::nullopt;
 }
 
 std::string HirBuilder::type_name(TypeId type) const {
@@ -1378,27 +1677,36 @@ void HirBuilder::declare_functions() {
       const bool copy_assign = method->is_copy_assignment;
       const bool move_assign = method->is_move_assignment;
       const bool lifecycle_hook = copy_ctor || move_ctor || copy_assign || move_assign;
-      const std::string display =
-          copy_ctor
-              ? owner_name + ".__copy_ctor"
-              : move_ctor
-                    ? owner_name + ".__move_ctor"
-                    : copy_assign
-                          ? owner_name + ".__copy_assign"
-                          : move_assign
-                                ? owner_name + ".__move_assign"
-                                : method->is_constructor
-                                      ? owner_name + ".__ctor"
-                                      : method->is_destructor
-                                            ? owner_name + ".__dtor"
-                                            : owner_name + "." +
-                                                  std::string(interner_.view(method->name));
-      const std::uint64_t key = method_key(owner_type, method->name);
+      const bool is_operator = method->is_operator;
+      const std::string op_symbol =
+          is_operator ? std::string(interner_.view(method->operator_symbol)) : std::string();
+      const std::uint64_t key =
+          method_key(owner_type, is_operator ? method->operator_symbol : method->name);
+      std::string display;
+      if (copy_ctor) {
+        display = owner_name + ".__copy_ctor";
+      } else if (move_ctor) {
+        display = owner_name + ".__move_ctor";
+      } else if (copy_assign) {
+        display = owner_name + ".__copy_assign";
+      } else if (move_assign) {
+        display = owner_name + ".__move_assign";
+      } else if (is_operator) {
+        const std::uint32_t ordinal = operator_counts_[key]++;
+        display = owner_name + ".__op_" + operator_tag(op_symbol) + "_" +
+                  std::to_string(ordinal);
+      } else if (method->is_constructor) {
+        display = owner_name + ".__ctor";
+      } else if (method->is_destructor) {
+        display = owner_name + ".__dtor";
+      } else {
+        display = owner_name + "." + std::string(interner_.view(method->name));
+      }
 
       if (!method->type_params.empty()) {
-        if (lifecycle_hook) {
+        if (lifecycle_hook || is_operator) {
           error(method->span, DiagId::SemaUnsupported,
-                "lifecycle hooks cannot be generic");
+                "lifecycle hooks and operators cannot be generic");
           continue;
         }
         if (method->is_constructor || method->is_destructor) {
@@ -1428,6 +1736,14 @@ void HirBuilder::declare_functions() {
         lowered.return_type = types_.void_type();
       } else if (copy_assign || move_assign) {
         lowered.return_type = types_.void_type();
+      } else if (is_operator) {
+        lowered.return_type =
+            method->return_type ? lower_type(*method->return_type) : types_.error_type();
+        lowered.returns_ref = method->returns_ref;
+        lowered.is_noexcept = method->is_noexcept;
+        lowered.is_const_method = method->is_const_method;
+        lowered.is_operator = true;
+        lowered.operator_symbol = method->operator_symbol;
       } else {
         if (method_ids_.contains(key)) {
           error(method->span, DiagId::SemaDuplicateName, "duplicate method '" + display + "'");
@@ -1501,6 +1817,124 @@ void HirBuilder::declare_functions() {
         }
       }
 
+      if (is_operator && !lifecycle_hook) {
+        const std::size_t operand_count = lowered.params.size() - 1;
+        const auto operand = [&](std::size_t i) -> const hir::HirLocal& {
+          return lowered.locals[lowered.params[i + 1].value()];
+        };
+        const auto value_or_const_ref = [&](std::size_t i) {
+          const hir::ParamMode mode = operand(i).mode;
+          return mode == hir::ParamMode::Value || mode == hir::ParamMode::Const ||
+                 mode == hir::ParamMode::ConstRef;
+        };
+        const bool unary =
+            op_symbol == "~" ||
+            ((op_symbol == "+" || op_symbol == "-") && operand_count == 0);
+        const bool compare = op_symbol == "==" || op_symbol == "!=" ||
+                             op_symbol == "<" || op_symbol == "<=" ||
+                             op_symbol == ">" || op_symbol == ">=";
+        const bool compound = op_symbol == "+=" || op_symbol == "-=" ||
+                              op_symbol == "*=" || op_symbol == "/=" ||
+                              op_symbol == "%=" || op_symbol == "&=" ||
+                              op_symbol == "|=" || op_symbol == "^=" ||
+                              op_symbol == "<<=" || op_symbol == ">>=";
+        const bool binary = op_symbol == "+" || op_symbol == "-" ||
+                            op_symbol == "*" || op_symbol == "/" ||
+                            op_symbol == "%" || op_symbol == "&" ||
+                            op_symbol == "|" || op_symbol == "^" ||
+                            op_symbol == "<<" || op_symbol == ">>";
+        const bool index = op_symbol == "[]";
+        if (op_symbol == "=") {
+          error(method->span, DiagId::SemaUnsupported,
+                "operator= is reserved for copy/move lifecycle hooks");
+        } else if (index) {
+          if (operand_count < 1 || operand_count > 3) {
+            error(method->span, DiagId::SemaArgumentCount,
+                  "operator[] takes one to three isize indices");
+          }
+          for (std::size_t i = 0; i < operand_count; ++i) {
+            if (operand(i).type != types_.isize_type()) {
+              error(method->span, DiagId::SemaTypeMismatch,
+                    "operator[] indices must be isize");
+            }
+          }
+          if (types_.is_void(lowered.return_type)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "operator[] must return a value");
+          }
+        } else if (unary) {
+          if (operand_count != 0) {
+            error(method->span, DiagId::SemaArgumentCount,
+                  "unary operator '" + op_symbol + "' takes no operand");
+          }
+          if (!lowered.is_const_method) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "unary operator '" + op_symbol + "' must be const");
+          }
+          if (types_.is_void(lowered.return_type)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "unary operator '" + op_symbol + "' must return a value");
+          }
+        } else if (binary || compare) {
+          if (operand_count != 1) {
+            error(method->span, DiagId::SemaArgumentCount,
+                  "binary operator '" + op_symbol + "' takes one operand");
+          } else if (!value_or_const_ref(0)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "operator operands must be by value or const ref");
+          }
+          if (!lowered.is_const_method) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "binary operator '" + op_symbol + "' must be const");
+          }
+          if (compare && !types_.is_bool(lowered.return_type)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "comparison operator '" + op_symbol + "' must return bool");
+          } else if (!compare && types_.is_void(lowered.return_type)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "binary operator '" + op_symbol + "' must return a value");
+          }
+        } else if (compound) {
+          if (operand_count != 1) {
+            error(method->span, DiagId::SemaArgumentCount,
+                  "compound assignment '" + op_symbol + "' takes one operand");
+          } else if (!value_or_const_ref(0)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "operator operands must be by value or const ref");
+          }
+          if (lowered.is_const_method) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "compound assignment '" + op_symbol + "' must not be const");
+          }
+          if (!types_.is_void(lowered.return_type)) {
+            error(method->span, DiagId::SemaTypeMismatch,
+                  "compound assignment '" + op_symbol + "' must return void");
+          }
+        } else {
+          error(method->span, DiagId::SemaUnsupported,
+                "operator '" + op_symbol + "' is not supported");
+        }
+
+        for (FuncId existing : operator_ids_[key]) {
+          const hir::HirFunction& other = unit_.function(existing);
+          if (other.params.size() != lowered.params.size()) continue;
+          bool same = true;
+          for (std::size_t p = 1; p < lowered.params.size(); ++p) {
+            const hir::HirLocal& mine = lowered.locals[lowered.params[p].value()];
+            const hir::HirLocal& theirs = other.locals[other.params[p].value()];
+            if (mine.type != theirs.type || mine.mode != theirs.mode) {
+              same = false;
+              break;
+            }
+          }
+          if (same) {
+            error(method->span, DiagId::SemaDuplicateName,
+                  "duplicate operator '" + op_symbol + "' for '" + owner_name + "'");
+            break;
+          }
+        }
+      }
+
       bool duplicate_constructor = false;
       if (method->is_constructor && !(copy_ctor || move_ctor)) {
         for (FuncId existing : ctor_lists_[owner_type.value()]) {
@@ -1532,6 +1966,9 @@ void HirBuilder::declare_functions() {
         ctor_private_by_id_[id.value()] = method->is_private;
       } else if (copy_assign || move_assign) {
         (copy_assign ? copy_assign_ids_ : move_assign_ids_).emplace(owner_type.value(), id);
+      } else if (is_operator) {
+        operator_ids_[key].push_back(id);
+        operator_types_.insert(owner_type.value());
       } else if (method->is_constructor) {
         ctor_lists_[owner_type.value()].push_back(id);
         constructor_functions_.insert(id.value());
@@ -2787,18 +3224,7 @@ HirExprId HirBuilder::build_index(const ast::Expr& index, Span span) {
 }
 
 std::optional<hir::HirPlace> HirBuilder::materialize_place(const ast::Expr& target) {
-  const auto place_capable = [](const ast::Expr& expr) {
-    switch (expr.kind) {
-      case ast::NodeKind::Identifier:
-      case ast::NodeKind::This:
-      case ast::NodeKind::Index:
-      case ast::NodeKind::Field: return true;
-      case ast::NodeKind::Unary:
-        return static_cast<const ast::UnaryExpr&>(expr).op == UnaryOp::Deref;
-      default: return false;
-    }
-  };
-  if (place_capable(target)) {
+  if (place_capable_expr(target)) {
     if (auto place = resolve_place(target); place.has_value()) return place;
   }
   HirExprId value = build_expr(target, TypeId{});
@@ -3014,6 +3440,60 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     error(assign.span, DiagId::SemaConstAssignment,
           "cannot assign to const local '" +
               std::string(interner_.view(local_info.name)) + "'");
+  }
+
+  if (assign.op != ast::AssignOp::Assign &&
+      (types_.is_struct(target_type) || types_.is_class(target_type))) {
+    const char* symbol = assign_symbol(assign.op);
+    const std::optional<BinaryOp> base = assign_binary(assign.op);
+    if (symbol != nullptr && base.has_value()) {
+      const HirExprId value = build_expr(*assign.value, TypeId{});
+      const TypeId value_type = unit_.expr(value).type;
+      const std::vector<FuncId> direct = matching_operators(
+          target_type, interner_.intern(symbol), value_type, true);
+      if (direct.size() > 1) {
+        error(assign.span, DiagId::SemaTypeMismatch,
+              "call to operator '" + std::string(symbol) + "' is ambiguous");
+        return {};
+      }
+      if (direct.size() == 1) {
+        const HirExprId call = build_operator_call(
+            direct.front(), *place, HirExprId{}, value, true, assign.span);
+        return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
+      }
+      const char* base_symbol = binary_symbol(*base);
+      const std::vector<FuncId> derived = matching_operators(
+          target_type, interner_.intern(base_symbol), value_type, true);
+      if (derived.size() > 1) {
+        error(assign.span, DiagId::SemaTypeMismatch,
+              "call to operator '" + std::string(base_symbol) + "' is ambiguous");
+        return {};
+      }
+      if (derived.size() == 1) {
+        HirExprId combined = build_operator_call(
+            derived.front(), *place, HirExprId{}, value, true, assign.span);
+        if (!convert_to(combined, target_type)) {
+          error(assign.span, DiagId::SemaTypeMismatch,
+                "operator '" + std::string(base_symbol) +
+                    "' result cannot be assigned back to '" +
+                    std::string(types_.name(target_type)) + "'");
+          return {};
+        }
+        if (const auto hook = hook_for(target_type, false, true)) {
+          const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type),
+                                                assign.span, hir::HirAddressOf{*place});
+          const HirExprId call = unit_.add_expr(
+              types_.void_type(), assign.span, hir::HirCall{*hook, {slot, combined}});
+          note_call_arguments(*hook, 0, {slot, combined}, assign.span);
+          return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
+        }
+        return unit_.add_stmt(assign.span, hir::HirAssign{*place, combined});
+      }
+      error(assign.span, DiagId::SemaTypeMismatch,
+            "no matching operator '" + std::string(symbol) + "' for '" +
+                std::string(types_.name(target_type)) + "'");
+      return {};
+    }
   }
 
   if (assign.op == ast::AssignOp::Assign) {
@@ -4744,9 +5224,33 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         move_exprs_.insert(moved.value());
         return finish(moved);
       }
+      if (unary.op == UnaryOp::Negate || unary.op == UnaryOp::Positive ||
+          unary.op == UnaryOp::BitNot) {
+        const auto operand_guess = guess_expr_type(*unary.operand);
+        if (operand_guess.has_value() && types_.is_struct(*operand_guess) &&
+            operator_types_.contains(operand_guess->value())) {
+          std::optional<hir::HirPlace> place;
+          if (place_capable_expr(*unary.operand)) place = resolve_place(*unary.operand);
+          HirExprId value;
+          if (!place.has_value()) value = build_expr(*unary.operand, TypeId{});
+          if (auto user = build_user_unary(place, value, unary.op, expr.span)) {
+            return finish(*user);
+          }
+          return make_error(expr.span);
+        }
+      }
       const TypeId operand_expected = unary.op == UnaryOp::LogicalNot ? types_.bool_type() : TypeId{};
       const HirExprId operand = build_expr(*unary.operand, operand_expected);
       const TypeId operand_type = unit_.expr(operand).type;
+      if (types_.is_class(operand_type) && operator_types_.contains(operand_type.value())) {
+        if (unary.op == UnaryOp::Negate || unary.op == UnaryOp::Positive ||
+            unary.op == UnaryOp::BitNot) {
+          if (auto user = build_user_unary(std::nullopt, operand, unary.op, expr.span)) {
+            return finish(*user);
+          }
+          return make_error(expr.span);
+        }
+      }
       TypeId type = types_.error_type();
       switch (unary.op) {
         case UnaryOp::LogicalNot:
@@ -4792,6 +5296,25 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                           hir::HirBinary{binary.op, lhs, rhs}));
       }
 
+      const auto lhs_guess = guess_expr_type(*binary.lhs);
+      if (lhs_guess.has_value() && types_.is_struct(*lhs_guess) &&
+          operator_types_.contains(lhs_guess->value()) &&
+          binary_symbol(binary.op) != nullptr) {
+        std::optional<hir::HirPlace> lhs_place;
+        if (place_capable_expr(*binary.lhs)) lhs_place = resolve_place(*binary.lhs);
+        HirExprId lhs_value;
+        if (!lhs_place.has_value()) lhs_value = build_expr(*binary.lhs, TypeId{});
+        std::optional<hir::HirPlace> rhs_place;
+        if (place_capable_expr(*binary.rhs)) rhs_place = resolve_place(*binary.rhs);
+        HirExprId rhs_value;
+        if (!rhs_place.has_value()) rhs_value = build_expr(*binary.rhs, TypeId{});
+        if (auto user = build_user_binary(lhs_place, lhs_value, rhs_place, rhs_value,
+                                          binary.op, expr.span)) {
+          return finish(*user);
+        }
+        return make_error(expr.span);
+      }
+
       HirExprId lhs{};
       HirExprId rhs{};
       const bool equality =
@@ -4828,6 +5351,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       const TypeId raw_lhs = unit_.expr(lhs).type;
       const TypeId raw_rhs = unit_.expr(rhs).type;
+      if (types_.is_class(raw_lhs) && operator_types_.contains(raw_lhs.value())) {
+        if (auto user = build_user_binary(std::nullopt, lhs, std::nullopt, rhs,
+                                          binary.op, expr.span)) {
+          return finish(*user);
+        }
+        if (binary.op != BinaryOp::Equal && binary.op != BinaryOp::NotEqual) {
+          return make_error(expr.span);
+        }
+      }
       if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
           (types_.is_delegate(raw_lhs) || types_.is_delegate(raw_rhs))) {
         HirExprId result{};

@@ -413,6 +413,8 @@ struct HirFunction {
   bool is_noexcept = false;
   bool is_variadic = false;
   bool is_const_method = false;
+  bool is_operator = false;
+  InternedString operator_symbol;  // e.g. "+", "+=", "[]"
   std::vector<LocalId> params;  // indices into `locals`, params first
   std::vector<HirLocal> locals;
   HirStmtId body;  // invalid for a declaration
@@ -454,6 +456,8 @@ class HirUnit {
   std::unordered_map<std::uint32_t, FuncId> move_constructors;
   std::unordered_map<std::uint32_t, FuncId> copy_assignments;
   std::unordered_map<std::uint32_t, FuncId> move_assignments;
+  // member operators keyed by (owner, symbol); a symbol may have several overloads.
+  std::unordered_map<std::uint64_t, std::vector<FuncId>> operators;
   std::vector<DefinedGlobal> defined_globals;
 
  private:

@@ -1543,6 +1543,26 @@ Call copy/move hooks for by-value arguments and returns.
   (374 total), 135 CLI/CTests unchanged.
 - Not yet: source zeroing after move and full manual-lifecycle completeness validation.
 
+#### build 453 — 2026-11-30
+
+Implement member operator overloading.
+
+- Parse `operator` members for the supported set: unary `+ - ~`, binary `+ - * / % & | ^ << >>`,
+  comparisons `== != < <= > >=`, and compound assignments `+= -= *= /= %= &= |= ^= <<= >>=`.
+  `operator=` remains reserved for copy/move lifecycle hooks.
+- Register operators per owner/symbol (several declarations per symbol allowed) and select them
+  with constructor-style argument matching; validated shapes require const receivers for
+  unary/binary/comparison operators, non-const receivers for compound assignment, `bool` returns
+  for comparisons, and `void` returns for compound assignment.
+- Lower operator calls to ordinary method calls. Derived forms are synthesized when not declared:
+  `!=` from `==` (or from `<` equivalence), `>`/`<=`/`>=` from `<`, and `op=` from the matching
+  binary operator; explicit declarations take precedence and no operand swapping is performed.
+- Built-in types (including `String`) keep their existing semantics; only types that declare
+  operators enter the user-operator path.
+- 5 new unit tests (379 total) and an operator_overload fixture (136 CTests). Build 453.
+- Not yet: interface operator declarations, user-defined `operator[]` lowering, dynamic-interface
+  operator dispatch, `()`, `++/--`, conversion operators, and free-function operators.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
