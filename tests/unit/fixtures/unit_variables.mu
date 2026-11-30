@@ -5,7 +5,10 @@ int main() {
     unsafe {
         counter = 5;
         if counter != 5 { return 1; }
-        counter = counter + 1;
-        return counter - 6;
+        counter += 1;
+        counter++;
+        if counter != 7 { return 2; }
+        counter -= 2;
+        return counter - 5;
     }
 }

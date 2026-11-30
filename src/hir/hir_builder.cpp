@@ -5091,6 +5091,41 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
 HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   if (assign.target == nullptr) return {};
   if (assign.target->kind == ast::NodeKind::Identifier &&
+      assign.op != ast::AssignOp::Assign) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(*assign.target);
+    if (!find_local(identifier.name)) {
+      if (const auto external = find_extern_var(identifier.name);
+          external.has_value()) {
+        if (unsafe_depth_ == 0) {
+          error(assign.span, DiagId::SemaUnsafeRequired,
+                "writing a global variable requires an 'unsafe' block");
+        }
+        const TypeId type = *external;
+        const BinaryOp op = *compound_op(assign.op);
+        HirExprId lhs = unit_.add_expr(type, assign.span,
+                                       hir::HirExternRead{identifier.name});
+        HirExprId rhs = build_expr(*assign.value, TypeId{});
+        const TypeId rhs_type = unit_.expr(rhs).type;
+        TypeId lhs_type = type;
+        if (lhs_type != rhs_type) {
+          if (convert_to(rhs, lhs_type)) {
+          } else if (convert_to(lhs, rhs_type)) {
+            lhs_type = unit_.expr(lhs).type;
+          } else {
+            error(assign.span, DiagId::SemaTypeMismatch,
+                  "operand types do not match");
+            return {};
+          }
+        }
+        const HirExprId combined = unit_.add_expr(
+            lhs_type, assign.span, hir::HirBinary{op, lhs, rhs});
+        return unit_.add_stmt(
+            assign.span,
+            hir::HirExternStore{identifier.name, type, combined});
+      }
+    }
+  }
+  if (assign.target->kind == ast::NodeKind::Identifier &&
       assign.op == ast::AssignOp::Assign) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(*assign.target);
     if (!find_local(identifier.name)) {

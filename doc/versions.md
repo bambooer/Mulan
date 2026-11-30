@@ -2488,6 +2488,16 @@ Allow enum constants as unit-level const values.
 - unit_constants fixture extended; 422 unit tests and 182 CTests pass. Build 537.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 538 — 2026-12-01
+
+Support compound assignment and increments on global scalars.
+
+- `unsafe` unit/extern scalar variables accept `+=`, `-=`, etc. and `++`/`--` by lowering a
+  global read, binary operation, and global store; unsafe access rules still apply.
+- unit_variables fixture extended; 422 unit tests and 182 CTests pass. Build 538.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
