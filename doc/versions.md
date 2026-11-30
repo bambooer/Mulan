@@ -1271,6 +1271,15 @@ Drop block locals when a call or safety check raises.
 - 1 new unit test (344 total) and a call_throw_drop fixture (119 CLI tests).
 - Not yet: copy/move hooks and throwing-destructor termination semantics.
 
+#### build 424 — 2026-11-30
+
+Drop function-scope struct locals when an exception leaves the function.
+
+- When no try handler remains, exception paths now destroy top-level struct locals before unwinding to
+  the caller (previously only block-scoped locals were dropped).
+- 1 new unit test (345 total) and an unwind_top_drop fixture (120 CLI tests).
+- Not yet: copy/move hooks and throwing-destructor termination semantics.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

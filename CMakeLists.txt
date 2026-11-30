@@ -839,6 +839,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_CALL_THROW_DROP}" -o "${MUC_CALL_THROW_DROP_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_UNWIND_TOP_DROP
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/unwind_top_drop.mu")
+  set(MUC_UNWIND_TOP_DROP_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/unwind_top_drop${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_unwind_top_drop
+    COMMAND muc build "${MUC_UNWIND_TOP_DROP}" -o "${MUC_UNWIND_TOP_DROP_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
