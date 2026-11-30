@@ -5621,6 +5621,43 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const HirExprId scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
   const TypeId type = unit_.expr(scrutinee).type;
   const bool variant_match = types_.is_variant(type);
+  if (!types_.is_error(type) &&
+      (types_.is_class(type) || types_.is_interface_value(type))) {
+    bool saw_null = false;
+    bool saw_else = false;
+    HirStmtId tail{};
+    for (auto arm = match_stmt.arms.rbegin(); arm != match_stmt.arms.rend(); ++arm) {
+      const HirStmtId body =
+          arm->body != nullptr ? build_block(*arm->body) : HirStmtId{};
+      if (arm->pattern == nullptr) {
+        if (saw_else) {
+          error(arm->span, DiagId::SemaDuplicateName, "duplicate match fallback arm");
+        }
+        saw_else = true;
+        tail = body;
+        continue;
+      }
+      if (arm->pattern->kind != ast::NodeKind::NullLiteral) {
+        error(arm->pattern->span, DiagId::SemaUnsupported,
+              "class/interface match patterns only support null and else for now");
+        continue;
+      }
+      if (saw_null) {
+        error(arm->span, DiagId::SemaDuplicateName, "duplicate null match arm");
+      }
+      saw_null = true;
+      const HirExprId null_value = unit_.add_expr(type, arm->span, hir::HirNullLiteral{});
+      const HirExprId condition = unit_.add_expr(
+          types_.bool_type(), arm->span,
+          hir::HirBinary{BinaryOp::Equal, scrutinee, null_value});
+      tail = unit_.add_stmt(arm->span, hir::HirIf{condition, body, tail});
+    }
+    if (!saw_null && !saw_else && !types_.is_error(type)) {
+      error(match_stmt.span, DiagId::SemaUnsupported,
+            "class/interface match requires a null or else arm");
+    }
+    return tail;
+  }
   if (!types_.is_error(type) && !types_.is_integer(type) && !types_.is_bool(type) &&
       !types_.is_enum(type) && !variant_match) {
     error(match_stmt.span, DiagId::SemaTypeMismatch,

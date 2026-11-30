@@ -2161,6 +2161,16 @@ Accept `else:` as a match fallback arm.
 - match fixture exercises it; 420 unit tests and 167 CTests pass. Build 506.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 507 — 2026-12-01
+
+Match class/interface null patterns.
+
+- `match` on class and interface values accepts `null:` arms plus `else:`/`_`; type patterns are
+  diagnosed as unsupported for now. Duplicate null/fallback arms are rejected.
+- match_null fixture added; 420 unit tests and 168 CTests pass. Build 507.
+- Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
