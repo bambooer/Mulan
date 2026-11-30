@@ -2456,6 +2456,17 @@ Support guards on variant patterns.
 - variant_guard fixture added; 422 unit tests and 181 CTests pass. Build 534.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 535 — 2026-12-01
+
+Support ref payload bindings in guarded variant matches.
+
+- Guarded variant arms accept `ref`/`const ref` payload bindings that point at the original
+  scrutinee; a matched arm no longer falls into an unreachable tail. Exhaustive guarded matches
+  may still need a trailing return for the conservative return-path analysis.
+- variant_guard fixture extended; 422 unit tests and 181 CTests pass. Build 535.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
