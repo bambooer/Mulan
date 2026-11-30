@@ -2203,6 +2203,16 @@ Allow a trailing semicolon on `#assert`.
 - directive test extended; 420 unit tests and 169 CTests pass. Build 510.
 - Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 511 — 2026-12-01
+
+Allow sizeof/alignof/offsetof in unit constants.
+
+- Unit-level const initializers now evaluate `sizeof(T)`, `alignof(T)` and `offsetof(T, field)`
+  through the manifest evaluator, so they can size arrays and seed later constants.
+- unit_constants fixture extended; 420 unit tests and 169 CTests pass. Build 511.
+- Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

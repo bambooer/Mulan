@@ -216,8 +216,7 @@ class HirBuilder {
     const ast::Expr* literal = nullptr;
   };
   std::unordered_map<InternedString, ManifestConstant> manifest_;
-  [[nodiscard]] std::optional<ManifestConstant> eval_manifest(
-      const ast::Expr& expr) const;
+  [[nodiscard]] std::optional<ManifestConstant> eval_manifest(const ast::Expr& expr);
   [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
                                                  const std::vector<TypeId>& arguments,
                                                  Span span);

@@ -3,10 +3,16 @@ const int M = N * 2;
 const bool FLAG = true;
 const String GREETING = "hi";
 
+struct Pair { int a; int b; }
+const int PAIR_SIZE = sizeof(Pair);
+const int B_OFFSET = offsetof(Pair, b);
+
 int main() {
     int[M] values = {};
     if values.length() != 8 { return 1; }
     if FLAG == false { return 2; }
     if GREETING.length() != 2 { return 3; }
+    if PAIR_SIZE != 8 { return 4; }
+    if B_OFFSET != 4 { return 5; }
     return N - 4;
 }

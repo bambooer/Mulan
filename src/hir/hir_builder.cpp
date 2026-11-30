@@ -1863,11 +1863,37 @@ void HirBuilder::declare_global_vars() {
 }
 
 std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
-    const ast::Expr& expr) const {
+    const ast::Expr& expr) {
   if (expr.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
     if (const auto found = manifest_.find(identifier.name); found != manifest_.end()) {
       return found->second;
+    }
+    return std::nullopt;
+  }
+  if (expr.kind == ast::NodeKind::SizeofType) {
+    const auto& size = static_cast<const ast::SizeofTypeExpr&>(expr);
+    if (size.type == nullptr) return std::nullopt;
+    const TypeId type = lower_type(*size.type);
+    if (types_.is_error(type) || types_.is_void(type)) return std::nullopt;
+    ManifestConstant constant;
+    constant.kind = ManifestConstant::Kind::Integer;
+    constant.integer = size.is_alignof
+                           ? types_.info(type).align
+                           : static_cast<std::int64_t>((types_.info(type).bits + 7) / 8);
+    return constant;
+  }
+  if (expr.kind == ast::NodeKind::Offsetof) {
+    const auto& offset = static_cast<const ast::OffsetofExpr&>(expr);
+    if (offset.type == nullptr) return std::nullopt;
+    const TypeId type = lower_type(*offset.type);
+    if (types_.is_error(type)) return std::nullopt;
+    for (const StructField& field : types_.info(type).fields) {
+      if (field.name != interner_.view(offset.field)) continue;
+      ManifestConstant constant;
+      constant.kind = ManifestConstant::Kind::Integer;
+      constant.integer = field.offset;
+      return constant;
     }
     return std::nullopt;
   }
