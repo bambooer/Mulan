@@ -1959,6 +1959,16 @@ Derive the `is_pod` predicate.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
   alias-based moved reads, formal borrow pass.
 
+#### build 488 — 2026-12-01
+
+Require a zero-argument constructor for class default capability.
+
+- `has_default(C)` for a class now requires a declared zero-argument constructor; interfaces
+  report false. Structs without lifecycle hooks still derive from fields.
+- HIR predicate test extended; 412 unit tests and 158 CTests pass. Build 488.
+- Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
+  alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

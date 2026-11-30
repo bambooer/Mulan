@@ -1954,6 +1954,22 @@ MU_TEST(hir, computes_type_predicates) {
       "void p<T: is_pod(T)>(T x) { }\n"
       "int main() { int[] a = {1}; p(a); return 0; }\n");
   CHECK(array_not_pod.diag.has_errors());
+  Lowered class_default(
+      "class C { int v; C() { v = 0; } }\n"
+      "void d<T: has_default(T)>(T x) { }\n"
+      "int main() { C c = new C(); d(c); return 0; }\n");
+  CHECK(!class_default.diag.has_errors());
+  Lowered class_no_default(
+      "class C { int v; C(int x) { v = x; } }\n"
+      "void d<T: has_default(T)>(T x) { }\n"
+      "int main() { C c = new C(1); d(c); return 0; }\n");
+  CHECK(class_no_default.diag.has_errors());
+  Lowered interface_no_default(
+      "interface I { int f() const; }\n"
+      "class C : I { int v; C() { v = 0; } int f() const { return v; } }\n"
+      "void d<T: has_default(T)>(T x) { }\n"
+      "int main() { C c = new C(); I i = c; d(i); return 0; }\n");
+  CHECK(interface_no_default.diag.has_errors());
 }
 
 MU_TEST(hir, tracks_partial_moves_of_elements) {

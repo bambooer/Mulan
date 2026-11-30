@@ -2693,6 +2693,17 @@ bool HirBuilder::type_has_default(TypeId type,
       }
       return true;
     }
+    case TypeKind::Class: {
+      const auto ctors = ctor_lists_.find(type.value());
+      if (ctors == ctor_lists_.end()) return false;
+      for (FuncId ctor : ctors->second) {
+        if (unit_.function(ctor).params.size() == 1) return true;
+      }
+      return false;
+    }
+    case TypeKind::Interface:
+    case TypeKind::DynamicInterface:
+    case TypeKind::Weak: return false;
     case TypeKind::Union:
     case TypeKind::Variant: return true;
     case TypeKind::Array: return type_has_default(types_.info(type).element, seen);
