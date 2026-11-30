@@ -7084,7 +7084,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::StringLiteral: {
       const auto& literal = static_cast<const ast::StringLiteral&>(expr);
-      if (literal.prefix == StringPrefix::C || literal.prefix == StringPrefix::F) {
+      if (literal.prefix == StringPrefix::F) {
         error(expr.span, DiagId::SemaUnsupported,
               "this string prefix is not implemented yet");
         return make_error(expr.span);
@@ -7127,6 +7127,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         } else {
           decoded += current;
         }
+      }
+      if (literal.prefix == StringPrefix::C) {
+        const TypeId pointer = types_.pointer_to(types_.char_type());
+        return finish(add(pointer,
+                          hir::HirCStringLiteral{interner_.intern(decoded)}));
       }
       if (bytes_literal) {
         if (decoded.empty()) {

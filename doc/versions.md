@@ -2182,6 +2182,17 @@ Implement byte and raw string literals.
 - Not yet: `c"..."` C strings, class/interface type patterns, runtime tag/version checks for
   escaped payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow
   pass.
+
+#### build 509 — 2026-12-01
+
+Implement `c"..."` C string literals.
+
+- `c"..."` decodes to a NUL-terminated static C string and evaluates to `char*`; HIR/MIR carry
+  a C-string constant and LLVM emits a private global. Non-codegen paths verify the pointer type.
+- string_prefixes fixture covers extern `strlen(c"...")`; 420 unit tests and 169 CTests pass.
+  Build 509.
+- Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

@@ -313,6 +313,8 @@ class Printer {
             return "(extern " + std::string(interner_.view(data.name)) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
             return "(string \"" + std::string(interner_.view(data.value)) + "\")" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirCStringLiteral>) {
+            return "(cstring \"" + std::string(interner_.view(data.value)) + "\")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {
             return "(try " + expr(data.value) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirDynamicUpcast>) {

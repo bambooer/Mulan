@@ -61,6 +61,9 @@ struct CharConstant {
   std::uint8_t value = 0;
 };
 struct NullConstant {};
+struct CStringConstant {
+  InternedString value;
+};
 struct VoidValue {};
 
 // An operand is always typed. Void is not a value: it only marks a call without a
@@ -68,7 +71,7 @@ struct VoidValue {};
 // single visit sees them directly.
 using OperandValue =
     std::variant<Place, IntConstant, FloatConstant, BoolConstant, CharConstant, NullConstant,
-                 VoidValue>;
+                 CStringConstant, VoidValue>;
 
 struct Operand {
   TypeId type;

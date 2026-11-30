@@ -648,6 +648,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return mir::Operand{expr.type, mir::BoolConstant{data.value}};
         } else if constexpr (std::is_same_v<T, hir::HirNullLiteral>) {
           return mir::Operand{expr.type, mir::NullConstant{}};
+        } else if constexpr (std::is_same_v<T, hir::HirCStringLiteral>) {
+          return mir::Operand{expr.type, mir::CStringConstant{data.value}};
         } else if constexpr (std::is_same_v<T, hir::HirPlaceRead>) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);

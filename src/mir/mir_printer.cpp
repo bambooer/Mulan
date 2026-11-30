@@ -136,6 +136,8 @@ class Printer {
             return std::to_string(static_cast<unsigned>(value.value));
           } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
             return "null";
+          } else if constexpr (std::is_same_v<T, mir::CStringConstant>) {
+            return "(cstring \"" + std::string(interner_.view(value.value)) + "\")";
           } else {
             return "void";
           }

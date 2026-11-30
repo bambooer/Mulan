@@ -165,6 +165,12 @@ class Verifier {
               return fail(std::string(where) + ": char constant with a non-char type");
             }
             return true;
+          } else if constexpr (std::is_same_v<T, mir::CStringConstant>) {
+            if (!types_.is_pointer(operand.type) ||
+                types_.info(operand.type).element != types_.char_type()) {
+              return fail(std::string(where) + ": C string constant with a non-char* type");
+            }
+            return true;
           } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
             if (!types_.is_null(operand.type) && !types_.is_pointer(operand.type) &&
                 !types_.is_function_pointer(operand.type) &&

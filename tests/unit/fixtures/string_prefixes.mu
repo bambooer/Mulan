@@ -1,3 +1,5 @@
+extern int strlen(char* s);
+
 int main() {
     byte[] bytes = b"hi";
     if bytes.length() as int != 2 { return 1; }
@@ -8,5 +10,10 @@ int main() {
 
     String normal = "a\nb";
     if normal.length() as int != 3 { return 4; }
+
+    // SAFETY: strlen only reads the NUL-terminated C string
+    unsafe {
+        if strlen(c"hi") != 2 { return 5; }
+    }
     return 0;
 }

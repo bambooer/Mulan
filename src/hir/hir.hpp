@@ -204,6 +204,11 @@ struct HirStringLiteral {
   InternedString value;
 };
 
+// A decoded NUL-terminated C string; evaluates to const char*.
+struct HirCStringLiteral {
+  InternedString value;
+};
+
 // `expr?`: unwrap an Option/Result or return its error/None from the current function.
 struct HirQuestion {
   HirExprId value;
@@ -297,6 +302,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirMove, HirAddressOfRead,
                  HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
+                 HirCStringLiteral,
                  HirMakeDynamic,
                  HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,

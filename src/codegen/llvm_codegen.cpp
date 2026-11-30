@@ -1375,6 +1375,10 @@ class Generator {
             return llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), data.value);
           } else if constexpr (std::is_same_v<T, mir::NullConstant>) {
             return llvm::Constant::getNullValue(type(value.type));
+          } else if constexpr (std::is_same_v<T, mir::CStringConstant>) {
+            return builder.CreateGlobalString(
+                std::string(interner_.view(data.value)), ".muc.cstr", 0,
+                module_.get());
           } else {
             fail("internal: void operand reached codegen");
             return nullptr;
