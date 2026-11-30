@@ -2538,6 +2538,16 @@ Allow for-move over hook-bearing struct arrays.
 - for_move_hook fixture added; 422 unit tests and 184 CTests pass. Build 542.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 543 — 2026-12-01
+
+Allow for-move over hook-bearing struct containers and cursors.
+
+- User containers (ref operator[]) and cursors (ref current()) now move hook-bearing struct
+  elements through the move-assignment hook, with the loop binding zero-initialized once.
+- for_move_hook_containers fixture added; 422 unit tests and 185 CTests pass. Build 543.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

@@ -861,6 +861,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FOR_MOVE_HOOK}" -o "${MUC_FOR_MOVE_HOOK_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FOR_MOVE_HOOK_CONTAINERS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/for_move_hook_containers.mu")
+  set(MUC_FOR_MOVE_HOOK_CONTAINERS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/for_move_hook_containers${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_for_move_hook_containers
+    COMMAND muc build "${MUC_FOR_MOVE_HOOK_CONTAINERS}" -o "${MUC_FOR_MOVE_HOOK_CONTAINERS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
