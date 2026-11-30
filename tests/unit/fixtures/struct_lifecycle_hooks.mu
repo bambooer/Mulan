@@ -43,6 +43,14 @@ struct Tracked {
     }
 }
 
+Tracked duplicate(Tracked value) {
+    return value;
+}
+
+int consume(Tracked value) {
+    return 0;
+}
+
 int main() {
     int copies = 0;
     int assigns = 0;
@@ -53,5 +61,7 @@ int main() {
     copy = source;
     Tracked moved = move copy;
     moved = move source;
-    return (copies - 1) + (assigns - 1) + (moves - 1) + (move_assigns - 1);
+    Tracked returned = duplicate(source);
+    consume(source);
+    return (copies - 4) + (assigns - 1) + (moves - 1) + (move_assigns - 1);
 }

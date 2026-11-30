@@ -1222,6 +1222,28 @@ void HirBuilder::declare_structs() {
   }
 }
 
+HirExprId HirBuilder::materialize_copy(HirExprId value, Span span) {
+  if (!value.valid()) return value;
+  const TypeId type = unit_.expr(value).type;
+  if (!types_.is_struct(type) ||
+      !std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data)) {
+    return value;
+  }
+  const bool is_move = move_exprs_.contains(value.value());
+  const auto hook = hook_for(type, is_move, false);
+  if (!hook) return value;
+  const LocalId temp = add_local(interner_.intern("$hook"), type, false, false, span, false);
+  const hir::HirPlace place{temp, {}};
+  const HirExprId slot =
+      unit_.add_expr(types_.pointer_to(type), span, hir::HirAddressOf{place});
+  const HirExprId call =
+      unit_.add_expr(types_.void_type(), span, hir::HirCall{*hook, {slot, value}});
+  pending_stmts_.push_back(
+      unit_.add_stmt(span, hir::HirLocalDecl{temp, zero_expr(type, span)}));
+  pending_stmts_.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
+  return unit_.add_expr(type, span, hir::HirPlaceRead{place});
+}
+
 void HirBuilder::declare_functions() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
@@ -2469,7 +2491,7 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
           (void)build_expr(*ret.value, TypeId{});
           error(ret.span, DiagId::SemaReturnType, "void function cannot return a value");
         } else {
-          value = build_expr(*ret.value, expected);
+          value = materialize_copy(build_expr(*ret.value, expected), ret.span);
         }
       } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
         error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");
@@ -5290,7 +5312,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
               i + 1 < function.params.size()
                   ? function.locals[function.params[i + 1].value()].type
                   : types_.error_type();
-          args.push_back(build_expr(*call.args[i], expected_arg));
+          args.push_back(materialize_copy(build_expr(*call.args[i], expected_arg), expr.span));
         }
         note_call_arguments(callee, 0, args, expr.span);
         return finish(add(function.return_type, hir::HirCall{callee, std::move(args)}));
@@ -5520,7 +5542,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                 i + 1 < constructor.params.size()
                     ? constructor.locals[constructor.params[i + 1].value()].type
                     : types_.error_type();
-            args.push_back(build_expr(*call.args[i], expected_arg));
+            args.push_back(materialize_copy(build_expr(*call.args[i], expected_arg), expr.span));
           }
           note_call_arguments(ctor->second, 1, args, expr.span);
           return finish(add(instance,
@@ -5616,7 +5638,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         for (std::size_t i = 0; i < call.args.size(); ++i) {
           const TypeId expected_arg =
               i < param_types.size() ? param_types[i] : types_.error_type();
-          args.push_back(build_expr(*call.args[i], expected_arg));
+          args.push_back(materialize_copy(build_expr(*call.args[i], expected_arg), expr.span));
         }
       }
       note_call_arguments(*callee, 0, args, expr.span);

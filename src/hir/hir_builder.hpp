@@ -135,6 +135,7 @@ class HirBuilder {
   [[nodiscard]] bool type_carries_delegate(TypeId type,
                                            std::unordered_set<std::uint32_t>& seen) const;
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
+  [[nodiscard]] HirExprId materialize_copy(HirExprId value, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);
   [[nodiscard]] HirExprId make_error(Span span);

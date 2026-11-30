@@ -1670,6 +1670,28 @@ MU_TEST(hir, calls_copy_and_move_lifecycle_hooks) {
   CHECK(dump.find("(call S.__move_assign ") != std::string::npos);
 }
 
+MU_TEST(hir, calls_copy_hook_for_by_value_arguments_and_returns) {
+  Lowered lowered(
+      "struct S { int* counter; ~S() {} "
+      "S(const ref S other) { counter = other.counter; } "
+      "void operator=(const ref S other) { counter = other.counter; } "
+      "S(move S other) { counter = other.counter; } "
+      "void operator=(move S other) { counter = other.counter; } }\n"
+      "S identity(S value) { return value; }\n"
+      "int consume(S value) { return 0; }\n"
+      "int main() { int n = 0; S a = {&n}; S b = identity(a); consume(a); return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  const std::string dump = std::string(lowered.dump());
+  const std::string needle = "(call S.__copy_ctor ";
+  std::size_t calls = 0;
+  for (std::size_t at = dump.find(needle); at != std::string::npos;
+       at = dump.find(needle, at + needle.size())) {
+    ++calls;
+  }
+  CHECK_EQ(calls, 3u);  // argument to identity, its returned value, argument to consume
+}
+
 MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
   Lowered lowered(
       "struct S { int* counter; ~S() {} "

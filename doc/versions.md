@@ -1531,6 +1531,18 @@ Call user-defined struct copy/move lifecycle hooks.
 - Not yet: hook calls for by-value arguments/returns, source zeroing after move, and full
   manual-lifecycle completeness validation (dtor-only structs remain valid).
 
+#### build 452 — 2026-11-30
+
+Call copy/move hooks for by-value arguments and returns.
+
+- A struct lvalue passed by value (including through an explicit constructor call) or returned by
+  value is first copied into a hook-initialized temporary. `move x` in those positions selects the
+  move constructor. `materialize_copy` emits the temporary and hook call through the existing
+  pending-statement path, so no new HIR/MIR nodes are needed.
+- The lifecycle fixture now asserts argument and return hook calls as well; 1 new unit test
+  (374 total), 135 CLI/CTests unchanged.
+- Not yet: source zeroing after move and full manual-lifecycle completeness validation.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

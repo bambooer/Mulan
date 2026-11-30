@@ -48,8 +48,7 @@ arguments, constructor overloads, `new C(...)`, user-defined struct copy/move li
 (copy/move constructors and `operator=`), and the `para` statement/expression forms.
 
 Not yet supported: `[weak]` captures, parallel `para` execution (sections currently run
-sequentially), borrow checking, hook calls for by-value arguments and returns, full manual-lifecycle
-completeness checks,
+sequentially), borrow checking, full manual-lifecycle completeness checks,
 dynamic-array literals and multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting
 extensions. `Self` generic
 constraints remain open, and static interface values use a 3-word representation rather than the
