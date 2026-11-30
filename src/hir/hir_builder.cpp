@@ -5086,6 +5086,20 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
               std::string(interner_.view(local_info.name)) + "'");
   }
 
+  if (assign.op == ast::AssignOp::Add && target_type == types_.string_type()) {
+    const HirExprId lhs = unit_.add_expr(
+        target_type, assign.target->span, hir::HirPlaceRead{*place});
+    HirExprId rhs = build_expr(*assign.value, types_.string_type());
+    if (unit_.expr(rhs).type != types_.string_type()) {
+      error(assign.span, DiagId::SemaTypeMismatch,
+            "String += requires another String operand");
+      return {};
+    }
+    const HirExprId combined =
+        unit_.add_expr(types_.string_type(), assign.span,
+                       hir::HirStringConcat{lhs, rhs});
+    return unit_.add_stmt(assign.span, hir::HirAssign{*place, combined});
+  }
   if (assign.op != ast::AssignOp::Assign &&
       (types_.is_struct(target_type) || types_.is_class(target_type))) {
     const char* symbol = assign_symbol(assign.op);
@@ -5240,6 +5254,13 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     }
   }
 
+  if (target_type == types_.string_type() && op == BinaryOp::Add &&
+      rhs_type == types_.string_type()) {
+    const HirExprId combined =
+        unit_.add_expr(types_.string_type(), assign.span,
+                       hir::HirStringConcat{lhs, rhs});
+    return unit_.add_stmt(assign.span, hir::HirAssign{write_place, combined});
+  }
   const bool allowed = pointer_arithmetic ||
                        (is_arithmetic(op) ? types_.is_numeric(lhs_type)
                                           : types_.is_integer(lhs_type)) ||

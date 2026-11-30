@@ -2364,6 +2364,16 @@ Add for-move over arrays.
 - for_move fixture added; 422 unit tests and 179 CTests pass. Build 525.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 526 — 2026-12-01
+
+Support String +=.
+
+- `s += t` lowers to String concatenation and assignment, complementing the existing binary `+`;
+  non-String operands are rejected.
+- string_equality fixture extended; 422 unit tests and 179 CTests pass. Build 526.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
