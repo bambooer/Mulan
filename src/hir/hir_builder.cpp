@@ -2929,9 +2929,10 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   std::optional<hir::HirPlace> iterable = resolve_place(*for_in.iterable);
   if (!iterable) return {};
   const TypeId array_type = place_type(*iterable);
-  if (types_.kind(array_type) != TypeKind::Array) {
+  const bool dynamic = types_.is_dynamic_array(array_type);
+  if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
-          "for-in currently iterates static arrays only");
+          "for-in currently iterates arrays only");
     return {};
   }
   const TypeInfo& array = types_.info(array_type);
@@ -2956,6 +2957,19 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   const std::string hidden_name = "$iter" + std::to_string(match_counter_++);
   const LocalId hidden_index =
       add_local(interner_.intern(hidden_name), isize, false, false, span);
+  LocalId hidden_length;
+  HirStmtId length_init{};
+  if (dynamic) {
+    hidden_length = add_local(interner_.intern(hidden_name + "len"), isize, false,
+                              false, span);
+    const HirExprId iterable_value = unit_.add_expr(
+        array_type, span, hir::HirPlaceRead{*iterable});
+    length_init = unit_.add_stmt(
+        span, hir::HirAssign{
+                  hir::HirPlace{hidden_length, {}},
+                  unit_.add_expr(isize, span,
+                                 hir::HirDynamicLength{iterable_value})});
+  }
   const TypeId value_type =
       for_in.by_reference ? types_.pointer_to(element_type) : element_type;
   const LocalId value_local =
@@ -3007,12 +3021,20 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
     }
   }
 
-  const HirStmtId init = unit_.add_stmt(
+  const HirStmtId index_init = unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, integer(0, isize)});
+  HirStmtId init = index_init;
+  if (dynamic) {
+    hir::HirBlock init_block;
+    init_block.stmts.push_back(length_init);
+    init_block.stmts.push_back(index_init);
+    init = unit_.add_stmt(span, std::move(init_block));
+  }
   const HirExprId condition =
       unit_.add_expr(types_.bool_type(), span,
                      hir::HirBinary{BinaryOp::Less, read(hidden_index, isize),
-                                    integer(array.length, isize)});
+                                    dynamic ? read(hidden_length, isize)
+                                            : integer(array.length, isize)});
   const HirExprId sum = unit_.add_expr(
       isize, span, hir::HirBinary{BinaryOp::Add, read(hidden_index, isize), stride});
   const HirStmtId step = unit_.add_stmt(

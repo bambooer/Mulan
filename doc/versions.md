@@ -1369,6 +1369,15 @@ Release class elements when a dynamic array is freed.
 - 347 unit tests and 123 CLI tests pass (dynamic_array_class fixture).
 - Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
 
+#### build 436 — 2026-11-30
+
+Iterate dynamic arrays with `for-in`.
+
+- `for x in T[]` reads the runtime length once and uses bounds-checked dynamic indexing; `for ref`
+  binds element addresses.
+- 1 new unit test (348 total) and a dynamic_array_for fixture (124 CLI tests).
+- Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.
