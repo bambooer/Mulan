@@ -1795,9 +1795,16 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(!generic_ref.verify().has_value());
   Lowered interface_ref(
       "interface I { void f(ref int x); }\n"
-      "struct S : I { void f(ref int x) { x = x + 1; } }\n"
+      "class C : I { C() { } void f(ref int x) { x = x + 1; } }\n"
+      "int main() { C c = new C(); dynamic I i = c; int a = 1; i.f(a); "
+      "return a - 2; }\n");
+  CHECK(!interface_ref.diag.has_errors());
+  CHECK(!interface_ref.verify().has_value());
+  Lowered interface_mismatch(
+      "interface I { void f(ref int x); }\n"
+      "class C : I { C() { } void f(int x) { x = x + 1; } }\n"
       "int main() { return 0; }\n");
-  CHECK(interface_ref.diag.has_errors());
+  CHECK(interface_mismatch.diag.has_errors());
 }
 
 MU_TEST(hir, moves_class_handles_without_extra_retain) {

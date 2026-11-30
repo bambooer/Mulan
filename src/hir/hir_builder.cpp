@@ -1064,18 +1064,12 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
                                                           : types_.void_type();
     for (const ast::Param& param : method.params) {
-      if (!method.is_operator &&
-          (param.mode == ast::ParamMode::Ref ||
-           param.mode == ast::ParamMode::ConstRef ||
-           param.mode == ast::ParamMode::MoveRef)) {
-        error(param.span, DiagId::SemaUnsupported,
-              "ref parameters in interface methods are not implemented yet");
-      }
       signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
                                                        : types_.error_type());
     }
     for (const ast::Param& param : method.params) {
       signature.param_names.push_back(param.name);
+      signature.param_modes.push_back(param_mode(param.mode));
     }
     signature.is_const = method.is_const;
     signature.is_virtual = method.is_virtual || method.body == nullptr;
@@ -1325,9 +1319,16 @@ void HirBuilder::check_conformance() {
                   const TypeId param_type =
                       required.params[i] == types_.self_type() ? owner_type
                                                                : required.params[i];
+                  const hir::ParamMode mode =
+                      i < required.param_modes.size() ? required.param_modes[i]
+                                                      : hir::ParamMode::Value;
+                  const bool by_ref = mode == hir::ParamMode::Ref ||
+                                      mode == hir::ParamMode::ConstRef ||
+                                      mode == hir::ParamMode::MoveRef;
                   synthesized.locals.push_back(
-                      {param_name, param_type, true, false,
-                       required.declaration->span, false});
+                      {param_name, by_ref ? types_.pointer_to(param_type) : param_type,
+                       true, mode == hir::ParamMode::ConstRef,
+                       required.declaration->span, by_ref, mode});
                   synthesized.params.push_back(local);
                 }
                 const FuncId id = unit_.add_function(std::move(synthesized));
@@ -1355,14 +1356,19 @@ void HirBuilder::check_conformance() {
                   : types_.void_type();
           bool matches = matches_type(required.return_type, actual_return) &&
                          implementation->is_const_method == required.is_const &&
-                         implementation->params.size() == required.params.size();
+                         implementation->params.size() == required.params.size() &&
+                         implementation->params.size() == required.param_modes.size();
           if (matches) {
             for (std::size_t i = 0; i < required.params.size(); ++i) {
               const TypeId actual =
                   implementation->params[i].type != nullptr
                       ? lower_type(*implementation->params[i].type)
                       : types_.error_type();
-              if (!matches_type(required.params[i], actual)) matches = false;
+              if (!matches_type(required.params[i], actual) ||
+                  param_mode(implementation->params[i].mode) !=
+                      required.param_modes[i]) {
+                matches = false;
+              }
             }
           }
           if (!matches) {
@@ -2692,16 +2698,10 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
                                                           : types_.void_type();
     for (const ast::Param& param : method.params) {
-      if (!method.is_operator &&
-          (param.mode == ast::ParamMode::Ref ||
-           param.mode == ast::ParamMode::ConstRef ||
-           param.mode == ast::ParamMode::MoveRef)) {
-        error(param.span, DiagId::SemaUnsupported,
-              "ref parameters in interface methods are not implemented yet");
-      }
       signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
                                                        : types_.error_type());
       signature.param_names.push_back(param.name);
+      signature.param_modes.push_back(param_mode(param.mode));
     }
     signature.is_const = method.is_const;
     signature.is_virtual = method.is_virtual || method.body == nullptr;
@@ -6397,7 +6397,21 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           for (std::size_t i = 0; i < call.args.size(); ++i) {
             const TypeId expected_arg =
                 i < signature->params.size() ? signature->params[i] : types_.error_type();
-            args.push_back(build_expr(*call.args[i], expected_arg));
+            const hir::ParamMode mode =
+                i < signature->param_modes.size() ? signature->param_modes[i]
+                                                  : hir::ParamMode::Value;
+            const bool by_ref = mode == hir::ParamMode::Ref ||
+                                mode == hir::ParamMode::ConstRef ||
+                                mode == hir::ParamMode::MoveRef;
+            if (by_ref) {
+              const hir::HirLocal parameter{InternedString{},
+                                            types_.pointer_to(expected_arg), true,
+                                            mode == hir::ParamMode::ConstRef, expr.span,
+                                            true, mode};
+              args.push_back(build_argument(*call.args[i], parameter, expr.span));
+            } else {
+              args.push_back(build_expr(*call.args[i], expected_arg));
+            }
           }
           const HirExprId receiver_value = unit_.add_expr(
               receiver_type, member.base->span, hir::HirPlaceRead{*receiver});

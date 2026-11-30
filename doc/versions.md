@@ -1815,6 +1815,16 @@ Support ref parameters in generic functions and methods.
 - Not yet: ref parameters in ordinary interface methods, interface/generic ref returns, alias-based
   moved reads.
 
+#### build 474 — 2026-11-30
+
+Support ref parameters in ordinary interface methods.
+
+- Interface signatures record parameter modes; conformance requires matching modes, and dynamic
+  interface calls pass addresses for ref parameters. Synthesized default methods use the same
+  pointer modes.
+- 1 updated unit test (402 total) and an interface_ref fixture (147 CTests). Build 474.
+- Not yet: interface/generic ref returns, alias-based moved reads.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -287,6 +287,7 @@ class HirBuilder {
     TypeId return_type;
     std::vector<TypeId> params;
     std::vector<InternedString> param_names;
+    std::vector<hir::ParamMode> param_modes;
     bool is_const = false;
     bool is_virtual = false;
     bool is_final = false;
