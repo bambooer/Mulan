@@ -2254,6 +2254,17 @@ Support match guards for constant and range arms.
 - match_guard fixture added; 420 unit tests and 171 CTests pass. Build 515.
 - Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
   payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 516 — 2026-12-01
+
+Support guards on nullable match arms.
+
+- Class/interface null arms and fallback arms accept guards; guarded duplicate null arms are
+  allowed, and the scrutinee is materialized so multiple arms can inspect it. Variant guards
+  remain unsupported.
+- match_null_guard fixture added; 420 unit tests and 172 CTests pass. Build 516.
+- Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
+  payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

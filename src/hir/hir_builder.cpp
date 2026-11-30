@@ -5679,7 +5679,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
           "match guards on variant patterns are not supported yet");
     return {};
   }
-  if (has_range_pattern || has_guard) {
+  const bool nullable_match = !types_.is_error(type) &&
+                              (types_.is_class(type) || types_.is_interface_value(type));
+  if (has_range_pattern || (has_guard && !nullable_match)) {
     if (!types_.is_error(type) && !types_.is_integer(type)) {
       error(match_stmt.span, DiagId::SemaTypeMismatch,
             "range patterns require an integer scrutinee");
@@ -5736,8 +5738,16 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     }
     return unit_.add_stmt(match_stmt.span, hir::HirBlock{{range_init, tail}});
   }
-  if (!types_.is_error(type) &&
-      (types_.is_class(type) || types_.is_interface_value(type))) {
+  if (nullable_match) {
+    const LocalId nullable_temp = add_local(
+        interner_.intern("$nullable_match" + std::to_string(match_counter_++)), type,
+        false, false, match_stmt.span);
+    const HirStmtId nullable_init = unit_.add_stmt(
+        match_stmt.span, hir::HirLocalDecl{nullable_temp, scrutinee});
+    const auto nullable_value = [&]() {
+      return unit_.add_expr(type, match_stmt.span,
+                            hir::HirPlaceRead{hir::HirPlace{nullable_temp, {}}});
+    };
     bool saw_null = false;
     bool saw_else = false;
     HirStmtId tail{};
@@ -5749,7 +5759,16 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
           error(arm->span, DiagId::SemaDuplicateName, "duplicate match fallback arm");
         }
         saw_else = true;
-        tail = body;
+        if (arm->guard != nullptr) {
+          const HirExprId guard = build_expr(*arm->guard, types_.bool_type());
+          if (unit_.expr(guard).type != types_.bool_type()) {
+            error(arm->guard->span, DiagId::SemaTypeMismatch,
+                  "a match guard must be bool");
+          }
+          tail = unit_.add_stmt(arm->span, hir::HirIf{guard, body, tail});
+        } else {
+          tail = body;
+        }
         continue;
       }
       if (arm->pattern->kind != ast::NodeKind::NullLiteral) {
@@ -5757,21 +5776,31 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
               "class/interface match patterns only support null and else for now");
         continue;
       }
-      if (saw_null) {
+      if (saw_null && arm->guard == nullptr) {
         error(arm->span, DiagId::SemaDuplicateName, "duplicate null match arm");
       }
-      saw_null = true;
+      if (arm->guard == nullptr) saw_null = true;
       const HirExprId null_value = unit_.add_expr(type, arm->span, hir::HirNullLiteral{});
-      const HirExprId condition = unit_.add_expr(
+      HirExprId condition = unit_.add_expr(
           types_.bool_type(), arm->span,
-          hir::HirBinary{BinaryOp::Equal, scrutinee, null_value});
+          hir::HirBinary{BinaryOp::Equal, nullable_value(), null_value});
+      if (arm->guard != nullptr) {
+        const HirExprId guard = build_expr(*arm->guard, types_.bool_type());
+        if (unit_.expr(guard).type != types_.bool_type()) {
+          error(arm->guard->span, DiagId::SemaTypeMismatch,
+                "a match guard must be bool");
+        }
+        condition = unit_.add_expr(
+            types_.bool_type(), arm->span,
+            hir::HirBinary{BinaryOp::LogicalAnd, condition, guard});
+      }
       tail = unit_.add_stmt(arm->span, hir::HirIf{condition, body, tail});
     }
     if (!saw_null && !saw_else && !types_.is_error(type)) {
       error(match_stmt.span, DiagId::SemaUnsupported,
             "class/interface match requires a null or else arm");
     }
-    return tail;
+    return unit_.add_stmt(match_stmt.span, hir::HirBlock{{nullable_init, tail}});
   }
   if (!types_.is_error(type) && !types_.is_integer(type) && !types_.is_bool(type) &&
       !types_.is_enum(type) && !variant_match) {
