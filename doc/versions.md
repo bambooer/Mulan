@@ -1400,6 +1400,16 @@ Add by-value capturing lambdas.
 - 1 new unit test (349 total) and a lambda_capture fixture (126 CLI tests).
 - Not yet: class/String captures, capture modes, environment lifetime.
 
+#### build 440 — 2026-11-30
+
+Add a refcount header to capture environments.
+
+- Synthetic lambda environments now begin with a `$rc` field; captures start at field 1 so a delegate
+  can later retain/release its environment.
+- Delegate retain/release is not wired yet; environments are still leaked.
+- 349 unit tests and 126 CLI tests pass.
+- Not yet: delegate environment RC, class/String captures, and capture modes.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -3611,6 +3611,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   TypeId env_type{};
   if (!lambda.captures.empty()) {
     std::vector<StructFieldSpec> fields;
+    fields.push_back({"$rc", types_.long_type(), false});
     for (InternedString capture : lambda.captures) {
       const auto local = find_local(capture);
       if (!local.has_value()) {
@@ -3677,7 +3678,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         env_local,
         {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
          hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
-                            static_cast<std::uint32_t>(i)}}};
+                            static_cast<std::uint32_t>(i + 1)}}};
     const HirExprId value =
         unit_.add_expr(capture.type, lambda.span, hir::HirPlaceRead{place});
     prologue.push_back(unit_.add_stmt(

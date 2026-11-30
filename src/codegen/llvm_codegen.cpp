@@ -1673,11 +1673,12 @@ class Generator {
                 {llvm::ConstantInt::get(i64, 1),
                  llvm::ConstantInt::get(
                      i64, (types_.info(data.env_type).bits + 7) / 8)});
+            builder.CreateStore(llvm::ConstantInt::get(i64, 1), env);
             for (std::size_t i = 0; i < data.captures.size(); ++i) {
               builder.CreateStore(
                   operand(builder, data.captures[i]),
                   builder.CreateStructGEP(type(data.env_type), env,
-                                          static_cast<unsigned>(i)));
+                                          static_cast<unsigned>(i + 1)));
             }
             llvm::Value* destination = slot(data.destination);
             builder.CreateStore(

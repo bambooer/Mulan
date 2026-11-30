@@ -530,13 +530,13 @@ class Verifier {
               fail("capturing delegate: env is not a struct");
             }
             const TypeInfo& env = types_.info(data.env_type);
-            if (env.fields.size() != data.captures.size()) {
+            if (env.fields.size() != data.captures.size() + 1) {
               fail("capturing delegate: capture count mismatch");
             }
             for (std::size_t i = 0; i < data.captures.size(); ++i) {
               verify_expr(function, data.captures[i]);
               if (!error_.empty()) return;
-              if (unit_.expr(data.captures[i]).type != env.fields[i].type) {
+              if (unit_.expr(data.captures[i]).type != env.fields[i + 1].type) {
                 fail("capturing delegate: capture type mismatch");
               }
             }
