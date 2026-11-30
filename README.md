@@ -52,7 +52,7 @@ ref-returning `operator[]` reads/writes, moved-from tracking for `move`d variabl
 move transfer (source cleared to null), ref parameters on lifecycle hooks/operators/generic functions and methods/interface methods,
 ref returns from interface and generic methods, compound assignment and field writes through ref returns,
 dynamic interface subscript reads, dynamic interface arrays, for-in over user containers (`length()` + `operator[]` or `next()`/`current()`), dynamic array literals, writes through dynamic interface ref subscripts,
-`T()` zero values in generic bodies, user-defined struct copy/move lifecycle hooks
+static multi-dimensional arrays and `a[i,j]` subscripts, `T()` zero values in generic bodies, user-defined struct copy/move lifecycle hooks
 (copy/move constructors and `operator=`), member operator overloading (arithmetic, bitwise/shift,
 comparison and compound assignment, with derived `!=`/`>`/`<=`/`>=`/`op=` forms), and the `para`
 statement/expression forms.
@@ -60,7 +60,7 @@ statement/expression forms.
 Not yet supported: explicit `Weak<T>` library type, parallel `para` execution (sections currently run
 sequentially), borrow checking, full manual-lifecycle completeness checks, ref-returning
 `operator[]` writes,
-multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting
+multi-dimensional dynamic arrays, variant payload assignment, and non-printf f-string formatting
 extensions. `Self` generic
 constraints remain open, and static interface values use a 3-word representation rather than the
 planned 2-word layout.

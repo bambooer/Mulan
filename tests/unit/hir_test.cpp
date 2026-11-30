@@ -1919,6 +1919,18 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_multidimensional_static_arrays) {
+  Lowered lowered(
+      "int main() { int[2,3] m = {}; m[0, 1] = 5; "
+      "if m[1, 2] != 0 { return 1; } return m[0, 1] - 5; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  Lowered user_operator(
+      "struct S { int[2][2] d; ref int operator[](isize i) { return d[i][0]; } }\n"
+      "int main() { S s = {}; return s[0, 1]; }\n");
+  CHECK(user_operator.diag.has_errors());
+}
+
 MU_TEST(hir, computes_type_predicates) {
   Lowered good(
       "struct S { int v; }\n"

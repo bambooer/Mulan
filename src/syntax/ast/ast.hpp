@@ -328,6 +328,8 @@ struct IndexExpr final : Expr {
       : Expr(NodeKind::Index, span), base(base), index(index) {}
   Expr* base = nullptr;
   Expr* index = nullptr;
+  // Additional comma-separated indices for `a[i, j]`; empty for a single index.
+  std::vector<Expr*> extra_indices;
 };
 
 struct CastExpr final : Expr {

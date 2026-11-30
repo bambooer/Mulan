@@ -653,6 +653,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_PREDICATES}" -o "${MUC_PREDICATES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STATIC_MULTIDIM
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_multidim.mu")
+  set(MUC_STATIC_MULTIDIM_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_multidim${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_multidim
+    COMMAND muc build "${MUC_STATIC_MULTIDIM}" -o "${MUC_STATIC_MULTIDIM_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

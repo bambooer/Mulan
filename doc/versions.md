@@ -2001,6 +2001,17 @@ Derive sendable and shareable capabilities.
   class handles, interface values, dynamic arrays, weak handles and delegates are neither.
 - predicates fixture and HIR tests cover both directions; 412 unit tests and 158 CTests pass.
   Build 491.
+
+#### build 492 — 2026-12-01
+
+Support static multi-dimensional array syntax.
+
+- `T[m,n]` / `T[m,n,k]` fold into nested static arrays, and `a[i,j]` / `a[i,j,k]` append the
+  matching index projections; bounds checks and nested aggregate initializers continue to work.
+  User and interface multi-index `operator[]` calls report a clear unsupported diagnostic.
+- 1 new unit test (413 total) and a static_multidim fixture (159 CTests). Build 492.
+- Not yet: user/interface multi-index operator[], multi-dimensional dynamic arrays, `nocopy`/
+  `nomove` modifiers, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, multi-dimensional arrays, alias-based moved reads,
   formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,

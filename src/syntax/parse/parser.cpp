@@ -1454,10 +1454,23 @@ ast::TypeExpr* Parser::parse_type() {
       continue;
     }
     if (match(TokenKind::LBracket)) {
-      ast::Expr* length = nullptr;
-      if (!at(TokenKind::RBracket)) length = parse_expression();
+      std::vector<ast::Expr*> lengths;
+      if (!at(TokenKind::RBracket)) {
+        do {
+          ast::Expr* length = parse_expression();
+          if (length == nullptr) return type;
+          lengths.push_back(length);
+        } while (match(TokenKind::Comma));
+      }
       if (!expect(TokenKind::RBracket, "']'")) return type;
-      type = program_.make<ast::ArrayType>(finish(start), type, length);
+      ast::TypeExpr* built = type;
+      for (auto it = lengths.rbegin(); it != lengths.rend(); ++it) {
+        built = program_.make<ast::ArrayType>(finish(start), built, *it);
+      }
+      if (lengths.empty()) {
+        built = program_.make<ast::ArrayType>(finish(start), type, nullptr);
+      }
+      type = built;
       continue;
     }
     break;
@@ -2281,9 +2294,17 @@ ast::Expr* Parser::parse_postfix() {
     }
     if (match(TokenKind::LBracket)) {
       ast::Expr* index = parse_expression();
-      if (!expect(TokenKind::RBracket, "']'")) return nullptr;
       if (index == nullptr) return nullptr;
-      expr = program_.make<ast::IndexExpr>(finish(start), expr, index);
+      std::vector<ast::Expr*> extra_indices;
+      while (match(TokenKind::Comma)) {
+        ast::Expr* extra = parse_expression();
+        if (extra == nullptr) return nullptr;
+        extra_indices.push_back(extra);
+      }
+      if (!expect(TokenKind::RBracket, "']'")) return nullptr;
+      auto* indexed = program_.make<ast::IndexExpr>(finish(start), expr, index);
+      indexed->extra_indices = std::move(extra_indices);
+      expr = indexed;
       continue;
     }
     if (at(TokenKind::Dot) || at(TokenKind::Arrow)) {

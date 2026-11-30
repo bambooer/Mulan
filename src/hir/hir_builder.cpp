@@ -3785,6 +3785,12 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     const auto& index_target = static_cast<const ast::IndexExpr&>(target);
     const auto base_guess = guess_expr_type(*index_target.base);
     if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
+      if (!index_target.extra_indices.empty()) {
+        error(span, DiagId::SemaUnsupported,
+              "multi-index operator[] on interface values is not supported yet");
+        *handled = true;
+        return std::nullopt;
+      }
       *handled = true;
       std::optional<hir::HirPlace> receiver = materialize_place(*index_target.base);
       if (!receiver.has_value()) return std::nullopt;
@@ -3846,6 +3852,12 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     if (!base_guess.has_value() ||
         (!types_.is_struct(*base_guess) && !types_.is_class(*base_guess)) ||
         !operator_types_.contains(base_guess->value())) {
+      return std::nullopt;
+    }
+    if (!index_target.extra_indices.empty()) {
+      error(span, DiagId::SemaUnsupported,
+            "multi-index user operator[] is not supported yet");
+      *handled = true;
       return std::nullopt;
     }
     *handled = true;
@@ -4435,25 +4447,33 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto& index = static_cast<const ast::IndexExpr&>(target);
     std::optional<hir::HirPlace> base = resolve_place(*index.base);
     if (!base) return std::nullopt;
-    const TypeId base_type = place_type(*base);
-    if (types_.kind(base_type) == TypeKind::Array ||
-        types_.is_dynamic_array(base_type)) {
-      base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Index,
-                                                     build_index(*index.index, target.span), 0});
-      return base;
-    }
-    if (types_.is_pointer(base_type)) {
-      if (unsafe_depth_ == 0) {
-        error(target.span, DiagId::SemaUnsafeRequired,
-              "indexing a pointer requires an 'unsafe' block");
+    const auto append_index = [&](const ast::Expr& subscript,
+                                  std::optional<hir::HirPlace>& place) -> bool {
+      const TypeId current = place_type(*place);
+      if (types_.kind(current) == TypeKind::Array ||
+          types_.is_dynamic_array(current)) {
+        place->projections.push_back(hir::HirProjection{
+            hir::HirProjection::Kind::Index, build_index(subscript, target.span), 0});
+        return true;
       }
-      base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::PtrIndex,
-                                                     build_index(*index.index, target.span), 0});
-      return base;
+      if (types_.is_pointer(current)) {
+        if (unsafe_depth_ == 0) {
+          error(target.span, DiagId::SemaUnsafeRequired,
+                "indexing a pointer requires an 'unsafe' block");
+        }
+        place->projections.push_back(hir::HirProjection{
+            hir::HirProjection::Kind::PtrIndex, build_index(subscript, target.span), 0});
+        return true;
+      }
+      error(target.span, DiagId::SemaTypeMismatch,
+            "indexing a value that is neither an array nor a pointer");
+      return false;
+    };
+    if (!append_index(*index.index, base)) return std::nullopt;
+    for (const ast::Expr* extra : index.extra_indices) {
+      if (!append_index(*extra, base)) return std::nullopt;
     }
-    error(target.span, DiagId::SemaTypeMismatch,
-          "indexing a value that is neither an array nor a pointer");
-    return std::nullopt;
+    return base;
   }
   if (target.kind == ast::NodeKind::Field) {
     const auto& field = static_cast<const ast::FieldExpr&>(target);
@@ -5615,11 +5635,17 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
     case ast::NodeKind::Is: return types_.bool_type();
     case ast::NodeKind::Index: {
       const auto& index = static_cast<const ast::IndexExpr&>(expr);
-      const auto base = guess_expr_type(*index.base);
+      auto base = guess_expr_type(*index.base);
       if (!base.has_value()) return std::nullopt;
-      return (types_.is_pointer(*base) || types_.kind(*base) == TypeKind::Array)
-                 ? std::optional<TypeId>(types_.info(*base).element)
-                 : std::nullopt;
+      const std::size_t count = 1 + index.extra_indices.size();
+      for (std::size_t i = 0; i < count; ++i) {
+        if (!types_.is_pointer(*base) && !types_.is_dynamic_array(*base) &&
+            types_.kind(*base) != TypeKind::Array) {
+          return std::nullopt;
+        }
+        base = types_.info(*base).element;
+      }
+      return base;
     }
     default: return std::nullopt;
   }
@@ -7860,6 +7886,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const auto& index_expr = static_cast<const ast::IndexExpr&>(expr);
       const auto base_guess = guess_expr_type(*index_expr.base);
       if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
+        if (!index_expr.extra_indices.empty()) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "multi-index operator[] on interface values is not supported yet");
+          return make_error(expr.span);
+        }
         std::optional<hir::HirPlace> receiver = materialize_place(*index_expr.base);
         if (!receiver) return make_error(expr.span);
         check_moved_place(*receiver, expr.span);
@@ -7911,6 +7942,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (base_guess.has_value() &&
           (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
           operator_types_.contains(base_guess->value())) {
+        if (!index_expr.extra_indices.empty()) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "multi-index user operator[] is not supported yet");
+          return make_error(expr.span);
+        }
         std::optional<hir::HirPlace> place;
         HirExprId base_value;
         if (place_capable_expr(*index_expr.base)) {
