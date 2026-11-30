@@ -3612,6 +3612,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   if (!lambda.captures.empty()) {
     std::vector<StructFieldSpec> fields;
     fields.push_back({"$rc", types_.long_type(), false});
+    fields.push_back({"$drop", types_.pointer_to(types_.byte_type()), false});
     for (InternedString capture : lambda.captures) {
       const auto local = find_local(capture);
       if (!local.has_value()) {
@@ -3621,8 +3622,8 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         continue;
       }
       const TypeId type = current_->locals[local->value()].type;
-      if (types_.is_class(type) || types_.is_interface_value(type) ||
-          types_.is_void(type) || types_.is_delegate(type)) {
+      if (types_.is_interface_value(type) || types_.is_void(type) ||
+          types_.is_delegate(type)) {
         error(lambda.span, DiagId::SemaUnsupported,
               "capturing this type in a lambda is not implemented yet");
         continue;
@@ -3678,7 +3679,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         env_local,
         {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
          hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
-                            static_cast<std::uint32_t>(i + 1)}}};
+                            static_cast<std::uint32_t>(i + 2)}}};
     const HirExprId value =
         unit_.add_expr(capture.type, lambda.span, hir::HirPlaceRead{place});
     prologue.push_back(unit_.add_stmt(

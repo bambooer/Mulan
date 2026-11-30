@@ -1421,6 +1421,15 @@ Manage capture-environment lifetime with delegate reference counting.
 - 349 unit tests and 126 CLI tests pass.
 - Not yet: class/String captures, capture modes, and parameter retention.
 
+#### build 442 — 2026-11-30
+
+Capture class handles by value in lambdas.
+
+- Capture environments carry `{rc, drop}`; class captures are retained when the environment is built
+  and released by a generated environment-drop function when it is freed.
+- 1 new unit test (350 total) and a lambda_class_capture fixture (127 CLI tests).
+- Not yet: `[ref]`/`[weak]`/`[this]`, delegate captures, and parameter retention.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

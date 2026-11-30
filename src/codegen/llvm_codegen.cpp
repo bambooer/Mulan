@@ -900,6 +900,44 @@ class Generator {
       builder.CreateRetVoid();
     }
 
+    env_release_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr}, false),
+        llvm::GlobalValue::ExternalLinkage, "muc_rt_env_release", *module_);
+    {
+      llvm::IRBuilder<> builder(
+          llvm::BasicBlock::Create(context_, "entry", env_release_hook_));
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "done", env_release_hook_);
+      llvm::BasicBlock* decrement =
+          llvm::BasicBlock::Create(context_, "dec", env_release_hook_);
+      llvm::BasicBlock* free_block =
+          llvm::BasicBlock::Create(context_, "free", env_release_hook_);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(
+              env_release_hook_->getArg(0),
+              llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_))),
+          done, decrement);
+      builder.SetInsertPoint(decrement);
+      llvm::Value* rc = builder.CreateLoad(i64, env_release_hook_->getArg(0));
+      llvm::Value* next = builder.CreateSub(rc, llvm::ConstantInt::get(i64, 1));
+      builder.CreateStore(next, env_release_hook_->getArg(0));
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0)), free_block,
+          done);
+      builder.SetInsertPoint(free_block);
+      llvm::Value* drop_fn = builder.CreateLoad(
+          ptr, builder.CreateGEP(llvm::Type::getInt8Ty(context_),
+                                 env_release_hook_->getArg(0),
+                                 llvm::ConstantInt::get(i64, 8)));
+      builder.CreateCall(
+          llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr}, false),
+          drop_fn, {env_release_hook_->getArg(0)});
+      builder.CreateCall(free_, {env_release_hook_->getArg(0)});
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
     pad_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(ptr, {ptr, i64, i64, i64}, false),
         llvm::GlobalValue::ExternalLinkage, "muc_rt_pad_string", *module_);
@@ -1010,6 +1048,40 @@ class Generator {
     builder.CreateCall(hook, args);
     builder.CreateUnreachable();
     builder.SetInsertPoint(ok);
+  }
+
+  llvm::Function* env_drop(TypeId env_type) {
+    if (const auto found = env_drops_.find(env_type.value());
+        found != env_drops_.end()) {
+      return found->second;
+    }
+    llvm::Function* drop = llvm::Function::Create(
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                {llvm::PointerType::getUnqual(context_)}, false),
+        llvm::GlobalValue::InternalLinkage,
+        "muc_env_drop_" + std::to_string(env_type.value()), *module_);
+    llvm::IRBuilder<> builder(
+        llvm::BasicBlock::Create(context_, "entry", drop));
+    const TypeInfo& env = types_.info(env_type);
+    for (std::size_t i = 2; i < env.fields.size(); ++i) {
+      const TypeId field_type = env.fields[i].type;
+      llvm::Value* address = builder.CreateStructGEP(
+          type(env_type), drop->getArg(0), static_cast<unsigned>(i));
+      if (types_.is_class(field_type)) {
+        llvm::Value* handle = builder.CreateLoad(
+            llvm::PointerType::getUnqual(context_), address);
+        builder.CreateCall(class_drop(field_type), {handle});
+      } else if (types_.kind(field_type) == TypeKind::Struct &&
+                 unit_.destructors.contains(field_type.value())) {
+        builder.CreateCall(
+            llvm_functions_.at(
+                unit_.destructors.at(field_type.value()).value()),
+            {address});
+      }
+    }
+    builder.CreateRetVoid();
+    env_drops_[env_type.value()] = drop;
+    return drop;
   }
 
   llvm::Function* delegate_thunk(FuncId id) {
@@ -1674,11 +1746,19 @@ class Generator {
                  llvm::ConstantInt::get(
                      i64, (types_.info(data.env_type).bits + 7) / 8)});
             builder.CreateStore(llvm::ConstantInt::get(i64, 1), env);
+            builder.CreateStore(
+                env_drop(data.env_type),
+                builder.CreateStructGEP(type(data.env_type), env, 1));
+            const TypeInfo& env_info = types_.info(data.env_type);
             for (std::size_t i = 0; i < data.captures.size(); ++i) {
+              llvm::Value* capture = operand(builder, data.captures[i]);
+              if (types_.is_class(env_info.fields[i + 2].type)) {
+                builder.CreateCall(retain_hook_, {capture});
+              }
               builder.CreateStore(
-                  operand(builder, data.captures[i]),
+                  capture,
                   builder.CreateStructGEP(type(data.env_type), env,
-                                          static_cast<unsigned>(i + 1)));
+                                          static_cast<unsigned>(i + 2)));
             }
             llvm::Value* destination = slot(data.destination);
             builder.CreateStore(
@@ -2025,12 +2105,7 @@ class Generator {
             if (types_.is_delegate(data.value.type)) {
               llvm::Value* env =
                   builder.CreateExtractValue(operand(builder, data.value), {1});
-              builder.CreateCall(
-                  array_release_hook_,
-                  {env,
-                   llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 0),
-                   llvm::ConstantPointerNull::get(
-                       llvm::PointerType::getUnqual(context_))});
+              builder.CreateCall(env_release_hook_, {env});
             } else if (types_.is_dynamic_array(data.value.type)) {
               const TypeId element = types_.info(data.value.type).element;
               llvm::Value* element_size = llvm::ConstantInt::get(
@@ -2187,6 +2262,8 @@ class Generator {
   llvm::Function* pad_hook_ = nullptr;
   llvm::Function* array_retain_hook_ = nullptr;
   std::unordered_map<std::uint32_t, llvm::Function*> delegate_thunks_;
+  std::unordered_map<std::uint32_t, llvm::Function*> env_drops_;
+  llvm::Function* env_release_hook_ = nullptr;
   llvm::Function* array_release_hook_ = nullptr;
   llvm::Function* array_release_struct_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;
