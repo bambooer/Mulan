@@ -1251,6 +1251,15 @@ Support custom fill characters in f-string specs.
 - 1 new unit test (342 total) and an fstring_fill fixture (117 CLI tests).
 - Not yet: non-printf numeric formatting extensions.
 
+#### build 422 — 2026-11-30
+
+Drop block locals on `throw` paths.
+
+- A `throw` inside a `try` destroys struct locals in the blocks being left before transferring to the
+  catch handler.
+- 1 new unit test (343 total) and a throw_drop fixture (118 CLI tests).
+- Not yet: drops when a call raises an exception, and copy/move hooks.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

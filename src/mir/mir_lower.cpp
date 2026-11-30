@@ -516,6 +516,9 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
             thrown.value = lower_expr(data.value);
             thrown.tag = thrown.value.type;
           }
+          emit_scope_drops(
+              try_scope_depths_.empty() ? 0 : try_scope_depths_.back(),
+              statement.span);
           emit(mir::Stmt{statement.span, std::move(thrown)});
           const BlockId target =
               exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
@@ -1285,7 +1288,9 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
   const BlockId end_block = new_block();
 
   exception_targets_.push_back(catch_entry);
+  try_scope_depths_.push_back(block_scopes_.size());
   lower_stmt(hir_.stmt(try_stmt.body));
+  try_scope_depths_.pop_back();
   exception_targets_.pop_back();
   if (current_block_.valid()) set_terminator(mir::GotoTerminator{end_block});
 

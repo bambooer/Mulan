@@ -823,6 +823,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FSTRING_FILL}" -o "${MUC_FSTRING_FILL_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_THROW_DROP
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/throw_drop.mu")
+  set(MUC_THROW_DROP_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/throw_drop${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_throw_drop
+    COMMAND muc build "${MUC_THROW_DROP}" -o "${MUC_THROW_DROP_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")
