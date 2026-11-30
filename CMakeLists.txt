@@ -813,6 +813,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_EQUALITY}" -o "${MUC_STRING_EQUALITY_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FOR_MOVE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/for_move.mu")
+  set(MUC_FOR_MOVE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/for_move${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_for_move
+    COMMAND muc build "${MUC_FOR_MOVE}" -o "${MUC_FOR_MOVE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

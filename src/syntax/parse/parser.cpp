@@ -2024,9 +2024,16 @@ ast::Stmt* Parser::parse_for_in_statement() {
   const Span start = peek().span;
   advance();  // 'for'
 
+  bool by_move = false;
   bool by_reference = false;
   bool is_const_ref = false;
-  if (match(TokenKind::KwRef)) {
+  if (match(TokenKind::KwMove)) {
+    by_move = true;
+    if (match(TokenKind::KwRef)) {
+      error(peek(), DiagId::SemaUnsupported,
+            "a for-in binding cannot be both move and ref");
+    }
+  } else if (match(TokenKind::KwRef)) {
     by_reference = true;
   } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
     advance();
@@ -2084,6 +2091,7 @@ ast::Stmt* Parser::parse_for_in_statement() {
       finish(start), index_name, value_name, iterable, step, body, by_reference, is_const_ref);
   lowered->range_end = range_end;
   lowered->range_inclusive = range_inclusive;
+  lowered->by_move = by_move;
   return lowered;
 }
 

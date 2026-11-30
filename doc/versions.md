@@ -2353,6 +2353,17 @@ Support guards on class/interface type patterns.
 - match_type_guard fixture added; 422 unit tests and 178 CTests pass. Build 524.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 525 — 2026-12-01
+
+Add for-move over arrays.
+
+- `for move x in a` transfers class/interface/delegate/dynamic-array/weak elements out of static
+  and dynamic arrays (source slots are cleared); hook-bearing structs, ranges, user containers and
+  cursors are rejected for move iteration for now.
+- for_move fixture added; 422 unit tests and 179 CTests pass. Build 525.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

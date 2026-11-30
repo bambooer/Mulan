@@ -5260,6 +5260,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
                                           const hir::HirPlace& iterable,
                                           TypeId owner) {
+  if (for_in.by_move) {
+    error(for_in.span, DiagId::SemaUnsupported,
+          "for move over cursors is not supported yet");
+    return {};
+  }
   const Span span = for_in.span;
   const auto receiver = [&](TypeId type, const hir::HirPlace& place) {
     return types_.is_class(type)
@@ -5373,6 +5378,11 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
 HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
                                              const hir::HirPlace& iterable,
                                              TypeId owner) {
+  if (for_in.by_move) {
+    error(for_in.span, DiagId::SemaUnsupported,
+          "for move over user containers is not supported yet");
+    return {};
+  }
   const TypeId isize = types_.isize_type();
   const Span span = for_in.span;
   const auto integer = [&](std::uint64_t value, TypeId type) {
@@ -5527,6 +5537,10 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
 
 HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
   const Span span = for_in.span;
+  if (for_in.by_move) {
+    error(span, DiagId::SemaUnsupported, "a range for-in cannot bind by move");
+    return {};
+  }
   if (for_in.by_reference) {
     error(span, DiagId::SemaUnsupported, "a range for-in cannot bind by reference");
     return {};
@@ -5703,13 +5717,31 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   hir::HirPlace element_place = *iterable;
   element_place.projections.push_back(hir::HirProjection{
       hir::HirProjection::Kind::Index, read(hidden_index, isize), 0});
+  HirExprId element_value;
+  if (for_in.by_reference) {
+    element_value = unit_.add_expr(value_type, span, hir::HirAddressOf{element_place});
+  } else if (for_in.by_move) {
+    const bool handle_move = types_.is_class(element_type) ||
+                             types_.is_interface_value(element_type) ||
+                             types_.is_delegate(element_type) ||
+                             types_.is_dynamic_array(element_type) ||
+                             types_.is_weak(element_type);
+    if (types_.is_struct(element_type) &&
+        hook_for(element_type, true, false).has_value()) {
+      error(span, DiagId::SemaUnsupported,
+            "for move over hook-bearing structs is not supported yet");
+    }
+    element_value =
+        handle_move
+            ? unit_.add_expr(element_type, span, hir::HirMove{element_place})
+            : unit_.add_expr(element_type, span,
+                             hir::HirPlaceRead{element_place});
+  } else {
+    element_value = unit_.add_expr(element_type, span,
+                                   hir::HirPlaceRead{element_place});
+  }
   body_block.stmts.push_back(unit_.add_stmt(
-      span, hir::HirAssign{hir::HirPlace{value_local, {}},
-                           for_in.by_reference
-                               ? unit_.add_expr(value_type, span,
-                                                hir::HirAddressOf{element_place})
-                               : unit_.add_expr(element_type, span,
-                                                hir::HirPlaceRead{element_place})}));
+      span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
   if (index_local.valid()) {
     body_block.stmts.push_back(unit_.add_stmt(
         span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));

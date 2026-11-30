@@ -516,6 +516,7 @@ struct ForInStmt final : Stmt {
   Expr* iterable = nullptr;
   Expr* step = nullptr;
   BlockStmt* body = nullptr;
+  bool by_move = false;       // `for move x in ...`
   bool by_reference = false;  // `for ref x in ...`
   bool is_const_ref = false;  // `for const ref x in ...`
   Expr* range_end = nullptr;  // `a..b` / `a..=b`; null for sequence iteration
