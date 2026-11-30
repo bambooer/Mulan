@@ -1837,6 +1837,28 @@ MU_TEST(hir, rejects_self_move) {
   CHECK(lowered.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_interface_and_generic_ref_returns) {
+  Lowered interface_ref(
+      "interface I { ref int get(); }\n"
+      "class C : I { int v; C(int x) { v = x; } ref int get() { return v; } }\n"
+      "int main() { C c = new C(5); dynamic I i = c; "
+      "// SAFETY: i is live\n unsafe { return i.get() - 5; } }\n");
+  CHECK(!interface_ref.diag.has_errors());
+  CHECK(!interface_ref.verify().has_value());
+  Lowered generic_ref(
+      "ref int first<T>(ref int x, T y) { return x; }\n"
+      "struct B { int v; B(int x) { v = x; } ref int get<T>(T d) { return v; } }\n"
+      "int main() { int a = 3; if first(a, 1) != 3 { return 1; } "
+      "B b = B(4); return b.get(0) - 4; }\n");
+  CHECK(!generic_ref.diag.has_errors());
+  CHECK(!generic_ref.verify().has_value());
+  Lowered unsafe_required(
+      "interface I { ref int get(); }\n"
+      "class C : I { int v; C(int x) { v = x; } ref int get() { return v; } }\n"
+      "int main() { C c = new C(5); dynamic I i = c; return i.get() - 5; }\n");
+  CHECK(unsafe_required.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_type_parameter_zero_values) {
   Lowered lowered(
       "struct S { int v; }\n"

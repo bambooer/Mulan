@@ -291,6 +291,8 @@ class HirBuilder {
     bool is_const = false;
     bool is_virtual = false;
     bool is_final = false;
+    bool returns_ref = false;
+    bool returns_const_ref = false;
     bool is_operator = false;
     InternedString operator_symbol;
     const ast::InterfaceMethodDecl* declaration = nullptr;

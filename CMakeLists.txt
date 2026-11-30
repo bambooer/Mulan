@@ -565,6 +565,22 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_INTERFACE_REF}" -o "${MUC_INTERFACE_REF_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_INTERFACE_REF_RETURN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface_ref_return.mu")
+  set(MUC_INTERFACE_REF_RETURN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/interface_ref_return${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface_ref_return
+    COMMAND muc build "${MUC_INTERFACE_REF_RETURN}" -o "${MUC_INTERFACE_REF_RETURN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_GENERIC_REF_RETURN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_ref_return.mu")
+  set(MUC_GENERIC_REF_RETURN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic_ref_return${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic_ref_return
+    COMMAND muc build "${MUC_GENERIC_REF_RETURN}" -o "${MUC_GENERIC_REF_RETURN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

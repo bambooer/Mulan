@@ -1074,6 +1074,8 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.is_const = method.is_const;
     signature.is_virtual = method.is_virtual || method.body == nullptr;
     signature.is_final = method.is_final;
+    signature.returns_ref = method.returns_ref;
+    signature.returns_const_ref = method.returns_const_ref;
     signature.is_operator = method.is_operator;
     signature.operator_symbol = method.operator_symbol;
     signature.declaration = &method;
@@ -1297,6 +1299,8 @@ void HirBuilder::check_conformance() {
                     required.return_type == types_.self_type() ? owner_type
                                                                : required.return_type;
                 synthesized.is_const_method = required.is_const;
+                synthesized.returns_ref = required.returns_ref;
+                synthesized.returns_const_ref = required.returns_const_ref;
                 synthesized.is_operator = required.is_operator;
                 synthesized.operator_symbol = required.operator_symbol;
                 const LocalId this_local{0};
@@ -1331,7 +1335,8 @@ void HirBuilder::check_conformance() {
                        required.declaration->span, by_ref, mode});
                   synthesized.params.push_back(local);
                 }
-                const FuncId id = unit_.add_function(std::move(synthesized));
+                const FuncId id =
+                    unit_.add_function(std::move(apply_returns_ref(synthesized)));
                 if (required.is_operator) {
                   operator_ids_[key].push_back(id);
                   operator_types_.insert(owner_type.value());
@@ -1356,6 +1361,8 @@ void HirBuilder::check_conformance() {
                   : types_.void_type();
           bool matches = matches_type(required.return_type, actual_return) &&
                          implementation->is_const_method == required.is_const &&
+                         implementation->returns_ref == required.returns_ref &&
+                         implementation->returns_const_ref == required.returns_const_ref &&
                          implementation->params.size() == required.params.size() &&
                          implementation->params.size() == required.param_modes.size();
           if (matches) {
@@ -2706,6 +2713,8 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
     signature.is_const = method.is_const;
     signature.is_virtual = method.is_virtual || method.body == nullptr;
     signature.is_final = method.is_final;
+    signature.returns_ref = method.returns_ref;
+    signature.returns_const_ref = method.returns_const_ref;
     signature.declaration = &method;
     if (const auto existing = std::find_if(
             signatures.begin(), signatures.end(),
@@ -6416,9 +6425,21 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           const HirExprId receiver_value = unit_.add_expr(
               receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
           note_unknown_call_arguments(args, expr.span);
-          return finish(add(signature->return_type,
-                            hir::HirDynamicCall{receiver_value, interface_type, *slot,
-                                                std::move(args)}));
+          const TypeId result_type =
+              signature->returns_ref
+                  ? types_.pointer_to(signature->return_type)
+                  : signature->return_type;
+          HirExprId call = add(result_type, hir::HirDynamicCall{receiver_value,
+                                                                interface_type, *slot,
+                                                                std::move(args)});
+          if (signature->returns_ref) {
+            if (unsafe_depth_ == 0) {
+              error(expr.span, DiagId::SemaUnsafeRequired,
+                    "dynamic ref-returning calls require an 'unsafe' block");
+            }
+            call = read_ref_result(call, expr.span);
+          }
+          return finish(call);
         }
         if (types_.kind(receiver_type) == TypeKind::Array &&
             interner_.view(member.field) == "length") {
@@ -6520,8 +6541,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                     expr.span, generic_args)) {
               const TypeId result = unit_.function(*instance).return_type;
               note_call_arguments(*instance, 0, generic_args, expr.span);
-              return finish(add(result,
-                                hir::HirCall{*instance, std::move(generic_args)}));
+              HirExprId call =
+                  add(result, hir::HirCall{*instance, std::move(generic_args)});
+              if (unit_.function(*instance).returns_ref) {
+                call = read_ref_result(call, expr.span);
+              }
+              return finish(call);
             }
             return make_error(expr.span);
           }
@@ -6783,8 +6808,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                                    &explicit_types)) {
             const TypeId result = unit_.function(*instance).return_type;
             note_call_arguments(*instance, 0, explicit_args, expr.span);
-            return finish(add(result,
-                              hir::HirCall{*instance, std::move(explicit_args)}));
+            HirExprId call =
+                add(result, hir::HirCall{*instance, std::move(explicit_args)});
+            if (unit_.function(*instance).returns_ref) {
+              call = read_ref_result(call, expr.span);
+            }
+            return finish(call);
           }
           return make_error(expr.span);
         }

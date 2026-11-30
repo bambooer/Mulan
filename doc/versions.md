@@ -1825,6 +1825,18 @@ Support ref parameters in ordinary interface methods.
 - 1 updated unit test (402 total) and an interface_ref fixture (147 CTests). Build 474.
 - Not yet: interface/generic ref returns, alias-based moved reads.
 
+#### build 475 — 2026-11-30
+
+Support ref returns from interface and generic methods.
+
+- Interface method declarations record ref/const ref returns; conformance compares the flags and
+  synthesized default methods keep pointer return types. Dynamic interface calls to ref-returning
+  methods require `unsafe` and read through the returned pointer; generic calls auto-dereference
+  like concrete ref returns.
+- 1 new unit test (403 total) and interface_ref_return / generic_ref_return fixtures
+  (149 CTests). Build 475.
+- Not yet: alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

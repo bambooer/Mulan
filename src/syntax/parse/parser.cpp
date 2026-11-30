@@ -1040,6 +1040,14 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
     method.is_virtual = modifier_virtual;
     method.is_override = modifier_override;
     method.is_final = modifier_final;
+    if (match(TokenKind::KwRef)) {
+      method.returns_ref = true;
+    } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
+      advance();
+      advance();
+      method.returns_ref = true;
+      method.returns_const_ref = true;
+    }
     method.return_type = parse_type();
     if (method.return_type == nullptr) {
       skip_statement();
