@@ -701,6 +701,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_VARIANT_PAYLOAD_REF}" -o "${MUC_VARIANT_PAYLOAD_REF_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_RANGE_FORIN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/range_forin.mu")
+  set(MUC_RANGE_FORIN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/range_forin${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_range_forin
+    COMMAND muc build "${MUC_RANGE_FORIN}" -o "${MUC_RANGE_FORIN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

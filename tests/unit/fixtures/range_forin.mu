@@ -1,0 +1,14 @@
+int main() {
+    int sum = 0;
+    for x in 1..4 { sum = sum + x; }
+    if sum != 6 { return 1; }
+
+    int closed = 0;
+    for x in 1..=3 { closed = closed + x; }
+    if closed != 6 { return 2; }
+
+    int stepped = 0;
+    for x in 0..6 step 2 { stepped = stepped + x; }
+    if stepped != 6 { return 3; }
+    return 0;
+}

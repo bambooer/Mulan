@@ -5263,7 +5263,100 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   return unit_.add_stmt(span, std::move(outer));
 }
 
+HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
+  const Span span = for_in.span;
+  if (for_in.by_reference) {
+    error(span, DiagId::SemaUnsupported, "a range for-in cannot bind by reference");
+    return {};
+  }
+  HirExprId begin = build_expr(*for_in.iterable, TypeId{});
+  HirExprId end = build_expr(*for_in.range_end, TypeId{});
+  const TypeId value_type = unit_.expr(begin).type;
+  if (!types_.is_integer(value_type)) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "a range for-in requires integer bounds");
+    return {};
+  }
+  if (unit_.expr(end).type != value_type && !convert_to(end, value_type)) {
+    error(for_in.range_end->span, DiagId::SemaTypeMismatch,
+          "range bounds must have the same integer type");
+    return {};
+  }
+  HirExprId stride =
+      for_in.step != nullptr ? build_expr(*for_in.step, value_type)
+                             : unit_.add_expr(value_type, span, hir::HirIntLiteral{1});
+  if (unit_.expr(stride).type != value_type && !convert_to(stride, value_type)) {
+    error(for_in.step->span, DiagId::SemaTypeMismatch,
+          "range step must match the bound type");
+    return {};
+  }
+  const auto read = [&](LocalId local) {
+    return unit_.add_expr(value_type, span, hir::HirPlaceRead{hir::HirPlace{local, {}}});
+  };
+  const std::optional<LocalId> previous_value = find_local(for_in.value_name);
+  const std::optional<LocalId> previous_index =
+      for_in.index_name.valid() ? find_local(for_in.index_name) : std::nullopt;
+  const std::string hidden_name = "$range" + std::to_string(match_counter_++);
+  const LocalId hidden = add_local(interner_.intern(hidden_name), value_type, false,
+                                   false, span);
+  const LocalId value_local =
+      add_local(for_in.value_name, value_type, false, false, span);
+  scope_[for_in.value_name] = value_local;
+  LocalId index_local;
+  if (for_in.index_name.valid()) {
+    index_local = add_local(for_in.index_name, value_type, false, false, span);
+    scope_[for_in.index_name] = index_local;
+  }
+  hir::HirBlock body_block;
+  body_block.stmts.push_back(unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{value_local, {}}, read(hidden)}));
+  if (index_local.valid()) {
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden)}));
+  }
+  ++loop_depth_;
+  ++control_depth_;
+  ++move_barrier_depth_;
+  if (for_in.body != nullptr) {
+    for (const ast::Stmt* statement : for_in.body->stmts) {
+      const HirStmtId id = build_stmt(*statement);
+      if (id.valid()) body_block.stmts.push_back(id);
+    }
+  }
+  --move_barrier_depth_;
+  --control_depth_;
+  --loop_depth_;
+  const HirStmtId body = unit_.add_stmt(span, std::move(body_block));
+  if (previous_value.has_value()) {
+    scope_[for_in.value_name] = *previous_value;
+  } else {
+    scope_.erase(for_in.value_name);
+  }
+  if (for_in.index_name.valid()) {
+    if (previous_index.has_value()) {
+      scope_[for_in.index_name] = *previous_index;
+    } else {
+      scope_.erase(for_in.index_name);
+    }
+  }
+  const HirStmtId init = unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{hidden, {}}, begin});
+  const HirExprId condition = unit_.add_expr(
+      types_.bool_type(), span,
+      hir::HirBinary{for_in.range_inclusive ? BinaryOp::LessEqual : BinaryOp::Less,
+                     read(hidden), end});
+  const HirExprId next = unit_.add_expr(
+      value_type, span, hir::HirBinary{BinaryOp::Add, read(hidden), stride});
+  const HirStmtId step = unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{hidden, {}}, next});
+  hir::HirBlock outer;
+  outer.stmts.push_back(unit_.add_stmt(
+      span, hir::HirFor{init, condition, step, body}));
+  return unit_.add_stmt(span, std::move(outer));
+}
+
 HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
+  if (for_in.range_end != nullptr) return build_for_in_range(for_in);
   std::optional<hir::HirPlace> iterable = resolve_place(*for_in.iterable);
   if (!iterable) return {};
   check_moved_place(*iterable, for_in.span);

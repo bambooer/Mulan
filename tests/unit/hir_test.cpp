@@ -1919,6 +1919,21 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_range_for_in) {
+  Lowered good(
+      "int main() { int s = 0; for x in 1..4 { s = s + x; } "
+      "for x in 1..=3 { s = s + x; } for x in 0..6 step 2 { s = s + x; } "
+      "return s - 18; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered ref_range(
+      "int main() { for ref x in 1..4 { } return 0; }\n");
+  CHECK(ref_range.diag.has_errors());
+  Lowered bool_range(
+      "int main() { for x in true..false { } return 0; }\n");
+  CHECK(bool_range.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_variant_payload_refs) {
   Lowered good(
       "variant V { A int; B; }\n"

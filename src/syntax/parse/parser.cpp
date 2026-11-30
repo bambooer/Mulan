@@ -2026,6 +2026,17 @@ ast::Stmt* Parser::parse_for_in_statement() {
     skip_statement();
     return nullptr;
   }
+  ast::Expr* range_end = nullptr;
+  bool range_inclusive = false;
+  if (match(TokenKind::DotDot)) {
+    range_end = parse_expression();
+  } else if (match(TokenKind::DotDotEqual)) {
+    range_end = parse_expression();
+    range_inclusive = true;
+  }
+  if (range_end == nullptr && (at(TokenKind::DotDot) || at(TokenKind::DotDotEqual))) {
+    advance();
+  }
   ast::Expr* step = nullptr;
   if (at(TokenKind::Identifier) && token_text(peek()) == "step") {
     advance();
@@ -2038,8 +2049,11 @@ ast::Stmt* Parser::parse_for_in_statement() {
   }
   ast::BlockStmt* body = parse_block();
   if (body == nullptr) return nullptr;
-  return program_.make<ast::ForInStmt>(finish(start), index_name, value_name, iterable, step,
-                                       body, by_reference, is_const_ref);
+  auto* lowered = program_.make<ast::ForInStmt>(
+      finish(start), index_name, value_name, iterable, step, body, by_reference, is_const_ref);
+  lowered->range_end = range_end;
+  lowered->range_inclusive = range_inclusive;
+  return lowered;
 }
 
 ast::Stmt* Parser::parse_match_statement() {
@@ -2568,6 +2582,7 @@ ast::Expr* Parser::parse_primary() {
             "expected an expression, found " + std::string(token_kind_name(token.kind)));
       return nullptr;
   }
+  return nullptr;
 }
 
 ast::Expr* Parser::make_unary(Span span, ast::UnaryOp op, ast::Expr* operand) {

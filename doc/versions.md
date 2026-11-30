@@ -2076,6 +2076,16 @@ Support variant payload ref and const ref bindings.
 - 1 new unit test (417 total) and a variant_payload_ref fixture (164 CTests). Build 498.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 499 — 2026-12-01
+
+Support range for-in.
+
+- `for x in a..b` and `for x in a..=b` iterate integer ranges with an optional `step`;
+  endpoints are evaluated once, bounds share an integer type, and ref bindings are rejected.
+- 1 new unit test (418 total) and a range_forin fixture (165 CTests). Build 499.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

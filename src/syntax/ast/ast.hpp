@@ -496,6 +496,8 @@ struct ForInStmt final : Stmt {
   BlockStmt* body = nullptr;
   bool by_reference = false;  // `for ref x in ...`
   bool is_const_ref = false;  // `for const ref x in ...`
+  Expr* range_end = nullptr;  // `a..b` / `a..=b`; null for sequence iteration
+  bool range_inclusive = false;
 };
 
 struct ParaStmt final : Stmt {
