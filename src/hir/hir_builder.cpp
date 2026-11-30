@@ -8814,14 +8814,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const TypeId from = unit_.expr(value).type;
       const TypeId target = is_expr.type != nullptr ? lower_type(*is_expr.type)
                                                     : types_.error_type();
-      if (types_.is_dynamic_interface(from) && types_.is_class(target)) {
-        if (!class_conforms(target, types_.info(from).element)) {
+      if (types_.is_interface_value(from) && types_.is_class(target)) {
+        const TypeId source_interface =
+            types_.is_dynamic_interface(from) ? types_.info(from).element : from;
+        if (!class_conforms(target, source_interface)) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "'" + type_name(target) + "' does not conform to the interface");
         }
         return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
       }
-      if (types_.is_dynamic_interface(from) && types_.is_interface(target)) {
+      if (types_.is_interface_value(from) && types_.is_interface(target)) {
         return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
       }
       error(expr.span, DiagId::SemaUnsupported,
@@ -8833,14 +8835,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const TypeId target = cast.type != nullptr ? lower_type(*cast.type) : types_.error_type();
       const HirExprId value = build_expr(*cast.value, TypeId{});
       const TypeId from = unit_.expr(value).type;
-      if (types_.is_dynamic_interface(from) && types_.is_class(target)) {
-        if (!class_conforms(target, types_.info(from).element)) {
+      if (types_.is_interface_value(from) && types_.is_class(target)) {
+        const TypeId source_interface =
+            types_.is_dynamic_interface(from) ? types_.info(from).element : from;
+        if (!class_conforms(target, source_interface)) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "'" + type_name(target) + "' does not conform to the interface");
         }
         return finish(add(target, hir::HirDynamicCast{value, target}));
       }
-      if (types_.is_dynamic_interface(from) && types_.is_interface(target)) {
+      if (types_.is_interface_value(from) && types_.is_interface(target)) {
         return finish(add(types_.dynamic_interface_type(target),
                           hir::HirDynamicCast{value, target}));
       }

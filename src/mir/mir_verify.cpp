@@ -530,7 +530,7 @@ class Verifier {
                 fail("dynamic is: receiver out of range");
                 return;
               }
-              if (!types_.is_dynamic_interface(
+              if (!types_.is_interface_value(
                       function.locals[data.receiver.value()].type)) {
                 fail("dynamic is: receiver is not a dynamic interface");
               }
@@ -551,7 +551,7 @@ class Verifier {
                 fail("dynamic cast: receiver out of range");
                 return;
               }
-              if (!types_.is_dynamic_interface(
+              if (!types_.is_interface_value(
                       function.locals[data.receiver.value()].type)) {
                 fail("dynamic cast: receiver is not a dynamic interface");
               }
@@ -618,7 +618,7 @@ class Verifier {
                 fail("dynamic is: receiver out of range");
                 return;
               }
-              if (!types_.is_dynamic_interface(
+              if (!types_.is_interface_value(
                       function.locals[data.receiver.value()].type)) {
                 fail("dynamic is: receiver is not a dynamic interface");
               }
@@ -637,7 +637,7 @@ class Verifier {
                 fail("dynamic cast: receiver out of range");
                 return;
               }
-              if (!types_.is_dynamic_interface(
+              if (!types_.is_interface_value(
                       function.locals[data.receiver.value()].type)) {
                 fail("dynamic cast: receiver is not a dynamic interface");
               }
