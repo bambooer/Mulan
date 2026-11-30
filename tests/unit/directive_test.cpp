@@ -111,6 +111,9 @@ MU_TEST(directives, assert_checks_the_condition) {
   Spliced ok("#assert 1 + 1 == 2 : \"math\"\n");
   CHECK(!ok.diag.has_errors());
 
+  Spliced semicolon("#assert 1 == 1;\n");
+  CHECK(!semicolon.diag.has_errors());
+
   Spliced failed("#assert false : \"boom\"\n");
   CHECK(failed.diag.has_errors());
   CHECK(failed.diag.diagnostics()[0].message.find("boom") != std::string::npos);

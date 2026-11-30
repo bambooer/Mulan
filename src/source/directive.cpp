@@ -43,6 +43,7 @@ class Evaluator {
   bool evaluate(Value& out) {
     ok_ = true;
     out = parse_or();
+    if (index_ != end_ && peek().kind == TokenKind::Semicolon) ++index_;
     if (index_ != end_) {
       fail(peek().span, "unexpected token in directive condition");
     }

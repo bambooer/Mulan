@@ -2193,6 +2193,16 @@ Implement `c"..."` C string literals.
   Build 509.
 - Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 510 — 2026-12-01
+
+Allow a trailing semicolon on `#assert`.
+
+- `#assert <cond>;` now parses, matching the documented directive form; the existing optional
+  message form still works.
+- directive test extended; 420 unit tests and 169 CTests pass. Build 510.
+- Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
