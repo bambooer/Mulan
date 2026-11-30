@@ -77,6 +77,12 @@ struct HirMove {
   HirPlace place;
 };
 
+// Address of an already-built place read, used to pass `const ref` hook/operator arguments.
+struct HirAddressOfRead {
+  HirExprId value;
+  HirPlace place;
+};
+
 struct HirArrayLiteral {
   std::vector<HirExprId> elements;
 };
@@ -288,7 +294,8 @@ struct HirCast {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirMove, HirArrayLiteral, HirStructLiteral,
+                 HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirMove, HirAddressOfRead,
+                 HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
                  HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,

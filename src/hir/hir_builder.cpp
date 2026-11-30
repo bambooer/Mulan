@@ -411,7 +411,10 @@ std::vector<FuncId> HirBuilder::matching_operators(TypeId owner, InternedString 
     const hir::HirFunction& function = unit_.function(id);
     if (function.params.size() != (has_operand ? 2u : 1u)) continue;
     if (has_operand) {
-      const TypeId param = function.locals[function.params[1].value()].type;
+      const hir::HirLocal& parameter = function.locals[function.params[1].value()];
+      const TypeId param = parameter.is_ref && types_.is_pointer(parameter.type)
+                               ? types_.info(parameter.type).element
+                               : parameter.type;
       if (!types_.implicitly_convertible(operand, param)) continue;
     }
     matches.push_back(id);
@@ -468,7 +471,7 @@ HirExprId HirBuilder::build_operator_call(
     args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), span,
                                   hir::HirAddressOf{place}));
   }
-  if (has_operand) args.push_back(operand);
+  if (has_operand) args.push_back(ref_argument(operand, callee, span));
   note_call_arguments(callee, 0, args, span);
   return unit_.add_expr(unit_.function(callee).return_type, span,
                         hir::HirCall{callee, std::move(args)});
@@ -1061,6 +1064,13 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
                                                           : types_.void_type();
     for (const ast::Param& param : method.params) {
+      if (!method.is_operator &&
+          (param.mode == ast::ParamMode::Ref ||
+           param.mode == ast::ParamMode::ConstRef ||
+           param.mode == ast::ParamMode::MoveRef)) {
+        error(param.span, DiagId::SemaUnsupported,
+              "ref parameters in interface methods are not implemented yet");
+      }
       signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
                                                        : types_.error_type());
     }
@@ -1662,8 +1672,9 @@ HirExprId HirBuilder::materialize_copy(HirExprId value, Span span) {
   const hir::HirPlace place{temp, {}};
   const HirExprId slot =
       unit_.add_expr(types_.pointer_to(type), span, hir::HirAddressOf{place});
+  const HirExprId argument = ref_argument(value, *hook, span);
   const HirExprId call =
-      unit_.add_expr(types_.void_type(), span, hir::HirCall{*hook, {slot, value}});
+      unit_.add_expr(types_.void_type(), span, hir::HirCall{*hook, {slot, argument}});
   pending_stmts_.push_back(
       unit_.add_stmt(span, hir::HirLocalDecl{temp, zero_expr(type, span)}));
   pending_stmts_.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
@@ -1680,6 +1691,19 @@ void HirBuilder::declare_functions() {
       if (generic_funcs_.contains(name)) {
         error(function->span, DiagId::SemaDuplicateName,
               "duplicate generic function '" + name + "'");
+        continue;
+      }
+      bool generic_ref_param = false;
+      for (const ast::Param& param : function->params) {
+        if (param.mode == ast::ParamMode::Ref ||
+            param.mode == ast::ParamMode::ConstRef ||
+            param.mode == ast::ParamMode::MoveRef) {
+          generic_ref_param = true;
+        }
+      }
+      if (generic_ref_param) {
+        error(function->span, DiagId::SemaUnsupported,
+              "ref parameters in generic functions are not implemented yet");
         continue;
       }
       generic_funcs_.emplace(name, GenericFuncDecl{function, current_unit_});
@@ -1853,6 +1877,19 @@ void HirBuilder::declare_functions() {
                 "duplicate generic method '" + display + "'");
           continue;
         }
+        bool generic_ref_param = false;
+        for (const ast::Param& param : method->params) {
+          if (param.mode == ast::ParamMode::Ref ||
+              param.mode == ast::ParamMode::ConstRef ||
+              param.mode == ast::ParamMode::MoveRef) {
+            generic_ref_param = true;
+          }
+        }
+        if (generic_ref_param) {
+          error(method->span, DiagId::SemaUnsupported,
+                "ref parameters in generic methods are not implemented yet");
+          continue;
+        }
         generic_methods_.emplace(key, GenericMethodDecl{method, current_unit_, owner_type});
         continue;
       }
@@ -1911,7 +1948,7 @@ void HirBuilder::declare_functions() {
           continue;
         }
         const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-        const bool allow_ref = !lifecycle_hook && !is_operator;
+        const bool allow_ref = true;
         const bool by_ref = allow_ref &&
                             (param.mode == ast::ParamMode::Ref ||
                              param.mode == ast::ParamMode::ConstRef ||
@@ -1938,9 +1975,16 @@ void HirBuilder::declare_functions() {
             lowered.params.size() > 1
                 ? lowered.locals[lowered.params[1].value()].mode
                 : hir::ParamMode::Value;
-        const TypeId actual_type = lowered.params.size() > 1
+        const TypeId parameter_type = lowered.params.size() > 1
                                        ? lowered.locals[lowered.params[1].value()].type
                                        : types_.error_type();
+        const bool parameter_by_ref =
+            lowered.params.size() > 1 &&
+            lowered.locals[lowered.params[1].value()].is_ref;
+        const TypeId actual_type =
+            parameter_by_ref && types_.is_pointer(parameter_type)
+                ? types_.info(parameter_type).element
+                : parameter_type;
         if (method->params.size() != 1 || actual_type != owner_type ||
             actual_mode != expected_mode) {
           error(method->span, DiagId::SemaTypeMismatch,
@@ -2650,6 +2694,13 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
                                                           : types_.void_type();
     for (const ast::Param& param : method.params) {
+      if (!method.is_operator &&
+          (param.mode == ast::ParamMode::Ref ||
+           param.mode == ast::ParamMode::ConstRef ||
+           param.mode == ast::ParamMode::MoveRef)) {
+        error(param.span, DiagId::SemaUnsupported,
+              "ref parameters in interface methods are not implemented yet");
+      }
       signature.params.push_back(param.type != nullptr ? lower_type(*param.type)
                                                        : types_.error_type());
       signature.param_names.push_back(param.name);
@@ -2779,6 +2830,10 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
       const bool by_ref = param.mode == ast::ParamMode::Ref ||
                           param.mode == ast::ParamMode::ConstRef ||
                           param.mode == ast::ParamMode::MoveRef;
+      if (by_ref) {
+        error(param.span, DiagId::SemaUnsupported,
+              "ref parameters in generic functions/methods are not implemented yet");
+      }
       const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
       lowered.locals.push_back({param.name, local_type, true,
                                 param.mode == ast::ParamMode::ConstRef, param.span,
@@ -3162,6 +3217,28 @@ HirExprId HirBuilder::read_ref_result(HirExprId call, Span span) {
   return unit_.add_expr(types_.info(type).element, span, hir::HirDeref{call});
 }
 
+HirExprId HirBuilder::ref_argument(HirExprId value, FuncId callee, Span span) {
+  const hir::HirFunction& function = unit_.function(callee);
+  if (function.params.size() < 2) return value;
+  const hir::HirLocal& parameter = function.locals[function.params[1].value()];
+  if (!parameter.is_ref) return value;
+  const TypeId pointer_type =
+      types_.is_pointer(parameter.type) ? parameter.type
+                                        : types_.pointer_to(parameter.type);
+  if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+    return unit_.add_expr(pointer_type, span,
+                          hir::HirAddressOfRead{value, read->place});
+  }
+  const LocalId temp = add_local(interner_.intern("$refarg"), unit_.expr(value).type,
+                                 false, false, span, false);
+  pending_stmts_.push_back(
+      unit_.add_stmt(span, hir::HirLocalDecl{temp, value}));
+  const hir::HirPlace place{temp, {}};
+  const HirExprId read =
+      unit_.add_expr(unit_.expr(value).type, span, hir::HirPlaceRead{place});
+  return unit_.add_expr(pointer_type, span, hir::HirAddressOfRead{read, place});
+}
+
 std::optional<FuncId> HirBuilder::direct_callee(const ast::CallExpr& call) {
   if (call.callee == nullptr) return std::nullopt;
   if (call.callee->kind == ast::NodeKind::Identifier) {
@@ -3539,9 +3616,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
           const hir::HirPlace destination{local, {}};
           const HirExprId slot =
               unit_.add_expr(types_.pointer_to(type), decl.span, hir::HirAddressOf{destination});
+          const HirExprId argument = ref_argument(init, *hook, decl.span);
           const HirExprId call = unit_.add_expr(types_.void_type(), decl.span,
-                                                hir::HirCall{*hook, {slot, init}});
-          note_call_arguments(*hook, 0, {slot, init}, decl.span);
+                                                hir::HirCall{*hook, {slot, argument}});
+          note_call_arguments(*hook, 0, {slot, argument}, decl.span);
           return unit_.add_stmt(
               decl.span,
               hir::HirBlock{{unit_.add_stmt(decl.span,
@@ -3961,9 +4039,10 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         if (const auto hook = hook_for(target_type, false, true)) {
           const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type),
                                                 assign.span, hir::HirAddressOf{*place});
+          const HirExprId argument = ref_argument(combined, *hook, assign.span);
           const HirExprId call = unit_.add_expr(
-              types_.void_type(), assign.span, hir::HirCall{*hook, {slot, combined}});
-          note_call_arguments(*hook, 0, {slot, combined}, assign.span);
+              types_.void_type(), assign.span, hir::HirCall{*hook, {slot, argument}});
+          note_call_arguments(*hook, 0, {slot, argument}, assign.span);
           return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
         }
         return unit_.add_stmt(assign.span, hir::HirAssign{*place, combined});
@@ -4009,9 +4088,10 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       if (const auto hook = hook_for(target_type, move_exprs_.contains(value.value()), true)) {
         const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type), assign.span,
                                               hir::HirAddressOf{*place});
+        const HirExprId argument = ref_argument(value, *hook, assign.span);
         const HirExprId call = unit_.add_expr(types_.void_type(), assign.span,
-                                              hir::HirCall{*hook, {slot, value}});
-        note_call_arguments(*hook, 0, {slot, value}, assign.span);
+                                              hir::HirCall{*hook, {slot, argument}});
+        note_call_arguments(*hook, 0, {slot, argument}, assign.span);
         return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
       }
     }

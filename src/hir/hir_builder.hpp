@@ -140,6 +140,7 @@ class HirBuilder {
                                          const hir::HirLocal& parameter, Span span);
   [[nodiscard]] hir::HirFunction& apply_returns_ref(hir::HirFunction& function);
   [[nodiscard]] HirExprId read_ref_result(HirExprId call, Span span);
+  [[nodiscard]] HirExprId ref_argument(HirExprId value, FuncId callee, Span span);
   [[nodiscard]] std::optional<FuncId> direct_callee(const ast::CallExpr& call);
   [[nodiscard]] HirExprId materialize_copy(HirExprId value, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.

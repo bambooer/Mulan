@@ -1790,6 +1790,20 @@ Complete move transfer for returns and by-value arguments.
   (145 CTests). Build 471.
 - Not yet: alias-based moved reads, hook/operator/interface/generic ref parameters.
 
+#### build 472 — 2026-11-30
+
+Pass ref parameters on lifecycle hooks and operators.
+
+- Copy hooks and operators with `const ref` parameters now lower to pointers; call sites pass the
+  address of the already-built place read via a new `HirAddressOfRead` node. Move hooks stay
+  by-value. Operator overload matching compares the referent type of ref parameters.
+- Interface operators may use ref parameters; ordinary interface methods and generic
+  functions/methods with ref parameters report a not-implemented diagnostic instead of silently
+  passing by value.
+- 1 new unit test (402 total), 145 CTests unchanged. Build 472.
+- Not yet: ref parameters in generic functions/methods and ordinary interface methods, alias-based
+  moved reads.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

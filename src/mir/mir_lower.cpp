@@ -1235,6 +1235,15 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);
           return mir::Operand{expr.type, std::move(place)};
+        } else if constexpr (std::is_same_v<T, hir::HirAddressOfRead>) {
+          TypeId place_type = types_.error_type();
+          mir::Place place = lower_place(data.place, &place_type, expr.span);
+          const MirLocalId destination = new_temp(expr.type);
+          mir::AssignStmt assign;
+          assign.place = mir::Place{destination, {}};
+          assign.rvalue = mir::AddressRvalue{std::move(place)};
+          emit(mir::Stmt{expr.span, std::move(assign)});
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
           mir::Operand operand = lower_expr(data.value);
           if (types_.is_weak(expr.type) && types_.is_class(operand.type)) {

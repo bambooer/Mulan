@@ -456,6 +456,15 @@ class Verifier {
             const std::optional<TypeId> type = verify_place(function, data.place, "move");
             if (!type) return;
             if (expr.type != *type) fail("move: type does not match the place");
+          } else if constexpr (std::is_same_v<T, hir::HirAddressOfRead>) {
+            const std::optional<TypeId> place = verify_place(function, data.place, "ref arg");
+            if (!place) return;
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.value).type != *place ||
+                expr.type != types_.pointer_to(*place)) {
+              fail("ref arg: expected a place read of the address type");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
             if (types_.kind(expr.type) != TypeKind::Struct) {
               fail("struct literal: type is not a struct");

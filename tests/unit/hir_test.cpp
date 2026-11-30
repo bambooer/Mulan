@@ -1776,6 +1776,29 @@ MU_TEST(hir, rejects_const_ref_lvalue_writes) {
   CHECK(indexed.diag.has_errors());
 }
 
+MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
+  Lowered lowered(
+      "struct S { int v; "
+      "S(const ref S other) { v = other.v; } "
+      "void operator=(const ref S other) { v = other.v; } "
+      "S(move S other) { v = other.v; } "
+      "void operator=(move S other) { v = other.v; } "
+      "S operator+(const ref S other) const { return S(v + other.v); } }\n"
+      "int main() { S a = S(1); S b = a; b = a; S c = a + b; return c.v - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("other: S*") != std::string_view::npos);
+  Lowered generic_ref(
+      "T id<T>(ref T x) { return x; }\n"
+      "int main() { return 0; }\n");
+  CHECK(generic_ref.diag.has_errors());
+  Lowered interface_ref(
+      "interface I { void f(ref int x); }\n"
+      "struct S : I { void f(ref int x) { x = x + 1; } }\n"
+      "int main() { return 0; }\n");
+  CHECK(interface_ref.diag.has_errors());
+}
+
 MU_TEST(hir, moves_class_handles_without_extra_retain) {
   Lowered lowered(
       "class C { int* flag; C(int* f) { flag = f; } "
