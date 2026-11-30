@@ -1848,6 +1848,16 @@ Use ref-returning calls as assignment places for compound assignments.
 - 1 new unit test (404 total) and a ref_compound fixture (150 CTests). Build 476.
 - Not yet: field writes through `f().field`, alias-based moved reads, formal borrow pass.
 
+#### build 477 — 2026-11-30
+
+Write fields through ref-returning calls.
+
+- `f().field = value` and compound variants resolve the ref-returning base to a temporary
+  reference place and append the field projection; assignment and compound assignment share the
+  same mechanism.
+- 1 new unit test (405 total) and a ref_field_write fixture (151 CTests). Build 477.
+- Not yet: reads through `f().field`, alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

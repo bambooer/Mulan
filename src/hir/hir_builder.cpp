@@ -3278,6 +3278,34 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     return resolve_ref_assignment_place(
         *static_cast<const ast::ParenExpr&>(target).inner, span, handled);
   }
+
+  if (target.kind == ast::NodeKind::Field) {
+    const auto& field_expr = static_cast<const ast::FieldExpr&>(target);
+    if (field_expr.arrow) return std::nullopt;
+    bool base_handled = false;
+    std::optional<hir::HirPlace> base =
+        resolve_ref_assignment_place(*field_expr.base, span, &base_handled);
+    if (!base_handled) return std::nullopt;
+    *handled = true;
+    if (!base.has_value()) return std::nullopt;
+    const TypeId base_type = place_type(*base);
+    if (!types_.is_struct(base_type) && !types_.is_union(base_type)) {
+      error(span, DiagId::SemaTypeMismatch,
+            "field assignment through a ref return requires a struct base");
+      return std::nullopt;
+    }
+    const TypeInfo& info = types_.info(base_type);
+    for (std::size_t i = 0; i < info.fields.size(); ++i) {
+      if (info.fields[i].name != interner_.view(field_expr.field)) continue;
+      base->projections.push_back(hir::HirProjection{
+          hir::HirProjection::Kind::Field, HirExprId{}, static_cast<std::uint32_t>(i)});
+      return base;
+    }
+    error(span, DiagId::SemaUnknownName,
+          "struct '" + std::string(info.name) + "' has no field '" +
+              std::string(interner_.view(field_expr.field)) + "'");
+    return std::nullopt;
+  }
   if (target.kind == ast::NodeKind::Call) {
     const auto callee = direct_callee(static_cast<const ast::CallExpr&>(target));
     if (!callee.has_value() || !unit_.function(*callee).returns_ref) return std::nullopt;
