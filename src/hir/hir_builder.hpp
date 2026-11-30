@@ -180,6 +180,8 @@ class HirBuilder {
   TypeId lower_type_impl(const ast::TypeExpr& type);
   [[nodiscard]] TypeId place_type(const hir::HirPlace& place);
   [[nodiscard]] std::optional<hir::HirPlace> resolve_place(const ast::Expr& target);
+  [[nodiscard]] std::optional<hir::HirPlace> build_global_place(
+      const ast::Expr& target, Span span);
   // Evaluates a non-place expression into a temp local so field/method access can use it.
   [[nodiscard]] std::optional<hir::HirPlace> materialize_place(const ast::Expr& target);
   [[nodiscard]] HirExprId build_index(const ast::Expr& index, Span span);

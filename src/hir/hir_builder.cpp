@@ -4897,6 +4897,93 @@ std::optional<hir::HirPlace> HirBuilder::materialize_place(const ast::Expr& targ
   return hir::HirPlace{temp, {}};
 }
 
+std::optional<hir::HirPlace> HirBuilder::build_global_place(
+    const ast::Expr& target, Span span) {
+  std::vector<const ast::Expr*> path;
+  const ast::Expr* cursor = &target;
+  while (true) {
+    if (cursor->kind == ast::NodeKind::Field) {
+      const auto& field = static_cast<const ast::FieldExpr&>(*cursor);
+      if (field.arrow || field.base == nullptr) return std::nullopt;
+      path.push_back(cursor);
+      cursor = field.base;
+      continue;
+    }
+    if (cursor->kind == ast::NodeKind::Index) {
+      const auto& index = static_cast<const ast::IndexExpr&>(*cursor);
+      if (index.base == nullptr || !index.extra_indices.empty()) return std::nullopt;
+      path.push_back(cursor);
+      cursor = index.base;
+      continue;
+    }
+    break;
+  }
+  if (cursor->kind != ast::NodeKind::Identifier || path.empty()) return std::nullopt;
+  const auto& identifier = static_cast<const ast::IdentifierExpr&>(*cursor);
+  if (find_local(identifier.name)) return std::nullopt;
+  const auto external = find_extern_var(identifier.name);
+  if (!external.has_value()) return std::nullopt;
+  if (unsafe_depth_ == 0) {
+    error(span, DiagId::SemaUnsafeRequired,
+          "accessing a global variable's members requires an 'unsafe' block");
+  }
+  const TypeId base_type = *external;
+  const TypeId pointer_type = types_.pointer_to(base_type);
+  const HirExprId address = unit_.add_expr(
+      pointer_type, span, hir::HirGlobalAddress{identifier.name, base_type});
+  const LocalId temp = add_local(interner_.intern("$global$" + std::to_string(match_counter_++)),
+                                 pointer_type, false, false, span, false);
+  pending_stmts_.push_back(
+      unit_.add_stmt(span, hir::HirLocalDecl{temp, address}));
+  hir::HirPlace place{
+      temp, {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+  for (auto node = path.rbegin(); node != path.rend(); ++node) {
+    const TypeId current = place_type(place);
+    if ((*node)->kind == ast::NodeKind::Field) {
+      const auto& field = static_cast<const ast::FieldExpr&>(**node);
+      if (types_.kind(current) != TypeKind::Struct &&
+          types_.kind(current) != TypeKind::Union &&
+          types_.kind(current) != TypeKind::Class) {
+        error((*node)->span, DiagId::SemaTypeMismatch,
+              "field access requires a struct, union, or class");
+        return std::nullopt;
+      }
+      const TypeInfo& info = types_.info(current);
+      std::optional<std::uint32_t> field_index;
+      for (std::size_t i = 0; i < info.fields.size(); ++i) {
+        if (info.fields[i].name == interner_.view(field.field)) {
+          field_index = static_cast<std::uint32_t>(i);
+          break;
+        }
+      }
+      if (!field_index.has_value()) {
+        error((*node)->span, DiagId::SemaUnknownName,
+              "type '" + type_name(current) + "' has no field '" +
+                  std::string(interner_.view(field.field)) + "'");
+        return std::nullopt;
+      }
+      place.projections.push_back(hir::HirProjection{
+          hir::HirProjection::Kind::Field, HirExprId{}, *field_index});
+      continue;
+    }
+    const auto& index = static_cast<const ast::IndexExpr&>(**node);
+    const HirExprId index_value = build_index(*index.index, (*node)->span);
+    if (types_.is_pointer(current)) {
+      place.projections.push_back(hir::HirProjection{
+          hir::HirProjection::Kind::PtrIndex, index_value, 0});
+    } else if (types_.kind(current) == TypeKind::Array ||
+               types_.is_dynamic_array(current)) {
+      place.projections.push_back(hir::HirProjection{
+          hir::HirProjection::Kind::Index, index_value, 0});
+    } else {
+      error((*node)->span, DiagId::SemaTypeMismatch,
+            "global subscript requires an array or pointer");
+      return std::nullopt;
+    }
+  }
+  return place;
+}
+
 std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) {
   if (target.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
@@ -5153,7 +5240,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   }
   bool ref_target_handled = false;
   std::optional<hir::HirPlace> place =
-      resolve_ref_assignment_place(*assign.target, assign.span, &ref_target_handled);
+      build_global_place(*assign.target, assign.span);
+  if (!place.has_value()) {
+    place = resolve_ref_assignment_place(*assign.target, assign.span,
+                                         &ref_target_handled);
+  }
   if (ref_target_handled && !place) return {};
   if (!place) {
     const bool simple_local_assign =
@@ -8190,6 +8281,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     case ast::NodeKind::Unary: {
       const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
       if (unary.op == UnaryOp::AddressOf) {
+        if (auto global = build_global_place(*unary.operand, expr.span);
+            global.has_value()) {
+          return finish(add(types_.pointer_to(place_type(*global)),
+                            hir::HirAddressOf{*global}));
+        }
         if (unary.operand->kind == ast::NodeKind::Identifier) {
           const auto& identifier =
               static_cast<const ast::IdentifierExpr&>(*unary.operand);
@@ -9363,6 +9459,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       return finish(call_expr);
     }
     case ast::NodeKind::Field: {
+      if (auto global = build_global_place(expr, expr.span); global.has_value()) {
+        return finish(add(place_type(*global),
+                          hir::HirPlaceRead{*global}));
+      }
       const auto& field_expr = static_cast<const ast::FieldExpr&>(expr);
       if (!field_expr.arrow && field_expr.base->kind == ast::NodeKind::Identifier) {
         const auto& base = static_cast<const ast::IdentifierExpr&>(*field_expr.base);
@@ -9407,6 +9507,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       return finish(add(type, hir::HirPlaceRead{*place}));
     }
     case ast::NodeKind::Index: {
+      if (auto global = build_global_place(expr, expr.span); global.has_value()) {
+        return finish(add(place_type(*global),
+                          hir::HirPlaceRead{*global}));
+      }
       const auto& index_expr = static_cast<const ast::IndexExpr&>(expr);
       const auto base_guess = guess_expr_type(*index_expr.base);
       if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {

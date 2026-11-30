@@ -845,6 +845,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MULTI_DECLARATORS}" -o "${MUC_MULTI_DECLARATORS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_GLOBAL_MEMBERS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/global_members.mu")
+  set(MUC_GLOBAL_MEMBERS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/global_members${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_global_members
+    COMMAND muc build "${MUC_GLOBAL_MEMBERS}" -o "${MUC_GLOBAL_MEMBERS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

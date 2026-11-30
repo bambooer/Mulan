@@ -2518,6 +2518,16 @@ Support taking the address of unit/extern globals.
 - unit_variables fixture extended; 422 unit tests and 182 CTests pass. Build 540.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 541 — 2026-12-01
+
+Support field/index access on unit/extern globals.
+
+- `g.field`, `g[i]`, and `&g.field` lower through a temporary pointer produced by `&global`, then
+  use the normal place machinery for reads, writes, and compound assignment.
+- global_members fixture added; 422 unit tests and 183 CTests pass. Build 541.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
