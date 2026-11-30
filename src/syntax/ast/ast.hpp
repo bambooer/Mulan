@@ -549,6 +549,7 @@ enum class CaptureMode : std::uint8_t { Value, Ref };
 struct LambdaCapture {
   InternedString name;
   CaptureMode mode = CaptureMode::Value;
+  bool is_this = false;
 };
 
 struct LambdaExpr final : Expr {

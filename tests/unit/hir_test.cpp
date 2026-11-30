@@ -1017,6 +1017,15 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, captures_lambda_this) {
+  Lowered lowered(
+      "class C { int v; C(int x) { this.v = x; } "
+      "int apply() { auto f = [this](int y) => this.v + y; return f(3); } }\n"
+      "int main() { C c = new C(5); return c.apply() - 8; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, captures_lambda_references) {
   Lowered lowered(
       "int apply(delegate (int) => int f, int x) { return f(x); }\n"

@@ -2702,7 +2702,8 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
       return std::nullopt;
     }
-    if (types_.is_class(current_method_owner_)) {
+    if (current_this_.value() < current_->locals.size() &&
+        types_.is_class(current_->locals[current_this_.value()].type)) {
       return hir::HirPlace{current_this_, {}};
     }
     return hir::HirPlace{current_this_,
@@ -3607,6 +3608,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     LocalId local;
     TypeId type;
     bool is_ref = false;
+    bool is_this = false;
   };
   std::vector<CaptureInfo> capture_infos;
   TypeId env_type{};
@@ -3616,23 +3618,43 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     fields.push_back({"$drop", types_.pointer_to(types_.byte_type()), false});
     for (const ast::LambdaCapture& capture : lambda.captures) {
       const bool is_ref = capture.mode == ast::CaptureMode::Ref;
-      const auto local = find_local(capture.name);
-      if (!local.has_value()) {
-        error(lambda.span, DiagId::SemaUnknownName,
-              "captured variable '" + std::string(interner_.view(capture.name)) +
-                  "' is not in the enclosing scope");
-        continue;
+      LocalId local_id{};
+      InternedString capture_name = capture.name;
+      if (capture.is_this) {
+        if (!current_this_.valid()) {
+          error(lambda.span, DiagId::SemaUnsupported,
+                "'this' can only be captured inside a method");
+          continue;
+        }
+        local_id = current_this_;
+        capture_name = interner_.intern("$this");
+      } else {
+        const auto local = find_local(capture.name);
+        if (!local.has_value()) {
+          error(lambda.span, DiagId::SemaUnknownName,
+                "captured variable '" +
+                    std::string(interner_.view(capture.name)) +
+                    "' is not in the enclosing scope");
+          continue;
+        }
+        local_id = *local;
       }
-      const TypeId type = current_->locals[local->value()].type;
+      const TypeId type = current_->locals[local_id.value()].type;
       if (types_.is_interface_value(type) || types_.is_void(type) ||
           types_.is_delegate(type)) {
         error(lambda.span, DiagId::SemaUnsupported,
               "capturing this type in a lambda is not implemented yet");
         continue;
       }
+      if (capture.is_this && !types_.is_class(type)) {
+        error(lambda.span, DiagId::SemaUnsupported,
+              "only class 'this' can be captured by value yet");
+        continue;
+      }
       const TypeId field_type = is_ref ? types_.pointer_to(type) : type;
-      capture_infos.push_back({capture.name, *local, type, is_ref});
-      fields.push_back({std::string(interner_.view(capture.name)), field_type,
+      capture_infos.push_back(
+          {capture_name, local_id, type, is_ref, capture.is_this});
+      fields.push_back({std::string(interner_.view(capture_name)), field_type,
                         false});
     }
     env_type = types_.struct_type("_mulan_lambda_env_" + name, name + " env",
@@ -3679,8 +3701,9 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const CaptureInfo& capture = capture_infos[i];
     const TypeId local_type =
         capture.is_ref ? types_.pointer_to(capture.type) : capture.type;
-    const LocalId copy = add_local(capture.name, local_type, false, false,
+    const LocalId copy = add_local(capture.name, local_type, true, false,
                                    lambda.span, capture.is_ref);
+    if (capture.is_this) current_this_ = copy;
     hir::HirPlace place{
         env_local,
         {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},

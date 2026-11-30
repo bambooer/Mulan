@@ -1439,6 +1439,15 @@ Support `[ref x]` lambda captures.
 - 1 new unit test (351 total) and a lambda_ref_capture fixture (128 CLI tests).
 - Not yet: escape/lifetime checks for ref captures, `[weak]`/`[this]`, and delegate captures.
 
+#### build 444 — 2026-11-30
+
+Capture class `this` by value in lambdas.
+
+- `[this]` stores the class handle in the environment (retained by it) and rebinds `this` inside the
+  hidden lambda.
+- 1 new unit test (352 total) and a lambda_this_capture fixture (129 CLI tests).
+- Not yet: `[weak]` captures, delegate captures, and ref-capture escape checks.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

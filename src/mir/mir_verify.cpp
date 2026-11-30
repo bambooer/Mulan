@@ -336,6 +336,10 @@ class Verifier {
         return;
       }
     }
+    // Locals flagged as parameters (including hidden capture bindings) start initialized.
+    for (std::size_t i = 0; i < function.locals.size(); ++i) {
+      if (function.locals[i].is_param) is_param[i] = true;
+    }
 
     if (!function.entry.valid()) {
       if (!function.blocks.empty()) {
