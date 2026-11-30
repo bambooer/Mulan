@@ -313,31 +313,9 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
 }
 
 bool Parser::lambda_ahead() const {
-  std::size_t start = pos_;
-  if (at(TokenKind::LBracket)) {
-    int bracket_depth = 0;
-    for (; start < tokens_.tokens.size(); ++start) {
-      const TokenKind kind = tokens_.tokens[start].kind;
-      if (kind == TokenKind::LBracket) {
-        ++bracket_depth;
-      } else if (kind == TokenKind::RBracket) {
-        if (--bracket_depth == 0) {
-          ++start;
-          break;
-        }
-      } else if (kind == TokenKind::EndOfFile) {
-        return false;
-      }
-    }
-    if (start >= tokens_.tokens.size() ||
-        tokens_.tokens[start].kind != TokenKind::LParen) {
-      return false;
-    }
-  } else if (!at(TokenKind::LParen)) {
-    return false;
-  }
+  if (!at(TokenKind::LParen)) return false;
   int depth = 0;
-  for (std::size_t i = start; i < tokens_.tokens.size(); ++i) {
+  for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
     const TokenKind kind = tokens_.tokens[i].kind;
     if (kind == TokenKind::LParen || kind == TokenKind::LBracket ||
         kind == TokenKind::LBrace) {
@@ -1587,18 +1565,6 @@ bool Parser::has_safety_comment_before(const Token& token) const {
 
 ast::Expr* Parser::parse_lambda_expression() {
   const Span start = peek().span;
-  std::vector<InternedString> captures;
-  if (match(TokenKind::LBracket)) {
-    while (!at(TokenKind::RBracket) && !at_end()) {
-      if (!at(TokenKind::Identifier)) {
-        error(peek(), DiagId::ParseExpectedToken, "expected a captured variable name");
-        break;
-      }
-      captures.push_back(intern(advance()));
-      if (!match(TokenKind::Comma)) break;
-    }
-    if (!expect(TokenKind::RBracket, "']'")) return nullptr;
-  }
   if (!expect(TokenKind::LParen, "'('")) return nullptr;
   std::vector<ast::Param> params = parse_params();
   if (!expect(TokenKind::RParen, "')'")) return nullptr;
@@ -1611,10 +1577,7 @@ ast::Expr* Parser::parse_lambda_expression() {
   }
   ast::Expr* body = parse_expression();
   if (body == nullptr) return nullptr;
-  auto* lambda =
-      program_.make<ast::LambdaExpr>(finish(start), std::move(params), body, nullptr);
-  lambda->captures = std::move(captures);
-  return lambda;
+  return program_.make<ast::LambdaExpr>(finish(start), std::move(params), body, nullptr);
 }
 
 ast::Expr* Parser::parse_para_expression() {

@@ -2304,16 +2304,8 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
       same = source.fields[i].type == target.fields[i].type;
     }
     if (!same) return false;
-    const auto* function_value =
-        std::get_if<hir::HirFunctionValue>(&unit_.expr(value).data);
-    if (function_value == nullptr) {
-      error(unit_.expr(value).span, DiagId::SemaUnsupported,
-            "converting a function pointer to delegate needs a named function");
-      return false;
-    }
     const Span span = unit_.expr(value).span;
-    value = unit_.add_expr(
-        expected, span, hir::HirMakeDelegate{value, function_value->function});
+    value = unit_.add_expr(expected, span, hir::HirMakeDelegate{value});
     return true;
   }
   if (!types_.implicitly_convertible(actual, expected)) return false;

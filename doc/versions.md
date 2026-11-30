@@ -1271,16 +1271,6 @@ Drop block locals when a call or safety check raises.
 - 1 new unit test (344 total) and a call_throw_drop fixture (119 CLI tests).
 - Not yet: copy/move hooks and throwing-destructor termination semantics.
 
-#### build 424 — 2026-11-30
-
-Use an environment-first delegate calling convention.
-
-- Delegate code is now called as `code(env, args)`; named-function values are converted through a
-  generated `muc_delegate_thunk_<id>` that drops the env and forwards the arguments.
-- This is the ABI groundwork for capturing lambdas; captures themselves are not implemented yet.
-- 344 tests and 119 CLI tests still pass.
-- Not yet: capture lists/env synthesis and owning/copying captured values.
-
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.

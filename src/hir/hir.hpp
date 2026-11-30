@@ -142,17 +142,9 @@ struct HirDelegateEquals {
   HirExprId right;
 };
 
-// Create a delegate whose environment holds captured values.
-struct HirMakeCapturingDelegate {
-  FuncId function;  // env-first hidden lambda
-  TypeId env_type;
-  std::vector<HirExprId> captures;
-};
-
 // Wrap a function-pointer value as a delegate (null environment, no captures).
 struct HirMakeDelegate {
   HirExprId value;
-  FuncId source;  // valid when converting a named function value; used to build a thunk
 };
 
 // Call through a function-pointer value.
@@ -269,7 +261,7 @@ using HirExprData =
                  HirNullLiteral, HirPlaceRead, HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeDelegate, HirMakeCapturingDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,
