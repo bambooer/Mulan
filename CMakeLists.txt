@@ -815,6 +815,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FSTRING_CENTER}" -o "${MUC_FSTRING_CENTER_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FSTRING_FILL
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/fstring_fill.mu")
+  set(MUC_FSTRING_FILL_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/fstring_fill${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_fstring_fill
+    COMMAND muc build "${MUC_FSTRING_FILL}" -o "${MUC_FSTRING_FILL_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

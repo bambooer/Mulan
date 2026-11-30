@@ -3538,10 +3538,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             bool zero_pad = false;
             bool left_align = false;
             bool center = false;
+            char fill = ' ';
+            bool custom_pad = false;
             const std::string& spec = part.format;
             if (!spec.empty()) {
               std::size_t pos = 0;
-              if (spec[0] == '<') {
+              if (spec.size() >= 2 &&
+                  (spec[1] == '<' || spec[1] == '>' || spec[1] == '^')) {
+                fill = spec[0];
+                center = spec[1] == '^';
+                left_align = spec[1] == '<';
+                custom_pad = fill != ' ';
+                pos = 2;
+              } else if (spec[0] == '<') {
                 left_align = true;
                 pos = 1;
               } else if (spec[0] == '>') {
@@ -3576,12 +3585,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
             piece = unit_.add_expr(
                 types_.string_type(), part.expression->span,
-                hir::HirIntToString{piece, base, uppercase, center ? 0 : width,
+                hir::HirIntToString{piece, base, uppercase,
+                                    (center || custom_pad) ? 0 : width,
                                     zero_pad, left_align});
-            if (center) {
+            if (center || custom_pad) {
               piece = unit_.add_expr(
                   types_.string_type(), part.expression->span,
-                  hir::HirPadString{piece, width, ' ', '^'});
+                  hir::HirPadString{piece, width, fill,
+                                    center ? '^' : (left_align ? '<' : '>')});
             }
           } else if (types_.is_float(type)) {
             char format = 'f';
@@ -3589,10 +3600,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             int precision = -1;
             bool left_align = false;
             bool center = false;
+            char fill = ' ';
+            bool custom_pad = false;
             const std::string& spec = part.format;
             if (!spec.empty()) {
               std::size_t pos = 0;
-              if (spec[0] == '<') {
+              if (spec.size() >= 2 &&
+                  (spec[1] == '<' || spec[1] == '>' || spec[1] == '^')) {
+                fill = spec[0];
+                center = spec[1] == '^';
+                left_align = spec[1] == '<';
+                custom_pad = fill != ' ';
+                pos = 2;
+              } else if (spec[0] == '<') {
                 left_align = true;
                 pos = 1;
               } else if (spec[0] == '>') {
@@ -3631,12 +3651,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
             piece = unit_.add_expr(
                 types_.string_type(), part.expression->span,
-                hir::HirFloatToString{piece, format, center ? 0 : width, precision,
-                                      left_align});
-            if (center) {
+                hir::HirFloatToString{piece, format,
+                                      (center || custom_pad) ? 0 : width,
+                                      precision, left_align});
+            if (center || custom_pad) {
               piece = unit_.add_expr(
                   types_.string_type(), part.expression->span,
-                  hir::HirPadString{piece, width, ' ', '^'});
+                  hir::HirPadString{piece, width, fill,
+                                    center ? '^' : (left_align ? '<' : '>')});
             }
           } else if (types_.is_bool(type)) {
             const HirExprId yes = unit_.add_expr(

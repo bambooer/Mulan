@@ -51,7 +51,7 @@ Not yet supported: `Self` generic constraints,
 scoped struct drop elaboration and copy/move
 hooks, parallel
 `para` execution (sections currently run sequentially), capturing lambdas/delegates,
-f-string custom fill specifiers, and borrow checking.
+, and borrow checking.
 
 ## Build
 

@@ -1242,6 +1242,15 @@ Center f-string fields.
 - 1 new unit test (341 total) and an fstring_center fixture (116 CLI tests).
 - Not yet: custom fill characters.
 
+#### build 421 — 2026-11-30
+
+Support custom fill characters in f-string specs.
+
+- `{x:*<8}`, `{x:*>8}`, and `{x:*^8}` pad with any fill character in addition to the space/zero
+  defaults.
+- 1 new unit test (342 total) and an fstring_fill fixture (117 CLI tests).
+- Not yet: non-printf numeric formatting extensions.
+
 #### build 413 — 2026-11-30
 
 Detect nested `Self` in interface method signatures.
