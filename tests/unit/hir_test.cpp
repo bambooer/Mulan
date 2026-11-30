@@ -1830,6 +1830,34 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(interface_mismatch.diag.has_errors());
 }
 
+MU_TEST(hir, iterates_cursor_containers) {
+  Lowered direct(
+      "struct C { int i; C(int x) { i = x; } "
+      "bool next() { if i >= 3 { return false; } i = i + 1; return true; } "
+      "int current() { return i; } }\n"
+      "int main() { C c = C(0); int s = 0; for x in c { s = s + x; } "
+      "return s - 6; }\n");
+  CHECK(!direct.diag.has_errors());
+  CHECK(!direct.verify().has_value());
+  Lowered with_iterator(
+      "struct C { int i; C(int x) { i = x; } "
+      "bool next() { if i >= 3 { return false; } i = i + 1; return true; } "
+      "int current() { return i; } C iterator() { return C(0); } }\n"
+      "int main() { C c = C(0); int s = 0; for x in c { s = s + x; } "
+      "return s - 6; }\n");
+  CHECK(!with_iterator.diag.has_errors());
+  CHECK(!with_iterator.verify().has_value());
+  Lowered missing_current(
+      "struct C { bool next() { return false; } }\n"
+      "int main() { C c = C(); for x in c { } return 0; }\n");
+  CHECK(missing_current.diag.has_errors());
+  Lowered ref_value(
+      "struct C { int i; C(int x) { i = x; } bool next() { return false; } "
+      "int current() { return i; } }\n"
+      "int main() { C c = C(0); for ref x in c { } return 0; }\n");
+  CHECK(ref_value.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_dynamic_array_literals) {
   Lowered lowered(
       "int main() { int[] a = {1, 2, 3}; if a.length() != 3 { return 1; } "

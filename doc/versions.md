@@ -1927,6 +1927,16 @@ Support dynamic array literals.
 - 1 new unit test (410 total) and a dynamic_array_literal fixture (156 CTests). Build 484.
 - Not yet: multi-dimensional arrays, cursor-based for-in, alias-based moved reads, formal borrow pass.
 
+#### build 485 — 2026-11-30
+
+Iterate cursor-based containers with for-in.
+
+- `for x in c` accepts the `bool next()` + `T current()` cursor protocol, with an optional
+  `iterator()` returning the cursor; `for ref` requires a ref-returning current(). Cursor
+  for-in has no index binding.
+- 1 new unit test (411 total) and a cursor_forin fixture (157 CTests). Build 485.
+- Not yet: multi-dimensional arrays, alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

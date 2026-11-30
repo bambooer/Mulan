@@ -4356,6 +4356,120 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 }
 
 
+
+HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
+                                          const hir::HirPlace& iterable,
+                                          TypeId owner) {
+  const Span span = for_in.span;
+  const auto receiver = [&](TypeId type, const hir::HirPlace& place) {
+    return types_.is_class(type)
+               ? unit_.add_expr(type, span, hir::HirPlaceRead{place})
+               : unit_.add_expr(types_.pointer_to(type), span,
+                                hir::HirAddressOf{place});
+  };
+  TypeId cursor_type = owner;
+  hir::HirPlace cursor_place = iterable;
+  HirStmtId cursor_init{};
+  const auto iterator = method_ids_.find(
+      method_key(owner, interner_.intern("iterator")));
+  if (iterator != method_ids_.end()) {
+    const hir::HirFunction& fn = unit_.function(iterator->second);
+    std::vector<HirExprId> args{receiver(owner, iterable)};
+    note_call_arguments(iterator->second, 0, args, span);
+    const HirExprId call = unit_.add_expr(
+        fn.return_type, span, hir::HirCall{iterator->second, std::move(args)});
+    cursor_type = fn.return_type;
+    const LocalId temp = add_local(
+        interner_.intern("$cursor" + std::to_string(match_counter_++)), cursor_type,
+        false, false, span, false);
+    cursor_init = unit_.add_stmt(span, hir::HirLocalDecl{temp, call});
+    cursor_place = hir::HirPlace{temp, {}};
+  }
+  const auto next = method_ids_.find(
+      method_key(cursor_type, interner_.intern("next")));
+  const auto current = method_ids_.find(
+      method_key(cursor_type, interner_.intern("current")));
+  if (next == method_ids_.end() || current == method_ids_.end()) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for-in cursor requires next() and current()");
+    return {};
+  }
+  if (for_in.index_name.valid()) {
+    error(for_in.iterable->span, DiagId::SemaUnsupported,
+          "a cursor for-in has no index binding");
+  }
+  const hir::HirFunction& next_fn = unit_.function(next->second);
+  const hir::HirFunction& current_fn = unit_.function(current->second);
+  if (next_fn.return_type != types_.bool_type()) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "cursor next() must return bool");
+    return {};
+  }
+  const TypeId element = current_fn.returns_ref &&
+                                 types_.is_pointer(current_fn.return_type)
+                             ? types_.info(current_fn.return_type).element
+                             : current_fn.return_type;
+  if (types_.is_void(element) || types_.is_error(element)) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "cursor current() has no element type");
+    return {};
+  }
+  if (for_in.by_reference && !current_fn.returns_ref) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for ref requires cursor current() to return ref");
+    return {};
+  }
+  const TypeId value_type =
+      for_in.by_reference ? types_.pointer_to(element) : element;
+  const std::optional<LocalId> previous_value = find_local(for_in.value_name);
+  const LocalId value_local = add_local(for_in.value_name, value_type, false,
+                                        for_in.is_const_ref, span,
+                                        for_in.by_reference);
+  scope_[for_in.value_name] = value_local;
+
+  hir::HirBlock body_block;
+  std::vector<HirExprId> current_args{receiver(cursor_type, cursor_place)};
+  note_call_arguments(current->second, 0, current_args, span);
+  HirExprId element_value = unit_.add_expr(
+      current_fn.return_type, span,
+      hir::HirCall{current->second, std::move(current_args)});
+  if (!for_in.by_reference) element_value = read_ref_result(element_value, span);
+  body_block.stmts.push_back(unit_.add_stmt(
+      span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
+  ++loop_depth_;
+  ++control_depth_;
+  ++move_barrier_depth_;
+  if (for_in.body != nullptr) {
+    for (const ast::Stmt* statement : for_in.body->stmts) {
+      const HirStmtId id = build_stmt(*statement);
+      if (id.valid()) body_block.stmts.push_back(id);
+    }
+  }
+  --move_barrier_depth_;
+  --control_depth_;
+  --loop_depth_;
+  const HirStmtId body = unit_.add_stmt(span, std::move(body_block));
+  if (previous_value.has_value()) {
+    scope_[for_in.value_name] = *previous_value;
+  } else {
+    scope_.erase(for_in.value_name);
+  }
+
+  std::vector<HirExprId> next_args{receiver(cursor_type, cursor_place)};
+  note_call_arguments(next->second, 0, next_args, span);
+  const HirExprId condition = unit_.add_expr(
+      types_.bool_type(), span, hir::HirCall{next->second, std::move(next_args)});
+  if (!cursor_init.valid()) {
+    return unit_.add_stmt(span,
+                          hir::HirFor{HirStmtId{}, condition, HirStmtId{}, body});
+  }
+  hir::HirBlock outer;
+  outer.stmts.push_back(cursor_init);
+  outer.stmts.push_back(unit_.add_stmt(
+      span, hir::HirFor{HirStmtId{}, condition, HirStmtId{}, body}));
+  return unit_.add_stmt(span, std::move(outer));
+}
+
 HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
                                              const hir::HirPlace& iterable,
                                              TypeId owner) {
@@ -4519,10 +4633,19 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   const bool dynamic = types_.is_dynamic_array(array_type);
   if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
     if (types_.is_struct(array_type) || types_.is_class(array_type)) {
+      const bool has_next = method_ids_.contains(
+          method_key(array_type, interner_.intern("next")));
+      const bool has_current = method_ids_.contains(
+          method_key(array_type, interner_.intern("current")));
+      const bool has_iterator = method_ids_.contains(
+          method_key(array_type, interner_.intern("iterator")));
+      if (has_iterator || (has_next && has_current)) {
+        return build_for_in_cursor(for_in, *iterable, array_type);
+      }
       return build_for_in_container(for_in, *iterable, array_type);
     }
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
-          "for-in requires an array, a dynamic array, or a container with length() and operator[]");
+          "for-in requires an array, a dynamic array, or a container with length()/operator[] or next()/current()");
     return {};
   }
   const TypeInfo& array = types_.info(array_type);

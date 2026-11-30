@@ -637,6 +637,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_DYNAMIC_ARRAY_LITERAL}" -o "${MUC_DYNAMIC_ARRAY_LITERAL_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_CURSOR_FORIN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/cursor_forin.mu")
+  set(MUC_CURSOR_FORIN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/cursor_forin${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_cursor_forin
+    COMMAND muc build "${MUC_CURSOR_FORIN}" -o "${MUC_CURSOR_FORIN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
