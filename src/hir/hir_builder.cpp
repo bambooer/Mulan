@@ -3320,6 +3320,43 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
           functions != function_symbols_.end() && !functions->second.empty()) {
         return unit_.function(functions->second.front().id).return_type;
       }
+      if (call.type_args.empty()) {
+        if (const auto generic = generic_funcs_.find(
+                std::string(interner_.view(callee.name)));
+            generic != generic_funcs_.end()) {
+          const ast::FuncDecl* declaration = generic->second.declaration;
+          if (declaration != nullptr &&
+              declaration->params.size() == call.args.size() &&
+              declaration->return_type != nullptr) {
+            const auto saved = type_bindings_;
+            bool ok = true;
+            for (std::size_t i = 0; i < call.args.size() && ok; ++i) {
+              const ast::TypeExpr* param = declaration->params[i].type;
+              if (param == nullptr || param->kind != ast::NodeKind::NamedType) {
+                continue;
+              }
+              const auto& named = static_cast<const ast::NamedType&>(*param);
+              if (std::find(declaration->type_params.begin(),
+                            declaration->type_params.end(),
+                            named.name) == declaration->type_params.end()) {
+                continue;
+              }
+              const auto argument = guess_expr_type(*call.args[i]);
+              if (!argument.has_value()) {
+                ok = false;
+                break;
+              }
+              type_bindings_[named.name] = *argument;
+            }
+            if (ok && !type_bindings_.empty()) {
+              const TypeId result = lower_type(*declaration->return_type);
+              type_bindings_ = saved;
+              return result;
+            }
+            type_bindings_ = saved;
+          }
+        }
+      }
       if (!call.type_args.empty()) {
         if (const auto generic = generic_funcs_.find(
                 std::string(interner_.view(callee.name)));

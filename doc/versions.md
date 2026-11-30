@@ -1315,6 +1315,15 @@ Use explicitly instantiated generic-call results in overload selection.
 - 346 unit tests and 121 CLI tests pass (ctor_typed covers generic-call arguments).
 - Not yet: inferred (non-explicit) generic calls during overload selection.
 
+#### build 430 — 2026-11-30
+
+Infer generic-call results for overload selection.
+
+- Calls like `identity(5)` bind their type parameters from argument types and contribute the
+  inferred return type when disambiguating same-arity constructors.
+- 346 unit tests and 121 CLI tests pass (ctor_typed covers inferred generic arguments).
+- Not yet: nested generic inference beyond direct type-parameter parameters.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.
