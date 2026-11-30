@@ -773,6 +773,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_INTERFACE_IS_AS}" -o "${MUC_STATIC_INTERFACE_IS_AS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MATCH_TYPE_PATTERN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/match_type_pattern.mu")
+  set(MUC_MATCH_TYPE_PATTERN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/match_type_pattern${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_match_type_pattern
+    COMMAND muc build "${MUC_MATCH_TYPE_PATTERN}" -o "${MUC_MATCH_TYPE_PATTERN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CLASS_IS_AS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/class_is_as.mu")
   set(MUC_CLASS_IS_AS_EXE

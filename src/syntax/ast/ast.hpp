@@ -42,6 +42,7 @@ enum class NodeKind : std::uint8_t {
   Identifier,
   BindingRefExpr,
   RangePatternExpr,
+  TypePatternExpr,
   This,
   Paren,
   Unary,
@@ -353,6 +354,13 @@ struct RangePatternExpr final : Expr {
   Expr* begin = nullptr;
   Expr* end = nullptr;
   bool inclusive = false;
+};
+
+struct TypePatternExpr final : Expr {
+  TypePatternExpr(Span span, TypeExpr* type, InternedString binding)
+      : Expr(NodeKind::TypePatternExpr, span), type(type), binding(binding) {}
+  TypeExpr* type = nullptr;
+  InternedString binding;  // invalid for `Type _`
 };
 
 struct CastExpr final : Expr {

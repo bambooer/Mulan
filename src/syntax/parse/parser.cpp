@@ -2107,11 +2107,32 @@ ast::Stmt* Parser::parse_match_statement() {
       advance();
       arm.pattern = nullptr;
     } else {
-      // Patterns stop below the conditional level so `pattern if guard:` stays unambiguous.
-      arm.pattern = parse_or();
-      if (arm.pattern == nullptr) {
-        skip_statement();
-        continue;
+      bool type_pattern = false;
+      if (at_primitive_type() || at(TokenKind::Identifier)) {
+        const std::size_t saved = pos_;
+        ast::TypeExpr* pattern_type = parse_type();
+        if (pattern_type != nullptr && at(TokenKind::Identifier) &&
+            (peek(1).kind == TokenKind::Colon || peek(1).kind == TokenKind::KwIf)) {
+          const Token& binding_token = peek();
+          InternedString binding;
+          if (token_text(binding_token) != "_") binding = intern(advance());
+          else advance();
+          arm.pattern = program_.make<ast::TypePatternExpr>(
+              finish(binding_token.span), pattern_type, binding);
+          type_pattern = true;
+        }
+        if (!type_pattern) {
+          pos_ = saved;
+          pending_greater_ = 0;
+        }
+      }
+      if (!type_pattern) {
+        // Patterns stop below the conditional level so `pattern if guard:` stays unambiguous.
+        arm.pattern = parse_or();
+        if (arm.pattern == nullptr) {
+          skip_statement();
+          continue;
+        }
       }
       if (at(TokenKind::DotDot) || at(TokenKind::DotDotEqual)) {
         const bool inclusive = at(TokenKind::DotDotEqual);

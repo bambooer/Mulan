@@ -2298,6 +2298,17 @@ Make impossible interface/class `is` checks constant false.
 - class_is_as fixture extended; 420 unit tests and 174 CTests pass. Build 519.
 - Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
   payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 520 — 2026-12-01
+
+Support class/interface match type patterns.
+
+- `Type name` / `Type _` arms bind a handle/view when the scrutinee is non-null and has the exact
+  class type (or conforms for interface patterns); null/else arms can be mixed in. Guards on type
+  patterns and variant guards remain unsupported.
+- match_type_pattern fixture added; 420 unit tests and 175 CTests pass. Build 520.
+- Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

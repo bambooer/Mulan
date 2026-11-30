@@ -5697,8 +5697,12 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     };
     HirStmtId tail{};
     for (auto arm = match_stmt.arms.rbegin(); arm != match_stmt.arms.rend(); ++arm) {
+      const bool type_pattern_arm =
+          arm->pattern != nullptr &&
+          arm->pattern->kind == ast::NodeKind::TypePatternExpr;
       const HirStmtId body =
-          arm->body != nullptr ? build_block(*arm->body) : HirStmtId{};
+          type_pattern_arm ? HirStmtId{}
+                           : (arm->body != nullptr ? build_block(*arm->body) : HirStmtId{});
       if (arm->pattern == nullptr) {
         tail = body;
         continue;
@@ -5752,8 +5756,12 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     bool saw_else = false;
     HirStmtId tail{};
     for (auto arm = match_stmt.arms.rbegin(); arm != match_stmt.arms.rend(); ++arm) {
+      const bool type_pattern_arm =
+          arm->pattern != nullptr &&
+          arm->pattern->kind == ast::NodeKind::TypePatternExpr;
       const HirStmtId body =
-          arm->body != nullptr ? build_block(*arm->body) : HirStmtId{};
+          type_pattern_arm ? HirStmtId{}
+                           : (arm->body != nullptr ? build_block(*arm->body) : HirStmtId{});
       if (arm->pattern == nullptr) {
         if (saw_else) {
           error(arm->span, DiagId::SemaDuplicateName, "duplicate match fallback arm");
@@ -5771,9 +5779,89 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         }
         continue;
       }
+      if (arm->pattern->kind == ast::NodeKind::TypePatternExpr) {
+        if (arm->guard != nullptr) {
+          error(arm->guard->span, DiagId::SemaUnsupported,
+                "guards on type patterns are not supported yet");
+          continue;
+        }
+        const auto& type_pattern =
+            static_cast<const ast::TypePatternExpr&>(*arm->pattern);
+        if (type_pattern.type == nullptr) continue;
+        const TypeId target = lower_type(*type_pattern.type);
+        if (types_.is_error(target)) continue;
+        if (!types_.is_class(target) && !types_.is_interface(target)) {
+          error(type_pattern.type->span, DiagId::SemaTypeMismatch,
+                "a type pattern must name a class or interface");
+          continue;
+        }
+        const TypeId source_interface =
+            types_.is_dynamic_interface(type) ? types_.info(type).element : type;
+        HirExprId type_condition;
+        if (types_.is_class(type)) {
+          const bool possible = types_.is_class(target)
+                                    ? target == type
+                                    : class_conforms(type, target);
+          if (!possible) {
+            type_condition = unit_.add_expr(types_.bool_type(), arm->span,
+                                            hir::HirBoolLiteral{false});
+          } else {
+            const HirExprId null_value =
+                unit_.add_expr(type, arm->span, hir::HirNullLiteral{});
+            type_condition = unit_.add_expr(
+                types_.bool_type(), arm->span,
+                hir::HirBinary{BinaryOp::NotEqual, nullable_value(), null_value});
+          }
+        } else {
+          if (types_.is_class(target) &&
+              !class_conforms(target, source_interface)) {
+            type_condition = unit_.add_expr(types_.bool_type(), arm->span,
+                                            hir::HirBoolLiteral{false});
+          } else {
+            type_condition = unit_.add_expr(
+                types_.bool_type(), arm->span,
+                hir::HirDynamicIs{nullable_value(), target});
+          }
+        }
+        const auto saved_scope = scope_;
+        hir::HirBlock wrapped;
+        if (type_pattern.binding.valid()) {
+          TypeId binding_type = target;
+          HirExprId binding_value;
+          if (types_.is_class(type)) {
+            binding_value = nullable_value();
+            if (types_.is_interface(target) && !convert_to(binding_value, target)) {
+              scope_ = saved_scope;
+              continue;
+            }
+          } else if (types_.is_class(target)) {
+            binding_value = unit_.add_expr(
+                target, arm->span, hir::HirDynamicCast{nullable_value(), target});
+          } else {
+            binding_type = types_.dynamic_interface_type(target);
+            binding_value = unit_.add_expr(
+                binding_type, arm->span,
+                hir::HirDynamicCast{nullable_value(), target});
+          }
+          const LocalId binding =
+              add_local(type_pattern.binding, binding_type, false, false, arm->span);
+          scope_[type_pattern.binding] = binding;
+          wrapped.stmts.push_back(
+              unit_.add_stmt(arm->span, hir::HirLocalDecl{binding, binding_value}));
+        }
+        const HirStmtId arm_body =
+            arm->body != nullptr ? build_block(*arm->body) : HirStmtId{};
+        scope_ = saved_scope;
+        if (arm_body.valid()) wrapped.stmts.push_back(arm_body);
+        tail = unit_.add_stmt(
+            arm->span, hir::HirIf{type_condition,
+                                  unit_.add_stmt(arm->span, std::move(wrapped)),
+                                  tail});
+        continue;
+      }
       if (arm->pattern->kind != ast::NodeKind::NullLiteral) {
         error(arm->pattern->span, DiagId::SemaUnsupported,
-              "class/interface match patterns only support null and else for now");
+              "class/interface match patterns only support null, type, and else");
         continue;
       }
       if (saw_null && arm->guard == nullptr) {
