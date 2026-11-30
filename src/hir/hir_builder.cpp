@@ -1693,19 +1693,6 @@ void HirBuilder::declare_functions() {
               "duplicate generic function '" + name + "'");
         continue;
       }
-      bool generic_ref_param = false;
-      for (const ast::Param& param : function->params) {
-        if (param.mode == ast::ParamMode::Ref ||
-            param.mode == ast::ParamMode::ConstRef ||
-            param.mode == ast::ParamMode::MoveRef) {
-          generic_ref_param = true;
-        }
-      }
-      if (generic_ref_param) {
-        error(function->span, DiagId::SemaUnsupported,
-              "ref parameters in generic functions are not implemented yet");
-        continue;
-      }
       generic_funcs_.emplace(name, GenericFuncDecl{function, current_unit_});
       continue;
     }
@@ -1875,19 +1862,6 @@ void HirBuilder::declare_functions() {
         if (generic_methods_.contains(key)) {
           error(method->span, DiagId::SemaDuplicateName,
                 "duplicate generic method '" + display + "'");
-          continue;
-        }
-        bool generic_ref_param = false;
-        for (const ast::Param& param : method->params) {
-          if (param.mode == ast::ParamMode::Ref ||
-              param.mode == ast::ParamMode::ConstRef ||
-              param.mode == ast::ParamMode::MoveRef) {
-            generic_ref_param = true;
-          }
-        }
-        if (generic_ref_param) {
-          error(method->span, DiagId::SemaUnsupported,
-                "ref parameters in generic methods are not implemented yet");
           continue;
         }
         generic_methods_.emplace(key, GenericMethodDecl{method, current_unit_, owner_type});
@@ -2380,6 +2354,12 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   for (std::size_t i = 0; i < call.args.size(); ++i) {
     const ast::Param& param = declaration->params[i];
     const std::optional<InternedString> parameter = is_type_param(param.type);
+    if (param.mode == ast::ParamMode::Ref ||
+        param.mode == ast::ParamMode::ConstRef ||
+        param.mode == ast::ParamMode::MoveRef) {
+      args.push_back(build_generic_ref_argument(*call.args[i], param, parameter, span));
+      continue;
+    }
     if (parameter.has_value()) {
       if (const auto bound = type_bindings_.find(*parameter);
           bound != type_bindings_.end()) {
@@ -2450,8 +2430,14 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
     TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
     if (!param.name.valid()) continue;
     const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-    lowered.locals.push_back({param.name, type, true,
-                              false, param.span, false, param_mode(param.mode)});
+    const bool by_ref = param.mode == ast::ParamMode::Ref ||
+                        param.mode == ast::ParamMode::ConstRef ||
+                        param.mode == ast::ParamMode::MoveRef;
+    const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
+    lowered.locals.push_back({param.name, local_type, true,
+                              param.mode == ast::ParamMode::ConstRef, param.span,
+                              by_ref, by_ref ? param_mode(param.mode)
+                                             : hir::ParamMode::Value});
     lowered.params.push_back(local);
   }
   const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
@@ -2500,6 +2486,12 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   for (std::size_t i = 0; i < call.args.size(); ++i) {
     const ast::Param& param = declaration->params[i];
     const std::optional<InternedString> parameter = is_type_param(param.type);
+    if (param.mode == ast::ParamMode::Ref ||
+        param.mode == ast::ParamMode::ConstRef ||
+        param.mode == ast::ParamMode::MoveRef) {
+      args.push_back(build_generic_ref_argument(*call.args[i], param, parameter, span));
+      continue;
+    }
     if (parameter.has_value()) {
       if (const auto bound = type_bindings_.find(*parameter);
           bound != type_bindings_.end()) {
@@ -2547,8 +2539,14 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
     if (!param.name.valid()) continue;
     const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-    lowered.locals.push_back({param.name, type, true,
-                              false, param.span, false, param_mode(param.mode)});
+    const bool by_ref = param.mode == ast::ParamMode::Ref ||
+                        param.mode == ast::ParamMode::ConstRef ||
+                        param.mode == ast::ParamMode::MoveRef;
+    const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
+    lowered.locals.push_back({param.name, local_type, true,
+                              param.mode == ast::ParamMode::ConstRef, param.span,
+                              by_ref, by_ref ? param_mode(param.mode)
+                                             : hir::ParamMode::Value});
     lowered.params.push_back(local);
   }
   const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
@@ -2830,10 +2828,6 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
       const bool by_ref = param.mode == ast::ParamMode::Ref ||
                           param.mode == ast::ParamMode::ConstRef ||
                           param.mode == ast::ParamMode::MoveRef;
-      if (by_ref) {
-        error(param.span, DiagId::SemaUnsupported,
-              "ref parameters in generic functions/methods are not implemented yet");
-      }
       const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
       lowered.locals.push_back({param.name, local_type, true,
                                 param.mode == ast::ParamMode::ConstRef, param.span,
@@ -3237,6 +3231,34 @@ HirExprId HirBuilder::ref_argument(HirExprId value, FuncId callee, Span span) {
   const HirExprId read =
       unit_.add_expr(unit_.expr(value).type, span, hir::HirPlaceRead{place});
   return unit_.add_expr(pointer_type, span, hir::HirAddressOfRead{read, place});
+}
+
+HirExprId HirBuilder::build_generic_ref_argument(
+    const ast::Expr& argument, const ast::Param& parameter,
+    std::optional<InternedString> type_parameter, Span span) {
+  TypeId referent = types_.error_type();
+  if (type_parameter.has_value()) {
+    if (const auto bound = type_bindings_.find(*type_parameter);
+        bound != type_bindings_.end()) {
+      referent = bound->second;
+    } else if (place_capable_expr(argument)) {
+      if (std::optional<hir::HirPlace> place = resolve_place(argument)) {
+        referent = place_type(*place);
+        if (!types_.is_error(referent)) type_bindings_[*type_parameter] = referent;
+      }
+    }
+  } else if (parameter.type != nullptr) {
+    referent = lower_type(*parameter.type);
+  }
+  if (types_.is_error(referent)) {
+    error(span, DiagId::SemaTypeMismatch,
+          "cannot determine the referent type of a ref argument");
+    return make_error(span);
+  }
+  const hir::HirLocal synthetic{InternedString{}, types_.pointer_to(referent), true,
+                                parameter.mode == ast::ParamMode::ConstRef, span, true,
+                                param_mode(parameter.mode)};
+  return build_argument(argument, synthetic, span);
 }
 
 std::optional<FuncId> HirBuilder::direct_callee(const ast::CallExpr& call) {
@@ -6890,14 +6912,6 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       std::vector<HirExprId> args;
       if (generic_resolved) {
         args = std::move(generic_args);
-        for (hir::ParamMode mode : param_modes) {
-          if (mode == hir::ParamMode::Ref || mode == hir::ParamMode::ConstRef ||
-              mode == hir::ParamMode::MoveRef) {
-            error(expr.span, DiagId::SemaUnsupported,
-                  "ref parameters in generic functions are not implemented yet");
-            break;
-          }
-        }
       } else {
         for (std::size_t i = 0; i < call.args.size(); ++i) {
           const TypeId expected_arg =

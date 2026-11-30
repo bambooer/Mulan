@@ -1804,6 +1804,17 @@ Pass ref parameters on lifecycle hooks and operators.
 - Not yet: ref parameters in generic functions/methods and ordinary interface methods, alias-based
   moved reads.
 
+#### build 473 — 2026-11-30
+
+Support ref parameters in generic functions and methods.
+
+- Generic function/method instantiation lowers ref parameters as pointers; generic call sites
+  resolve the referent type (or infer a type parameter from it) and pass the argument address.
+- Removes the previous not-implemented diagnostics for generic ref parameters.
+- 1 updated unit test (402 total) and a generic_ref fixture (146 CTests). Build 473.
+- Not yet: ref parameters in ordinary interface methods, interface/generic ref returns, alias-based
+  moved reads.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

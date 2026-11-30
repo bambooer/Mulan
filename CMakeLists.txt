@@ -549,6 +549,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_CLASS_MOVE}" -o "${MUC_CLASS_MOVE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_GENERIC_REF
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_ref.mu")
+  set(MUC_GENERIC_REF_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic_ref${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic_ref
+    COMMAND muc build "${MUC_GENERIC_REF}" -o "${MUC_GENERIC_REF_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

@@ -1789,9 +1789,10 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(!lowered.verify().has_value());
   CHECK(lowered.dump().find("other: S*") != std::string_view::npos);
   Lowered generic_ref(
-      "T id<T>(ref T x) { return x; }\n"
-      "int main() { return 0; }\n");
-  CHECK(generic_ref.diag.has_errors());
+      "void set<T>(ref T x, T v) { x = v; }\n"
+      "int main() { int a = 1; set(a, 5); return a - 5; }\n");
+  CHECK(!generic_ref.diag.has_errors());
+  CHECK(!generic_ref.verify().has_value());
   Lowered interface_ref(
       "interface I { void f(ref int x); }\n"
       "struct S : I { void f(ref int x) { x = x + 1; } }\n"
