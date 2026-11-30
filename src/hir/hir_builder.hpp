@@ -137,6 +137,8 @@ class HirBuilder {
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
   [[nodiscard]] HirExprId build_argument(const ast::Expr& argument,
                                          const hir::HirLocal& parameter, Span span);
+  [[nodiscard]] hir::HirFunction& apply_returns_ref(hir::HirFunction& function);
+  [[nodiscard]] HirExprId read_ref_result(HirExprId call, Span span);
   [[nodiscard]] HirExprId materialize_copy(HirExprId value, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);

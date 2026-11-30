@@ -1687,6 +1687,18 @@ Make `ref` / `const ref` / `move ref` parameters alias caller storage.
 - 2 new unit tests (391 total) and a ref_params fixture (139 CTests). Build 462.
 - Not yet: ref parameters in hooks/operators/interfaces/generics, ref returns, moved-from tracking.
 
+#### build 463 — 2026-11-30
+
+Implement ref-returning functions and methods.
+
+- `ref T` / `const ref T` returns lower to pointers; methods can now declare ref returns
+  (`ref int get() { return v; }`). Returning a place lowers to its address.
+- Calls to ref-returning functions/methods auto-dereference so the call is usable as a value;
+  `ref` returns may only borrow `this` (methods) or the unique ref parameter (free functions).
+- 2 new unit tests (393 total) and a ref_return fixture (140 CTests). Build 463.
+- Not yet: assignment/lvalue use through a ref-returning call, ref-returning `operator[]`,
+  interface/generic ref returns.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

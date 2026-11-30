@@ -1705,6 +1705,32 @@ MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
   CHECK(lowered.dump().find("(call S.__copy_ctor ") == std::string_view::npos);
 }
 
+MU_TEST(hir, lowers_ref_returns) {
+  Lowered lowered(
+      "ref int first(ref int x) { return x; }\n"
+      "struct S { int v; ref int get() { return v; } "
+      "const ref int peek() const { return v; } }\n"
+      "int main() { int a = 3; if first(a) != 3 { return 1; } "
+      "S s = S(4); if s.get() != 4 { return 2; } return s.peek() - 4; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_ref_return_roots) {
+  Lowered local(
+      "ref int f() { int x = 1; return x; }\n"
+      "int main() { return 0; }\n");
+  CHECK(local.diag.has_errors());
+  Lowered value_param(
+      "ref int f(int x) { return x; }\n"
+      "int main() { return 0; }\n");
+  CHECK(value_param.diag.has_errors());
+  Lowered multiple_params(
+      "ref int f(ref int a, ref int b) { return a; }\n"
+      "int main() { int x = 1; int y = 2; return f(x, y); }\n");
+  CHECK(multiple_params.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_ref_params_as_pointers) {
   Lowered lowered(
       "void bump(ref int x) { x = x + 1; }\n"

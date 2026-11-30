@@ -1752,7 +1752,7 @@ void HirBuilder::declare_functions() {
       }
     }
 
-    const FuncId id = unit_.add_function(std::move(lowered));
+    const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
     if (!duplicate) {
       function_symbols_[function->name].push_back({id, current_unit_, visibility});
     }
@@ -2073,7 +2073,7 @@ void HirBuilder::declare_functions() {
         }
       }
 
-      const FuncId id = unit_.add_function(std::move(lowered));
+      const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
       } else if (copy_ctor || move_ctor) {
@@ -2317,7 +2317,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
                               false, param.span, false, param_mode(param.mode)});
     lowered.params.push_back(local);
   }
-  const FuncId id = unit_.add_function(std::move(lowered));
+  const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_method_instances_.emplace(instance_key, id);
   bodies_.push_back({id, declaration, nullptr, owner, this_local,
@@ -2414,7 +2414,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                               false, param.span, false, param_mode(param.mode)});
     lowered.params.push_back(local);
   }
-  const FuncId id = unit_.add_function(std::move(lowered));
+  const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_func_instances_.emplace(instance_key, id);
   bodies_.push_back({id, declaration, nullptr, TypeId{}, LocalId{}, false,
@@ -2692,7 +2692,7 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
                                                : hir::ParamMode::Value});
       lowered.params.push_back(local);
     }
-    const FuncId id = unit_.add_function(std::move(lowered));
+    const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
     if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
     if (method->is_constructor) {
       ctor_lists_[instance.value()].push_back(id);
@@ -3037,6 +3037,20 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
   return unit_.add_expr(parameter.type, span, hir::HirAddressOf{*place});
 }
 
+hir::HirFunction& HirBuilder::apply_returns_ref(hir::HirFunction& function) {
+  if (function.returns_ref && !types_.is_void(function.return_type) &&
+      !types_.is_error(function.return_type)) {
+    function.return_type = types_.pointer_to(function.return_type);
+  }
+  return function;
+}
+
+HirExprId HirBuilder::read_ref_result(HirExprId call, Span span) {
+  const TypeId type = unit_.expr(call).type;
+  if (!types_.is_pointer(type)) return call;
+  return unit_.add_expr(types_.info(type).element, span, hir::HirDeref{call});
+}
+
 HirExprId HirBuilder::coerce(HirExprId value, TypeId expected, Span span) {
   if (!value.valid() || !expected.valid()) return value;
   const TypeId actual = unit_.expr(value).type;
@@ -3077,6 +3091,44 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     case ast::NodeKind::EmptyStmt: return {};
     case ast::NodeKind::Return: {
       const auto& ret = static_cast<const ast::ReturnStmt&>(statement);
+      if (current_->returns_ref) {
+        HirExprId address;
+        if (ret.value == nullptr) {
+          error(ret.span, DiagId::SemaReturnType,
+                "a ref-returning function must return a place");
+        } else if (!place_capable_expr(*ret.value)) {
+          error(ret.span, DiagId::SemaTypeMismatch,
+                "a ref return must name an addressable place");
+        } else if (std::optional<hir::HirPlace> place = resolve_place(*ret.value)) {
+          bool rooted = false;
+          if (current_this_.valid()) {
+            rooted = place->local == current_this_;
+          } else {
+            LocalId ref_param{};
+            int ref_params = 0;
+            for (LocalId param : current_->params) {
+              const hir::ParamMode mode = current_->locals[param.value()].mode;
+              if (mode == hir::ParamMode::Ref || mode == hir::ParamMode::ConstRef) {
+                ++ref_params;
+                ref_param = param;
+              }
+            }
+            rooted = ref_params == 1 && place->local == ref_param;
+          }
+          if (!rooted) {
+            error(ret.span, DiagId::SemaUnsupported,
+                  "a ref return must borrow 'this' (method) or the unique ref parameter");
+          } else if (!types_.is_pointer(current_->return_type) ||
+                     place_type(*place) != types_.info(current_->return_type).element) {
+            error(ret.span, DiagId::SemaTypeMismatch,
+                  "ref return type does not match the returned place");
+          } else {
+            address = unit_.add_expr(current_->return_type, ret.span,
+                                     hir::HirAddressOf{*place});
+          }
+        }
+        return unit_.add_stmt(ret.span, hir::HirReturn{address});
+      }
       const TypeId expected = current_->return_type;
       HirExprId value;
       if (ret.value != nullptr) {
@@ -4729,7 +4781,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     lowered.locals.push_back({param.name, type, true, false, param.span, false});
     lowered.params.push_back(local);
   }
-  const FuncId id = unit_.add_function(std::move(lowered));
+  const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
 
   hir::HirFunction* saved_current = current_;
   const FuncId saved_func = current_func_id_;
@@ -6071,7 +6123,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                                           expr.span));
         }
         note_call_arguments(callee, 0, args, expr.span);
-        return finish(add(function.return_type, hir::HirCall{callee, std::move(args)}));
+        HirExprId call_expr = add(function.return_type, hir::HirCall{callee, std::move(args)});
+        if (unit_.function(callee).returns_ref) {
+          call_expr = read_ref_result(call_expr, expr.span);
+        }
+        return finish(call_expr);
       }
       if (call.callee->kind != ast::NodeKind::Identifier) {
         error(expr.span, DiagId::SemaUnsupported, "only direct function calls are implemented yet");
@@ -6362,7 +6418,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             args.push_back(build_argument(*call.args[i], parameter, expr.span));
           }
           note_call_arguments(method, 0, args, expr.span);
-          return finish(add(method_result, hir::HirCall{method, std::move(args)}));
+          HirExprId call_expr = add(method_result, hir::HirCall{method, std::move(args)});
+          if (unit_.function(method).returns_ref) {
+            call_expr = read_ref_result(call_expr, expr.span);
+          }
+          return finish(call_expr);
         }
       }
       if (!callee) {
@@ -6389,6 +6449,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       // Building arguments may instantiate generic functions and reallocate the function
       // table, so capture the signature facts first.
       const TypeId call_result = function.return_type;
+      const bool call_returns_ref = function.returns_ref;
       std::vector<TypeId> param_types;
       std::vector<hir::ParamMode> param_modes;
       param_types.reserve(function.params.size());
@@ -6421,7 +6482,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
       }
       note_call_arguments(*callee, 0, args, expr.span);
-      return finish(add(call_result, hir::HirCall{*callee, std::move(args)}));
+      HirExprId call_expr = add(call_result, hir::HirCall{*callee, std::move(args)});
+      if (call_returns_ref) call_expr = read_ref_result(call_expr, expr.span);
+      return finish(call_expr);
     }
     case ast::NodeKind::Field: {
       const auto& field_expr = static_cast<const ast::FieldExpr&>(expr);

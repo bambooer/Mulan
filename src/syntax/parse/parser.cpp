@@ -826,6 +826,14 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     }
 
     const Span member_start = peek().span;
+    bool member_returns_ref = false;
+    if (match(TokenKind::KwRef)) {
+      member_returns_ref = true;
+    } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
+      advance();
+      advance();
+      member_returns_ref = true;
+    }
     ast::TypeExpr* type = parse_type();
     if (type == nullptr) {
       skip_statement();
@@ -877,6 +885,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           }
         }
         op->is_const_method = op_const;
+        op->returns_ref = member_returns_ref;
         op->is_noexcept = op_noexcept;
         op->is_private = section_private;
         methods.push_back(op);
@@ -933,6 +942,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       method->type_params = std::move(method_type_params);
       method->type_constraints = std::move(method_type_constraints);
       method->is_const_method = is_const_method;
+      method->returns_ref = member_returns_ref;
       method->is_noexcept = method_noexcept;
       method->is_private = section_private;
       methods.push_back(method);

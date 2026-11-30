@@ -501,6 +501,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_REF_PARAMS}" -o "${MUC_REF_PARAMS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_REF_RETURN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ref_return.mu")
+  set(MUC_REF_RETURN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/ref_return${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_ref_return
+    COMMAND muc build "${MUC_REF_RETURN}" -o "${MUC_REF_RETURN_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
