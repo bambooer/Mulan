@@ -1501,6 +1501,22 @@ Reject ref-capture escapes hidden in aggregates.
 - 3 new unit tests (364 total) and 1 CLI fixture (133 tests).
 - Not yet: escapes through constructor calls (`new W(f)`, `W(f)`) and other call results.
 
+#### build 450 — 2026-11-30
+
+Track parameter escape effects so borrowed delegates cannot cross call boundaries.
+
+- Each function records which delegate-carrying parameters escape it (returned, stored into
+  caller-owned handles/pointers or globals, or forwarded into an escaping position); a
+  whole-program fixpoint propagates the effects through direct calls.
+- A frame-ref argument passed to an escaping parameter is rejected at the call site; arguments
+  to indirect/dynamic calls are rejected because the callee cannot be proven safe. Forwarding a
+  borrow through functions that only call it stays allowed.
+- Calls and constructors propagate argument origins into their result, so wrapping a borrow in a
+  struct/class and returning it is rejected; constructing an object, using it, and dropping it
+  in the same frame remains allowed (a constructor's `this` is not caller-owned storage).
+- 6 new unit tests (370 total) and 1 CLI fixture (134 tests).
+- Not yet: `[weak]` captures.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

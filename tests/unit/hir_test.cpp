@@ -1115,6 +1115,69 @@ MU_TEST(hir, allows_wrapped_ref_captures_in_scope) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, rejects_ref_escape_through_a_handle_parameter) {
+  CHECK(Lowered(
+            "int inc(int y) { return y + 1; }\n"
+            "class Box { delegate (int) => int f; "
+            "Box(delegate (int) => int x) { this.f = x; } }\n"
+            "void register(Box b, delegate (int) => int x) { b.f = x; }\n"
+            "delegate (int) => int make() { int value = 1; Box b = new Box(inc); "
+            "register(b, [ref value](int y) => value + y); return b.f; }\n"
+            "int main() { auto f = make(); return f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, rejects_ref_escape_through_a_returned_parameter) {
+  CHECK(Lowered(
+            "delegate (int) => int identity(delegate (int) => int f) { return f; }\n"
+            "delegate (int) => int make() { int value = 1; "
+            "auto g = [ref value](int y) => value + y; return identity(g); }\n"
+            "int main() { auto f = make(); return f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, allows_forwarding_refs_through_calling_functions) {
+  Lowered lowered(
+      "int apply(delegate (int) => int f, int x) { return f(x); }\n"
+      "int run(delegate (int) => int f) { return apply(f, 2); }\n"
+      "int make() { int value = 1; "
+      "auto g = [ref value](int y) => value + y; return run(g); }\n"
+      "int main() { return make() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, allows_constructing_with_a_ref_capture_in_scope) {
+  Lowered lowered(
+      "class W { delegate (int) => int f; W(delegate (int) => int x) { this.f = x; } }\n"
+      "int make() { int value = 1; W w = new W([ref value](int y) => value + y); "
+      "return w.f(2); }\n"
+      "int main() { return make() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_returning_a_constructed_ref_capture) {
+  CHECK(Lowered(
+            "class W { delegate (int) => int f; W(delegate (int) => int x) { this.f = x; } }\n"
+            "W make() { int value = 1; W w = new W([ref value](int y) => value + y); "
+            "return w; }\n"
+            "int main() { W w = make(); return w.f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, rejects_ref_escape_through_a_wrapping_call) {
+  CHECK(Lowered(
+            "struct Cursor { delegate (int) => int a; delegate (int) => int b; }\n"
+            "Cursor cursor(delegate (int) => int a, delegate (int) => int b) {\n"
+            "  return Cursor(a, b); }\n"
+            "delegate (int) => int make() { int i = 1; "
+            "Cursor c = cursor([ref i](int y) => i + y, [ref i](int y) => i - y); "
+            "return c.a; }\n"
+            "int main() { auto f = make(); return f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
 MU_TEST(hir, captures_lambda_delegates) {
   Lowered lowered(
       "int inc(int x) { return x + 1; }\n"

@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <string>
 #include <unordered_map>
@@ -88,8 +89,47 @@ class HirBuilder {
   [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);
   std::optional<TypeId> statement_return_type(HirStmtId statement);
   std::uint32_t lambda_counter_ = 0;
-  std::unordered_set<std::uint32_t> frame_ref_locals_;
-  [[nodiscard]] bool expr_has_frame_ref(HirExprId value) const;
+  // Where a value's borrows come from: this frame, and/or parameters of some enclosing
+  // function (a parameter carries a borrow only if some caller passes one). Parameter
+  // origins are tagged with their function so lambda captures keep the right index space.
+  struct EscapeOrigins {
+    bool frame = false;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> params;  // (function, parameter index)
+    [[nodiscard]] bool empty() const { return !frame && params.empty(); }
+  };
+  std::unordered_map<std::uint32_t, EscapeOrigins> origins_;
+  // Parameter effects: a caller passing a borrowed delegate to one of these positions lets
+  // the borrow escape the callee. Known only after every body is built, hence the worklist.
+  struct ParamEdge {
+    std::uint32_t from_func = 0;
+    std::uint32_t from_param = 0;
+    std::uint32_t to_func = 0;
+    std::uint32_t to_param = 0;
+  };
+  struct PendingCallEscape {
+    Span span;
+    std::uint32_t callee = 0;
+    std::uint32_t param = 0;
+  };
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> escape_seeds_;
+  std::vector<ParamEdge> param_edges_;
+  std::vector<PendingCallEscape> pending_call_escapes_;
+  [[nodiscard]] EscapeOrigins expr_origins(HirExprId value) const;
+  void merge_origins(LocalId local, const EscapeOrigins& origins);
+  void seed_parameter_origins();
+  // Marks the parameter origins as escaping their function; frame origins are diagnosed by
+  // the caller, which has the more specific message.
+  void note_escape(const EscapeOrigins& origins);
+  void note_call_arguments(FuncId callee, std::size_t first_param,
+                           const std::vector<HirExprId>& args, Span span);
+  void note_unknown_call_arguments(const std::vector<HirExprId>& args, Span span);
+  void resolve_param_escapes();
+  // Whether writing through this place's base can outlive the current frame.
+  [[nodiscard]] bool aliases_caller_storage(const hir::HirPlace& place) const;
+  [[nodiscard]] bool current_is_constructor() const {
+    return current_func_id_.valid() &&
+           constructor_functions_.contains(current_func_id_.value());
+  }
   // Whether a value of this type can hold a delegate (directly or in a field/element).
   [[nodiscard]] bool type_carries_delegate(TypeId type) const;
   [[nodiscard]] bool type_carries_delegate(TypeId type,
@@ -172,6 +212,8 @@ class HirBuilder {
   TypeId current_method_owner_;
   LocalId current_this_;
   bool current_method_is_const_ = false;
+  // Constructors write into the object under construction, not into caller storage.
+  std::unordered_set<std::uint32_t> constructor_functions_;
   int loop_depth_ = 0;
   int unsafe_depth_ = 0;
   int catch_depth_ = 0;

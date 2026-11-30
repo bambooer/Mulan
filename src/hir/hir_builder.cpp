@@ -230,6 +230,7 @@ hir::HirUnit HirBuilder::build() {
   declare_functions();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
+  resolve_param_escapes();
   for (const auto& [type, dtor] : dtor_ids_) {
     unit_.destructors.emplace(type, dtor);
   }
@@ -1420,6 +1421,7 @@ void HirBuilder::declare_functions() {
         dtor_ids_.emplace(owner_type.value(), id);
       } else if (method->is_constructor) {
         ctor_lists_[owner_type.value()].push_back(id);
+        constructor_functions_.insert(id.value());
         ctor_private_by_id_[id.value()] = method->is_private;
         ctor_ids_.emplace(owner_type.value(), id);
         ctor_private_.emplace(owner_type.value(), method->is_private);
@@ -1456,8 +1458,8 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_owner_ = entry_owner;
   current_this_ = entry_this;
   current_method_is_const_ = entry_const;
-  // Local ids are per function, so taint must not survive into the next body.
-  frame_ref_locals_.clear();
+  // Local ids are per function, so origins must not survive into the next body.
+  origins_.clear();
   const auto saved_bindings = type_bindings_;
   for (const auto& [param, argument] : entry_bindings) {
     type_bindings_[param] = argument;
@@ -1467,6 +1469,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
     const hir::HirLocal& local = current_->locals[local_id.value()];
     scope_.emplace(local.name, local_id);
   }
+  seed_parameter_origins();
   const HirStmtId body = entry_body != nullptr ? build_block(*entry_body) : HirStmtId{};
   // Generic instantiation may have appended functions and reallocated the vector.
   current_ = &unit_.function(entry_id);
@@ -2021,6 +2024,7 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
     if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
     if (method->is_constructor) {
       ctor_lists_[instance.value()].push_back(id);
+      constructor_functions_.insert(id.value());
       ctor_private_by_id_[id.value()] = method->is_private;
       ctor_ids_.emplace(instance.value(), id);
       ctor_private_.emplace(instance.value(), method->is_private);
@@ -2379,10 +2383,12 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
         error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");
       }
-      if (expr_has_frame_ref(value)) {
+      const EscapeOrigins returned = expr_origins(value);
+      if (returned.frame) {
         error(ret.span, DiagId::SemaUnsupported,
               "a ref capture of a function-local cannot escape by return");
       }
+      note_escape(returned);
       return unit_.add_stmt(ret.span, hir::HirReturn{value});
     }
     case ast::NodeKind::ExprStmt: {
@@ -2583,7 +2589,7 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         type = types_.error_type();
       }
       const LocalId local = add_local(decl.name, type, false, decl.is_const, decl.span);
-      if (expr_has_frame_ref(init)) frame_ref_locals_.insert(local.value());
+      merge_origins(local, expr_origins(init));
       return unit_.add_stmt(decl.span, hir::HirLocalDecl{local, init});
     }
     default:
@@ -2670,7 +2676,7 @@ std::optional<hir::HirPlace> HirBuilder::materialize_place(const ast::Expr& targ
   if (types_.is_error(type) || types_.is_void(type)) return std::nullopt;
   const LocalId temp =
       add_local(interner_.intern("$tmp"), type, false, false, target.span, false);
-  if (expr_has_frame_ref(value)) frame_ref_locals_.insert(temp.value());
+  merge_origins(temp, expr_origins(value));
   pending_stmts_.push_back(
       unit_.add_stmt(target.span, hir::HirAssign{hir::HirPlace{temp, {}}, value}));
   return hir::HirPlace{temp, {}};
@@ -2855,6 +2861,12 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
                 "writing an extern variable requires an 'unsafe' block");
         }
         const HirExprId value = build_expr(*assign.value, *external);
+        const EscapeOrigins origins = expr_origins(value);
+        if (origins.frame) {
+          error(assign.span, DiagId::SemaUnsupported,
+                "a ref capture of a function-local cannot escape into a global");
+        }
+        note_escape(origins);
         return unit_.add_stmt(
             assign.span, hir::HirExternStore{identifier.name, *external, value});
       }
@@ -2876,12 +2888,24 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 
   if (assign.op == ast::AssignOp::Assign) {
     const HirExprId value = build_expr(*assign.value, target_type);
-    if (expr_has_frame_ref(value)) {
-      if (place->projections.empty()) {
-        frame_ref_locals_.insert(place->local.value());
-      } else {
+    const EscapeOrigins origins = expr_origins(value);
+    if (place->projections.empty()) {
+      merge_origins(place->local, origins);
+    } else if (!origins.empty()) {
+      if (origins.frame) {
         error(assign.span, DiagId::SemaUnsupported,
               "a ref capture of a function-local cannot escape into a field or element");
+      }
+      // Writing through a caller-owned handle/pointer stores into storage that outlives
+      // the call; writing into a local aggregate keeps the borrow local to this frame.
+      // A constructor's `this` is neither: the object is not reachable until it is returned,
+      // and the constructed value inherits the arguments' origins at the call site.
+      const bool constructing =
+          current_is_constructor() && place->local == current_this_;
+      if (!constructing && aliases_caller_storage(*place)) {
+        note_escape(origins);
+      } else {
+        merge_origins(place->local, origins);
       }
     }
     return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
@@ -3000,9 +3024,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   const LocalId value_local =
       add_local(for_in.value_name, value_type, false, for_in.is_const_ref, span,
                 for_in.by_reference);
-  if (frame_ref_locals_.contains(iterable->local.value()) &&
-      type_carries_delegate(element_type)) {
-    frame_ref_locals_.insert(value_local.value());
+  if (type_carries_delegate(element_type)) {
+    if (const auto found = origins_.find(iterable->local.value());
+        found != origins_.end()) {
+      merge_origins(value_local, found->second);
+    }
   }
   scope_[for_in.value_name] = value_local;
   LocalId index_local;
@@ -3087,7 +3113,7 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const std::string temp_name = "$match" + std::to_string(match_counter_++);
   const LocalId temp =
       add_local(interner_.intern(temp_name), type, false, false, match_stmt.span);
-  if (expr_has_frame_ref(scrutinee)) frame_ref_locals_.insert(temp.value());
+  merge_origins(temp, expr_origins(scrutinee));
 
   std::vector<HirStmtId> bodies;
   std::vector<HirExprId> patterns;               // constant patterns
@@ -3205,7 +3231,7 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
                   {hir::HirProjection{hir::HirProjection::Kind::VariantPayload,
                                       HirExprId{}, *alternative,
                                       static_cast<std::uint32_t>(b)}}}});
-          if (expr_has_frame_ref(value)) frame_ref_locals_.insert(local.value());
+          merge_origins(local, expr_origins(value));
           initializers.push_back(unit_.add_stmt(
               argument->span, hir::HirLocalDecl{local, value}));
         }
@@ -3622,41 +3648,166 @@ std::optional<TypeId> HirBuilder::statement_return_type(HirStmtId statement) {
       stmt.data);
 }
 
-bool HirBuilder::expr_has_frame_ref(HirExprId value) const {
-  if (!value.valid()) return false;
+HirBuilder::EscapeOrigins HirBuilder::expr_origins(HirExprId value) const {
+  EscapeOrigins origins;
+  if (!value.valid()) return origins;
+  const auto merge = [&origins](const EscapeOrigins& other) {
+    origins.frame = origins.frame || other.frame;
+    origins.params.insert(other.params.begin(), other.params.end());
+  };
+  const auto merge_all = [&](const std::vector<HirExprId>& values) {
+    for (HirExprId child : values) merge(expr_origins(child));
+  };
   const hir::HirExpr& expression = unit_.expr(value);
   if (const auto* make =
           std::get_if<hir::HirMakeCapturingDelegate>(&expression.data)) {
-    return make->has_frame_ref;
-  }
-  if (const auto* read = std::get_if<hir::HirPlaceRead>(&expression.data)) {
-    if (!frame_ref_locals_.contains(read->place.local.value())) return false;
+    origins.frame = make->has_frame_ref;
+    merge_all(make->captures);
+  } else if (const auto* read = std::get_if<hir::HirPlaceRead>(&expression.data)) {
     // Only values that can hold a delegate carry the borrow onward; reading a plain
     // value through a captured address produces a copy that no longer refers to the frame.
-    return type_carries_delegate(expression.type);
-  }
-  if (const auto* literal = std::get_if<hir::HirStructLiteral>(&expression.data)) {
-    for (HirExprId field : literal->fields) {
-      if (expr_has_frame_ref(field)) return true;
+    if (type_carries_delegate(expression.type)) {
+      if (const auto found = origins_.find(read->place.local.value());
+          found != origins_.end()) {
+        origins = found->second;
+      }
     }
-    return false;
+  } else if (const auto* literal = std::get_if<hir::HirStructLiteral>(&expression.data)) {
+    merge_all(literal->fields);
+  } else if (const auto* literal = std::get_if<hir::HirArrayLiteral>(&expression.data)) {
+    merge_all(literal->elements);
+  } else if (const auto* literal = std::get_if<hir::HirUnionLiteral>(&expression.data)) {
+    merge(expr_origins(literal->value));
+  } else if (const auto* alternative =
+                 std::get_if<hir::HirVariantConstruct>(&expression.data)) {
+    merge_all(alternative->args);
+  } else if (const auto* construct = std::get_if<hir::HirConstruct>(&expression.data)) {
+    if (type_carries_delegate(expression.type)) merge_all(construct->args);
+  } else if (const auto* call = std::get_if<hir::HirCall>(&expression.data)) {
+    // The callee may return a value derived from any argument; assume the worst.
+    if (type_carries_delegate(expression.type)) merge_all(call->args);
+  } else if (const auto* call = std::get_if<hir::HirIndirectCall>(&expression.data)) {
+    if (type_carries_delegate(expression.type)) merge_all(call->args);
+  } else if (const auto* call = std::get_if<hir::HirDynamicCall>(&expression.data)) {
+    if (type_carries_delegate(expression.type)) merge_all(call->args);
+  } else if (const auto* converted = std::get_if<hir::HirConvert>(&expression.data)) {
+    merge(expr_origins(converted->value));
+  } else if (const auto* cast = std::get_if<hir::HirCast>(&expression.data)) {
+    merge(expr_origins(cast->value));
+  } else if (const auto* question = std::get_if<hir::HirQuestion>(&expression.data)) {
+    merge(expr_origins(question->value));
+  } else if (const auto* upcast = std::get_if<hir::HirDynamicUpcast>(&expression.data)) {
+    merge(expr_origins(upcast->value));
+  } else if (const auto* downcast = std::get_if<hir::HirDynamicCast>(&expression.data)) {
+    merge(expr_origins(downcast->value));
+  } else if (const auto* dynamic = std::get_if<hir::HirMakeDynamic>(&expression.data)) {
+    merge(expr_origins(dynamic->value));
   }
-  if (const auto* literal = std::get_if<hir::HirArrayLiteral>(&expression.data)) {
-    for (HirExprId element : literal->elements) {
-      if (expr_has_frame_ref(element)) return true;
+  return origins;
+}
+
+void HirBuilder::merge_origins(LocalId local, const EscapeOrigins& origins) {
+  if (origins.empty()) return;
+  EscapeOrigins& slot = origins_[local.value()];
+  slot.frame = slot.frame || origins.frame;
+  slot.params.insert(origins.params.begin(), origins.params.end());
+}
+
+void HirBuilder::seed_parameter_origins() {
+  if (current_ == nullptr) return;
+  for (std::size_t i = 0; i < current_->params.size(); ++i) {
+    const LocalId param = current_->params[i];
+    if (!type_carries_delegate(current_->locals[param.value()].type)) continue;
+    origins_[param.value()].params.emplace(current_func_id_.value(),
+                                           static_cast<std::uint32_t>(i));
+  }
+}
+
+void HirBuilder::note_escape(const EscapeOrigins& origins) {
+  for (const auto& [func, param] : origins.params) {
+    escape_seeds_.emplace_back(func, param);
+  }
+}
+
+bool HirBuilder::aliases_caller_storage(const hir::HirPlace& place) const {
+  if (current_ == nullptr) return false;
+  const hir::HirLocal& local = current_->locals[place.local.value()];
+  if (!local.is_param && !local.is_ref) return false;
+  switch (types_.kind(local.type)) {
+    case TypeKind::Pointer:
+    case TypeKind::Class:
+    case TypeKind::Interface:
+    case TypeKind::DynamicInterface:
+    case TypeKind::DynamicArray: return true;
+    default: return local.is_ref;
+  }
+}
+
+void HirBuilder::note_call_arguments(FuncId callee, std::size_t first_param,
+                                     const std::vector<HirExprId>& args, Span span) {
+  if (!callee.valid()) return;
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    const EscapeOrigins origins = expr_origins(args[i]);
+    if (origins.empty()) continue;
+    if (origins.frame) {
+      pending_call_escapes_.push_back(
+          {span, callee.value(), static_cast<std::uint32_t>(first_param + i)});
     }
-    return false;
-  }
-  if (const auto* literal = std::get_if<hir::HirUnionLiteral>(&expression.data)) {
-    return expr_has_frame_ref(literal->value);
-  }
-  if (const auto* alternative = std::get_if<hir::HirVariantConstruct>(&expression.data)) {
-    for (HirExprId argument : alternative->args) {
-      if (expr_has_frame_ref(argument)) return true;
+    for (const auto& [func, param] : origins.params) {
+      param_edges_.push_back({func, param, callee.value(),
+                              static_cast<std::uint32_t>(first_param + i)});
     }
-    return false;
   }
-  return false;
+}
+
+void HirBuilder::note_unknown_call_arguments(const std::vector<HirExprId>& args, Span span) {
+  for (HirExprId arg : args) {
+    const EscapeOrigins origins = expr_origins(arg);
+    if (origins.frame) {
+      error(span, DiagId::SemaUnsupported,
+            "a ref capture of a function-local cannot escape through a call");
+    }
+    note_escape(origins);
+  }
+}
+
+void HirBuilder::resolve_param_escapes() {
+  std::vector<std::vector<bool>> escaping(unit_.functions.size());
+  for (std::size_t f = 0; f < unit_.functions.size(); ++f) {
+    escaping[f].assign(unit_.function(FuncId{static_cast<std::uint32_t>(f)}).params.size(),
+                       false);
+  }
+  for (const auto& [func, param] : escape_seeds_) {
+    if (func < escaping.size() && param < escaping[func].size()) {
+      escaping[func][param] = true;
+    }
+  }
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (const ParamEdge& edge : param_edges_) {
+      if (edge.to_func >= escaping.size() || edge.from_func >= escaping.size()) continue;
+      if (edge.to_param >= escaping[edge.to_func].size() ||
+          edge.from_param >= escaping[edge.from_func].size()) {
+        continue;
+      }
+      if (escaping[edge.to_func][edge.to_param] &&
+          !escaping[edge.from_func][edge.from_param]) {
+        escaping[edge.from_func][edge.from_param] = true;
+        changed = true;
+      }
+    }
+  }
+  for (const PendingCallEscape& pending : pending_call_escapes_) {
+    if (pending.callee >= escaping.size() ||
+        pending.param >= escaping[pending.callee].size()) {
+      continue;
+    }
+    if (escaping[pending.callee][pending.param]) {
+      error(pending.span, DiagId::SemaUnsupported,
+            "a ref capture of a function-local cannot escape through this call");
+    }
+  }
 }
 
 bool HirBuilder::type_carries_delegate(TypeId type) const {
@@ -3703,7 +3854,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     TypeId type;
     bool is_ref = false;
     bool is_this = false;
-    bool tainted = false;
+    EscapeOrigins origins;
   };
   std::vector<CaptureInfo> capture_infos;
   TypeId env_type{};
@@ -3746,11 +3897,17 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         continue;
       }
       const TypeId field_type = is_ref ? types_.pointer_to(type) : type;
-      // Every ref capture stores an address, and a by-value capture of a value that already
-      // carries a frame borrow keeps carrying it.
-      const bool tainted = is_ref || frame_ref_locals_.contains(local_id.value());
+      // Every ref capture stores an address; a by-value capture of a value that already
+      // carries a borrow keeps carrying it.
+      EscapeOrigins origins;
+      if (is_ref) {
+        origins.frame = true;
+      } else if (const auto found = origins_.find(local_id.value());
+                 found != origins_.end()) {
+        origins = found->second;
+      }
       capture_infos.push_back(
-          {capture_name, local_id, type, is_ref, capture.is_this, tainted});
+          {capture_name, local_id, type, is_ref, capture.is_this, std::move(origins)});
       fields.push_back({std::string(interner_.view(capture_name)), field_type,
                         false});
     }
@@ -3782,10 +3939,10 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   const TypeId saved_owner = current_method_owner_;
   auto saved_scope = std::move(scope_);
   auto saved_pending = std::move(pending_stmts_);
-  auto saved_frame_refs = std::move(frame_ref_locals_);
+  auto saved_origins = std::move(origins_);
   scope_.clear();
   pending_stmts_.clear();
-  frame_ref_locals_.clear();
+  origins_.clear();
   current_func_id_ = id;
   current_ = &unit_.function(id);
   current_this_ = LocalId{};
@@ -3794,6 +3951,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const hir::HirLocal& local = unit_.function(id).locals[param.value()];
     scope_[local.name] = param;
   }
+  seed_parameter_origins();
 
   std::vector<HirStmtId> prologue;
   for (std::size_t i = 0; i < capture_infos.size(); ++i) {
@@ -3804,7 +3962,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     // so it must start zero-initialized and be released when the hidden function returns.
     const LocalId copy = add_local(capture.name, local_type, false, false,
                                    lambda.span, capture.is_ref);
-    if (capture.tainted) frame_ref_locals_.insert(copy.value());
+    merge_origins(copy, capture.origins);
     if (capture.is_this) current_this_ = copy;
     hir::HirPlace place{
         env_local,
@@ -3840,10 +3998,12 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     }
   } else {
     const HirExprId body = build_expr(*lambda.body, TypeId{});
-    if (expr_has_frame_ref(body)) {
+    const EscapeOrigins returned = expr_origins(body);
+    if (returned.frame) {
       error(lambda.span, DiagId::SemaUnsupported,
             "a ref capture of a function-local cannot escape by return");
     }
+    note_escape(returned);
     return_type = unit_.expr(body).type;
     const HirStmtId ret = unit_.add_stmt(lambda.span, hir::HirReturn{body});
     std::vector<HirStmtId> body_stmts = std::move(pending_stmts_);
@@ -3863,7 +4023,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   current_this_ = saved_this;
   current_method_owner_ = saved_owner;
   scope_ = std::move(saved_scope);
-  frame_ref_locals_ = std::move(saved_frame_refs);
+  origins_ = std::move(saved_origins);
   if (saved_func.valid()) current_ = &unit_.function(saved_func);
 
   std::vector<TypeId> params;
@@ -3893,7 +4053,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     }
     bool has_frame_ref = false;
     for (const CaptureInfo& capture : capture_infos) {
-      if (capture.tainted) has_frame_ref = true;
+      if (capture.origins.frame) has_frame_ref = true;
     }
     return coerce(unit_.add_expr(
                       delegate_type, lambda.span,
@@ -4247,6 +4407,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           args.push_back(build_expr(*new_expr.args[i], expected_arg));
         }
       }
+      note_call_arguments(*ctor_id, 1, args, expr.span);
       return finish(add(class_type, hir::HirConstruct{*ctor_id, std::move(args)}));
     }
     case ast::NodeKind::ParaExpr: {
@@ -4790,6 +4951,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
             }
             const HirExprId callee_value = unit_.add_expr(
                 info.fields[i].type, expr.span, hir::HirPlaceRead{callee_place});
+            note_unknown_call_arguments(args, expr.span);
             return finish(add(signature.element,
                               hir::HirIndirectCall{callee_value, std::move(args)}));
           }
@@ -4845,6 +5007,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           const HirExprId receiver_value = unit_.add_expr(
               receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+          note_unknown_call_arguments(args, expr.span);
           return finish(add(signature->return_type,
                             hir::HirDynamicCall{receiver_value, interface_type, *slot,
                                                 std::move(args)}));
@@ -4948,6 +5111,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                     receiver_type, generic->second, member, *receiver, via_pointer, call,
                     expr.span, generic_args)) {
               const TypeId result = unit_.function(*instance).return_type;
+              note_call_arguments(*instance, 0, generic_args, expr.span);
               return finish(add(result,
                                 hir::HirCall{*instance, std::move(generic_args)}));
             }
@@ -4998,6 +5162,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                   : types_.error_type();
           args.push_back(build_expr(*call.args[i], expected_arg));
         }
+        note_call_arguments(callee, 0, args, expr.span);
         return finish(add(function.return_type, hir::HirCall{callee, std::move(args)}));
       }
       if (call.callee->kind != ast::NodeKind::Identifier) {
@@ -5067,6 +5232,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
               error(expr.span, DiagId::SemaArgumentCount,
                     "constructor named arguments must cover every parameter");
             }
+            note_call_arguments(*ctor_id, 1, args, expr.span);
             return finish(add(struct_type,
                               hir::HirConstruct{*ctor_id, std::move(args)}));
           }
@@ -5085,6 +5251,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                     : types_.error_type();
             args.push_back(build_expr(*call.args[i], expected_arg));
           }
+          note_call_arguments(*ctor_id, 1, args, expr.span);
           return finish(add(struct_type, hir::HirConstruct{*ctor_id, std::move(args)}));
         }
 
@@ -5172,6 +5339,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           const HirExprId callee_value = unit_.add_expr(
               current_->locals[local->value()].type, expr.span,
               hir::HirPlaceRead{hir::HirPlace{*local, {}}});
+          note_unknown_call_arguments(args, expr.span);
           return finish(add(signature.element,
                             hir::HirIndirectCall{callee_value, std::move(args)}));
         }
@@ -5191,6 +5359,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                                                    expr.span, explicit_args,
                                                    &explicit_types)) {
             const TypeId result = unit_.function(*instance).return_type;
+            note_call_arguments(*instance, 0, explicit_args, expr.span);
             return finish(add(result,
                               hir::HirCall{*instance, std::move(explicit_args)}));
           }
@@ -5223,6 +5392,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                     : types_.error_type();
             args.push_back(build_expr(*call.args[i], expected_arg));
           }
+          note_call_arguments(ctor->second, 1, args, expr.span);
           return finish(add(instance,
                             hir::HirConstruct{ctor->second, std::move(args)}));
         }
@@ -5276,6 +5446,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
                 i + 1 < param_types.size() ? param_types[i + 1] : types_.error_type();
             args.push_back(build_expr(*call.args[i], expected_arg));
           }
+          note_call_arguments(method, 0, args, expr.span);
           return finish(add(method_result, hir::HirCall{method, std::move(args)}));
         }
       }
@@ -5318,6 +5489,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           args.push_back(build_expr(*call.args[i], expected_arg));
         }
       }
+      note_call_arguments(*callee, 0, args, expr.span);
       return finish(add(call_result, hir::HirCall{*callee, std::move(args)}));
     }
     case ast::NodeKind::Field: {
