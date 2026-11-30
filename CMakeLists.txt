@@ -693,6 +693,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_UNIT_VARIABLES}" -o "${MUC_UNIT_VARIABLES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_VARIANT_PAYLOAD_REF
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant_payload_ref.mu")
+  set(MUC_VARIANT_PAYLOAD_REF_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/variant_payload_ref${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_variant_payload_ref
+    COMMAND muc build "${MUC_VARIANT_PAYLOAD_REF}" -o "${MUC_VARIANT_PAYLOAD_REF_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

@@ -1919,6 +1919,24 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_variant_payload_refs) {
+  Lowered good(
+      "variant V { A int; B; }\n"
+      "int main() { V v = V.A(3); match v { A(ref x): { x = 5; } B: { } } "
+      "match v { A(x): { return x - 5; } B: { return 1; } } }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered const_write(
+      "variant V { A int; B; }\n"
+      "int main() { V v = V.A(3); match v { "
+      "A(const ref x): { x = 5; } B: { } } return 0; }\n");
+  CHECK(const_write.diag.has_errors());
+  Lowered rvalue(
+      "variant V { A int; B; }\n"
+      "int main() { match V.A(3) { A(ref x): { x = 5; } B: { } } return 0; }\n");
+  CHECK(rvalue.diag.has_errors());
+}
+
 MU_TEST(hir, declares_unsafe_unit_variables) {
   Lowered good(
       "unsafe int counter;\n"

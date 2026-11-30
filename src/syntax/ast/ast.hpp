@@ -40,6 +40,7 @@ enum class NodeKind : std::uint8_t {
   BoolLiteral,
   NullLiteral,
   Identifier,
+  BindingRefExpr,
   This,
   Paren,
   Unary,
@@ -332,6 +333,13 @@ struct IndexExpr final : Expr {
   Expr* index = nullptr;
   // Additional comma-separated indices for `a[i, j]`; empty for a single index.
   std::vector<Expr*> extra_indices;
+};
+
+struct BindingRefExpr final : Expr {
+  BindingRefExpr(Span span, InternedString name, bool is_const_ref)
+      : Expr(NodeKind::BindingRefExpr, span), name(name), is_const_ref(is_const_ref) {}
+  InternedString name;
+  bool is_const_ref = false;
 };
 
 struct CastExpr final : Expr {

@@ -2491,6 +2491,25 @@ ast::Expr* Parser::parse_primary() {
     case TokenKind::KwThis:
       advance();
       return program_.make<ast::ThisExpr>(token.span);
+    case TokenKind::KwRef: {
+      const Span start = token.span;
+      advance();
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a binding name after 'ref'");
+        return nullptr;
+      }
+      const InternedString name = intern(advance());
+      return program_.make<ast::BindingRefExpr>(finish(start), name, false);
+    }
+    case TokenKind::KwConst:
+      if (peek(1).kind == TokenKind::KwRef && peek(2).kind == TokenKind::Identifier) {
+        const Span start = token.span;
+        advance();
+        advance();
+        const InternedString name = intern(advance());
+        return program_.make<ast::BindingRefExpr>(finish(start), name, true);
+      }
+      break;
     case TokenKind::Identifier: {
       const std::string_view text = token_text(token);
       if (text == "offsetof" && peek(1).kind == TokenKind::LParen) {

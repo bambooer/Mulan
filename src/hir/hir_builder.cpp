@@ -5420,6 +5420,26 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const LocalId temp =
       add_local(interner_.intern(temp_name), type, false, false, match_stmt.span);
   merge_origins(temp, expr_origins(scrutinee));
+  bool has_ref_payload = false;
+  if (variant_match) {
+    for (const ast::MatchArmAst& arm : match_stmt.arms) {
+      if (arm.pattern == nullptr || arm.pattern->kind != ast::NodeKind::Call) continue;
+      const auto& call = static_cast<const ast::CallExpr&>(*arm.pattern);
+      for (const ast::Expr* argument : call.args) {
+        if (argument->kind == ast::NodeKind::BindingRefExpr) has_ref_payload = true;
+      }
+    }
+  }
+  std::optional<hir::HirPlace> ref_scrutinee;
+  if (has_ref_payload) {
+    if (place_capable_expr(*match_stmt.scrutinee)) {
+      ref_scrutinee = resolve_place(*match_stmt.scrutinee);
+    }
+    if (!ref_scrutinee.has_value()) {
+      error(match_stmt.span, DiagId::SemaUnsupported,
+            "a variant ref payload binding requires an addressable scrutinee");
+    }
+  }
 
   std::vector<HirStmtId> bodies;
   std::vector<HirExprId> patterns;               // constant patterns
@@ -5527,22 +5547,38 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         std::vector<HirStmtId> initializers;
         for (std::size_t b = 0; b < binding_count && b < alt.payload.size(); ++b) {
           const ast::Expr* argument = call_pattern->args[b];
-          if (argument->kind != ast::NodeKind::Identifier) {
+          InternedString binding_name{};
+          bool by_ref = false;
+          bool const_ref = false;
+          if (argument->kind == ast::NodeKind::BindingRefExpr) {
+            const auto& ref = static_cast<const ast::BindingRefExpr&>(*argument);
+            binding_name = ref.name;
+            by_ref = true;
+            const_ref = ref.is_const_ref;
+          } else if (argument->kind == ast::NodeKind::Identifier) {
+            binding_name = static_cast<const ast::IdentifierExpr&>(*argument).name;
+          } else {
             error(argument->span, DiagId::SemaUnsupported,
-                  "variant payload bindings must be plain identifiers");
+                  "variant payload bindings must be identifiers or ref bindings");
             continue;
           }
-          const auto& binding_name = static_cast<const ast::IdentifierExpr&>(*argument);
-          const LocalId local =
-              add_local(binding_name.name, alt.payload[b], false, false, argument->span);
-          bindings.emplace_back(binding_name.name, local);
-          const HirExprId value = unit_.add_expr(
-              alt.payload[b], argument->span,
-              hir::HirPlaceRead{hir::HirPlace{
-                  temp,
-                  {hir::HirProjection{hir::HirProjection::Kind::VariantPayload,
-                                      HirExprId{}, *alternative,
-                                      static_cast<std::uint32_t>(b)}}}});
+          hir::HirPlace payload_place =
+              by_ref && ref_scrutinee.has_value() ? *ref_scrutinee
+                                                  : hir::HirPlace{temp, {}};
+          payload_place.projections.push_back(hir::HirProjection{
+              hir::HirProjection::Kind::VariantPayload, HirExprId{}, *alternative,
+              static_cast<std::uint32_t>(b)});
+          const LocalId local = add_local(
+              binding_name,
+              by_ref ? types_.pointer_to(alt.payload[b]) : alt.payload[b], false,
+              const_ref, argument->span, by_ref);
+          bindings.emplace_back(binding_name, local);
+          const HirExprId value =
+              by_ref
+                  ? unit_.add_expr(types_.pointer_to(alt.payload[b]), argument->span,
+                                   hir::HirAddressOf{payload_place})
+                  : unit_.add_expr(alt.payload[b], argument->span,
+                                   hir::HirPlaceRead{payload_place});
           merge_origins(local, expr_origins(value));
           initializers.push_back(unit_.add_stmt(
               argument->span, hir::HirLocalDecl{local, value}));

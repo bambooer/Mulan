@@ -2065,6 +2065,17 @@ Add zero-initialized unsafe unit variables.
 - 1 new unit test (416 total) and a unit_variables fixture (163 CTests). Build 497.
 - Not yet: multi-dimensional dynamic arrays, variant payload refs, alias-based moved reads,
   formal borrow pass.
+
+#### build 498 — 2026-12-01
+
+Support variant payload ref and const ref bindings.
+
+- `A(ref x)` / `A(const ref x)` bind the active payload as a scoped reference; writes through
+  mutable ref bindings update the original scrutinee, const ref bindings reject writes, and ref
+  bindings on non-addressable scrutinees are rejected.
+- 1 new unit test (417 total) and a variant_payload_ref fixture (164 CTests). Build 498.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
