@@ -1456,6 +1456,8 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_owner_ = entry_owner;
   current_this_ = entry_this;
   current_method_is_const_ = entry_const;
+  // Local ids are per function, so taint must not survive into the next body.
+  frame_ref_locals_.clear();
   const auto saved_bindings = type_bindings_;
   for (const auto& [param, argument] : entry_bindings) {
     type_bindings_[param] = argument;
@@ -3621,8 +3623,14 @@ bool HirBuilder::expr_has_frame_ref(HirExprId value) const {
     return make->has_frame_ref;
   }
   if (const auto* read = std::get_if<hir::HirPlaceRead>(&expression.data)) {
-    return read->place.projections.empty() &&
-           frame_ref_locals_.contains(read->place.local.value());
+    if (!frame_ref_locals_.contains(read->place.local.value())) return false;
+    // Only delegate values carry a borrow; reading a plain value through a captured
+    // address produces a copy that no longer refers to the frame.
+    if (!types_.is_delegate(expression.type)) return false;
+    if (read->place.projections.empty()) return true;
+    // A ref-bound local stores the address itself, so reads go through one deref.
+    return read->place.projections.size() == 1 &&
+           read->place.projections.front().kind == hir::HirProjection::Kind::Deref;
   }
   return false;
 }
@@ -3636,6 +3644,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     TypeId type;
     bool is_ref = false;
     bool is_this = false;
+    bool tainted = false;
   };
   std::vector<CaptureInfo> capture_infos;
   TypeId env_type{};
@@ -3678,8 +3687,11 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         continue;
       }
       const TypeId field_type = is_ref ? types_.pointer_to(type) : type;
+      // Every ref capture stores an address, and a by-value capture of a value that already
+      // carries a frame borrow keeps carrying it.
+      const bool tainted = is_ref || frame_ref_locals_.contains(local_id.value());
       capture_infos.push_back(
-          {capture_name, local_id, type, is_ref, capture.is_this});
+          {capture_name, local_id, type, is_ref, capture.is_this, tainted});
       fields.push_back({std::string(interner_.view(capture_name)), field_type,
                         false});
     }
@@ -3711,8 +3723,10 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   const TypeId saved_owner = current_method_owner_;
   auto saved_scope = std::move(scope_);
   auto saved_pending = std::move(pending_stmts_);
+  auto saved_frame_refs = std::move(frame_ref_locals_);
   scope_.clear();
   pending_stmts_.clear();
+  frame_ref_locals_.clear();
   current_func_id_ = id;
   current_ = &unit_.function(id);
   current_this_ = LocalId{};
@@ -3727,8 +3741,11 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const CaptureInfo& capture = capture_infos[i];
     const TypeId local_type =
         capture.is_ref ? types_.pointer_to(capture.type) : capture.type;
-    const LocalId copy = add_local(capture.name, local_type, true, false,
+    // The binding is a real local: the prologue assigns it (releasing its previous value),
+    // so it must start zero-initialized and be released when the hidden function returns.
+    const LocalId copy = add_local(capture.name, local_type, false, false,
                                    lambda.span, capture.is_ref);
+    if (capture.tainted) frame_ref_locals_.insert(copy.value());
     if (capture.is_this) current_this_ = copy;
     hir::HirPlace place{
         env_local,
@@ -3764,6 +3781,10 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     }
   } else {
     const HirExprId body = build_expr(*lambda.body, TypeId{});
+    if (expr_has_frame_ref(body)) {
+      error(lambda.span, DiagId::SemaUnsupported,
+            "a ref capture of a function-local cannot escape by return");
+    }
     return_type = unit_.expr(body).type;
     const HirStmtId ret = unit_.add_stmt(lambda.span, hir::HirReturn{body});
     std::vector<HirStmtId> body_stmts = std::move(pending_stmts_);
@@ -3783,6 +3804,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   current_this_ = saved_this;
   current_method_owner_ = saved_owner;
   scope_ = std::move(saved_scope);
+  frame_ref_locals_ = std::move(saved_frame_refs);
   if (saved_func.valid()) current_ = &unit_.function(saved_func);
 
   std::vector<TypeId> params;
@@ -3812,9 +3834,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     }
     bool has_frame_ref = false;
     for (const CaptureInfo& capture : capture_infos) {
-      if (!capture.is_ref) continue;
-      const hir::HirLocal& local = current_->locals[capture.local.value()];
-      if (!local.is_param && !local.is_ref) has_frame_ref = true;
+      if (capture.tainted) has_frame_ref = true;
     }
     return coerce(unit_.add_expr(
                       delegate_type, lambda.span,

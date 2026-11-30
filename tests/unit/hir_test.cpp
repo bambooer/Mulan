@@ -1033,6 +1033,60 @@ MU_TEST(hir, rejects_ref_captures_escaping_by_return) {
             .reports(muc::DiagId::SemaUnsupported));
 }
 
+MU_TEST(hir, rejects_ref_capture_of_value_parameter) {
+  CHECK(Lowered(
+            "delegate (int) => int make(int x) { return [ref x](int y) => x + y; }\n"
+            "int main() { auto f = make(3); return f(1) - 4; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, rejects_indirect_parameter_ref_escape) {
+  CHECK(Lowered(
+            "delegate (int) => int make(int x) { auto f = [ref x](int y) => x + y; "
+            "return f; }\n"
+            "int main() { auto f = make(3); return f(1) - 4; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, rejects_nested_capture_ref_escape) {
+  CHECK(Lowered(
+            "delegate (int) => int make() { int value = 1; "
+            "auto a = [ref value](int y) => value + y; "
+            "return [a](int y) => a(y); }\n"
+            "int main() { auto f = make(); return f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, rejects_tainted_capture_returned_from_lambda_body) {
+  CHECK(Lowered(
+            "delegate (int) => int make() { int value = 1; "
+            "auto a = [ref value](int y) => value + y; "
+            "auto b = [a](int y) => a; return a(1); }\n"
+            "int main() { return make() - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, allows_tainted_captures_that_stay_in_scope) {
+  Lowered lowered(
+      "int compute(int start) { "
+      "auto step = [ref start](int by) => { start = start + by; return start; }; "
+      "return step(2); }\n"
+      "int main() { return compute(1) - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, keeps_ref_escape_state_per_function) {
+  Lowered lowered(
+      "int a() { int value = 1; auto f = [ref value](int y) => value + y; "
+      "return f(2); }\n"
+      "delegate (int) => int b() { int z = 2; auto g = [z](int y) => z + y; "
+      "return g; }\n"
+      "int main() { auto f = b(); return a() + f(1) - 6; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, captures_lambda_delegates) {
   Lowered lowered(
       "int inc(int x) { return x + 1; }\n"

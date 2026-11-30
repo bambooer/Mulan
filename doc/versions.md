@@ -1475,6 +1475,20 @@ Reject indirect ref-capture escapes through locals and fields.
 - 1 new unit test (355 total); CLI tests unchanged at 130.
 - Not yet: escapes through parameters/globals and `[weak]` captures.
 
+#### build 448 — 2026-11-30
+
+Reject ref-capture escapes through parameters, nested captures, and lambda returns.
+
+- A by-value parameter is frame storage, so `[ref x]` of a parameter cannot escape; the taint
+  bookkeeping is now per function and restarts for every lambda body.
+- Capturing a delegate that already carries a frame borrow taints the new environment, and a
+  lambda whose body returns such a capture is rejected.
+- Capture bindings are ordinary locals now: they zero-initialize, own their retained reference,
+  and release it when the hidden function returns (fixes a crash and a leak when a lambda
+  captures another capturing lambda).
+- 6 new unit tests (361 total) and 2 CLI fixtures (132 tests).
+- Not yet: escapes through aggregate construction and call results, and `[weak]` captures.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
