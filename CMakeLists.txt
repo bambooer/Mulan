@@ -597,6 +597,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_REF_FIELD_WRITE}" -o "${MUC_REF_FIELD_WRITE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MOVED_ELEMENT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/moved_element.mu")
+  set(MUC_MOVED_ELEMENT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/moved_element${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_moved_element
+    COMMAND muc build "${MUC_MOVED_ELEMENT}" -o "${MUC_MOVED_ELEMENT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

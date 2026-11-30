@@ -1868,6 +1868,16 @@ Read fields through ref-returning calls.
   151 CTests still pass. Build 478.
 - Not yet: alias-based moved reads, formal borrow pass.
 
+#### build 479 — 2026-11-30
+
+Track partial moves of constant array elements.
+
+- Moved place keys include constant indices (`local.iN`, unwrapping casts/conversions); moving
+  `a[0]` no longer marks the whole array, and reading `a[1]` stays valid while `a[0]` is rejected
+  until reassigned. Non-constant indices conservatively mark the whole local.
+- 1 new unit test (406 total) and a moved_element fixture (152 CTests). Build 479.
+- Not yet: alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

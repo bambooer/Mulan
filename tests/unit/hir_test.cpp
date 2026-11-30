@@ -1830,6 +1830,17 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   CHECK(interface_mismatch.diag.has_errors());
 }
 
+MU_TEST(hir, tracks_partial_moves_of_elements) {
+  Lowered good(
+      "int main() { int[2] a = {1, 2}; int x = move a[0]; "
+      "if a[1] != 2 { return 1; } a[0] = 3; return a[0] + x - 4; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered same_element(
+      "int main() { int[2] a = {1, 2}; int x = move a[0]; return a[0]; }\n");
+  CHECK(same_element.diag.has_errors());
+}
+
 MU_TEST(hir, moves_class_handles_without_extra_retain) {
   Lowered lowered(
       "class C { int* flag; C(int* f) { flag = f; } "

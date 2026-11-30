@@ -2264,11 +2264,36 @@ LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, b
 
 std::string HirBuilder::place_key(const hir::HirPlace& place) const {
   std::string key = std::to_string(place.local.value());
-  for (const hir::HirProjection& projection : place.projections) {
-    if (projection.kind != hir::HirProjection::Kind::Field) {
-      return std::to_string(place.local.value());
+  const auto constant_index = [&](const auto& self, HirExprId id,
+                                  std::uint64_t& out) -> bool {
+    const hir::HirExpr& expr = unit_.expr(id);
+    if (const auto* literal = std::get_if<hir::HirIntLiteral>(&expr.data)) {
+      out = literal->value;
+      return true;
     }
-    key += "." + std::to_string(projection.field);
+    if (const auto* cast = std::get_if<hir::HirCast>(&expr.data)) {
+      return self(self, cast->value, out);
+    }
+    if (const auto* convert = std::get_if<hir::HirConvert>(&expr.data)) {
+      return self(self, convert->value, out);
+    }
+    return false;
+  };
+  for (const hir::HirProjection& projection : place.projections) {
+    if (projection.kind == hir::HirProjection::Kind::Field) {
+      key += "." + std::to_string(projection.field);
+      continue;
+    }
+    if (projection.kind == hir::HirProjection::Kind::Index ||
+        projection.kind == hir::HirProjection::Kind::PtrIndex) {
+      std::uint64_t index = 0;
+      if (!constant_index(constant_index, projection.index, index)) {
+        return std::to_string(place.local.value());
+      }
+      key += ".i" + std::to_string(index);
+      continue;
+    }
+    return std::to_string(place.local.value());
   }
   return key;
 }
