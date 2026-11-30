@@ -1788,6 +1788,24 @@ MU_TEST(hir, moves_class_handles_without_extra_retain) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, moves_class_handles_through_returns_and_args) {
+  Lowered lowered(
+      "class C { int v; C(int x) { v = x; } }\n"
+      "C make_move(int* f) { C a = new C(1); return move a; }\n"
+      "void consume(C value) { }\n"
+      "int run_it(int* f) { C b = make_move(f); C c = new C(2); consume(move c); return 0; }\n"
+      "int main() { int f = 0; return run_it(&f); }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_self_move) {
+  Lowered lowered(
+      "class C { int v; C(int x) { v = x; } }\n"
+      "int main() { C a = new C(1); a = move a; return 0; }\n");
+  CHECK(lowered.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_type_parameter_zero_values) {
   Lowered lowered(
       "struct S { int v; }\n"

@@ -94,6 +94,31 @@ bool place_capable_expr(const ast::Expr& expr) {
   }
 }
 
+bool same_place(const hir::HirPlace& left, const hir::HirPlace& right) {
+  if (left.local != right.local) return false;
+  if (left.projections.size() != right.projections.size()) return false;
+  for (std::size_t i = 0; i < left.projections.size(); ++i) {
+    const hir::HirProjection& a = left.projections[i];
+    const hir::HirProjection& b = right.projections[i];
+    if (a.kind != b.kind) return false;
+    switch (a.kind) {
+      case hir::HirProjection::Kind::Field:
+        if (a.field != b.field) return false;
+        break;
+      case hir::HirProjection::Kind::VariantPayload:
+        if (a.field != b.field || a.payload_index != b.payload_index) return false;
+        break;
+      case hir::HirProjection::Kind::Index:
+      case hir::HirProjection::Kind::PtrIndex:
+        if (a.index != b.index) return false;
+        break;
+      case hir::HirProjection::Kind::Deref:
+      case hir::HirProjection::Kind::VariantTag: break;
+    }
+  }
+  return true;
+}
+
 std::string operator_tag(std::string_view symbol) {
   if (symbol == "+") return "add";
   if (symbol == "-") return "sub";
@@ -3090,7 +3115,23 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
   const bool by_ref = parameter.mode == hir::ParamMode::Ref ||
                       parameter.mode == hir::ParamMode::ConstRef ||
                       parameter.mode == hir::ParamMode::MoveRef;
-  if (!by_ref) return build_expr(argument, parameter.type);
+  if (!by_ref) {
+    HirExprId value = build_expr(argument, parameter.type);
+    if (value.valid() && std::holds_alternative<hir::HirMove>(unit_.expr(value).data) &&
+        (types_.is_class(unit_.expr(value).type) ||
+         types_.is_interface_value(unit_.expr(value).type) ||
+         types_.is_delegate(unit_.expr(value).type) ||
+         types_.is_dynamic_array(unit_.expr(value).type) ||
+         types_.is_weak(unit_.expr(value).type))) {
+      const TypeId type = unit_.expr(value).type;
+      const LocalId temp = add_local(interner_.intern("$move_arg"), type, false,
+                                     false, span, false);
+      pending_stmts_.push_back(
+          unit_.add_stmt(span, hir::HirLocalDecl{temp, value}));
+      return unit_.add_expr(type, span, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
+    }
+    return value;
+  }
   if (!place_capable_expr(argument)) {
     error(span, DiagId::SemaTypeMismatch,
           "a ref argument must be an addressable lvalue");
@@ -3239,6 +3280,21 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         }
       } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
         error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");
+      }
+      if (value.valid() &&
+          (types_.is_class(unit_.expr(value).type) ||
+           types_.is_interface_value(unit_.expr(value).type) ||
+           types_.is_delegate(unit_.expr(value).type) ||
+           types_.is_dynamic_array(unit_.expr(value).type) ||
+           types_.is_weak(unit_.expr(value).type)) &&
+          std::holds_alternative<hir::HirMove>(unit_.expr(value).data)) {
+        const TypeId type = unit_.expr(value).type;
+        const LocalId temp = add_local(interner_.intern("$move_ret"), type, false,
+                                       false, ret.span, false);
+        pending_stmts_.push_back(unit_.add_stmt(
+            ret.span, hir::HirLocalDecl{temp, value}));
+        value = unit_.add_expr(type, ret.span,
+                               hir::HirPlaceRead{hir::HirPlace{temp, {}}});
       }
       const EscapeOrigins returned = expr_origins(value);
       if (returned.frame) {
@@ -3921,6 +3977,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 
   if (assign.op == ast::AssignOp::Assign) {
     const HirExprId value = build_expr(*assign.value, target_type);
+    if (const auto* move = std::get_if<hir::HirMove>(&unit_.expr(value).data);
+        move != nullptr && same_place(move->place, *place)) {
+      error(assign.span, DiagId::SemaUnsupported, "cannot move a value into itself");
+      return {};
+    }
     const EscapeOrigins origins = expr_origins(value);
     if (place->projections.empty()) {
       merge_origins(place->local, origins);

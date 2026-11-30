@@ -1779,6 +1779,17 @@ Transfer identity handles on `move`.
 - 1 new unit test (399 total) and a class_move fixture (145 CTests). Build 470.
 - Not yet: move transfer through arguments/returns, self-move diagnostics, alias tracking.
 
+#### build 471 — 2026-11-30
+
+Complete move transfer for returns and by-value arguments.
+
+- `return move x` and a `move x` passed to a by-value parameter first bind a compiler temporary
+  with move transfer (source cleared to null), then take the ordinary return/copy path.
+- `x = move x` (and self-move through field paths) reports a dedicated diagnostic.
+- 2 new unit tests (401 total); the class_move fixture now also covers return/argument moves
+  (145 CTests). Build 471.
+- Not yet: alias-based moved reads, hook/operator/interface/generic ref parameters.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
