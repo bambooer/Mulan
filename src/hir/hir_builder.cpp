@@ -7084,19 +7084,26 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::StringLiteral: {
       const auto& literal = static_cast<const ast::StringLiteral&>(expr);
-      if (literal.prefix != StringPrefix::None) {
+      if (literal.prefix == StringPrefix::C || literal.prefix == StringPrefix::F) {
         error(expr.span, DiagId::SemaUnsupported,
-              "string prefixes are not implemented yet");
+              "this string prefix is not implemented yet");
         return make_error(expr.span);
       }
+      const bool raw = literal.prefix == StringPrefix::Raw;
+      const bool bytes_literal = literal.prefix == StringPrefix::B;
       std::string source(literal.text);
       std::size_t open = 0;
       std::size_t close = 0;
-      if (source.size() >= 6 && source.compare(0, 3, "\"\"\"") == 0) {
-        open = 3;
+      const std::size_t quote = source.find('"');
+      if (quote == std::string::npos) {
+        error(expr.span, DiagId::SemaUnsupported, "malformed string literal");
+        return make_error(expr.span);
+      }
+      if (source.compare(quote, 3, "\"\"\"") == 0) {
+        open = quote + 3;
         close = 3;
-      } else if (source.size() >= 2 && source.front() == '"') {
-        open = 1;
+      } else {
+        open = quote + 1;
         close = 1;
       }
       if (open == 0 || source.size() < open + close) {
@@ -7106,7 +7113,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       std::string decoded;
       for (std::size_t i = open; i + close < source.size(); ++i) {
         const char current = source[i];
-        if (current == '\\' && i + 2 < source.size()) {
+        if (!raw && current == '\\' && i + 2 < source.size()) {
           const char escaped = source[++i];
           switch (escaped) {
             case 'n': decoded += '\n'; break;
@@ -7120,6 +7127,40 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         } else {
           decoded += current;
         }
+      }
+      if (bytes_literal) {
+        if (decoded.empty()) {
+          error(expr.span, DiagId::SemaUnsupported, "a byte string cannot be empty");
+          return make_error(expr.span);
+        }
+        const TypeId byte_array = types_.dynamic_array_of(types_.byte_type());
+        const TypeId isize = types_.isize_type();
+        const LocalId temp = add_local(
+            interner_.intern("$bytes" + std::to_string(match_counter_++)), byte_array,
+            false, false, expr.span, false);
+        const HirExprId length = unit_.add_expr(
+            isize, expr.span,
+            hir::HirIntLiteral{static_cast<std::uint64_t>(decoded.size())});
+        const HirExprId allocation = unit_.add_expr(
+            byte_array, expr.span,
+            hir::HirNewArray{types_.byte_type(), length});
+        pending_stmts_.push_back(
+            unit_.add_stmt(expr.span, hir::HirLocalDecl{temp, allocation}));
+        for (std::size_t i = 0; i < decoded.size(); ++i) {
+          const HirExprId index = unit_.add_expr(
+              isize, expr.span, hir::HirIntLiteral{i});
+          const HirExprId value = unit_.add_expr(
+              types_.byte_type(), expr.span,
+              hir::HirIntLiteral{static_cast<unsigned char>(decoded[i])});
+          pending_stmts_.push_back(unit_.add_stmt(
+              expr.span,
+              hir::HirAssign{
+                  hir::HirPlace{temp, {hir::HirProjection{
+                                          hir::HirProjection::Kind::Index, index, 0}}},
+                  value}));
+        }
+        return finish(add(byte_array,
+                          hir::HirPlaceRead{hir::HirPlace{temp, {}}}));
       }
       return finish(add(types_.string_type(),
                         hir::HirStringLiteral{interner_.intern(decoded)}));

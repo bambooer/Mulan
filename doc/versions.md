@@ -2171,6 +2171,17 @@ Match class/interface null patterns.
 - match_null fixture added; 420 unit tests and 168 CTests pass. Build 507.
 - Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 508 — 2026-12-01
+
+Implement byte and raw string literals.
+
+- `b"..."` lowers to a `byte[]` RC block with decoded bytes (empty is rejected); `r"..."` keeps
+  backslashes literally as a String. Prefix-aware delimiter handling supports block forms.
+- string_prefixes fixture added; 420 unit tests and 169 CTests pass. Build 508.
+- Not yet: `c"..."` C strings, class/interface type patterns, runtime tag/version checks for
+  escaped payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow
+  pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

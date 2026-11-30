@@ -1,0 +1,12 @@
+int main() {
+    byte[] bytes = b"hi";
+    if bytes.length() as int != 2 { return 1; }
+    if bytes[0] as int != 104 { return 2; }
+
+    String raw = r"a\nb";
+    if raw.length() as int != 4 { return 3; }
+
+    String normal = "a\nb";
+    if normal.length() as int != 3 { return 4; }
+    return 0;
+}

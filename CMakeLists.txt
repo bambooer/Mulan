@@ -733,6 +733,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MATCH_NULL}" -o "${MUC_MATCH_NULL_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STRING_PREFIXES
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/string_prefixes.mu")
+  set(MUC_STRING_PREFIXES_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/string_prefixes${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_string_prefixes
+    COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
