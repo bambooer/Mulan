@@ -2116,7 +2116,7 @@ ast::Stmt* Parser::parse_match_statement() {
       if (at(TokenKind::DotDot) || at(TokenKind::DotDotEqual)) {
         const bool inclusive = at(TokenKind::DotDotEqual);
         advance();
-        ast::Expr* end = parse_expression();
+        ast::Expr* end = parse_or();
         if (end == nullptr) {
           skip_statement();
           continue;
@@ -2125,10 +2125,12 @@ ast::Stmt* Parser::parse_match_statement() {
             arm.pattern->span, arm.pattern, end, inclusive);
       }
     }
-    if (at(TokenKind::KwIf)) {
-      error(peek(), DiagId::SemaUnsupported, "match guards are not implemented yet");
-      skip_statement();
-      continue;
+    if (match(TokenKind::KwIf)) {
+      arm.guard = parse_expression();
+      if (arm.guard == nullptr) {
+        skip_statement();
+        continue;
+      }
     }
     if (!expect(TokenKind::Colon, "':'")) {
       skip_statement();

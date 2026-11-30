@@ -471,6 +471,7 @@ struct ForStmt final : Stmt {
 struct MatchArmAst {
   Span span;
   Expr* pattern = nullptr;  // nullptr for '_'
+  Expr* guard = nullptr;
   BlockStmt* body = nullptr;
 };
 

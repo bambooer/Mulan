@@ -2244,6 +2244,16 @@ Add String.cstr.
   Build 514.
 - Not yet: class/interface type patterns, match guards, runtime tag/version checks for escaped
   payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 515 — 2026-12-01
+
+Support match guards for constant and range arms.
+
+- `<pattern> if <bool>` guards lower into the if-chain after pattern matching; guard failure
+  continues to later arms. Variant guards remain unsupported.
+- match_guard fixture added; 420 unit tests and 171 CTests pass. Build 515.
+- Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
+  payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

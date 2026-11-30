@@ -5666,13 +5666,20 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const TypeId type = unit_.expr(scrutinee).type;
   const bool variant_match = types_.is_variant(type);
   bool has_range_pattern = false;
+  bool has_guard = false;
   for (const ast::MatchArmAst& arm : match_stmt.arms) {
     if (arm.pattern != nullptr &&
         arm.pattern->kind == ast::NodeKind::RangePatternExpr) {
       has_range_pattern = true;
     }
+    if (arm.guard != nullptr) has_guard = true;
   }
-  if (has_range_pattern) {
+  if (has_guard && variant_match) {
+    error(match_stmt.span, DiagId::SemaUnsupported,
+          "match guards on variant patterns are not supported yet");
+    return {};
+  }
+  if (has_range_pattern || has_guard) {
     if (!types_.is_error(type) && !types_.is_integer(type)) {
       error(match_stmt.span, DiagId::SemaTypeMismatch,
             "range patterns require an integer scrutinee");
@@ -5714,6 +5721,16 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         condition = unit_.add_expr(
             types_.bool_type(), arm->span,
             hir::HirBinary{BinaryOp::Equal, range_value(), pattern});
+      }
+      if (arm->guard != nullptr) {
+        const HirExprId guard = build_expr(*arm->guard, types_.bool_type());
+        if (unit_.expr(guard).type != types_.bool_type()) {
+          error(arm->guard->span, DiagId::SemaTypeMismatch,
+                "a match guard must be bool");
+        }
+        condition = unit_.add_expr(
+            types_.bool_type(), arm->span,
+            hir::HirBinary{BinaryOp::LogicalAnd, condition, guard});
       }
       tail = unit_.add_stmt(arm->span, hir::HirIf{condition, body, tail});
     }
