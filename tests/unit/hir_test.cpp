@@ -1743,6 +1743,16 @@ MU_TEST(hir, tracks_moved_from_values) {
       "int main() { O o = O(I(1), I(2)); I x = move o.a; "
       "o.a = I(3); return o.b.v + o.a.v + x.v; }\n");
   CHECK(!partial_other.diag.has_errors());
+  Lowered match_all_move(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); int c = 0; S b = S(0); "
+      "match c { 0: { b = move a; } _: { b = move a; } } return a.v; }\n");
+  CHECK(match_all_move.diag.has_errors());
+  Lowered match_one_move(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); int c = 0; S b = S(0); "
+      "match c { 0: { b = move a; } _: { b = S(2); } } return a.v; }\n");
+  CHECK(!match_one_move.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_ref_lvalue_writes) {

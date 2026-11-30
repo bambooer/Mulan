@@ -4174,6 +4174,8 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   variant_keys.reserve(match_stmt.arms.size());
   std::optional<std::size_t> wildcard;
   std::unordered_set<std::uint64_t> seen;
+  const auto initial_moved = moved_places_;
+  std::vector<std::unordered_set<std::string>> arm_moved;
 
   for (std::size_t i = 0; i < match_stmt.arms.size(); ++i) {
     const ast::MatchArmAst& arm = match_stmt.arms[i];
@@ -4183,11 +4185,11 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
       } else {
         wildcard = i;
       }
+      moved_places_ = initial_moved;
       ++control_depth_;
-      ++move_barrier_depth_;
       bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
-      --move_barrier_depth_;
       --control_depth_;
+      arm_moved.push_back(moved_places_);
       patterns.push_back(HirExprId{});
       variant_keys.push_back(std::nullopt);
       continue;
@@ -4293,9 +4295,11 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
 
         const auto saved_scope = scope_;
         for (const auto& [name, local] : bindings) scope_[name] = local;
+        moved_places_ = initial_moved;
         const HirStmtId arm_body =
             arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
         scope_ = saved_scope;
+        arm_moved.push_back(moved_places_);
 
         hir::HirBlock wrapped;
         wrapped.stmts = std::move(initializers);
@@ -4306,7 +4310,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
           error(arm.span, DiagId::SemaDuplicateName, "duplicate match alternative");
         }
       } else {
+        moved_places_ = initial_moved;
         body = arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
+        arm_moved.push_back(moved_places_);
       }
       bodies.push_back(body);
       patterns.push_back(HirExprId{});
@@ -4334,10 +4340,24 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     patterns.push_back(pattern);
     variant_keys.push_back(std::nullopt);
     ++control_depth_;
-      ++move_barrier_depth_;
+      moved_places_ = initial_moved;
       bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
-      --move_barrier_depth_;
+      arm_moved.push_back(moved_places_);
       --control_depth_;
+  }
+
+  moved_places_ = initial_moved;
+  if (!arm_moved.empty()) {
+    moved_places_ = arm_moved.front();
+    for (std::size_t arm = 1; arm < arm_moved.size(); ++arm) {
+      for (auto it = moved_places_.begin(); it != moved_places_.end();) {
+        if (!arm_moved[arm].contains(*it)) {
+          it = moved_places_.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    }
   }
 
   if (wildcard.has_value() && *wildcard + 1 != match_stmt.arms.size()) {

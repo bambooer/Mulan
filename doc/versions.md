@@ -1747,6 +1747,16 @@ Track partial moves through fields.
 - 396 unit tests and 143 CTests still pass. Build 467.
 - Not yet: match-arm moved-state merge, source zeroing for moved class handles, alias tracking.
 
+#### build 468 — 2026-11-30
+
+Merge moved state across match arms.
+
+- Match arms are now built from the same pre-match moved state and merged by intersection:
+  a variable is moved after the match only when every arm moved it. Match is exhaustive, so this
+  matches the partial-path rule used for if/else.
+- 396 unit tests and 143 CTests still pass. Build 468.
+- Not yet: source zeroing for moved class handles, alias tracking.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
