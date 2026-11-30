@@ -8826,14 +8826,29 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (types_.is_interface_value(from) && types_.is_interface(target)) {
         return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
       }
+      if (types_.is_class(from) && (types_.is_class(target) ||
+                                    types_.is_interface(target))) {
+        bool possible = true;
+        if (types_.is_class(target)) {
+          possible = target == from;
+        } else {
+          possible = class_conforms(from, target);
+        }
+        if (!possible) {
+          return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
+        }
+        const HirExprId null_value = unit_.add_expr(from, expr.span, hir::HirNullLiteral{});
+        return finish(add(types_.bool_type(),
+                          hir::HirBinary{BinaryOp::NotEqual, value, null_value}));
+      }
       error(expr.span, DiagId::SemaUnsupported,
-            "'is' currently supports dynamic interface values and class/interface targets");
+            "'is' supports class/interface values and class/interface targets");
       return make_error(expr.span);
     }
     case ast::NodeKind::Cast: {
       const auto& cast = static_cast<const ast::CastExpr&>(expr);
       const TypeId target = cast.type != nullptr ? lower_type(*cast.type) : types_.error_type();
-      const HirExprId value = build_expr(*cast.value, TypeId{});
+      HirExprId value = build_expr(*cast.value, TypeId{});
       const TypeId from = unit_.expr(value).type;
       if (types_.is_interface_value(from) && types_.is_class(target)) {
         const TypeId source_interface =
@@ -8847,6 +8862,25 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (types_.is_interface_value(from) && types_.is_interface(target)) {
         return finish(add(types_.dynamic_interface_type(target),
                           hir::HirDynamicCast{value, target}));
+      }
+      if (types_.is_class(from) && types_.is_class(target)) {
+        if (from != target) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "classes have no inheritance; this downcast cannot succeed");
+          return make_error(expr.span);
+        }
+        return finish(value);
+      }
+      if (types_.is_class(from) && types_.is_interface(target)) {
+        if (!class_conforms(from, target)) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "'" + type_name(from) + "' does not conform to the interface");
+          return make_error(expr.span);
+        }
+        if (!convert_to(value, target)) {
+          return make_error(expr.span);
+        }
+        return finish(value);
       }
       if (!types_.explicitly_convertible(from, target)) {
         error(expr.span, DiagId::SemaTypeMismatch,

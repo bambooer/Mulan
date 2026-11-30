@@ -2276,6 +2276,17 @@ Support is/as on static interface values.
 - static_interface_is_as fixture added; 420 unit tests and 173 CTests pass. Build 517.
 - Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
   payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 518 — 2026-12-01
+
+Support is/as on class handles.
+
+- `c is C` is true exactly when the handle is non-null (classes have no inheritance); unrelated
+  class targets are constant false, interface targets use conformance. `c as C` is identity and
+  `c as I` upcasts to the interface value.
+- class_is_as fixture added; 420 unit tests and 174 CTests pass. Build 518.
+- Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
+  payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
