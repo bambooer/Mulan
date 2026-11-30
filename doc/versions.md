@@ -2098,6 +2098,17 @@ Allow String literal unit constants.
   Build 500.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 501 — 2026-12-01
+
+Enforce complete manual-lifecycle declarations.
+
+- A struct declaring any copy/move hook or destructor must now provide a destructor plus the copy
+  and move hook sets unless it declares `nocopy`/`nomove`; declaring exempted hooks is rejected.
+  Destructor-only fixtures and tests were migrated to `nocopy nomove`.
+- 1 new unit test (419 total); 165 CTests pass. Build 501.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

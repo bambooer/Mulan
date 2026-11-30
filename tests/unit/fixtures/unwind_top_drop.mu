@@ -1,4 +1,4 @@
-struct Guard {
+nocopy nomove struct Guard {
     int* flag;
 
     ~Guard() {

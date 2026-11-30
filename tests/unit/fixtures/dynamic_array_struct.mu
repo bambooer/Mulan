@@ -1,4 +1,4 @@
-struct S {
+nocopy nomove struct S {
     int* flag;
 
     ~S() {

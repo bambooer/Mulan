@@ -364,6 +364,7 @@ hir::HirUnit HirBuilder::build() {
   declare_global_vars();
   declare_global_consts();
   declare_functions();
+  validate_manual_lifecycle();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
   resolve_param_escapes();
@@ -1723,7 +1724,55 @@ void HirBuilder::declare_structs() {
             : types_.struct_type(type_key(current_unit_, name, visibility), name, fields,
                                  declaration->layout.packed, declaration->layout.align,
                                  declaration->is_nocopy, declaration->is_nomove);
+    declared_structs_.emplace_back(type, declaration);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+void HirBuilder::validate_manual_lifecycle() {
+  for (const auto& [type, declaration] : declared_structs_) {
+    if (declaration->is_class) continue;
+    const bool has_hooks =
+        dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
+        move_ctor_ids_.contains(type.value()) || copy_assign_ids_.contains(type.value()) ||
+        move_assign_ids_.contains(type.value());
+    if (!has_hooks) continue;
+    if (!dtor_ids_.contains(type.value())) {
+      error(declaration->span, DiagId::SemaUnsupported,
+            "a manual-lifecycle struct requires a destructor");
+    }
+    if (declaration->is_nocopy) {
+      if (copy_ctor_ids_.contains(type.value()) ||
+          copy_assign_ids_.contains(type.value())) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a nocopy struct cannot declare copy hooks");
+      }
+    } else {
+      if (!copy_ctor_ids_.contains(type.value())) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a manual-lifecycle struct requires a copy constructor (or declare nocopy)");
+      }
+      if (!copy_assign_ids_.contains(type.value())) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a manual-lifecycle struct requires a copy assignment (or declare nocopy)");
+      }
+    }
+    if (declaration->is_nomove) {
+      if (move_ctor_ids_.contains(type.value()) ||
+          move_assign_ids_.contains(type.value())) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a nomove struct cannot declare move hooks");
+      }
+    } else {
+      if (!move_ctor_ids_.contains(type.value())) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a manual-lifecycle struct requires a move constructor (or declare nomove)");
+      }
+      if (!move_assign_ids_.contains(type.value())) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a manual-lifecycle struct requires a move assignment (or declare nomove)");
+      }
     }
   }
 }

@@ -73,6 +73,7 @@ class HirBuilder {
   void declare_global_vars();
   void declare_global_consts();
   void declare_structs();
+  void validate_manual_lifecycle();
   void check_conformance();
   void declare_functions();
   void build_function_body(const BodyEntry& entry);
@@ -389,6 +390,7 @@ class HirBuilder {
   std::unordered_map<InternedString, std::vector<ExternVarSymbol>> extern_vars_;
   [[nodiscard]] std::optional<TypeId> find_extern_var(InternedString name) const;
   std::vector<BodyEntry> bodies_;
+  std::vector<std::pair<TypeId, const ast::StructDecl*>> declared_structs_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {
     return (static_cast<std::uint64_t>(owner.value()) << 32) | name.value();

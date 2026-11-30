@@ -1255,7 +1255,7 @@ MU_TEST(hir, selects_constructor_overloads_by_argument_type) {
 
 MU_TEST(hir, drops_top_level_locals_when_leaving_by_exception) {
   Lowered lowered(
-      "struct Guard { int* flag; ~Guard() { "
+      "nocopy nomove struct Guard { int* flag; ~Guard() { "
       "// SAFETY: flag points at a live caller local\n"
       "unsafe { *flag = *flag + 1; } } }\n"
       "class E : Error { E(int x) { } }\n"
@@ -1269,7 +1269,7 @@ MU_TEST(hir, drops_top_level_locals_when_leaving_by_exception) {
 
 MU_TEST(hir, drops_block_locals_on_call_exceptions) {
   Lowered lowered(
-      "struct Guard { int* flag; ~Guard() { "
+      "nocopy nomove struct Guard { int* flag; ~Guard() { "
       "// SAFETY: flag points at a live caller local\n"
       "unsafe { *flag = *flag + 1; } } }\n"
       "int boom() { int[2] a = {1, 2}; return a[5]; }\n"
@@ -1282,7 +1282,7 @@ MU_TEST(hir, drops_block_locals_on_call_exceptions) {
 
 MU_TEST(hir, drops_block_locals_on_throw) {
   Lowered lowered(
-      "struct Guard { int* flag; ~Guard() { "
+      "nocopy nomove struct Guard { int* flag; ~Guard() { "
       "// SAFETY: flag points at a live caller local\n"
       "unsafe { *flag = *flag + 1; } } }\n"
       "class E : Error { E(int x) { } }\n"
@@ -1345,7 +1345,7 @@ MU_TEST(hir, pads_integer_fstring_widths) {
 
 MU_TEST(hir, drops_block_locals_on_early_return) {
   Lowered lowered(
-      "struct Guard { int* flag; ~Guard() { "
+      "nocopy nomove struct Guard { int* flag; ~Guard() { "
       "// SAFETY: flag points at a live caller local\n"
       "unsafe { *flag = *flag + 1; } } }\n"
       "int main() { int flag = 0; { Guard g = {&flag}; return flag; } }\n");
@@ -1355,7 +1355,7 @@ MU_TEST(hir, drops_block_locals_on_early_return) {
 
 MU_TEST(hir, drops_struct_locals_at_block_exit) {
   Lowered lowered(
-      "struct Guard { int* flag; ~Guard() { "
+      "nocopy nomove struct Guard { int* flag; ~Guard() { "
       "// SAFETY: flag points at a live caller local\n"
       "unsafe { *flag = *flag + 1; } } }\n"
       "int main() { int flag = 0; { Guard g = {&flag}; } flag = 7; "
@@ -1639,7 +1639,7 @@ MU_TEST(hir, enforces_generic_constraints) {
 
 MU_TEST(hir, drops_struct_locals_with_destructors) {
   Lowered lowered(
-      "struct Guard { int* flag; ~Guard() { "
+      "nocopy nomove struct Guard { int* flag; ~Guard() { "
       "// SAFETY: flag points at a live caller local\n"
       "unsafe { *flag = *flag + 1; } } }\n"
       "int helper(int* f) { Guard g = {f}; return 0; }\n"
@@ -1801,7 +1801,7 @@ MU_TEST(hir, rejects_const_ref_lvalue_writes) {
 
 MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
   Lowered lowered(
-      "struct S { int v; "
+      "struct S { int v; ~S() { } "
       "S(const ref S other) { v = other.v; } "
       "void operator=(const ref S other) { v = other.v; } "
       "S(move S other) { v = other.v; } "
@@ -1934,6 +1934,21 @@ MU_TEST(hir, lowers_range_for_in) {
   CHECK(bool_range.diag.has_errors());
 }
 
+MU_TEST(hir, requires_complete_manual_lifecycle) {
+  Lowered dtor_only(
+      "struct S { int v; ~S() { } }\nint main() { return 0; }\n");
+  CHECK(dtor_only.diag.has_errors());
+  Lowered exempt(
+      "nocopy nomove struct S { int v; ~S() { } }\nint main() { return 0; }\n");
+  CHECK(!exempt.diag.has_errors());
+  Lowered partial(
+      "struct S { int v; ~S() { } "
+      "S(const ref S o) { v = o.v; } "
+      "void operator=(const ref S o) { v = o.v; } }\n"
+      "int main() { return 0; }\n");
+  CHECK(partial.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_variant_payload_refs) {
   Lowered good(
       "variant V { A int; B; }\n"
@@ -2063,17 +2078,17 @@ MU_TEST(hir, computes_type_predicates) {
       "int main() { S s = S(1); c(s); m(s); return 0; }\n");
   CHECK(!good.diag.has_errors());
   Lowered not_copyable(
-      "struct M { ~M() { } }\n"
+      "nocopy nomove struct M { ~M() { } }\n"
       "void c<T: copyable(T)>(T x) { }\n"
       "int main() { M m = M(); c(m); return 0; }\n");
   CHECK(not_copyable.diag.has_errors());
   Lowered not_movable(
-      "struct M { ~M() { } }\n"
+      "nocopy nomove struct M { ~M() { } }\n"
       "void m<T: movable(T)>(T x) { }\n"
       "int main() { M v = M(); m(v); return 0; }\n");
   CHECK(not_movable.diag.has_errors());
   Lowered no_default(
-      "struct M { ~M() { } }\n"
+      "nocopy nomove struct M { ~M() { } }\n"
       "void d<T: has_default(T)>(T x) { }\n"
       "int main() { M v = M(); d(v); return 0; }\n");
   CHECK(no_default.diag.has_errors());
@@ -2083,7 +2098,7 @@ MU_TEST(hir, computes_type_predicates) {
       "int main() { S s = S(1); p(s); p(3); return 0; }\n");
   CHECK(!pod.diag.has_errors());
   Lowered hook_not_pod(
-      "struct M { ~M() { } }\n"
+      "nocopy nomove struct M { ~M() { } }\n"
       "void p<T: is_pod(T)>(T x) { }\n"
       "int main() { M m = M(); p(m); return 0; }\n");
   CHECK(hook_not_pod.diag.has_errors());

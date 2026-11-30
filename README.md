@@ -52,7 +52,7 @@ ref-returning `operator[]` reads/writes, moved-from tracking for `move`d variabl
 move transfer (source cleared to null), ref parameters on lifecycle hooks/operators/generic functions and methods/interface methods,
 ref returns from interface and generic methods, compound assignment and field writes through ref returns,
 dynamic interface subscript reads, dynamic interface arrays, for-in over ranges (`a..b` / `a..=b`) and user containers (`length()` + `operator[]` or `next()`/`current()`), dynamic array literals, writes through dynamic interface ref subscripts,
-variant payload `ref`/`const ref` bindings, unit-level compile-time `const` constants (including string literals) and zero-initialized `unsafe` unit variables, `nocopy`/`nomove` struct modifiers, static multi-dimensional arrays and `a[i,j]` subscripts, `T()` zero values in generic bodies, user-defined struct copy/move lifecycle hooks
+variant payload `ref`/`const ref` bindings, unit-level compile-time `const` constants (including string literals) and zero-initialized `unsafe` unit variables, `nocopy`/`nomove` struct modifiers, static multi-dimensional arrays and `a[i,j]` subscripts, `T()` zero values in generic bodies, complete manual-lifecycle validation for hook-bearing structs, user-defined struct copy/move lifecycle hooks
 (copy/move constructors and `operator=`), member operator overloading (arithmetic, bitwise/shift, 1-3 index `operator[]`,
 comparison and compound assignment, with derived `!=`/`>`/`<=`/`>=`/`op=` forms), and the `para`
 statement/expression forms.
