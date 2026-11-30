@@ -2134,6 +2134,7 @@ void HirBuilder::declare_functions() {
         }
       }
 
+      lowered.is_noexcept = method->is_noexcept || method->is_destructor;
       const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
@@ -2756,6 +2757,152 @@ bool HirBuilder::type_is_pod(TypeId type,
   }
 }
 
+
+bool HirBuilder::type_nothrow_moveable(
+    TypeId type, std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  {
+    std::unordered_set<std::uint32_t> movable_seen;
+    if (!type_movable(type, movable_seen)) return false;
+  }
+  {
+    std::unordered_set<std::uint32_t> pod_seen;
+    if (type_is_pod(type, pod_seen)) return true;
+  }
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      const bool manual = dtor_ids_.contains(type.value()) ||
+                          copy_ctor_ids_.contains(type.value()) ||
+                          move_ctor_ids_.contains(type.value()) ||
+                          copy_assign_ids_.contains(type.value()) ||
+                          move_assign_ids_.contains(type.value());
+      if (manual) {
+        const auto move = move_ctor_ids_.find(type.value());
+        const auto assign = move_assign_ids_.find(type.value());
+        return move != move_ctor_ids_.end() && assign != move_assign_ids_.end() &&
+               unit_.function(move->second).is_noexcept &&
+               unit_.function(assign->second).is_noexcept;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_nothrow_moveable(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_nothrow_moveable(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Variant:
+      for (const VariantAlt& alt : types_.info(type).alternatives) {
+        for (TypeId payload : alt.payload) {
+          if (!type_nothrow_moveable(payload, seen)) return false;
+        }
+      }
+      return true;
+    case TypeKind::Array: return type_nothrow_moveable(types_.info(type).element, seen);
+    default: return true;
+  }
+}
+
+bool HirBuilder::type_nothrow_default(
+    TypeId type, std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  {
+    std::unordered_set<std::uint32_t> default_seen;
+    if (!type_has_default(type, default_seen)) return false;
+  }
+  {
+    std::unordered_set<std::uint32_t> pod_seen;
+    if (type_is_pod(type, pod_seen)) return true;
+  }
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      const bool manual = dtor_ids_.contains(type.value()) ||
+                          copy_ctor_ids_.contains(type.value()) ||
+                          move_ctor_ids_.contains(type.value()) ||
+                          copy_assign_ids_.contains(type.value()) ||
+                          move_assign_ids_.contains(type.value());
+      if (manual) {
+        const auto ctors = ctor_lists_.find(type.value());
+        if (ctors == ctor_lists_.end()) return false;
+        for (FuncId ctor : ctors->second) {
+          if (unit_.function(ctor).params.size() == 1) {
+            return unit_.function(ctor).is_noexcept;
+          }
+        }
+        return false;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_nothrow_default(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Class: return false;
+    case TypeKind::Variant: {
+      const auto& alternatives = types_.info(type).alternatives;
+      if (alternatives.empty()) return true;
+      for (TypeId payload : alternatives.front().payload) {
+        if (!type_nothrow_default(payload, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Array: return type_nothrow_default(types_.info(type).element, seen);
+    case TypeKind::Interface:
+    case TypeKind::DynamicInterface:
+    case TypeKind::Weak: return false;
+    default: return true;
+  }
+}
+
+bool HirBuilder::type_nothrow_assignable(
+    TypeId type, std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  {
+    std::unordered_set<std::uint32_t> pod_seen;
+    if (type_is_pod(type, pod_seen)) return true;
+  }
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      const bool manual = dtor_ids_.contains(type.value()) ||
+                          copy_ctor_ids_.contains(type.value()) ||
+                          move_ctor_ids_.contains(type.value()) ||
+                          copy_assign_ids_.contains(type.value()) ||
+                          move_assign_ids_.contains(type.value());
+      if (manual) {
+        const auto copy = copy_assign_ids_.find(type.value());
+        const auto move = move_assign_ids_.find(type.value());
+        if (copy == copy_assign_ids_.end() || move == move_assign_ids_.end()) {
+          return false;
+        }
+        return unit_.function(copy->second).is_noexcept &&
+               unit_.function(move->second).is_noexcept;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_nothrow_assignable(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_nothrow_assignable(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Variant:
+      for (const VariantAlt& alt : types_.info(type).alternatives) {
+        for (TypeId payload : alt.payload) {
+          if (!type_nothrow_assignable(payload, seen)) return false;
+        }
+      }
+      return true;
+    case TypeKind::Array: return type_nothrow_assignable(types_.info(type).element, seen);
+    default: return true;
+  }
+}
+
 void HirBuilder::check_type_constraints(const std::vector<InternedString>& params,
                                          const std::vector<ast::ConstraintExpr*>& constraints,
                                          const std::vector<TypeId>& arguments, Span span) {
@@ -2801,6 +2948,18 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
       if (name == "has_default") {
         std::unordered_set<std::uint32_t> seen;
         return type_has_default(subject, seen);
+      }
+      if (name == "nothrow_moveable") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_nothrow_moveable(subject, seen);
+      }
+      if (name == "nothrow_default") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_nothrow_default(subject, seen);
+      }
+      if (name == "nothrow_assignable") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_nothrow_assignable(subject, seen);
       }
       if (name == "sendable" || name == "shareable") {
         return true;

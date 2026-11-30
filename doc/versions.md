@@ -1969,6 +1969,20 @@ Require a zero-argument constructor for class default capability.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
   alias-based moved reads, formal borrow pass.
 
+#### build 489 — 2026-12-01
+
+Derive the nothrow predicates and propagate hook noexcept.
+
+- `nothrow_moveable(T)` / `nothrow_default(T)` / `nothrow_assignable(T)` now derive from POD,
+  handles, fields and lifecycle hooks; manual hooks must be declared noexcept. Class default
+  construction is not nothrow.
+- Lifecycle hook methods now carry their declared noexcept into HIR; destructors are implicitly
+  noexcept.
+- predicates fixture and HIR tests cover the predicates; 412 unit tests and 158 CTests pass.
+  Build 489.
+- Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
+  alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

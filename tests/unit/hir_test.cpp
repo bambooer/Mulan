@@ -1970,6 +1970,32 @@ MU_TEST(hir, computes_type_predicates) {
       "void d<T: has_default(T)>(T x) { }\n"
       "int main() { C c = new C(); I i = c; d(i); return 0; }\n");
   CHECK(interface_no_default.diag.has_errors());
+  Lowered nothrow_pod(
+      "struct S { int v; }\n"
+      "void a<T: nothrow_moveable(T)>(T x) { }\n"
+      "void b<T: nothrow_default(T)>(T x) { }\n"
+      "void c<T: nothrow_assignable(T)>(T x) { }\n"
+      "int main() { S s = S(1); a(s); b(s); c(s); return 0; }\n");
+  CHECK(!nothrow_pod.diag.has_errors());
+  Lowered nothrow_manual(
+      "struct M { int v; ~M() noexcept { } "
+      "M(const ref M o) noexcept { v = o.v; } "
+      "void operator=(const ref M o) noexcept { v = o.v; } "
+      "M(move M o) noexcept { v = o.v; } "
+      "void operator=(move M o) noexcept { v = o.v; } }\n"
+      "void a<T: nothrow_moveable(T)>(T x) { }\n"
+      "void c<T: nothrow_assignable(T)>(T x) { }\n"
+      "int main() { M m = M(1); a(m); c(m); return 0; }\n");
+  CHECK(!nothrow_manual.diag.has_errors());
+  Lowered throwing_manual(
+      "struct M { int v; ~M() { } "
+      "M(const ref M o) { v = o.v; } "
+      "void operator=(const ref M o) { v = o.v; } "
+      "M(move M o) { v = o.v; } "
+      "void operator=(move M o) { v = o.v; } }\n"
+      "void a<T: nothrow_moveable(T)>(T x) { }\n"
+      "int main() { M m = M(1); a(m); return 0; }\n");
+  CHECK(throwing_manual.diag.has_errors());
 }
 
 MU_TEST(hir, tracks_partial_moves_of_elements) {
