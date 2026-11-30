@@ -621,6 +621,16 @@ class Verifier {
               fail("string char_at: index is not isize");
             }
             if (expr.type != types_.int_type()) fail("string char_at: result is not int");
+          } else if constexpr (std::is_same_v<T, hir::HirStringCstr>) {
+            verify_expr(function, data.string);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.string).type != types_.string_type()) {
+              fail("string cstr: receiver is not String");
+            }
+            if (!types_.is_pointer(expr.type) ||
+                types_.info(expr.type).element != types_.char_type()) {
+              fail("string cstr: result is not char*");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
             verify_expr(function, data.string);
             if (!error_.empty()) return;

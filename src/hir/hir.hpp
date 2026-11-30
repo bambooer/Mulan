@@ -153,6 +153,11 @@ struct HirStringAt {
   HirExprId index;
 };
 
+// Allocate a NUL-terminated C copy of a String, used by `String.cstr`.
+struct HirStringCstr {
+  HirExprId string;
+};
+
 // Address of a named function used as a function value.
 struct HirFunctionValue {
   FuncId function;
@@ -304,7 +309,7 @@ using HirExprData =
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

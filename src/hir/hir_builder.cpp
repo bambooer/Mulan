@@ -8004,6 +8004,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         if (types_.is_class(receiver_type) && types_.name(receiver_type) == "String") {
           const std::string_view method = interner_.view(member.field);
+          if (method == "cstr") {
+            if (!call.args.empty()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "String 'cstr' expects no arguments");
+            }
+            const HirExprId string_value = unit_.add_expr(
+                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            return finish(add(types_.pointer_to(types_.char_type()),
+                              hir::HirStringCstr{string_value}));
+          }
           if (method == "char_at") {
             if (call.args.size() != 1) {
               error(expr.span, DiagId::SemaArgumentCount,

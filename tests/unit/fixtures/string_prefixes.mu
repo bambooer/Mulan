@@ -14,6 +14,7 @@ int main() {
     // SAFETY: strlen only reads the NUL-terminated C string
     unsafe {
         if strlen(c"hi") != 2 { return 5; }
+        if strlen(normal.cstr()) != 3 { return 6; }
     }
     return 0;
 }

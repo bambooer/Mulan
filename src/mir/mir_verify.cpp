@@ -866,6 +866,18 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.string_type()) {
                 fail("string concat: destination is not String");
               }
+            } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
+              if (!check_operand(function, data.string, "string cstr")) return;
+              if (data.string.type != types_.string_type()) {
+                fail("string cstr: receiver is not String");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  !types_.is_pointer(function.locals[data.destination.value()].type) ||
+                  types_.info(function.locals[data.destination.value()].type).element !=
+                      types_.char_type()) {
+                fail("string cstr: destination is not char*");
+              }
             } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
               if (!check_operand(function, data.string, "string at")) return;
               if (data.string.type != types_.string_type()) {
@@ -1273,6 +1285,12 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.left,
                                           initialized);
                 check_operand_initialized(function, function_index, b, data.right,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
+                check_operand_initialized(function, function_index, b, data.string,
                                           initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;

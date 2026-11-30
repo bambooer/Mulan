@@ -2233,6 +2233,17 @@ Support integer range match patterns.
 - match_range fixture added; 420 unit tests and 170 CTests pass. Build 513.
 - Not yet: class/interface type patterns, match guards, runtime tag/version checks for escaped
   payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 514 — 2026-12-01
+
+Add String.cstr.
+
+- `String.cstr()` allocates a NUL-terminated byte copy through a generated runtime helper and
+  returns `char*`, enabling C interop without an implicit String conversion.
+- string_prefixes fixture covers `strlen(normal.cstr())`; 420 unit tests and 170 CTests pass.
+  Build 514.
+- Not yet: class/interface type patterns, match guards, runtime tag/version checks for escaped
+  payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
