@@ -2384,6 +2384,16 @@ Fix range for-in index bindings.
 - range_forin fixture extended; 422 unit tests and 179 CTests pass. Build 527.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 528 — 2026-12-01
+
+Allow for-move over user containers.
+
+- `for move x in c` now works when the container's operator[](isize) returns ref; each element is
+  moved through the reference and cleared. Hook-bearing struct elements are still rejected.
+- for_move fixture extended; 422 unit tests and 179 CTests pass. Build 528.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

@@ -5399,11 +5399,6 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
 HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
                                              const hir::HirPlace& iterable,
                                              TypeId owner) {
-  if (for_in.by_move) {
-    error(for_in.span, DiagId::SemaUnsupported,
-          "for move over user containers is not supported yet");
-    return {};
-  }
   const TypeId isize = types_.isize_type();
   const Span span = for_in.span;
   const auto integer = [&](std::uint64_t value, TypeId type) {
@@ -5431,6 +5426,11 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   if (for_in.by_reference && !index_fn.returns_ref) {
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
           "for ref requires a container operator[](isize) that returns ref");
+    return {};
+  }
+  if (for_in.by_move && !index_fn.returns_ref) {
+    error(for_in.iterable->span, DiagId::SemaTypeMismatch,
+          "for move requires a container operator[](isize) that returns ref");
     return {};
   }
   const TypeId index_return = index_fn.return_type;
@@ -5496,11 +5496,33 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   note_call_arguments(index_ops.front(), 0, index_args, span);
   HirExprId element_value = unit_.add_expr(
       index_return, span, hir::HirCall{index_ops.front(), std::move(index_args)});
-  if (!for_in.by_reference) {
+  hir::HirBlock body_block;
+  if (for_in.by_move) {
+    const bool handle_move = types_.is_class(element) ||
+                             types_.is_interface_value(element) ||
+                             types_.is_delegate(element) ||
+                             types_.is_dynamic_array(element) ||
+                             types_.is_weak(element);
+    if (types_.is_struct(element) && hook_for(element, true, false).has_value()) {
+      error(span, DiagId::SemaUnsupported,
+            "for move over hook-bearing structs is not supported yet");
+    }
+    const LocalId pointer_local = add_local(
+        interner_.intern("$move_elem" + std::to_string(match_counter_++)),
+        index_return, false, false, span, false);
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirLocalDecl{pointer_local, element_value}));
+    const hir::HirPlace move_place{
+        pointer_local,
+        {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+    element_value =
+        handle_move
+            ? unit_.add_expr(element, span, hir::HirMove{move_place})
+            : unit_.add_expr(element, span, hir::HirPlaceRead{move_place});
+  } else if (!for_in.by_reference) {
     element_value = read_ref_result(element_value, span);
   }
 
-  hir::HirBlock body_block;
   body_block.stmts.push_back(unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
   if (index_local.valid()) {
