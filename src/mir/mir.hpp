@@ -153,6 +153,12 @@ struct StringEqualsStmt {
   Operand right;
   MirLocalId destination;
 };
+struct StringCompareStmt {
+  Operand left;
+  Operand right;
+  BinaryOp op = BinaryOp::Less;
+  MirLocalId destination;
+};
 struct StringCstrStmt {
   Operand string;
   MirLocalId destination;
@@ -345,7 +351,7 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, PadStringStmt, StringCstrStmt, StringEqualsStmt,
+                              DynamicCallStmt, ExternStoreStmt, PadStringStmt, StringCstrStmt, StringEqualsStmt, StringCompareStmt,
                               DelegateIsNullStmt,
                               DelegateEqualsStmt,
                               DynamicLengthStmt,

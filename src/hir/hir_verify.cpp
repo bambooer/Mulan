@@ -621,6 +621,18 @@ class Verifier {
               fail("string char_at: index is not isize");
             }
             if (expr.type != types_.int_type()) fail("string char_at: result is not int");
+          } else if constexpr (std::is_same_v<T, hir::HirStringCompare>) {
+            verify_expr(function, data.left);
+            if (!error_.empty()) return;
+            verify_expr(function, data.right);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.left).type != types_.string_type() ||
+                unit_.expr(data.right).type != types_.string_type()) {
+              fail("string compare: operands are not String");
+            }
+            if (expr.type != types_.bool_type()) {
+              fail("string compare: result is not bool");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirStringEquals>) {
             verify_expr(function, data.left);
             if (!error_.empty()) return;

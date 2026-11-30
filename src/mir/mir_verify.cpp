@@ -866,6 +866,18 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.string_type()) {
                 fail("string concat: destination is not String");
               }
+            } else if constexpr (std::is_same_v<T, mir::StringCompareStmt>) {
+              if (!check_operand(function, data.left, "string compare")) return;
+              if (!check_operand(function, data.right, "string compare")) return;
+              if (data.left.type != types_.string_type() ||
+                  data.right.type != types_.string_type()) {
+                fail("string compare: operands are not String");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type != types_.bool_type()) {
+                fail("string compare: destination is not bool");
+              }
             } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
               if (!check_operand(function, data.left, "string equality")) return;
               if (!check_operand(function, data.right, "string equality")) return;
@@ -1294,6 +1306,14 @@ class Verifier {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
+                check_operand_initialized(function, function_index, b, data.left,
+                                          initialized);
+                check_operand_initialized(function, function_index, b, data.right,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::StringCompareStmt>) {
                 check_operand_initialized(function, function_index, b, data.left,
                                           initialized);
                 check_operand_initialized(function, function_index, b, data.right,

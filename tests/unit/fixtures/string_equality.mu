@@ -9,5 +9,9 @@ int main() {
     String d = "x";
     d += "y";
     if d != "xy" { return 5; }
+    if "apple" < "banana" == false { return 6; }
+    if "banana" > "apple" == false { return 7; }
+    if "apple" <= "apple" == false { return 8; }
+    if "banana" < "apple" { return 9; }
     return 0;
 }

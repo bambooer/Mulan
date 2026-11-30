@@ -306,6 +306,8 @@ class Printer {
             return "(cstr " + expr(data.string) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirStringEquals>) {
             return "(string-eq " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirStringCompare>) {
+            return "(string-cmp " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
             return "(fn " + std::string(interner_.view(unit_.function(data.function).name)) +
                    ")" + suffix;

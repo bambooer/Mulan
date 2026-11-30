@@ -159,6 +159,13 @@ struct HirStringEquals {
   HirExprId right;
 };
 
+// Lexicographic comparison of two String values; op is a comparison operator.
+struct HirStringCompare {
+  HirExprId left;
+  HirExprId right;
+  BinaryOp op = BinaryOp::Less;
+};
+
 // Allocate a NUL-terminated C copy of a String, used by `String.cstr`.
 struct HirStringCstr {
   HirExprId string;
@@ -315,7 +322,7 @@ using HirExprData =
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirStringEquals, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirStringEquals, HirStringCompare, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

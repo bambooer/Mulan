@@ -2425,6 +2425,16 @@ Add explicit Weak<T> values.
 - weak_type fixture added; 422 unit tests and 180 CTests pass. Build 531.
 - Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
   dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 532 — 2026-12-01
+
+Add lexicographic String ordering.
+
+- `<`, `<=`, `>` and `>=` on String values compare bytes through a generated runtime helper that
+  returns -1/0/1 and then applies the signed predicate.
+- string_equality fixture extended; 422 unit tests and 180 CTests pass. Build 532.
+- Not yet: variant guards, runtime tag/version checks for escaped payload refs, multi-dimensional
+  dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

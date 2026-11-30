@@ -912,6 +912,83 @@ class Generator {
       builder.CreateRet(answer);
     }
 
+    string_compare_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(
+            llvm::Type::getInt8Ty(context_),
+            {llvm::PointerType::getUnqual(context_),
+             llvm::PointerType::getUnqual(context_)},
+            false),
+        llvm::GlobalValue::ExternalLinkage, "muc_rt_string_compare", *module_);
+    {
+      llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+      llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+      llvm::BasicBlock* entry =
+          llvm::BasicBlock::Create(context_, "entry", string_compare_hook_);
+      llvm::IRBuilder<> builder(entry);
+      llvm::Value* result = builder.CreateAlloca(i8);
+      builder.CreateStore(llvm::ConstantInt::get(i8, 0), result);
+      llvm::Value* left = string_compare_hook_->getArg(0);
+      llvm::Value* right = string_compare_hook_->getArg(1);
+      llvm::Value* left_len = builder.CreateLoad(
+          i64, builder.CreateStructGEP(object_type(types_.string_type()), left, 1));
+      llvm::Value* right_len = builder.CreateLoad(
+          i64, builder.CreateStructGEP(object_type(types_.string_type()), right, 1));
+      llvm::Value* left_data = builder.CreateLoad(
+          llvm::PointerType::getUnqual(context_),
+          builder.CreateStructGEP(object_type(types_.string_type()), left, 2));
+      llvm::Value* right_data = builder.CreateLoad(
+          llvm::PointerType::getUnqual(context_),
+          builder.CreateStructGEP(object_type(types_.string_type()), right, 2));
+      llvm::BasicBlock* loop_cond =
+          llvm::BasicBlock::Create(context_, "cmp.cond", string_compare_hook_);
+      llvm::BasicBlock* loop_body =
+          llvm::BasicBlock::Create(context_, "cmp.body", string_compare_hook_);
+      llvm::BasicBlock* differ =
+          llvm::BasicBlock::Create(context_, "cmp.diff", string_compare_hook_);
+      llvm::BasicBlock* next =
+          llvm::BasicBlock::Create(context_, "cmp.next", string_compare_hook_);
+      llvm::BasicBlock* lengths =
+          llvm::BasicBlock::Create(context_, "cmp.len", string_compare_hook_);
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "cmp.done", string_compare_hook_);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(loop_cond);
+      llvm::PHINode* index = builder.CreatePHI(i64, 2);
+      index->addIncoming(llvm::ConstantInt::get(i64, 0), entry);
+      llvm::Value* in_left = builder.CreateICmpULT(index, left_len);
+      llvm::Value* in_right = builder.CreateICmpULT(index, right_len);
+      builder.CreateCondBr(builder.CreateAnd(in_left, in_right), loop_body, lengths);
+      builder.SetInsertPoint(loop_body);
+      llvm::Value* left_byte = builder.CreateLoad(
+          i8, builder.CreateGEP(i8, left_data, index));
+      llvm::Value* right_byte = builder.CreateLoad(
+          i8, builder.CreateGEP(i8, right_data, index));
+      builder.CreateCondBr(builder.CreateICmpNE(left_byte, right_byte), differ, next);
+      builder.SetInsertPoint(differ);
+      builder.CreateStore(
+          builder.CreateSelect(builder.CreateICmpULT(left_byte, right_byte),
+                               llvm::ConstantInt::get(i8, 255),
+                               llvm::ConstantInt::get(i8, 1)),
+          result);
+      builder.CreateBr(done);
+      builder.SetInsertPoint(next);
+      llvm::Value* index_next = builder.CreateAdd(index, llvm::ConstantInt::get(i64, 1));
+      index->addIncoming(index_next, next);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(lengths);
+      llvm::Value* shorter = builder.CreateICmpULT(left_len, right_len);
+      llvm::Value* longer = builder.CreateICmpUGT(left_len, right_len);
+      builder.CreateStore(
+          builder.CreateSelect(shorter, llvm::ConstantInt::get(i8, 255),
+                               builder.CreateSelect(longer, llvm::ConstantInt::get(i8, 1),
+                                                    llvm::ConstantInt::get(i8, 0))),
+          result);
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      llvm::Value* answer = builder.CreateLoad(i8, result);
+      builder.CreateRet(answer);
+    }
+
     const auto make_float_string_helper = [&](const char* name,
                                               const char* format_text) {
       llvm::Function* function = llvm::Function::Create(
@@ -2460,6 +2537,24 @@ class Generator {
                 llvm::Type::getInt8Ty(context_),
                 builder.CreateGEP(llvm::Type::getInt8Ty(context_), data_pointer, index));
             builder.CreateStore(byte, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::StringCompareStmt>) {
+            llvm::Value* left = operand(builder, data.left);
+            llvm::Value* right = operand(builder, data.right);
+            llvm::Value* compared =
+                builder.CreateCall(string_compare_hook_, {left, right});
+            llvm::CmpInst::Predicate predicate = llvm::CmpInst::ICMP_SLT;
+            switch (data.op) {
+              case BinaryOp::Less: predicate = llvm::CmpInst::ICMP_SLT; break;
+              case BinaryOp::LessEqual: predicate = llvm::CmpInst::ICMP_SLE; break;
+              case BinaryOp::Greater: predicate = llvm::CmpInst::ICMP_SGT; break;
+              case BinaryOp::GreaterEqual: predicate = llvm::CmpInst::ICMP_SGE; break;
+              default: break;
+            }
+            llvm::Value* result = builder.CreateICmp(
+                predicate, compared, llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 0));
+            builder.CreateStore(
+                builder.CreateZExt(result, llvm::Type::getInt8Ty(context_)),
+                slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
             llvm::Value* left = operand(builder, data.left);
             llvm::Value* right = operand(builder, data.right);
@@ -2687,6 +2782,7 @@ class Generator {
   llvm::Function* int_to_string_hook_ = nullptr;
   llvm::Function* string_cstr_hook_ = nullptr;
   llvm::Function* string_equals_hook_ = nullptr;
+  llvm::Function* string_compare_hook_ = nullptr;
   llvm::Function* int_to_string_hex_hook_ = nullptr;
   llvm::Function* int_to_string_hex_upper_hook_ = nullptr;
   llvm::Function* int_to_string_oct_hook_ = nullptr;
