@@ -5107,7 +5107,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         HirExprId rhs = build_expr(*assign.value, TypeId{});
         const TypeId rhs_type = unit_.expr(rhs).type;
         TypeId lhs_type = type;
-        if (lhs_type != rhs_type) {
+        const bool pointer_arithmetic =
+            types_.is_pointer(lhs_type) &&
+            (op == BinaryOp::Add || op == BinaryOp::Subtract) &&
+            types_.is_integer(rhs_type);
+        if (!pointer_arithmetic && lhs_type != rhs_type) {
           if (convert_to(rhs, lhs_type)) {
           } else if (convert_to(lhs, rhs_type)) {
             lhs_type = unit_.expr(lhs).type;

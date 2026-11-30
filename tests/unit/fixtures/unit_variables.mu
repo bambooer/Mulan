@@ -1,4 +1,5 @@
 unsafe int counter;
+unsafe int* ptr;
 
 int main() {
     // SAFETY: single-threaded test global
@@ -9,6 +10,12 @@ int main() {
         counter++;
         if counter != 7 { return 2; }
         counter -= 2;
-        return counter - 5;
+        if counter != 5 { return 3; }
+
+        int[2] a = {1, 2};
+        ptr = &a[0];
+        ptr++;
+        if ptr != &a[1] { return 4; }
+        return 0;
     }
 }

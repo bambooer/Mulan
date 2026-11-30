@@ -2498,6 +2498,16 @@ Support compound assignment and increments on global scalars.
 - unit_variables fixture extended; 422 unit tests and 182 CTests pass. Build 538.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 539 — 2026-12-01
+
+Allow pointer arithmetic compound assignment on globals.
+
+- `unsafe` global pointer variables accept `++`/`--` and `+=`/`-=` with integer offsets by
+  treating them as pointer arithmetic instead of requiring matching operand types.
+- unit_variables fixture extended; 422 unit tests and 182 CTests pass. Build 539.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
