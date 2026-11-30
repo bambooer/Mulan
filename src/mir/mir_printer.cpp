@@ -268,6 +268,9 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = dyn-length " +
                         operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) +
+                        " = capture-delegate");
           } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = new-array " +
                         operand(function, data.length));

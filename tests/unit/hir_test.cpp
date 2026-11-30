@@ -1017,6 +1017,15 @@ MU_TEST(hir, allows_field_and_method_access_on_prvalues) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, captures_lambda_values) {
+  Lowered lowered(
+      "int apply(delegate (int) => int f, int x) { return f(x); }\n"
+      "int main() { int base = 10; auto add = [base](int x) => x + base; "
+      "return apply(add, 5) - 15; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, iterates_dynamic_arrays) {
   Lowered lowered(
       "int main() { int[] a = new int[3]; a[0] = 1; a[1] = 2; a[2] = 3; "

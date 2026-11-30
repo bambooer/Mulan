@@ -1664,6 +1664,27 @@ class Generator {
                 builder.CreateGEP(llvm::Type::getInt8Ty(context_), block,
                                   llvm::ConstantInt::get(i64, 8)));
             builder.CreateStore(block, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            const TypeId delegate =
+                current_function_->locals[data.destination.value()].type;
+            llvm::Value* env = builder.CreateCall(
+                calloc_,
+                {llvm::ConstantInt::get(i64, 1),
+                 llvm::ConstantInt::get(
+                     i64, (types_.info(data.env_type).bits + 7) / 8)});
+            for (std::size_t i = 0; i < data.captures.size(); ++i) {
+              builder.CreateStore(
+                  operand(builder, data.captures[i]),
+                  builder.CreateStructGEP(type(data.env_type), env,
+                                          static_cast<unsigned>(i)));
+            }
+            llvm::Value* destination = slot(data.destination);
+            builder.CreateStore(
+                llvm_functions_.at(data.function.value()),
+                builder.CreateStructGEP(type(delegate), destination, 0));
+            builder.CreateStore(
+                env, builder.CreateStructGEP(type(delegate), destination, 1));
           } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             const TypeId delegate = current_function_->locals[data.destination.value()].type;

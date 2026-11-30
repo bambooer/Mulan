@@ -1389,6 +1389,17 @@ Use an environment-first delegate calling convention.
 - 348 unit tests and 125 CLI tests pass.
 - Not yet: capture lists and environment synthesis.
 
+#### build 439 — 2026-11-30
+
+Add by-value capturing lambdas.
+
+- `[x](T a) => expr` copies captured value-type locals into a synthesized environment struct; the hidden
+  lambda takes the environment as its first parameter and the delegate call passes it.
+- Class/interface/delegate captures and `[ref]`/`[weak]`/`[this]` are rejected for now; environments
+  are never freed yet.
+- 1 new unit test (349 total) and a lambda_capture fixture (126 CLI tests).
+- Not yet: class/String captures, capture modes, environment lifetime.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

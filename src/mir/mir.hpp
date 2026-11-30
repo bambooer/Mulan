@@ -170,6 +170,12 @@ struct NewArrayStmt {
   Operand length;
   MirLocalId destination;
 };
+struct MakeCapturingDelegateStmt {
+  FuncId function;
+  TypeId env_type;
+  std::vector<Operand> captures;
+  MirLocalId destination;
+};
 struct MakeDelegateStmt {
   Operand value;
   MirLocalId destination;
@@ -316,6 +322,7 @@ using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullSt
                               DelegateEqualsStmt,
                               DynamicLengthStmt,
                               NewArrayStmt,
+                              MakeCapturingDelegateStmt,
                               MakeDelegateStmt,
                               IntToStringStmt,
                               FloatToStringStmt,

@@ -738,6 +738,29 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.isize_type()) {
                 fail("dynamic length: destination is not isize");
               }
+            } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  !types_.is_delegate(
+                      function.locals[data.destination.value()].type)) {
+                fail("capturing delegate: destination is not delegate");
+              }
+              if (!types_.is_struct(data.env_type)) {
+                fail("capturing delegate: env is not a struct");
+              }
+              const TypeInfo& env = types_.info(data.env_type);
+              if (env.fields.size() != data.captures.size()) {
+                fail("capturing delegate: capture count mismatch");
+              }
+              for (std::size_t i = 0; i < data.captures.size(); ++i) {
+                if (!check_operand(function, data.captures[i],
+                                   "capturing delegate capture")) {
+                  return;
+                }
+                if (data.captures[i].type != env.fields[i].type) {
+                  fail("capturing delegate: capture type mismatch");
+                }
+              }
             } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
@@ -1140,6 +1163,14 @@ class Verifier {
               } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
+                for (const mir::Operand& capture : data.captures) {
+                  check_operand_initialized(function, function_index, b, capture,
+                                            initialized);
+                }
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }

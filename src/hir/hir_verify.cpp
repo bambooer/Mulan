@@ -521,6 +521,28 @@ class Verifier {
             if (expr.type != types_.isize_type()) {
               fail("dynamic length: result is not isize");
             }
+          } else if constexpr (std::is_same_v<T, hir::HirMakeCapturingDelegate>) {
+            if (!data.function.valid() ||
+                data.function.value() >= unit_.function_count()) {
+              fail("capturing delegate: function out of range");
+            }
+            if (!types_.is_struct(data.env_type)) {
+              fail("capturing delegate: env is not a struct");
+            }
+            const TypeInfo& env = types_.info(data.env_type);
+            if (env.fields.size() != data.captures.size()) {
+              fail("capturing delegate: capture count mismatch");
+            }
+            for (std::size_t i = 0; i < data.captures.size(); ++i) {
+              verify_expr(function, data.captures[i]);
+              if (!error_.empty()) return;
+              if (unit_.expr(data.captures[i]).type != env.fields[i].type) {
+                fail("capturing delegate: capture type mismatch");
+              }
+            }
+            if (!types_.is_delegate(expr.type)) {
+              fail("capturing delegate: result is not delegate");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirNewArray>) {
             verify_expr(function, data.length);
             if (!error_.empty()) return;

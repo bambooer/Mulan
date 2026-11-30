@@ -3602,9 +3602,45 @@ std::optional<TypeId> HirBuilder::statement_return_type(HirStmtId statement) {
 HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
                                             TypeId expected) {
   const std::string name = "_mulan_lambda_" + std::to_string(lambda_counter_++);
+  struct CaptureInfo {
+    InternedString name;
+    LocalId local;
+    TypeId type;
+  };
+  std::vector<CaptureInfo> capture_infos;
+  TypeId env_type{};
+  if (!lambda.captures.empty()) {
+    std::vector<StructFieldSpec> fields;
+    for (InternedString capture : lambda.captures) {
+      const auto local = find_local(capture);
+      if (!local.has_value()) {
+        error(lambda.span, DiagId::SemaUnknownName,
+              "captured variable '" + std::string(interner_.view(capture)) +
+                  "' is not in the enclosing scope");
+        continue;
+      }
+      const TypeId type = current_->locals[local->value()].type;
+      if (types_.is_class(type) || types_.is_interface_value(type) ||
+          types_.is_void(type) || types_.is_delegate(type)) {
+        error(lambda.span, DiagId::SemaUnsupported,
+              "capturing this type in a lambda is not implemented yet");
+        continue;
+      }
+      capture_infos.push_back({capture, *local, type});
+      fields.push_back({std::string(interner_.view(capture)), type, false});
+    }
+    env_type = types_.struct_type("_mulan_lambda_env_" + name, name + " env",
+                                  fields);
+  }
   hir::HirFunction lowered;
   lowered.name = interner_.intern(name);
   lowered.return_type = types_.error_type();
+  const LocalId env_local{0};
+  if (!capture_infos.empty()) {
+    lowered.locals.push_back({interner_.intern("$env"), types_.pointer_to(env_type),
+                              true, false, lambda.span, false});
+    lowered.params.push_back(env_local);
+  }
   for (const ast::Param& param : lambda.params) {
     const TypeId type = param.type != nullptr ? lower_type(*param.type)
                                               : types_.error_type();
@@ -3632,16 +3668,33 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     scope_[local.name] = param;
   }
 
+  std::vector<HirStmtId> prologue;
+  for (std::size_t i = 0; i < capture_infos.size(); ++i) {
+    const CaptureInfo& capture = capture_infos[i];
+    const LocalId copy = add_local(capture.name, capture.type, false, false,
+                                   lambda.span, false);
+    hir::HirPlace place{
+        env_local,
+        {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
+         hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
+                            static_cast<std::uint32_t>(i)}}};
+    const HirExprId value =
+        unit_.add_expr(capture.type, lambda.span, hir::HirPlaceRead{place});
+    prologue.push_back(unit_.add_stmt(
+        lambda.span, hir::HirAssign{hir::HirPlace{copy, {}}, value}));
+  }
+
   TypeId return_type = types_.error_type();
   HirStmtId block_id{};
   if (lambda.body_block != nullptr) {
     block_id = build_block(*lambda.body_block);
     std::vector<HirStmtId> captured = std::move(pending_stmts_);
     pending_stmts_ = std::move(saved_pending);
-    if (!captured.empty()) {
+    if (!captured.empty() || !prologue.empty()) {
       // Expression materialization inside the block belongs inside the lambda body.
       hir::HirBlock wrapper;
-      wrapper.stmts = std::move(captured);
+      wrapper.stmts = std::move(prologue);
+      for (HirStmtId statement : captured) wrapper.stmts.push_back(statement);
       wrapper.stmts.push_back(block_id);
       block_id = unit_.add_stmt(lambda.span, std::move(wrapper));
     }
@@ -3658,6 +3711,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const HirStmtId ret = unit_.add_stmt(lambda.span, hir::HirReturn{body});
     std::vector<HirStmtId> body_stmts = std::move(pending_stmts_);
     pending_stmts_ = std::move(saved_pending);
+    body_stmts.insert(body_stmts.begin(), prologue.begin(), prologue.end());
     body_stmts.push_back(ret);
     hir::HirBlock block;
     block.stmts = std::move(body_stmts);
@@ -3677,6 +3731,22 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   std::vector<TypeId> params;
   for (LocalId param : unit_.function(id).params) {
     params.push_back(unit_.function(id).locals[param.value()].type);
+  }
+  if (!capture_infos.empty()) {
+    std::vector<TypeId> user_params;
+    for (std::size_t i = 1; i < params.size(); ++i) user_params.push_back(params[i]);
+    const TypeId delegate_type = types_.delegate_type(user_params, return_type);
+    std::vector<HirExprId> capture_values;
+    for (const CaptureInfo& capture : capture_infos) {
+      capture_values.push_back(unit_.add_expr(
+          capture.type, lambda.span,
+          hir::HirPlaceRead{hir::HirPlace{capture.local, {}}}));
+    }
+    return coerce(unit_.add_expr(
+                      delegate_type, lambda.span,
+                      hir::HirMakeCapturingDelegate{id, env_type,
+                                                    std::move(capture_values)}),
+                  expected, lambda.span);
   }
   const TypeId function_type =
       types_.function_pointer_type(params, return_type);
