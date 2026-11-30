@@ -741,6 +741,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MATCH_RANGE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/match_range.mu")
+  set(MUC_MATCH_RANGE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/match_range${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_match_range
+    COMMAND muc build "${MUC_MATCH_RANGE}" -o "${MUC_MATCH_RANGE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

@@ -2113,6 +2113,17 @@ ast::Stmt* Parser::parse_match_statement() {
         skip_statement();
         continue;
       }
+      if (at(TokenKind::DotDot) || at(TokenKind::DotDotEqual)) {
+        const bool inclusive = at(TokenKind::DotDotEqual);
+        advance();
+        ast::Expr* end = parse_expression();
+        if (end == nullptr) {
+          skip_statement();
+          continue;
+        }
+        arm.pattern = program_.make<ast::RangePatternExpr>(
+            arm.pattern->span, arm.pattern, end, inclusive);
+      }
     }
     if (at(TokenKind::KwIf)) {
       error(peek(), DiagId::SemaUnsupported, "match guards are not implemented yet");

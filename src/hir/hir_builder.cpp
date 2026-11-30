@@ -5665,6 +5665,60 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const HirExprId scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
   const TypeId type = unit_.expr(scrutinee).type;
   const bool variant_match = types_.is_variant(type);
+  bool has_range_pattern = false;
+  for (const ast::MatchArmAst& arm : match_stmt.arms) {
+    if (arm.pattern != nullptr &&
+        arm.pattern->kind == ast::NodeKind::RangePatternExpr) {
+      has_range_pattern = true;
+    }
+  }
+  if (has_range_pattern) {
+    if (!types_.is_error(type) && !types_.is_integer(type)) {
+      error(match_stmt.span, DiagId::SemaTypeMismatch,
+            "range patterns require an integer scrutinee");
+    }
+    const LocalId range_temp = add_local(
+        interner_.intern("$range_match" + std::to_string(match_counter_++)), type,
+        false, false, match_stmt.span);
+    const HirStmtId range_init = unit_.add_stmt(
+        match_stmt.span, hir::HirLocalDecl{range_temp, scrutinee});
+    const auto range_value = [&]() {
+      return unit_.add_expr(type, match_stmt.span,
+                            hir::HirPlaceRead{hir::HirPlace{range_temp, {}}});
+    };
+    HirStmtId tail{};
+    for (auto arm = match_stmt.arms.rbegin(); arm != match_stmt.arms.rend(); ++arm) {
+      const HirStmtId body =
+          arm->body != nullptr ? build_block(*arm->body) : HirStmtId{};
+      if (arm->pattern == nullptr) {
+        tail = body;
+        continue;
+      }
+      HirExprId condition;
+      if (arm->pattern->kind == ast::NodeKind::RangePatternExpr) {
+        const auto& range = static_cast<const ast::RangePatternExpr&>(*arm->pattern);
+        const HirExprId begin = build_expr(*range.begin, type);
+        const HirExprId end = build_expr(*range.end, type);
+        const HirExprId lower = unit_.add_expr(
+            types_.bool_type(), arm->span,
+            hir::HirBinary{BinaryOp::GreaterEqual, range_value(), begin});
+        const HirExprId upper = unit_.add_expr(
+            types_.bool_type(), arm->span,
+            hir::HirBinary{range.inclusive ? BinaryOp::LessEqual : BinaryOp::Less,
+                           range_value(), end});
+        condition = unit_.add_expr(
+            types_.bool_type(), arm->span,
+            hir::HirBinary{BinaryOp::LogicalAnd, lower, upper});
+      } else {
+        const HirExprId pattern = build_expr(*arm->pattern, type);
+        condition = unit_.add_expr(
+            types_.bool_type(), arm->span,
+            hir::HirBinary{BinaryOp::Equal, range_value(), pattern});
+      }
+      tail = unit_.add_stmt(arm->span, hir::HirIf{condition, body, tail});
+    }
+    return unit_.add_stmt(match_stmt.span, hir::HirBlock{{range_init, tail}});
+  }
   if (!types_.is_error(type) &&
       (types_.is_class(type) || types_.is_interface_value(type))) {
     bool saw_null = false;

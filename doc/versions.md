@@ -2223,6 +2223,16 @@ Allow null pointer unit constants.
 - unit_constants fixture extended; 420 unit tests and 169 CTests pass. Build 512.
 - Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 513 — 2026-12-01
+
+Support integer range match patterns.
+
+- `a..b` / `a..=b` arms lower to an if-chain over a materialized scrutinee, with constant and
+  fallback arms mixed in; non-integer scrutinees are rejected.
+- match_range fixture added; 420 unit tests and 170 CTests pass. Build 513.
+- Not yet: class/interface type patterns, match guards, runtime tag/version checks for escaped
+  payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
