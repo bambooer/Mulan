@@ -27,24 +27,24 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
-  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, {}, 0, 0, 1, false, false});
-  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Byte, 8, 1, {}, 0, "byte", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Char, 8, 1, {}, 0, "char", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Short, 16, 2, {}, 0, "short", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::UShort, 16, 2, {}, 0, "ushort", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Int, 32, 4, {}, 0, "int", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::UInt, 32, 4, {}, 0, "uint", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Long, 64, 8, {}, 0, "long", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::ULong, 64, 8, {}, 0, "ulong", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Float, 32, 4, {}, 0, "float", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Double, 64, 8, {}, 0, "double", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::USize, target.pointer_bits, target.pointer_align, {}, 0, "usize", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::ISize, target.pointer_bits, target.pointer_align, {}, 0, "isize", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Null, 0, 1, {}, 0, "null", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
   self_type_ = TypeId{static_cast<std::uint32_t>(types_.size())};
-  types_.push_back({TypeKind::Self, 0, 1, {}, 0, "Self", {}, {}, false, {}, 0, 0, 1, false, false});
+  types_.push_back({TypeKind::Self, 0, 1, {}, 0, "Self", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
   // Language-provided error classes for safety checks; they are catchable by name.
   error_interface_ = interface_type("Error", "Error");
   exception_interface_ = interface_type("Exception", "Exception");
@@ -140,7 +140,8 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
 
 TypeId TypeTable::struct_type(std::string key, std::string display_name,
                               const std::vector<StructFieldSpec>& fields, bool packed,
-                              std::uint32_t explicit_align) const {
+                              std::uint32_t explicit_align, bool is_nocopy,
+                              bool is_nomove) const {
   const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;
 
@@ -148,6 +149,8 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
   info.kind = TypeKind::Struct;
   info.name = display_name;
   info.packed = packed;
+  info.is_nocopy = is_nocopy;
+  info.is_nomove = is_nomove;
   std::uint64_t offset = 0;
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {

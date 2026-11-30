@@ -603,6 +603,8 @@ struct StructDecl final : Node {
   std::vector<FuncDecl*> methods;
   LayoutSpec layout;
   bool is_class = false;
+  bool is_nocopy = false;
+  bool is_nomove = false;
   std::vector<TypeExpr*> interfaces;
   std::vector<InternedString> type_params;
   std::vector<ConstraintExpr*> type_constraints;

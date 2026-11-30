@@ -478,6 +478,20 @@ void Parser::parse_top_item() {
 
   const bool is_unsafe = match(TokenKind::KwUnsafe);
 
+  bool is_nocopy = false;
+  bool is_nomove = false;
+  while (at(TokenKind::Identifier) &&
+         (token_text(peek()) == "nocopy" || token_text(peek()) == "nomove")) {
+    if (token_text(peek()) == "nocopy") {
+      if (is_nocopy) error(peek(), DiagId::SemaDuplicateName, "duplicate 'nocopy' modifier");
+      is_nocopy = true;
+    } else {
+      if (is_nomove) error(peek(), DiagId::SemaDuplicateName, "duplicate 'nomove' modifier");
+      is_nomove = true;
+    }
+    advance();
+  }
+
   ast::LayoutSpec layout;
   while (at(TokenKind::KwPacked) ||
          (at(TokenKind::Identifier) && token_text(peek()) == "align" &&
@@ -509,13 +523,21 @@ void Parser::parse_top_item() {
   }
 
   if (at(TokenKind::KwStruct)) {
-    parse_struct_decl(visibility, layout);
+    auto* declaration = parse_struct_decl(visibility, layout);
+    if (declaration != nullptr) {
+      declaration->is_nocopy = is_nocopy;
+      declaration->is_nomove = is_nomove;
+    }
     return;
   }
   if (at(TokenKind::KwClass)) {
     if (layout.packed || layout.align != 0) {
       error(peek(), DiagId::SemaUnsupported,
             "layout modifiers are not allowed on classes");
+    }
+    if (is_nocopy || is_nomove) {
+      error(peek(), DiagId::SemaUnsupported,
+            "nocopy/nomove modifiers are not allowed on classes");
     }
     parse_struct_decl(visibility, ast::LayoutSpec{}, true);
     return;

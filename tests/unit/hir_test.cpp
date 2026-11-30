@@ -1919,6 +1919,23 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, enforces_nocopy_nomove) {
+  Lowered good(
+      "nocopy struct A { int v; }\n"
+      "nomove struct N { int v; }\n"
+      "int main() { A a = A(1); A b = move a; b = A(2); N n = N(3); N m = n; "
+      "return b.v + m.v - 5; }\n");
+  CHECK(!good.diag.has_errors());
+  Lowered copy(
+      "nocopy struct A { int v; }\n"
+      "int main() { A a = A(1); A b = a; return 0; }\n");
+  CHECK(copy.diag.has_errors());
+  Lowered move(
+      "nomove struct N { int v; }\n"
+      "int main() { N n = N(1); N m = move n; return 0; }\n");
+  CHECK(move.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_multidimensional_static_arrays) {
   Lowered lowered(
       "int main() { int[2,3] m = {}; m[0, 1] = 5; "

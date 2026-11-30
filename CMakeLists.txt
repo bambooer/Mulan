@@ -669,6 +669,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MULTI_INDEX_OPERATOR}" -o "${MUC_MULTI_INDEX_OPERATOR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_NOCOPY_NOMOVE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/nocopy_nomove.mu")
+  set(MUC_NOCOPY_NOMOVE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/nocopy_nomove${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_nocopy_nomove
+    COMMAND muc build "${MUC_NOCOPY_NOMOVE}" -o "${MUC_NOCOPY_NOMOVE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

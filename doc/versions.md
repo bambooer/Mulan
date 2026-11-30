@@ -2022,6 +2022,18 @@ Support 1-3 index user and interface operator[].
   remains unsafe). Static arrays keep their nested projection lowering.
 - 2 HIR tests extended and a multi_index_operator fixture (160 CTests); 413 unit tests pass.
   Build 493.
+
+#### build 494 — 2026-12-01
+
+Add nocopy/nomove struct modifiers.
+
+- `nocopy struct` / `nomove struct` parse into type flags, feed the copyable/movable/is_pod
+  predicates, reject copies in local initialization and assignment for nocopy values, and reject
+  `move` on nomove values.
+- 1 new unit test (414 total) and a nocopy_nomove fixture (161 CTests). Build 494.
+- Not yet: copy/move enforcement across call arguments and returns, `nocopy`/`nomove` hook
+  declaration checks, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow
+  pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
   reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, multi-dimensional arrays, alias-based moved reads,

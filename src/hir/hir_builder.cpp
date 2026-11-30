@@ -1713,7 +1713,8 @@ void HirBuilder::declare_structs() {
         declaration->is_class
             ? types_.class_type(type_key(current_unit_, name, visibility), name, fields)
             : types_.struct_type(type_key(current_unit_, name, visibility), name, fields,
-                                 declaration->layout.packed, declaration->layout.align);
+                                 declaration->layout.packed, declaration->layout.align,
+                                 declaration->is_nocopy, declaration->is_nomove);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -2653,6 +2654,7 @@ bool HirBuilder::type_copyable(TypeId type,
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct: {
+      if (types_.info(type).is_nocopy) return false;
       if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
           move_ctor_ids_.contains(type.value()) ||
           copy_assign_ids_.contains(type.value()) ||
@@ -2688,6 +2690,7 @@ bool HirBuilder::type_movable(TypeId type,
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct: {
+      if (types_.info(type).is_nomove) return false;
       if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
           move_ctor_ids_.contains(type.value()) ||
           copy_assign_ids_.contains(type.value()) ||
@@ -2768,6 +2771,7 @@ bool HirBuilder::type_is_pod(TypeId type,
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct: {
+      if (types_.info(type).is_nocopy || types_.info(type).is_nomove) return false;
       if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
           move_ctor_ids_.contains(type.value()) ||
           copy_assign_ids_.contains(type.value()) ||
@@ -3257,7 +3261,8 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
     validate_layout(fields, declaration->layout, declaration->span);
     instance = types_.struct_type(instance_key, display, fields,
                                   declaration->layout.packed,
-                                  declaration->layout.align);
+                                  declaration->layout.align, declaration->is_nocopy,
+                                  declaration->is_nomove);
   }
   generic_instances_[instance_key] = instance;
   for (const ast::FuncDecl* method : declaration->methods) {
@@ -3493,7 +3498,7 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         validate_layout(fields, declaration->layout, declaration->span);
         const TypeId instance = types_.struct_type(
             instance_key, instance_display, fields, declaration->layout.packed,
-            declaration->layout.align);
+            declaration->layout.align, declaration->is_nocopy, declaration->is_nomove);
         generic_instances_.emplace(instance_key, instance);
         return instance;
       } else {
@@ -4326,6 +4331,11 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       merge_origins(local, expr_origins(init));
       const bool from_lvalue = init.valid() &&
                                std::holds_alternative<hir::HirPlaceRead>(unit_.expr(init).data);
+      if (types_.is_struct(type) && types_.info(type).is_nocopy && from_lvalue &&
+          !move_exprs_.contains(init.value())) {
+        error(decl.span, DiagId::SemaUnsupported,
+              "cannot copy a value of a nocopy type");
+      }
       if (types_.is_struct(type) && from_lvalue && unit_.expr(init).type == type) {
         if (const auto hook = hook_for(type, move_exprs_.contains(init.value()), false)) {
           const hir::HirPlace destination{local, {}};
@@ -4715,6 +4725,13 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     if (const auto* move = std::get_if<hir::HirMove>(&unit_.expr(value).data);
         move != nullptr && same_place(move->place, *place)) {
       error(assign.span, DiagId::SemaUnsupported, "cannot move a value into itself");
+      return {};
+    }
+    if (types_.is_struct(target_type) && types_.info(target_type).is_nocopy &&
+        std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data) &&
+        !move_exprs_.contains(value.value())) {
+      error(assign.span, DiagId::SemaUnsupported,
+            "cannot copy a value of a nocopy type");
       return {};
     }
     const EscapeOrigins origins = expr_origins(value);
@@ -6801,6 +6818,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (outer_move) {
           error(expr.span, DiagId::SemaUnsupported,
                 "cannot move a variable declared outside a branch or loop");
+        }
+        if (types_.kind(moved_type) == TypeKind::Struct &&
+            types_.info(moved_type).is_nomove) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "cannot move a value of a nomove type");
         }
         if (!outer_move) mark_place_moved(place_key(*place));
         const bool handle_move = types_.is_class(moved_type) ||

@@ -89,6 +89,8 @@ struct TypeInfo {
   std::vector<StructField> fields;    // Struct/Union
   std::vector<EnumVariant> variants;  // Enum only
   bool packed = false;                // Struct/Union layout
+  bool is_nocopy = false;             // Struct declared nocopy
+  bool is_nomove = false;             // Struct declared nomove
   std::vector<VariantAlt> alternatives;  // Variant only
   std::uint32_t payload_offset = 0;      // Variant only
   std::uint32_t object_bits = 0;         // Class only: heap object size
@@ -146,7 +148,8 @@ class TypeTable {
                      const std::vector<StructFieldSpec>& fields) const;
   TypeId struct_type(std::string key, std::string display_name,
                      const std::vector<StructFieldSpec>& fields, bool packed,
-                     std::uint32_t explicit_align) const;
+                     std::uint32_t explicit_align, bool is_nocopy = false,
+                     bool is_nomove = false) const;
   TypeId union_type(std::string name, const std::vector<StructFieldSpec>& fields) const;
   TypeId union_type(std::string name, const std::vector<StructFieldSpec>& fields, bool packed,
                     std::uint32_t explicit_align) const;
