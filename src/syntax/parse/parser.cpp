@@ -2099,7 +2099,10 @@ ast::Stmt* Parser::parse_match_statement() {
   while (!at(TokenKind::RBrace) && !at_end()) {
     ast::MatchArmAst arm;
     arm.span = peek().span;
-    const bool wildcard = at(TokenKind::Identifier) && token_text(peek()) == "_";
+    const bool wildcard =
+        at(TokenKind::KwElse) ||
+        (at(TokenKind::Identifier) &&
+         (token_text(peek()) == "_" || token_text(peek()) == "else"));
     if (wildcard) {
       advance();
       arm.pattern = nullptr;

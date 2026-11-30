@@ -12,7 +12,7 @@ int kind(int x) {
     match x {
         0: { return 10; }
         1: { return 11; }
-        _: { return 12; }
+        else: { return 12; }
     }
 }
 

@@ -2152,6 +2152,15 @@ Check null receivers on class method calls.
   pass. Build 505.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 506 — 2026-12-01
+
+Accept `else:` as a match fallback arm.
+
+- `else:` is parsed as the wildcard arm, equivalent to `_`, for constant and variant matches.
+- match fixture exercises it; 420 unit tests and 167 CTests pass. Build 506.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
