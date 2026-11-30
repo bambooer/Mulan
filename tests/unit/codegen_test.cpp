@@ -326,6 +326,15 @@ MU_TEST(codegen, emits_class_reference_counting_hooks) {
   CHECK(emitted.result.ir.find("call void @free") != std::string::npos);
 }
 
+MU_TEST(codegen, emits_weak_reference_hooks) {
+  Emitted emitted("int main() { return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("@muc_rt_weak_retain") != std::string::npos);
+  CHECK(emitted.result.ir.find("@muc_rt_weak_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("@muc_rt_weak_upgrade") != std::string::npos);
+}
+
 MU_TEST(codegen, calls_class_destructors_and_drops_fields) {
   Emitted emitted(
       "class Flag { int v; Flag() { v = 0; } void bump() { v = v + 1; } }\n"

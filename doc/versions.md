@@ -1628,6 +1628,17 @@ Pack strong and weak reference counts into 32-bit halves.
 - 385 unit tests and 136 CTests still pass. Build 458.
 - Next: weak type, weak retain/release/upgrade hooks, and `[weak x]` capture.
 
+#### build 459 — 2026-11-30
+
+Emit weak reference runtime hooks.
+
+- `muc_rt_weak_retain` increments the weak half (overflow aborts);
+  `muc_rt_weak_release` decrements it and frees only when strong is already zero;
+  `muc_rt_weak_upgrade` returns null for dead/null targets and otherwise increments the
+  strong half before returning the handle.
+- 1 new unit test (386 total), 136 CTests unchanged. Build 459.
+- Not yet: the `weak T` type and capture syntax; the hooks are not reachable from source yet.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

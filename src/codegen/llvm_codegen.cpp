@@ -610,6 +610,125 @@ class Generator {
 
     llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
     llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+    weak_retain_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {ptr}, false),
+        llvm::Function::ExternalLinkage, "muc_rt_weak_retain", *module_);
+    {
+      llvm::BasicBlock* entry =
+          llvm::BasicBlock::Create(context_, "entry", weak_retain_hook_);
+      llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", weak_retain_hook_);
+      llvm::BasicBlock* grow = llvm::BasicBlock::Create(context_, "grow", weak_retain_hook_);
+      llvm::BasicBlock* overflow =
+          llvm::BasicBlock::Create(context_, "overflow", weak_retain_hook_);
+      llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "done", weak_retain_hook_);
+      llvm::IRBuilder<> builder(entry);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(weak_retain_hook_->getArg(0),
+                               llvm::ConstantPointerNull::get(
+                                   llvm::cast<llvm::PointerType>(ptr))),
+          done, body);
+      builder.SetInsertPoint(body);
+      const auto [strong, weak] = load_rc_counts(builder, weak_retain_hook_->getArg(0));
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(weak, llvm::ConstantInt::get(i32, 0xFFFFFFFFu)), overflow,
+          grow);
+      builder.SetInsertPoint(grow);
+      llvm::Value* next = builder.CreateAdd(weak, llvm::ConstantInt::get(i32, 1));
+      builder.CreateStore(pack_rc_counts(builder, strong, next),
+                          weak_retain_hook_->getArg(0));
+      builder.CreateBr(done);
+      builder.SetInsertPoint(overflow);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
+    weak_release_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(void_type, {ptr}, false),
+        llvm::Function::ExternalLinkage, "muc_rt_weak_release", *module_);
+    {
+      llvm::BasicBlock* entry =
+          llvm::BasicBlock::Create(context_, "entry", weak_release_hook_);
+      llvm::BasicBlock* body =
+          llvm::BasicBlock::Create(context_, "body", weak_release_hook_);
+      llvm::BasicBlock* last =
+          llvm::BasicBlock::Create(context_, "last", weak_release_hook_);
+      llvm::BasicBlock* free_block =
+          llvm::BasicBlock::Create(context_, "free", weak_release_hook_);
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "done", weak_release_hook_);
+      llvm::IRBuilder<> builder(entry);
+      llvm::Value* pointer = weak_release_hook_->getArg(0);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(pointer,
+                               llvm::ConstantPointerNull::get(
+                                   llvm::cast<llvm::PointerType>(ptr))),
+          done, body);
+      builder.SetInsertPoint(body);
+      const auto [strong, weak] = load_rc_counts(builder, pointer);
+      llvm::Value* next = builder.CreateSub(weak, llvm::ConstantInt::get(i32, 1));
+      builder.CreateStore(pack_rc_counts(builder, strong, next), pointer);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i32, 0)), last, done);
+      builder.SetInsertPoint(last);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0)), free_block, done);
+      builder.SetInsertPoint(free_block);
+      builder.CreateCall(free_, {pointer});
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
+    weak_upgrade_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(ptr, {ptr}, false), llvm::Function::ExternalLinkage,
+        "muc_rt_weak_upgrade", *module_);
+    {
+      llvm::BasicBlock* entry =
+          llvm::BasicBlock::Create(context_, "entry", weak_upgrade_hook_);
+      llvm::BasicBlock* body =
+          llvm::BasicBlock::Create(context_, "body", weak_upgrade_hook_);
+      llvm::BasicBlock* grow =
+          llvm::BasicBlock::Create(context_, "grow", weak_upgrade_hook_);
+      llvm::BasicBlock* check =
+          llvm::BasicBlock::Create(context_, "check", weak_upgrade_hook_);
+      llvm::BasicBlock* overflow =
+          llvm::BasicBlock::Create(context_, "overflow", weak_upgrade_hook_);
+      llvm::BasicBlock* null_block =
+          llvm::BasicBlock::Create(context_, "null", weak_upgrade_hook_);
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "done", weak_upgrade_hook_);
+      llvm::IRBuilder<> builder(entry);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(weak_upgrade_hook_->getArg(0),
+                               llvm::ConstantPointerNull::get(
+                                   llvm::cast<llvm::PointerType>(ptr))),
+          null_block, body);
+      builder.SetInsertPoint(body);
+      const auto [strong, weak] = load_rc_counts(builder, weak_upgrade_hook_->getArg(0));
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0)), null_block,
+          check);
+      builder.SetInsertPoint(check);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0xFFFFFFFFu)),
+          overflow, grow);
+      builder.SetInsertPoint(overflow);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
+      builder.SetInsertPoint(grow);
+      llvm::Value* next = builder.CreateAdd(strong, llvm::ConstantInt::get(i32, 1));
+      builder.CreateStore(pack_rc_counts(builder, next, weak),
+                          weak_upgrade_hook_->getArg(0));
+      builder.CreateRet(weak_upgrade_hook_->getArg(0));
+      builder.SetInsertPoint(null_block);
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRet(
+          llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(ptr)));
+    }
+
     exc_value_ = new llvm::GlobalVariable(
         *module_, ptr, false, llvm::GlobalValue::InternalLinkage,
         llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(ptr)),
@@ -2307,6 +2426,9 @@ class Generator {
   llvm::GlobalVariable* exc_pending_ = nullptr;
   llvm::Function* retain_hook_ = nullptr;
   llvm::Function* release_hook_ = nullptr;
+  llvm::Function* weak_retain_hook_ = nullptr;
+  llvm::Function* weak_release_hook_ = nullptr;
+  llvm::Function* weak_upgrade_hook_ = nullptr;
   std::unordered_map<std::uint32_t, llvm::Function*> drop_functions_;
   std::unordered_map<std::uint64_t, llvm::GlobalVariable*> iface_tables_;
   std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
