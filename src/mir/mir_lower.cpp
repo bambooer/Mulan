@@ -471,6 +471,26 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           if (std::holds_alternative<mir::VoidValue>(init.value)) {
             internal("local variable initialized with a void value");
           }
+          const bool managed =
+              types_.is_class(init_expr.type) ||
+              types_.is_interface_value(init_expr.type) ||
+              types_.is_delegate(init_expr.type) ||
+              types_.is_dynamic_array(init_expr.type) ||
+              types_.is_weak(init_expr.type);
+          if (managed) {
+            if (const auto* place = std::get_if<mir::Place>(&init.value);
+                place != nullptr && place->projections.empty() &&
+                function_->locals[place->local.value()].is_temp) {
+              mir::Place source = *place;
+              mir::AssignStmt moved;
+              moved.place = mir::Place{MirLocalId{data.local.value()}, {}};
+              moved.rvalue = mir::Operand{init_expr.type, source};
+              moved.moves = true;
+              emit(mir::Stmt{statement.span, std::move(moved)});
+              emit(mir::Stmt{statement.span, mir::ClearStmt{source, init_expr.type}});
+              return;
+            }
+          }
           mir::AssignStmt assign;
           assign.place = mir::Place{MirLocalId{data.local.value()}, {}};
           assign.rvalue = std::move(init);

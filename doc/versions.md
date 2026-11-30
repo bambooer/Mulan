@@ -2548,6 +2548,17 @@ Allow for-move over hook-bearing struct containers and cursors.
 - for_move_hook_containers fixture added; 422 unit tests and 185 CTests pass. Build 543.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 544 — 2026-12-01
+
+Move fresh temporaries into managed locals.
+
+- A managed local initialized from a compiler temporary (new/call/literal result) now takes
+  ownership with a move and clears the temporary, instead of retaining a second strong reference.
+  This fixes delayed class destruction and makes Weak<T>.upgrade see expired targets promptly.
+- weak_type fixture extended; 422 unit tests and 185 CTests pass. Build 544.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
