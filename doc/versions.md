@@ -1991,6 +1991,18 @@ Align is_value/is_reference with the storage model.
   is_value; class and interface values remain references.
 - predicates fixture and HIR tests cover both directions; 412 unit tests and 158 CTests pass.
   Build 490.
+
+#### build 491 — 2026-12-01
+
+Derive sendable and shareable capabilities.
+
+- sendable(T) and shareable(T) now follow the structural rules: scalars, enums, pointers and
+  POD fields are both; structs, unions, variants and static arrays recurse into their fields;
+  class handles, interface values, dynamic arrays, weak handles and delegates are neither.
+- predicates fixture and HIR tests cover both directions; 412 unit tests and 158 CTests pass.
+  Build 491.
+- Not yet: `nocopy`/`nomove` modifiers, multi-dimensional arrays, alias-based moved reads,
+  formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
   alias-based moved reads, formal borrow pass.
 

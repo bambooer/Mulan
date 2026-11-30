@@ -199,6 +199,10 @@ class HirBuilder {
       TypeId type, std::unordered_set<std::uint32_t>& seen) const;
   [[nodiscard]] bool type_nothrow_assignable(
       TypeId type, std::unordered_set<std::uint32_t>& seen) const;
+  [[nodiscard]] bool type_sendable(TypeId type,
+                                   std::unordered_set<std::uint32_t>& seen) const;
+  [[nodiscard]] bool type_shareable(TypeId type,
+                                    std::unordered_set<std::uint32_t>& seen) const;
   [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
                                                  const std::vector<TypeId>& arguments,
                                                  Span span);

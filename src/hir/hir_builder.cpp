@@ -2903,6 +2903,67 @@ bool HirBuilder::type_nothrow_assignable(
   }
 }
 
+
+bool HirBuilder::type_sendable(TypeId type,
+                               std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  if (types_.is_void(type)) return false;
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct:
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_sendable(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Variant:
+      for (const VariantAlt& alt : types_.info(type).alternatives) {
+        for (TypeId payload : alt.payload) {
+          if (!type_sendable(payload, seen)) return false;
+        }
+      }
+      return true;
+    case TypeKind::Array: return type_sendable(types_.info(type).element, seen);
+    case TypeKind::Class:
+    case TypeKind::Interface:
+    case TypeKind::DynamicInterface:
+    case TypeKind::DynamicArray:
+    case TypeKind::Weak:
+    case TypeKind::Delegate: return false;
+    default: return true;
+  }
+}
+
+bool HirBuilder::type_shareable(TypeId type,
+                                std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  if (types_.is_void(type)) return false;
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct:
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_shareable(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Variant:
+      for (const VariantAlt& alt : types_.info(type).alternatives) {
+        for (TypeId payload : alt.payload) {
+          if (!type_shareable(payload, seen)) return false;
+        }
+      }
+      return true;
+    case TypeKind::Array: return type_shareable(types_.info(type).element, seen);
+    case TypeKind::Class:
+    case TypeKind::Interface:
+    case TypeKind::DynamicInterface:
+    case TypeKind::DynamicArray:
+    case TypeKind::Weak:
+    case TypeKind::Delegate: return false;
+    default: return true;
+  }
+}
+
 void HirBuilder::check_type_constraints(const std::vector<InternedString>& params,
                                          const std::vector<ast::ConstraintExpr*>& constraints,
                                          const std::vector<TypeId>& arguments, Span span) {
@@ -2961,8 +3022,13 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
         std::unordered_set<std::uint32_t> seen;
         return type_nothrow_assignable(subject, seen);
       }
-      if (name == "sendable" || name == "shareable") {
-        return true;
+      if (name == "sendable") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_sendable(subject, seen);
+      }
+      if (name == "shareable") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_shareable(subject, seen);
       }
       error(span, DiagId::SemaUnsupported,
             "unknown compile-time predicate '" + std::string(name) + "'");

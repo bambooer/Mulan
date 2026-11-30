@@ -10,6 +10,8 @@ void nothrow_default<T: nothrow_default(T)>(T value) { }
 void nothrow_assign<T: nothrow_assignable(T)>(T value) { }
 void value_only<T: is_value(T)>(T value) { }
 void reference_only<T: is_reference(T)>(T value) { }
+void send_only<T: sendable(T)>(T value) { }
+void share_only<T: shareable(T)>(T value) { }
 
 int main() {
     S s = S(1);
@@ -20,6 +22,8 @@ int main() {
     nothrow_default(s);
     nothrow_assign(s);
     value_only(s);
+    send_only(s);
+    share_only(s);
     int[] a = {1, 2};
     reference_only(a);
     return 0;

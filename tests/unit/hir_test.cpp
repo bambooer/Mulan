@@ -2006,6 +2006,22 @@ MU_TEST(hir, computes_type_predicates) {
       "void v<T: is_value(T)>(T x) { }\n"
       "int main() { int[] a = {1}; v(a); return 0; }\n");
   CHECK(array_not_value.diag.has_errors());
+  Lowered capabilities(
+      "struct S { int v; }\n"
+      "struct P { int* p; }\n"
+      "void s<T: sendable(T)>(T x) { }\n"
+      "void h<T: shareable(T)>(T x) { }\n"
+      "int main() { S a = S(1); P p = P(null); s(a); h(a); s(p); h(p); return 0; }\n");
+  CHECK(!capabilities.diag.has_errors());
+  Lowered class_not_sendable(
+      "class C { int v; C() { v = 0; } }\n"
+      "void s<T: sendable(T)>(T x) { }\n"
+      "int main() { C c = new C(); s(c); return 0; }\n");
+  CHECK(class_not_sendable.diag.has_errors());
+  Lowered array_not_shareable(
+      "void h<T: shareable(T)>(T x) { }\n"
+      "int main() { int[] a = {1}; h(a); return 0; }\n");
+  CHECK(array_not_shareable.diag.has_errors());
 }
 
 MU_TEST(hir, tracks_partial_moves_of_elements) {
