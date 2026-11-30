@@ -477,6 +477,37 @@ void Parser::parse_top_item() {
   }
 
   const bool is_unsafe = match(TokenKind::KwUnsafe);
+  const bool is_const = at(TokenKind::KwConst) && peek(1).kind != TokenKind::KwRef &&
+                        match(TokenKind::KwConst);
+  if (is_const) {
+    ast::TypeExpr* type = parse_type();
+    if (type == nullptr) {
+      skip_top_item();
+      return;
+    }
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected a constant name");
+      skip_top_item();
+      return;
+    }
+    const Token& name_token = peek();
+    const InternedString name = intern(advance());
+    if (!match(TokenKind::Equal)) {
+      error(peek(), DiagId::ParseExpectedToken,
+            "a unit-level const requires an initializer");
+      skip_top_item();
+      return;
+    }
+    ast::Expr* init = parse_expression();
+    if (!expect(TokenKind::Semicolon, "';'")) {
+      skip_top_item();
+      return;
+    }
+    if (init == nullptr) return;
+    program_.global_consts.push_back(program_.make<ast::GlobalConstDecl>(
+        finish(name_token.span), visibility, name, type, init));
+    return;
+  }
 
   bool is_nocopy = false;
   bool is_nomove = false;

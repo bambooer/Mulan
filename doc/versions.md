@@ -2043,6 +2043,17 @@ Enforce nocopy across arguments and returns.
   value likewise requires `move`. Temps and moves stay allowed.
 - nocopy_nomove fixture and HIR tests cover both directions; 414 unit tests and 161 CTests pass.
   Build 495.
+
+#### build 496 — 2026-12-01
+
+Add unit-level compile-time constants.
+
+- `const T NAME = expr;` declarations evaluate in declaration order into manifest constants,
+  work in later constant expressions and static array lengths, and lower to typed literals at
+  use sites; duplicates, non-constant initializers and type mismatches are diagnosed.
+- 1 new unit test (415 total) and a unit_constants fixture (162 CTests). Build 496.
+- Not yet: runtime `unsafe` unit variables, multi-dimensional dynamic arrays, variant payload refs,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

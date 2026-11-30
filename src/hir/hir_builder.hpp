@@ -70,6 +70,7 @@ class HirBuilder {
   void declare_interfaces();
   void declare_extern_vars();
   void declare_export_vars();
+  void declare_global_consts();
   void declare_structs();
   void check_conformance();
   void declare_functions();
@@ -203,6 +204,15 @@ class HirBuilder {
                                    std::unordered_set<std::uint32_t>& seen) const;
   [[nodiscard]] bool type_shareable(TypeId type,
                                     std::unordered_set<std::uint32_t>& seen) const;
+  struct ManifestConstant {
+    TypeId type;
+    enum class Kind { Integer, Float, Bool } kind = Kind::Integer;
+    std::int64_t integer = 0;
+    double floating = 0.0;
+  };
+  std::unordered_map<InternedString, ManifestConstant> manifest_;
+  [[nodiscard]] std::optional<ManifestConstant> eval_manifest(
+      const ast::Expr& expr) const;
   [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
                                                  const std::vector<TypeId>& arguments,
                                                  Span span);

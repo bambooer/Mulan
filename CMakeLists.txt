@@ -677,6 +677,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_NOCOPY_NOMOVE}" -o "${MUC_NOCOPY_NOMOVE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_UNIT_CONSTANTS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/unit_constants.mu")
+  set(MUC_UNIT_CONSTANTS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/unit_constants${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_unit_constants
+    COMMAND muc build "${MUC_UNIT_CONSTANTS}" -o "${MUC_UNIT_CONSTANTS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

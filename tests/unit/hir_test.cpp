@@ -1919,6 +1919,26 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_unit_constants) {
+  Lowered good(
+      "const int N = 4;\nconst int M = N * 2;\nconst bool B = M == 8;\n"
+      "int main() { int[M] a = {}; if a.length() != 8 { return 1; } "
+      "return N - 4; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered nonconstant(
+      "int f() { return 1; }\nconst int X = f();\n"
+      "int main() { return X; }\n");
+  CHECK(nonconstant.diag.has_errors());
+  Lowered duplicate(
+      "const int X = 1;\nconst int X = 2;\n"
+      "int main() { return X; }\n");
+  CHECK(duplicate.diag.has_errors());
+  Lowered mismatch(
+      "const int X = 1.5;\nint main() { return X; }\n");
+  CHECK(mismatch.diag.has_errors());
+}
+
 MU_TEST(hir, enforces_nocopy_nomove) {
   Lowered good(
       "nocopy struct A { int v; }\n"

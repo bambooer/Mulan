@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -157,7 +158,12 @@ struct ConstValue {
   double floating = 0.0;
 };
 
-std::optional<ConstValue> eval_const_expression(const ast::Expr& expr) {
+std::optional<ConstValue> eval_const_expression(
+    const ast::Expr& expr,
+    const std::function<std::optional<ConstValue>(InternedString)>& resolve = {}) {
+  if (expr.kind == ast::NodeKind::Identifier && resolve) {
+    return resolve(static_cast<const ast::IdentifierExpr&>(expr).name);
+  }
   if (expr.kind == ast::NodeKind::IntLiteral) {
     return ConstValue{ConstValue::Kind::Integer,
                       static_cast<std::int64_t>(
@@ -181,7 +187,7 @@ std::optional<ConstValue> eval_const_expression(const ast::Expr& expr) {
   }
   if (expr.kind == ast::NodeKind::Unary) {
     const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
-    const auto value = eval_const_expression(*unary.operand);
+    const auto value = eval_const_expression(*unary.operand, resolve);
     if (!value) return std::nullopt;
     switch (unary.op) {
       case UnaryOp::Negate:
@@ -199,8 +205,8 @@ std::optional<ConstValue> eval_const_expression(const ast::Expr& expr) {
   }
   if (expr.kind == ast::NodeKind::Binary) {
     const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
-    const auto lhs = eval_const_expression(*binary.lhs);
-    const auto rhs = eval_const_expression(*binary.rhs);
+    const auto lhs = eval_const_expression(*binary.lhs, resolve);
+    const auto rhs = eval_const_expression(*binary.rhs, resolve);
     if (!lhs || !rhs) return std::nullopt;
     const bool floating = lhs->kind == ConstValue::Kind::Float ||
                           rhs->kind == ConstValue::Kind::Float;
@@ -272,7 +278,7 @@ std::optional<ConstValue> eval_const_expression(const ast::Expr& expr) {
     }
   }
   if (expr.kind == ast::NodeKind::Paren) {
-    return eval_const_expression(*static_cast<const ast::ParenExpr&>(expr).inner);
+    return eval_const_expression(*static_cast<const ast::ParenExpr&>(expr).inner, resolve);
   }
   return std::nullopt;
 }
@@ -355,6 +361,7 @@ hir::HirUnit HirBuilder::build() {
   declare_structs();
   declare_extern_vars();
   declare_export_vars();
+  declare_global_consts();
   declare_functions();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
@@ -1741,6 +1748,101 @@ HirExprId HirBuilder::materialize_copy(HirExprId value, Span span) {
       unit_.add_stmt(span, hir::HirLocalDecl{temp, zero_expr(type, span)}));
   pending_stmts_.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
   return unit_.add_expr(type, span, hir::HirPlaceRead{place});
+}
+
+std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
+    const ast::Expr& expr) const {
+  if (expr.kind == ast::NodeKind::Identifier) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+    if (const auto found = manifest_.find(identifier.name); found != manifest_.end()) {
+      return found->second;
+    }
+    return std::nullopt;
+  }
+  const auto value = eval_const_expression(
+      expr, [&](InternedString name) -> std::optional<ConstValue> {
+        const auto found = manifest_.find(name);
+        if (found == manifest_.end()) return std::nullopt;
+        const ManifestConstant& constant = found->second;
+        if (constant.kind == ManifestConstant::Kind::Float) {
+          return ConstValue{ConstValue::Kind::Float, 0, constant.floating};
+        }
+        if (constant.kind == ManifestConstant::Kind::Bool) {
+          return ConstValue{ConstValue::Kind::Bool, constant.integer, 0.0};
+        }
+        return ConstValue{ConstValue::Kind::Integer, constant.integer, 0.0};
+      });
+  if (!value.has_value()) return std::nullopt;
+  ManifestConstant constant;
+  switch (value->kind) {
+    case ConstValue::Kind::Integer:
+      constant.kind = ManifestConstant::Kind::Integer;
+      constant.integer = value->integer;
+      break;
+    case ConstValue::Kind::Float:
+      constant.kind = ManifestConstant::Kind::Float;
+      constant.floating = value->floating;
+      break;
+    case ConstValue::Kind::Bool:
+      constant.kind = ManifestConstant::Kind::Bool;
+      constant.integer = value->integer;
+      break;
+    default: return std::nullopt;
+  }
+  return constant;
+}
+
+void HirBuilder::declare_global_consts() {
+  for (std::size_t unit_index = 0; unit_index < programs_.size(); ++unit_index) {
+    current_unit_ = static_cast<std::uint32_t>(unit_index);
+    for (const ast::GlobalConstDecl* declaration : programs_[unit_index]->global_consts) {
+      if (manifest_.contains(declaration->name)) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate unit-level constant '" +
+                  std::string(interner_.view(declaration->name)) + "'");
+        continue;
+      }
+      if (declaration->type == nullptr) continue;
+      const TypeId type = lower_type(*declaration->type);
+      if (types_.is_error(type)) continue;
+      const bool integer = types_.is_integer(type);
+      const bool floating = types_.is_float(type);
+      const bool boolean = types_.is_bool(type);
+      if (!integer && !floating && !boolean) {
+        error(declaration->span, DiagId::SemaTypeMismatch,
+              "a unit-level const must have an integer, float, or bool type");
+        continue;
+      }
+      if (declaration->init == nullptr) continue;
+      auto value = eval_manifest(*declaration->init);
+      if (!value.has_value()) {
+        error(declaration->init->span, DiagId::SemaNotConstant,
+              "a unit-level const initializer must be a compile-time constant");
+        continue;
+      }
+      if (floating) {
+        if (value->kind == ManifestConstant::Kind::Bool) {
+          error(declaration->init->span, DiagId::SemaTypeMismatch,
+                "cannot initialize a float constant from bool");
+          continue;
+        }
+        if (value->kind == ManifestConstant::Kind::Integer) {
+          value->floating = static_cast<double>(value->integer);
+          value->kind = ManifestConstant::Kind::Float;
+        }
+      } else if (value->kind == ManifestConstant::Kind::Float) {
+        error(declaration->init->span, DiagId::SemaTypeMismatch,
+              "cannot initialize an integer constant from float");
+        continue;
+      } else if (boolean != (value->kind == ManifestConstant::Kind::Bool)) {
+        error(declaration->init->span, DiagId::SemaTypeMismatch,
+              "constant initializer type does not match its declared type");
+        continue;
+      }
+      value->type = type;
+      manifest_.emplace(declaration->name, *value);
+    }
+  }
 }
 
 void HirBuilder::declare_functions() {
@@ -3547,17 +3649,26 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       if (array.length == nullptr) {
         return types_.dynamic_array_of(element);
       }
-      if (array.length->kind != ast::NodeKind::IntLiteral) {
-        error(type.span, DiagId::SemaNotConstant, "array length must be an integer constant");
-        return types_.error_type();
+      std::uint64_t length_value = 0;
+      if (array.length->kind == ast::NodeKind::IntLiteral) {
+        length_value = static_cast<const ast::IntLiteral&>(*array.length).value;
+      } else {
+        const auto constant =
+            eval_manifest(static_cast<const ast::Expr&>(*array.length));
+        if (!constant.has_value() ||
+            constant->kind != ManifestConstant::Kind::Integer) {
+          error(type.span, DiagId::SemaNotConstant,
+                "array length must be an integer constant");
+          return types_.error_type();
+        }
+        length_value = static_cast<std::uint64_t>(constant->integer);
       }
-      const auto& length = static_cast<const ast::IntLiteral&>(*array.length);
-      if (length.value == 0 || length.value > 0xFFFFFFFFu) {
+      if (length_value == 0 || length_value > 0xFFFFFFFFu) {
         error(type.span, DiagId::SemaLiteralRange,
               "array length must be a positive constant that fits in 32 bits");
         return types_.error_type();
       }
-      return types_.array_of(element, length.value);
+      return types_.array_of(element, length_value);
     }
     default:
       error(type.span, DiagId::SemaUnsupported, "this kind of type is not implemented yet");
@@ -6780,6 +6891,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                 hir::HirFunctionValue{*function}));
           }
         }
+      }
+      if (const auto constant = manifest_.find(identifier.name);
+          constant != manifest_.end()) {
+        const ManifestConstant& value = constant->second;
+        if (types_.is_bool(value.type)) {
+          return finish(add(value.type,
+                             hir::HirBoolLiteral{value.integer != 0}));
+        }
+        if (types_.is_integer(value.type)) {
+          return finish(add(value.type, hir::HirIntLiteral{
+                                      static_cast<std::uint64_t>(value.integer)}));
+        }
+        return finish(add(value.type, hir::HirFloatLiteral{value.floating}));
       }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
