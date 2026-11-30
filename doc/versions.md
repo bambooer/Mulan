@@ -1858,6 +1858,16 @@ Write fields through ref-returning calls.
 - 1 new unit test (405 total) and a ref_field_write fixture (151 CTests). Build 477.
 - Not yet: reads through `f().field`, alias-based moved reads, formal borrow pass.
 
+#### build 478 — 2026-11-30
+
+Read fields through ref-returning calls.
+
+- Field access now resolves a ref-returning call/index base to a temporary reference place in
+  read mode (const ref returns are allowed for reads), then appends the field projection.
+- The ref_field_write fixture covers reads as well as writes/compound writes; 405 unit tests and
+  151 CTests still pass. Build 478.
+- Not yet: alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -1758,8 +1758,8 @@ MU_TEST(hir, tracks_moved_from_values) {
 MU_TEST(hir, lowers_field_writes_through_ref_returns) {
   Lowered lowered(
       "struct I { int v; } struct O { I inner; ref I get() { return inner; } }\n"
-      "int main() { O o = O(I(1)); o.get().v = 5; o.get().v += 2; "
-      "return o.inner.v - 7; }\n");
+      "int main() { O o = O(I(1)); if o.get().v != 1 { return 1; } "
+      "o.get().v = 5; o.get().v += 2; return o.get().v - 7; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }

@@ -10,9 +10,10 @@ struct Outer {
 
 int main() {
     Outer o = Outer(Inner(1));
+    if o.get().v != 1 { return 1; }
     o.get().v = 5;
-    if o.inner.v != 5 { return 1; }
+    if o.inner.v != 5 { return 2; }
     o.get().v += 2;
-    if o.inner.v != 7 { return 2; }
+    if o.get().v != 7 { return 3; }
     return 0;
 }

@@ -3272,11 +3272,11 @@ HirExprId HirBuilder::build_generic_ref_argument(
 
 
 std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
-    const ast::Expr& target, Span span, bool* handled) {
+    const ast::Expr& target, Span span, bool* handled, bool for_write) {
   *handled = false;
   if (target.kind == ast::NodeKind::Paren) {
     return resolve_ref_assignment_place(
-        *static_cast<const ast::ParenExpr&>(target).inner, span, handled);
+        *static_cast<const ast::ParenExpr&>(target).inner, span, handled, for_write);
   }
 
   if (target.kind == ast::NodeKind::Field) {
@@ -3284,7 +3284,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     if (field_expr.arrow) return std::nullopt;
     bool base_handled = false;
     std::optional<hir::HirPlace> base =
-        resolve_ref_assignment_place(*field_expr.base, span, &base_handled);
+        resolve_ref_assignment_place(*field_expr.base, span, &base_handled, for_write);
     if (!base_handled) return std::nullopt;
     *handled = true;
     if (!base.has_value()) return std::nullopt;
@@ -3310,7 +3310,8 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     const auto callee = direct_callee(static_cast<const ast::CallExpr&>(target));
     if (!callee.has_value() || !unit_.function(*callee).returns_ref) return std::nullopt;
     *handled = true;
-    if (unit_.function(*callee).returns_const_ref || current_method_is_const_) {
+    if (for_write &&
+        (unit_.function(*callee).returns_const_ref || current_method_is_const_)) {
       error(span, DiagId::SemaConstAssignment,
             "cannot assign through a const ref return");
       return std::nullopt;
@@ -3361,7 +3362,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
             "operator[] must return ref to support assignment");
       return std::nullopt;
     }
-    if (function.returns_const_ref) {
+    if (for_write && function.returns_const_ref) {
       error(span, DiagId::SemaConstAssignment,
             "cannot assign through a const ref operator[]");
       return std::nullopt;
@@ -3977,7 +3978,14 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
           hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
       base = pointer_place;
     } else {
-      base = materialize_place(*field.base);
+      if (field.base->kind == ast::NodeKind::Call ||
+          field.base->kind == ast::NodeKind::Index) {
+        bool ref_handled = false;
+        base = resolve_ref_assignment_place(*field.base, target.span,
+                                            &ref_handled, false);
+        if (!base.has_value() && ref_handled) return std::nullopt;
+      }
+      if (!base.has_value()) base = materialize_place(*field.base);
       if (!base) return std::nullopt;
       struct_type = place_type(*base);
       const TypeKind base_kind = types_.kind(struct_type);
