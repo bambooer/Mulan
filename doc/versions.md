@@ -1410,6 +1410,17 @@ Add a refcount header to capture environments.
 - 349 unit tests and 126 CLI tests pass.
 - Not yet: delegate environment RC, class/String captures, and capture modes.
 
+#### build 441 — 2026-11-30
+
+Manage capture-environment lifetime with delegate reference counting.
+
+- Delegate values zero-initialize, retain their environment on assignment/return, and release it when
+  overwritten or leaving scope; named-function delegates carry a null environment and are no-ops.
+- Class/String captures and `[ref]`/`[weak]`/`[this]` are still rejected; delegate parameters are not
+  retained yet.
+- 349 unit tests and 126 CLI tests pass.
+- Not yet: class/String captures, capture modes, and parameter retention.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

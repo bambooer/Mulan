@@ -2012,12 +2012,26 @@ class Generator {
                 extern_global(data.name, data.type));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
             llvm::Value* value = operand(builder, data.value);
-            if (types_.is_interface_value(data.value.type)) {
-              value = builder.CreateExtractValue(value, {0});
+            if (types_.is_delegate(data.value.type)) {
+              value = builder.CreateExtractValue(value, {1});
+              builder.CreateCall(array_retain_hook_, {value});
+            } else {
+              if (types_.is_interface_value(data.value.type)) {
+                value = builder.CreateExtractValue(value, {0});
+              }
+              builder.CreateCall(retain_hook_, {value});
             }
-            builder.CreateCall(retain_hook_, {value});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            if (types_.is_dynamic_array(data.value.type)) {
+            if (types_.is_delegate(data.value.type)) {
+              llvm::Value* env =
+                  builder.CreateExtractValue(operand(builder, data.value), {1});
+              builder.CreateCall(
+                  array_release_hook_,
+                  {env,
+                   llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 0),
+                   llvm::ConstantPointerNull::get(
+                       llvm::PointerType::getUnqual(context_))});
+            } else if (types_.is_dynamic_array(data.value.type)) {
               const TypeId element = types_.info(data.value.type).element;
               llvm::Value* element_size = llvm::ConstantInt::get(
                   llvm::Type::getInt64Ty(context_),
