@@ -2132,6 +2132,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   moved_locals_.clear();
   local_control_depth_.clear();
   control_depth_ = 0;
+  move_barrier_depth_ = 0;
   const auto saved_bindings = type_bindings_;
   for (const auto& [param, argument] : entry_bindings) {
     type_bindings_[param] = argument;
@@ -3207,15 +3208,24 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         error(if_statement.condition->span, DiagId::SemaTypeMismatch,
               "'if' condition must be bool");
       }
+      const auto initial_moved = moved_locals_;
       ++control_depth_;
       const HirStmtId then_branch =
           if_statement.then_branch ? build_block(*if_statement.then_branch) : HirStmtId{};
       --control_depth_;
+      auto then_moved = std::move(moved_locals_);
+      moved_locals_ = initial_moved;
       HirStmtId else_branch;
+      std::unordered_set<std::uint32_t> else_moved = initial_moved;
       if (if_statement.else_branch != nullptr) {
         ++control_depth_;
         else_branch = build_stmt(*if_statement.else_branch);
         --control_depth_;
+        else_moved = std::move(moved_locals_);
+      }
+      moved_locals_.clear();
+      for (std::uint32_t local : then_moved) {
+        if (else_moved.contains(local)) moved_locals_.insert(local);
       }
       return unit_.add_stmt(if_statement.span, hir::HirIf{condition, then_branch, else_branch});
     }
@@ -3230,7 +3240,9 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       HirStmtId body;
       ++loop_depth_;
       ++control_depth_;
+      ++move_barrier_depth_;
       if (while_statement.body) body = build_block(*while_statement.body);
+      --move_barrier_depth_;
       --control_depth_;
       --loop_depth_;
       return unit_.add_stmt(while_statement.span, hir::HirWhile{condition, body});
@@ -3252,8 +3264,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       HirStmtId body;
       ++loop_depth_;
       ++control_depth_;
+      ++move_barrier_depth_;
       if (for_statement.step != nullptr) step = build_stmt(*for_statement.step);
       if (for_statement.body != nullptr) body = build_block(*for_statement.body);
+      --move_barrier_depth_;
       --control_depth_;
       --loop_depth_;
       return unit_.add_stmt(for_statement.span,
@@ -3315,7 +3329,9 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       hir::HirTry lowered;
       std::vector<TypeId> caught_types;
       ++control_depth_;
+      ++move_barrier_depth_;
       lowered.body = try_stmt.body != nullptr ? build_block(*try_stmt.body) : HirStmtId{};
+      --move_barrier_depth_;
       --control_depth_;
       for (const ast::CatchClause& clause : try_stmt.catches) {
         const TypeId type =
@@ -3348,8 +3364,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         scope_[clause.name] = binding;
         ++catch_depth_;
         ++control_depth_;
+        ++move_barrier_depth_;
         const HirStmtId body =
             clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
+        --move_barrier_depth_;
         --control_depth_;
         --catch_depth_;
         scope_ = saved_scope;
@@ -4031,12 +4049,14 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   }
   ++loop_depth_;
   ++control_depth_;
+  ++move_barrier_depth_;
   if (for_in.body != nullptr) {
     for (const ast::Stmt* statement : for_in.body->stmts) {
       const HirStmtId id = build_stmt(*statement);
       if (id.valid()) body_block.stmts.push_back(id);
     }
   }
+  --move_barrier_depth_;
   --control_depth_;
   --loop_depth_;
   const HirStmtId body = unit_.add_stmt(span, std::move(body_block));
@@ -4112,7 +4132,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         wildcard = i;
       }
       ++control_depth_;
+      ++move_barrier_depth_;
       bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+      --move_barrier_depth_;
       --control_depth_;
       patterns.push_back(HirExprId{});
       variant_keys.push_back(std::nullopt);
@@ -4260,7 +4282,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     patterns.push_back(pattern);
     variant_keys.push_back(std::nullopt);
     ++control_depth_;
+      ++move_barrier_depth_;
       bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+      --move_barrier_depth_;
       --control_depth_;
   }
 
@@ -4935,12 +4959,14 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   auto saved_moved = std::move(moved_locals_);
   auto saved_depths = std::move(local_control_depth_);
   const std::uint32_t saved_control_depth = control_depth_;
+  const int saved_move_barrier = move_barrier_depth_;
   scope_.clear();
   pending_stmts_.clear();
   origins_.clear();
   moved_locals_.clear();
   local_control_depth_.clear();
   control_depth_ = 0;
+  move_barrier_depth_ = 0;
   current_func_id_ = id;
   current_ = &unit_.function(id);
   current_this_ = LocalId{};
@@ -5030,6 +5056,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   moved_locals_ = std::move(saved_moved);
   local_control_depth_ = std::move(saved_depths);
   control_depth_ = saved_control_depth;
+  move_barrier_depth_ = saved_move_barrier;
   if (saved_func.valid()) current_ = &unit_.function(saved_func);
 
   std::vector<TypeId> params;
@@ -5610,7 +5637,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         const std::uint32_t declared_depth = depth == local_control_depth_.end()
                                                  ? 0
                                                  : depth->second;
-        const bool outer_move = control_depth_ > declared_depth;
+        const bool outer_move =
+            move_barrier_depth_ > 0 && control_depth_ > declared_depth;
         if (outer_move) {
           error(expr.span, DiagId::SemaUnsupported,
                 "cannot move a variable declared outside a branch or loop");

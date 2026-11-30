@@ -1723,7 +1723,17 @@ MU_TEST(hir, tracks_moved_from_values) {
   Lowered branch_move(
       "struct S { int v; }\n"
       "int main() { S a = S(1); if a.v > 0 { S b = move a; } return a.v; }\n");
-  CHECK(branch_move.diag.has_errors());
+  CHECK(!branch_move.diag.has_errors());  // one path moves: treated as not moved
+  Lowered all_paths_move(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); int c = 1; S b = S(0); "
+      "if c > 0 { b = move a; } else { b = move a; } return a.v; }\n");
+  CHECK(all_paths_move.diag.has_errors());
+  Lowered loop_move(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); for (int i = 0; i < 1; i++) { S b = move a; } "
+      "return a.v; }\n");
+  CHECK(loop_move.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_ref_lvalue_writes) {

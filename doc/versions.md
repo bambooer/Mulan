@@ -1725,6 +1725,17 @@ Track moved-from locals after `move`.
 - Not yet: partial moves through fields/elements, branch merge intersection, source zeroing for
   moved class handles, use of moved values through aliases.
 
+#### build 466 — 2026-11-30
+
+Merge moved-from state across if/else branches.
+
+- Moves of outer locals are now allowed inside `if`/`else`; after the branch a variable counts as
+  moved only when both paths moved it (spec S07.4.R02.4: a partial-path move is treated as not
+  moved). Loops, try/catch, and match arms remain conservative barriers (outer moves rejected).
+- 396 unit tests and 142 CTests still pass. Build 466.
+- Not yet: partial moves through fields/elements, match-arm merge, source zeroing for moved class
+  handles.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
