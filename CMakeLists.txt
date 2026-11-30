@@ -717,6 +717,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_EXTEND_CONFORMANCE}" -o "${MUC_EXTEND_CONFORMANCE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_INTERFACE_NULL
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/interface_null.mu")
+  set(MUC_INTERFACE_NULL_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/interface_null${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_interface_null
+    COMMAND muc build "${MUC_INTERFACE_NULL}" -o "${MUC_INTERFACE_NULL_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

@@ -2131,6 +2131,16 @@ Reject row iteration of static multi-dimensional arrays.
 - HIR test extended; 420 unit tests and 166 CTests pass. Build 503.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 504 — 2026-12-01
+
+Support nullable interface values.
+
+- `null` converts to interface values; equality compares the data pointer, and interface dispatch
+  checks for a null receiver and raises catchable `NullReferenceError`.
+- interface_null fixture added; 420 unit tests and 167 CTests pass. Build 504.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

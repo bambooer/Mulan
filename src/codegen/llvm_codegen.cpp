@@ -1494,6 +1494,15 @@ class Generator {
       const TypeId element = types_.info(rhs_type).element;
       return builder.CreateInBoundsGEP(type(element), rhs, lhs);
     }
+    if (types_.is_interface_value(lhs_type) &&
+        (op == BinaryOp::Equal || op == BinaryOp::NotEqual)) {
+      llvm::Value* left_data = builder.CreateExtractValue(lhs, {0});
+      llvm::Value* right_data = builder.CreateExtractValue(rhs, {0});
+      llvm::Value* equal = builder.CreateICmp(
+          op == BinaryOp::Equal ? llvm::CmpInst::ICMP_EQ : llvm::CmpInst::ICMP_NE,
+          left_data, right_data);
+      return builder.CreateZExt(equal, llvm::Type::getInt8Ty(context_));
+    }
     const TypeId operand_type = lhs_type;
     const bool floating = is_float(operand_type);
     switch (op) {
@@ -1601,7 +1610,8 @@ class Generator {
             branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             llvm::Value* pointer = operand(builder, data.pointer);
-            if (types_.is_delegate(data.pointer.type)) {
+            if (types_.is_delegate(data.pointer.type) ||
+                types_.is_interface_value(data.pointer.type)) {
               pointer = builder.CreateExtractValue(pointer, {0});
             }
             llvm::Value* failed = builder.CreateICmpEQ(

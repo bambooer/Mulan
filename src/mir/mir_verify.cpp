@@ -484,7 +484,8 @@ class Verifier {
               if (!types_.is_pointer(data.pointer.type) &&
                   !types_.is_class(data.pointer.type) &&
                   !types_.is_function_pointer(data.pointer.type) &&
-                  !types_.is_delegate(data.pointer.type)) {
+                  !types_.is_delegate(data.pointer.type) &&
+                  !types_.is_interface_value(data.pointer.type)) {
                 fail("null check: operand is not a pointer or class handle");
               }
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {

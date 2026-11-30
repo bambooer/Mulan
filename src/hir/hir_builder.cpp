@@ -2988,8 +2988,15 @@ bool HirBuilder::type_has_default(TypeId type,
     case TypeKind::Interface:
     case TypeKind::DynamicInterface:
     case TypeKind::Weak: return false;
-    case TypeKind::Union:
-    case TypeKind::Variant: return true;
+    case TypeKind::Union: return true;
+    case TypeKind::Variant: {
+      const auto& alternatives = types_.info(type).alternatives;
+      if (alternatives.empty()) return true;
+      for (TypeId payload : alternatives.front().payload) {
+        if (!type_has_default(payload, seen)) return false;
+      }
+      return true;
+    }
     case TypeKind::Array: return type_has_default(types_.info(type).element, seen);
     default: return true;
   }
@@ -6736,7 +6743,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const TypeId type = types_.valid(expected) &&
                                   (types_.is_pointer(expected) ||
                                    types_.is_function_pointer(expected) ||
-                                   types_.is_delegate(expected))
+                                   types_.is_delegate(expected) ||
+                                   types_.is_interface_value(expected))
                               ? expected
                               : types_.null_type();
       return finish(add(type, hir::HirNullLiteral{}));

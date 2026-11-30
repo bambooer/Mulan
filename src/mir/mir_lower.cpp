@@ -784,6 +784,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           store.place = mir::Place{receiver, {}};
           store.rvalue = std::move(receiver_value);
           emit(mir::Stmt{expr.span, std::move(store)});
+          mir::CheckNullStmt null_check;
+          null_check.pointer = copy_of(receiver, receiver_value.type);
+          null_check.fail = emit_raise(types_.null_reference_error_type(), expr.span);
+          emit(mir::Stmt{expr.span, std::move(null_check)});
 
           std::vector<mir::Operand> args;
           args.reserve(data.args.size());
