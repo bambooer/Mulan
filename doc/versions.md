@@ -2287,6 +2287,17 @@ Support is/as on class handles.
 - class_is_as fixture added; 420 unit tests and 174 CTests pass. Build 518.
 - Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
   payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 519 — 2026-12-01
+
+Make impossible interface/class `is` checks constant false.
+
+- When the tested class cannot conform to the interface (or is an unrelated class), `is` now
+  yields false instead of a compile error, matching exact-class/interface semantics; the value is
+  still consumed.
+- class_is_as fixture extended; 420 unit tests and 174 CTests pass. Build 519.
+- Not yet: variant guards, class/interface type patterns, runtime tag/version checks for escaped
+  payload refs, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

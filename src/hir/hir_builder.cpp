@@ -8818,8 +8818,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         const TypeId source_interface =
             types_.is_dynamic_interface(from) ? types_.info(from).element : from;
         if (!class_conforms(target, source_interface)) {
-          error(expr.span, DiagId::SemaTypeMismatch,
-                "'" + type_name(target) + "' does not conform to the interface");
+          const HirExprId null_value =
+              unit_.add_expr(from, expr.span, hir::HirNullLiteral{});
+          const HirExprId comparison = unit_.add_expr(
+              types_.bool_type(), expr.span,
+              hir::HirBinary{BinaryOp::NotEqual, value, null_value});
+          const HirExprId false_value = unit_.add_expr(
+              types_.bool_type(), expr.span, hir::HirBoolLiteral{false});
+          return finish(add(types_.bool_type(),
+                            hir::HirBinary{BinaryOp::LogicalAnd, comparison,
+                                          false_value}));
         }
         return finish(add(types_.bool_type(), hir::HirDynamicIs{value, target}));
       }
@@ -8835,7 +8843,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           possible = class_conforms(from, target);
         }
         if (!possible) {
-          return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
+          const HirExprId null_value =
+              unit_.add_expr(from, expr.span, hir::HirNullLiteral{});
+          const HirExprId comparison = unit_.add_expr(
+              types_.bool_type(), expr.span,
+              hir::HirBinary{BinaryOp::NotEqual, value, null_value});
+          const HirExprId false_value = unit_.add_expr(
+              types_.bool_type(), expr.span, hir::HirBoolLiteral{false});
+          return finish(add(types_.bool_type(),
+                            hir::HirBinary{BinaryOp::LogicalAnd, comparison,
+                                          false_value}));
         }
         const HirExprId null_value = unit_.add_expr(from, expr.span, hir::HirNullLiteral{});
         return finish(add(types_.bool_type(),

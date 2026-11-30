@@ -7,6 +7,10 @@ class C : I {
     int f() const { return 1; }
 }
 
+class D {
+    D() { }
+}
+
 int main() {
     C c = new C();
     if c is C == false { return 1; }
@@ -18,5 +22,11 @@ int main() {
 
     C n = null;
     if n is C { return 4; }
+
+    if c is D { return 5; }
+    if n is D { return 6; }
+
+    I empty = null;
+    if empty is D { return 7; }
     return 0;
 }
