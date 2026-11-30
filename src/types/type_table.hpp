@@ -62,6 +62,7 @@ struct StructFieldSpec {
   std::string name;
   TypeId type;
   bool is_private = false;
+  bool is_weak = false;
 };
 
 struct StructField {
@@ -69,6 +70,7 @@ struct StructField {
   TypeId type;
   std::uint32_t offset = 0;  // bytes from the start of the struct
   bool is_private = false;
+  bool is_weak = false;
 };
 
 struct EnumVariant {
@@ -102,6 +104,7 @@ class TypeTable {
   [[nodiscard]] TypeId index_error_type() const { return index_error_; }
   [[nodiscard]] TypeId null_reference_error_type() const { return null_error_; }
   [[nodiscard]] TypeId type_cast_error_type() const { return type_cast_error_; }
+  [[nodiscard]] TypeId weak_error_type() const { return weak_error_; }
   [[nodiscard]] TypeId string_type() const { return string_type_; }
   [[nodiscard]] TypeId self_type() const { return self_type_; }
   [[nodiscard]] TypeId error_interface_type() const { return error_interface_; }
@@ -230,6 +233,7 @@ class TypeTable {
   TypeId index_error_{};
   TypeId null_error_{};
   TypeId type_cast_error_{};
+  TypeId weak_error_{};
   TypeId string_type_{};
   TypeId self_type_{};
   TypeId error_interface_{};

@@ -43,13 +43,14 @@ conformance, reference-counted heap classes with constructors/destructors, class
 with postfix `?`, user-defined generic structs/functions, builtin `String` literals,
 multi-file unit graphs via `use` with visibility, comptime directives, `extern` C
 functions/globals, methods on generic structs, generic interfaces (including inheritance), interface arrays, compound and predicate constraints, chained access on
-rvalues, non-capturing lambdas and delegates, nested aggregate initializers, named construction
+rvalues, non-capturing lambdas and delegates, weak `[weak x]` class captures, nested aggregate
+initializers, named construction
 arguments, constructor overloads, `new C(...)`, user-defined struct copy/move lifecycle hooks
 (copy/move constructors and `operator=`), member operator overloading (arithmetic, bitwise/shift,
 comparison and compound assignment, with derived `!=`/`>`/`<=`/`>=`/`op=` forms), and the `para`
 statement/expression forms.
 
-Not yet supported: `[weak]` captures, parallel `para` execution (sections currently run
+Not yet supported: `weak T` fields, parallel `para` execution (sections currently run
 sequentially), borrow checking, full manual-lifecycle completeness checks, ref-returning
 `operator[]` writes,
 dynamic-array literals and multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting

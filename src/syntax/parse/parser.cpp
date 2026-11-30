@@ -1721,6 +1721,7 @@ ast::Expr* Parser::parse_lambda_expression() {
     while (!at(TokenKind::RBracket) && !at_end()) {
       ast::CaptureMode mode = ast::CaptureMode::Value;
       if (match(TokenKind::KwRef)) mode = ast::CaptureMode::Ref;
+      if (match(TokenKind::KwWeak)) mode = ast::CaptureMode::Weak;
       if (match(TokenKind::KwThis)) {
         captures.push_back({InternedString{}, mode, true});
       } else {

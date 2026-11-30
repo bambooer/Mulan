@@ -1754,6 +1754,21 @@ MU_TEST(hir, rejects_invalid_operator_shapes) {
   CHECK(duplicate.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_weak_capture_and_rejects_non_class) {
+  Lowered good(
+      "class C { int v; C(int x) { v = x; } }\n"
+      "delegate (int) => int make(C c) { return [weak c](int x) => x; }\n"
+      "int main() { return 0; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  CHECK(good.dump().find("weak-bind") != std::string_view::npos);
+  Lowered bad(
+      "struct S { int v; }\n"
+      "delegate (int) => int make(S s) { return [weak s](int x) => x; }\n"
+      "int main() { return 0; }\n");
+  CHECK(bad.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_user_index_operator) {
   Lowered lowered(
       "struct Buf { int a; int b; "

@@ -544,7 +544,7 @@ struct Param {
   ParamMode mode = ParamMode::Value;
 };
 
-enum class CaptureMode : std::uint8_t { Value, Ref };
+enum class CaptureMode : std::uint8_t { Value, Ref, Weak };
 
 struct LambdaCapture {
   InternedString name;

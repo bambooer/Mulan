@@ -1639,6 +1639,23 @@ Emit weak reference runtime hooks.
 - 1 new unit test (386 total), 136 CTests unchanged. Build 459.
 - Not yet: the `weak T` type and capture syntax; the hooks are not reachable from source yet.
 
+#### build 460 — 2026-11-30
+
+Support `[weak x]` lambda captures and propagate delegate-call exceptions.
+
+- A `[weak x]` capture may only name a class handle. The capture environment stores a weak
+  reference (`weak_retain` on construction, `weak_release` on environment drop) and the lambda
+  prologue upgrades it before running the body; the temporary strong handle keeps the target alive
+  for the body.
+- If the target has already been destroyed, the prologue raises the new builtin
+  `WeakExpiredError` (`Error` root) instead of silently returning a zero value. The error is
+  catchable and reachable through delegate calls, which now perform the normal pending-exception
+  check after an indirect call.
+- Adds `HirWeakBind` / `MirWeakUpgradeStmt` with printer/verifier/lowering, and marks weak fields
+  in synthesized environment structs.
+- 2 new unit tests (388 total) and a lambda_weak_capture fixture (137 CTests). Build 460.
+- Not yet: `weak T` source type and weak class fields; explicit `Weak<T>` library type.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -317,6 +317,12 @@ struct HirAssign {
   HirExprId value;  // already typed to the place (conversions are explicit)
 };
 
+// Upgrade a weak class reference into `local`, raising WeakExpiredError when the target is dead.
+struct HirWeakBind {
+  LocalId local;
+  HirExprId value;
+};
+
 struct HirIf {
   HirExprId condition;
   HirStmtId then_branch;
@@ -369,7 +375,8 @@ struct HirPara {
 };
 
 using HirStmtData =
-    std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirIf, HirWhile,
+    std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirWeakBind,
+                 HirIf, HirWhile,
                  HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
                  HirTry, HirExternStore, HirPara>;
 

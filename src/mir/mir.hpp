@@ -223,6 +223,13 @@ struct CheckNullStmt {
   BlockId fail;  // raised as NullReferenceError when the pointer is null
 };
 
+// Upgrade a weak class handle; a dead target branches to `fail` (WeakExpiredError).
+struct WeakUpgradeStmt {
+  MirLocalId destination;
+  Operand weak;
+  BlockId fail;
+};
+
 // Raises a language-provided error (used by the safety checks above).
 struct RaiseExceptionStmt {
   TypeId tag;
@@ -314,6 +321,7 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
+                              WeakUpgradeStmt,
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,

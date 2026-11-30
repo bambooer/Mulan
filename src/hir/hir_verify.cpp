@@ -192,6 +192,24 @@ class Verifier {
       }
       return;
     }
+    if (const auto* weak_bind = std::get_if<hir::HirWeakBind>(&statement.data)) {
+      if (!weak_bind->local.valid() || weak_bind->local.value() >= function.locals.size()) {
+        fail("weak-bind: invalid destination local");
+        return;
+      }
+      if (!weak_bind->value.valid()) {
+        fail("weak-bind: missing value");
+        return;
+      }
+      verify_expr(function, weak_bind->value);
+      if (!error_.empty()) return;
+      const TypeId target = function.locals[weak_bind->local.value()].type;
+      const TypeId source = unit_.expr(weak_bind->value).type;
+      if (!types_.is_class(target) || !types_.is_class(source) || target != source) {
+        fail("weak-bind: expected matching class handle types");
+      }
+      return;
+    }
     if (const auto* if_statement = std::get_if<hir::HirIf>(&statement.data)) {
       verify_expr(function, if_statement->condition);
       if (!error_.empty()) return;

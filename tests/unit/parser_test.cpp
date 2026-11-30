@@ -412,6 +412,13 @@ MU_TEST(parser, parses_lifecycle_hooks) {
   CHECK(move_assign);
 }
 
+MU_TEST(parser, parses_weak_capture) {
+  Parsed parsed(
+      "class C { int v; C(int x) { v = x; } }\n"
+      "int main() { C c = new C(1); auto f = [weak c](int x) => x; return 0; }\n");
+  CHECK(!parsed.diag.has_errors());
+}
+
 MU_TEST(parser, parses_member_operators) {
   Parsed parsed(
       "struct S { int v; "

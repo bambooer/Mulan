@@ -1218,7 +1218,8 @@ class Generator {
       if (types_.is_class(field_type)) {
         llvm::Value* handle = builder.CreateLoad(
             llvm::PointerType::getUnqual(context_), address);
-        builder.CreateCall(class_drop(field_type), {handle});
+        builder.CreateCall(env.fields[i].is_weak ? weak_release_hook_ : class_drop(field_type),
+                           {handle});
       } else if (types_.is_delegate(field_type)) {
         llvm::Value* delegate_value = builder.CreateLoad(type(field_type), address);
         builder.CreateCall(
@@ -1511,6 +1512,14 @@ class Generator {
             llvm::Value* failed = builder.CreateICmpEQ(
                 pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
             branch_on_failure(builder, failed, data.fail);
+          } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
+            llvm::Value* weak = operand(builder, data.weak);
+            llvm::Value* upgraded = builder.CreateCall(weak_upgrade_hook_, {weak});
+            llvm::Value* failed = builder.CreateICmpEQ(
+                upgraded, llvm::ConstantPointerNull::get(
+                              llvm::PointerType::getUnqual(context_)));
+            branch_on_failure(builder, failed, data.fail);
+            builder.CreateStore(upgraded, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::RaiseExceptionStmt>) {
             builder.CreateStore(
                 llvm::ConstantPointerNull::get(
@@ -1906,8 +1915,10 @@ class Generator {
             for (std::size_t i = 0; i < data.captures.size(); ++i) {
               llvm::Value* capture = operand(builder, data.captures[i]);
               const TypeId capture_type = env_info.fields[i + 2].type;
+              const bool weak_capture = env_info.fields[i + 2].is_weak;
               if (types_.is_class(capture_type)) {
-                builder.CreateCall(retain_hook_, {capture});
+                builder.CreateCall(weak_capture ? weak_retain_hook_ : retain_hook_,
+                                   {capture});
               } else if (types_.is_delegate(capture_type)) {
                 builder.CreateCall(
                     array_retain_hook_,

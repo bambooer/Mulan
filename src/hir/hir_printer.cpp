@@ -161,6 +161,11 @@ class Printer {
       line(indent, place(function, assign->place) + " = " + expr(assign->value));
       return;
     }
+    if (const auto* weak_bind = std::get_if<hir::HirWeakBind>(&statement.data)) {
+      line(indent, "weak-bind " + local_name(weak_bind->local) + " = " +
+                       expr(weak_bind->value));
+      return;
+    }
     if (const auto* if_statement = std::get_if<hir::HirIf>(&statement.data)) {
       line(indent, "if " + expr(if_statement->condition));
       print_stmt(function, if_statement->then_branch, indent + 1);

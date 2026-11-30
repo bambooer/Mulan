@@ -434,6 +434,12 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           assign.place = std::move(place);
           assign.rvalue = std::move(value);
           emit(mir::Stmt{statement.span, std::move(assign)});
+        } else if constexpr (std::is_same_v<T, hir::HirWeakBind>) {
+          mir::WeakUpgradeStmt upgrade;
+          upgrade.destination = MirLocalId{data.local.value()};
+          upgrade.weak = lower_expr(data.value);
+          upgrade.fail = emit_raise(types_.weak_error_type(), statement.span);
+          emit(mir::Stmt{statement.span, std::move(upgrade)});
         } else if constexpr (std::is_same_v<T, hir::HirIf>) {
           mir::Operand condition = lower_expr(data.condition);
           const BlockId then_block = new_block();
@@ -1315,7 +1321,8 @@ mir::Operand MirLowering::copy_of(MirLocalId local, TypeId type) const {
 
 void MirLowering::emit(mir::Stmt statement) {
   const bool is_call = std::holds_alternative<mir::CallStmt>(statement.data) ||
-                       std::holds_alternative<mir::DynamicCallStmt>(statement.data);
+                       std::holds_alternative<mir::DynamicCallStmt>(statement.data) ||
+                       std::holds_alternative<mir::IndirectCallStmt>(statement.data);
   block(current_block_).stmts.push_back(std::move(statement));
   if (is_call) emit_exception_check();
 }

@@ -445,6 +445,20 @@ class Verifier {
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
                 fail("bounds check: fail block out of range");
               }
+            } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("weak upgrade: destination out of range");
+                return;
+              }
+              if (!check_operand(function, data.weak, "weak upgrade")) return;
+              if (!types_.is_class(data.weak.type) ||
+                  function.locals[data.destination.value()].type != data.weak.type) {
+                fail("weak upgrade: expected matching class handle types");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("weak upgrade: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
               if (!check_operand(function, data.pointer, "null check")) return;
               if (!types_.is_pointer(data.pointer.type) &&
@@ -970,6 +984,12 @@ class Verifier {
             predecessors[null_check->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
+        } else if (const auto* weak_upgrade =
+                       std::get_if<mir::WeakUpgradeStmt>(&statement.data)) {
+          if (weak_upgrade->fail.valid() && weak_upgrade->fail.value() < blocks) {
+            predecessors[weak_upgrade->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
         }
       }
       if (!block.terminator) continue;
@@ -1029,6 +1049,14 @@ class Verifier {
                   if (data.has_destination && data.destination.valid()) {
                     out[data.destination.value()] = true;
                   }
+                } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
+                  if (data.has_destination && data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
+                } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
+                  if (data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
                 } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
                   if (data.destination.valid()) {
                     out[data.destination.value()] = true;
@@ -1075,6 +1103,9 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.index, initialized);
               } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
                 check_operand_initialized(function, function_index, b, data.pointer, initialized);
+              } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
+                check_operand_initialized(function, function_index, b, data.weak, initialized);
+                if (data.destination.valid()) initialized[data.destination.value()] = true;
               } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;

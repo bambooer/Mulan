@@ -1355,6 +1355,8 @@ void HirBuilder::check_conformance() {
       types_.error_interface_type()};
   class_interfaces_[types_.type_cast_error_type().value()] = {
       types_.error_interface_type()};
+  class_interfaces_[types_.weak_error_type().value()] = {
+      types_.error_interface_type()};
 
   for (const auto& [concrete, interfaces] : class_interfaces_) {
     for (TypeId interface_type : interfaces) {
@@ -2706,6 +2708,8 @@ TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
         base = types_.null_reference_error_type();
       } else if (name == "TypeCastError") {
         base = types_.type_cast_error_type();
+      } else if (name == "WeakExpiredError") {
+        base = types_.weak_error_type();
       } else if (name == "Error") {
         base = types_.error_interface_type();
       } else if (name == "Exception") {
@@ -4580,6 +4584,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     LocalId local;
     TypeId type;
     bool is_ref = false;
+    bool is_weak = false;
     bool is_this = false;
     EscapeOrigins origins;
   };
@@ -4591,6 +4596,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     fields.push_back({"$drop", types_.pointer_to(types_.byte_type()), false});
     for (const ast::LambdaCapture& capture : lambda.captures) {
       const bool is_ref = capture.mode == ast::CaptureMode::Ref;
+      const bool is_weak = capture.mode == ast::CaptureMode::Weak;
       LocalId local_id{};
       InternedString capture_name = capture.name;
       if (capture.is_this) {
@@ -4623,20 +4629,27 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
               "only class 'this' can be captured by value yet");
         continue;
       }
+      if (is_weak && !types_.is_class(type)) {
+        error(lambda.span, DiagId::SemaTypeMismatch,
+              "weak capture requires a class handle");
+        continue;
+      }
       const TypeId field_type = is_ref ? types_.pointer_to(type) : type;
       // Every ref capture stores an address; a by-value capture of a value that already
-      // carries a borrow keeps carrying it.
+      // carries a borrow keeps carrying it. Weak captures own nothing.
       EscapeOrigins origins;
       if (is_ref) {
         origins.frame = true;
-      } else if (const auto found = origins_.find(local_id.value());
-                 found != origins_.end()) {
-        origins = found->second;
+      } else if (!is_weak) {
+        if (const auto found = origins_.find(local_id.value());
+            found != origins_.end()) {
+          origins = found->second;
+        }
       }
-      capture_infos.push_back(
-          {capture_name, local_id, type, is_ref, capture.is_this, std::move(origins)});
+      capture_infos.push_back({capture_name, local_id, type, is_ref, is_weak,
+                               capture.is_this, std::move(origins)});
       fields.push_back({std::string(interner_.view(capture_name)), field_type,
-                        false});
+                        false, is_weak});
     }
     env_type = types_.struct_type("_mulan_lambda_env_" + name, name + " env",
                                   fields);
@@ -4698,8 +4711,13 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
                             static_cast<std::uint32_t>(i + 2)}}};
     const HirExprId value =
         unit_.add_expr(local_type, lambda.span, hir::HirPlaceRead{place});
-    prologue.push_back(unit_.add_stmt(
-        lambda.span, hir::HirAssign{hir::HirPlace{copy, {}}, value}));
+    if (capture.is_weak) {
+      prologue.push_back(
+          unit_.add_stmt(lambda.span, hir::HirWeakBind{copy, value}));
+    } else {
+      prologue.push_back(unit_.add_stmt(
+          lambda.span, hir::HirAssign{hir::HirPlace{copy, {}}, value}));
+    }
   }
 
   TypeId return_type = types_.error_type();
