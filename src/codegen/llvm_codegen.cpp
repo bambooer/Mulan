@@ -1071,6 +1071,11 @@ class Generator {
         llvm::Value* handle = builder.CreateLoad(
             llvm::PointerType::getUnqual(context_), address);
         builder.CreateCall(class_drop(field_type), {handle});
+      } else if (types_.is_delegate(field_type)) {
+        llvm::Value* delegate_value = builder.CreateLoad(type(field_type), address);
+        builder.CreateCall(
+            env_release_hook_,
+            {builder.CreateExtractValue(delegate_value, {1})});
       } else if (types_.kind(field_type) == TypeKind::Struct &&
                  unit_.destructors.contains(field_type.value())) {
         builder.CreateCall(
@@ -1752,8 +1757,13 @@ class Generator {
             const TypeInfo& env_info = types_.info(data.env_type);
             for (std::size_t i = 0; i < data.captures.size(); ++i) {
               llvm::Value* capture = operand(builder, data.captures[i]);
-              if (types_.is_class(env_info.fields[i + 2].type)) {
+              const TypeId capture_type = env_info.fields[i + 2].type;
+              if (types_.is_class(capture_type)) {
                 builder.CreateCall(retain_hook_, {capture});
+              } else if (types_.is_delegate(capture_type)) {
+                builder.CreateCall(
+                    array_retain_hook_,
+                    {builder.CreateExtractValue(capture, {1})});
               }
               builder.CreateStore(
                   capture,

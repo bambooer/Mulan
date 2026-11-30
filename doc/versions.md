@@ -1448,6 +1448,15 @@ Capture class `this` by value in lambdas.
 - 1 new unit test (352 total) and a lambda_this_capture fixture (129 CLI tests).
 - Not yet: `[weak]` captures, delegate captures, and ref-capture escape checks.
 
+#### build 445 — 2026-11-30
+
+Capture delegates by value in lambdas.
+
+- A captured delegate retains its own environment; the outer environment's drop releases it when the
+  outer delegate is freed.
+- 1 new unit test (353 total) and a lambda_delegate_capture fixture (130 CLI tests).
+- Not yet: `[weak]` captures and ref-capture escape checks.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

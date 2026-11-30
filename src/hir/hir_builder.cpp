@@ -3640,8 +3640,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         local_id = *local;
       }
       const TypeId type = current_->locals[local_id.value()].type;
-      if (types_.is_interface_value(type) || types_.is_void(type) ||
-          types_.is_delegate(type)) {
+      if (types_.is_interface_value(type) || types_.is_void(type)) {
         error(lambda.span, DiagId::SemaUnsupported,
               "capturing this type in a lambda is not implemented yet");
         continue;
