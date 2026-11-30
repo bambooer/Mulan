@@ -709,6 +709,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_RANGE_FORIN}" -o "${MUC_RANGE_FORIN_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_EXTEND_CONFORMANCE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_conformance.mu")
+  set(MUC_EXTEND_CONFORMANCE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_conformance${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_conformance
+    COMMAND muc build "${MUC_EXTEND_CONFORMANCE}" -o "${MUC_EXTEND_CONFORMANCE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

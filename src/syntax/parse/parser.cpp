@@ -509,6 +509,36 @@ void Parser::parse_top_item() {
     return;
   }
 
+  if (match(TokenKind::KwExtend)) {
+    ast::TypeExpr* target = parse_type();
+    if (target == nullptr) {
+      skip_top_item();
+      return;
+    }
+    if (!(at(TokenKind::Identifier) && token_text(peek()) == "with")) {
+      error(peek(), DiagId::ParseExpectedToken, "expected 'with' after the extended type");
+      skip_top_item();
+      return;
+    }
+    advance();
+    std::vector<ast::TypeExpr*> interfaces;
+    do {
+      ast::TypeExpr* interface = parse_type();
+      if (interface == nullptr) {
+        skip_top_item();
+        return;
+      }
+      interfaces.push_back(interface);
+    } while (match(TokenKind::Comma));
+    if (!expect(TokenKind::Semicolon, "';'")) {
+      skip_top_item();
+      return;
+    }
+    program_.extends.push_back(
+        program_.make<ast::ExtendDecl>(finish(peek().span), target, std::move(interfaces)));
+    return;
+  }
+
   bool is_nocopy = false;
   bool is_nomove = false;
   while (at(TokenKind::Identifier) &&

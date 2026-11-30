@@ -359,6 +359,7 @@ hir::HirUnit HirBuilder::build() {
   declare_variants();
   declare_interfaces();
   declare_structs();
+  declare_extensions();
   declare_extern_vars();
   declare_export_vars();
   declare_global_vars();
@@ -1210,7 +1211,6 @@ void HirBuilder::check_conformance() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
-      if (declaration->interfaces.empty()) continue;
       std::unordered_set<std::uint32_t> seen;
       std::vector<TypeId> conformed;
       TypeId owner_type = types_.error_type();
@@ -1220,7 +1220,16 @@ void HirBuilder::check_conformance() {
           if (symbol.unit == current_unit_) owner_type = symbol.type;
         }
       }
-      for (const ast::TypeExpr* interface_expr : declaration->interfaces) {
+      std::vector<const ast::TypeExpr*> interface_exprs;
+      interface_exprs.insert(interface_exprs.end(), declaration->interfaces.begin(),
+                             declaration->interfaces.end());
+      if (const auto extended = extensions_.find(owner_type.value());
+          extended != extensions_.end()) {
+        interface_exprs.insert(interface_exprs.end(), extended->second.begin(),
+                               extended->second.end());
+      }
+      if (interface_exprs.empty()) continue;
+      for (const ast::TypeExpr* interface_expr : interface_exprs) {
         if (interface_expr == nullptr) continue;
         const TypeId interface_type = lower_type(*interface_expr);
         if (types_.is_error(interface_type)) continue;
@@ -1726,6 +1735,25 @@ void HirBuilder::declare_structs() {
                                  declaration->is_nocopy, declaration->is_nomove);
     declared_structs_.emplace_back(type, declaration);
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    }
+  }
+}
+
+void HirBuilder::declare_extensions() {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::ExtendDecl* declaration : programs_[unit]->extends) {
+      if (declaration->target == nullptr) continue;
+      const TypeId target = lower_type(*declaration->target);
+      if (types_.is_error(target)) continue;
+      if (!types_.is_struct(target) && !types_.is_class(target)) {
+        error(declaration->target->span, DiagId::SemaTypeMismatch,
+              "'extend' target must be a struct or class");
+        continue;
+      }
+      auto& interfaces = extensions_[target.value()];
+      interfaces.insert(interfaces.end(), declaration->interfaces.begin(),
+                        declaration->interfaces.end());
     }
   }
 }

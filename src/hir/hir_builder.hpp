@@ -73,6 +73,7 @@ class HirBuilder {
   void declare_global_vars();
   void declare_global_consts();
   void declare_structs();
+  void declare_extensions();
   void validate_manual_lifecycle();
   void check_conformance();
   void declare_functions();
@@ -360,6 +361,7 @@ class HirBuilder {
   std::unordered_map<std::uint32_t, std::vector<TypeId>> interface_supers_;
   std::vector<std::pair<TypeId, const ast::InterfaceDecl*>> all_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;
+  std::unordered_map<std::uint32_t, std::vector<const ast::TypeExpr*>> extensions_;
   struct GenericDecl {
     const ast::StructDecl* declaration = nullptr;
     std::uint32_t unit = 0;

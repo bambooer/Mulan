@@ -2109,6 +2109,18 @@ Enforce complete manual-lifecycle declarations.
 - 1 new unit test (419 total); 165 CTests pass. Build 501.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 502 — 2026-12-01
+
+Support extend conformance declarations.
+
+- `extend D with I1, I2;` adds interfaces to a struct or class; conformance checking, interface
+  conversion, itables and dispatch see the extended set. Non-struct/class targets and duplicate
+  conformances are diagnosed.
+- parser/extend tests and an extend_conformance fixture; 420 unit tests and 166 CTests pass.
+  Build 502.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

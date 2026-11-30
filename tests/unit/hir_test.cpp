@@ -1934,6 +1934,26 @@ MU_TEST(hir, lowers_range_for_in) {
   CHECK(bool_range.diag.has_errors());
 }
 
+MU_TEST(hir, extends_conformance) {
+  Lowered good(
+      "interface I { int f() const; }\n"
+      "class C { int v; C() { v = 5; } int f() const { return v; } }\n"
+      "extend C with I;\n"
+      "int main() { C c = new C(); dynamic I ci = c; return ci.f() - 5; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered bad_target(
+      "interface I { int f() const; }\nextend int with I;\n"
+      "int main() { return 0; }\n");
+  CHECK(bad_target.diag.has_errors());
+  Lowered duplicate(
+      "interface I { int f() const; }\n"
+      "class C { C() { } int f() const { return 0; } }\n"
+      "extend C with I;\nextend C with I;\n"
+      "int main() { return 0; }\n");
+  CHECK(duplicate.diag.has_errors());
+}
+
 MU_TEST(hir, requires_complete_manual_lifecycle) {
   Lowered dtor_only(
       "struct S { int v; ~S() { } }\nint main() { return 0; }\n");

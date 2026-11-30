@@ -182,10 +182,12 @@ MU_TEST(parser, reports_missing_semicolon) {
   CHECK(parsed.reports(muc::DiagId::ParseExpectedToken));
 }
 
-MU_TEST(parser, reports_unsupported_top_level_declarations) {
+MU_TEST(parser, parses_extend_declarations) {
   Parsed parsed("extend Point with I;\n");
-  CHECK(parsed.reports(muc::DiagId::ParseUnexpectedToken));
+  CHECK(!parsed.diag.has_errors());
+  CHECK_EQ(parsed.program.extends.size(), 1u);
 }
+
 
 MU_TEST(parser, parses_dynamic_interface_types) {
   Parsed parsed(
