@@ -1672,6 +1672,21 @@ Support `weak T` class fields and explicit `upgrade()`.
 - Not yet: explicit `Weak<T>` library type, weak locals/parameters as source-level values,
   atomic/Arc versions.
 
+#### build 462 — 2026-11-30
+
+Make `ref` / `const ref` / `move ref` parameters alias caller storage.
+
+- Free functions and ordinary methods lower reference parameters as pointers to the referent;
+  call sites require an addressable lvalue and pass its address. `const ref` parameters are
+  read-only (`E_SEMA_CONST_ASSIGNMENT` on writes); non-lvalue arguments are rejected.
+- Struct/class receiver method calls and plain calls use a shared `build_argument` helper; the
+  parameter mode is preserved in HIR.
+- Copy/move lifecycle hooks and overloaded operators keep their value-based lowering for now
+  (their `const ref` spellings are validated but not aliased); interfaces/generics are not yet
+  mode-aware.
+- 2 new unit tests (391 total) and a ref_params fixture (139 CTests). Build 462.
+- Not yet: ref parameters in hooks/operators/interfaces/generics, ref returns, moved-from tracking.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

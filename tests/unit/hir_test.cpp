@@ -1705,6 +1705,29 @@ MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
   CHECK(lowered.dump().find("(call S.__copy_ctor ") == std::string_view::npos);
 }
 
+MU_TEST(hir, lowers_ref_params_as_pointers) {
+  Lowered lowered(
+      "void bump(ref int x) { x = x + 1; }\n"
+      "int read(const ref int x) { return x; }\n"
+      "struct C { int step; void add(ref int x) { x = x + step; } }\n"
+      "int main() { int a = 1; bump(a); if read(a) != 2 { return 1; } "
+      "C c = C(3); c.add(a); return a - 5; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  CHECK(lowered.dump().find("x: int*") != std::string_view::npos);
+}
+
+MU_TEST(hir, rejects_ref_param_misuse) {
+  Lowered const_write(
+      "void set(const ref int x) { x = 1; }\n"
+      "int main() { int a = 0; set(a); return 0; }\n");
+  CHECK(const_write.diag.has_errors());
+  Lowered not_lvalue(
+      "void bump(ref int x) { x = x + 1; }\n"
+      "int main() { bump(1); return 0; }\n");
+  CHECK(not_lvalue.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_member_operators_and_derives_comparisons) {
   Lowered lowered(
       "struct S { int v; "

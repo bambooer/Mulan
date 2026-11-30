@@ -46,7 +46,8 @@ functions/globals, methods on generic structs, generic interfaces (including inh
 rvalues, non-capturing lambdas and delegates, weak `[weak x]` class captures, weak class fields
 (`weak T`) with `upgrade()`, nested aggregate
 initializers, named construction
-arguments, constructor overloads, `new C(...)`, user-defined struct copy/move lifecycle hooks
+arguments, constructor overloads, `new C(...)`, true `ref`/`const ref` parameters on free functions
+and methods, user-defined struct copy/move lifecycle hooks
 (copy/move constructors and `operator=`), member operator overloading (arithmetic, bitwise/shift,
 comparison and compound assignment, with derived `!=`/`>`/`<=`/`>=`/`op=` forms), and the `para`
 statement/expression forms.

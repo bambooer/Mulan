@@ -1697,8 +1697,14 @@ void HirBuilder::declare_functions() {
         continue;
       }
       const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-      lowered.locals.push_back({param.name, type, true,
-                                false, param.span, false, param_mode(param.mode)});
+      const bool by_ref = param.mode == ast::ParamMode::Ref ||
+                          param.mode == ast::ParamMode::ConstRef ||
+                          param.mode == ast::ParamMode::MoveRef;
+      const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
+      lowered.locals.push_back({param.name, local_type, true,
+                                param.mode == ast::ParamMode::ConstRef, param.span,
+                                by_ref, by_ref ? param_mode(param.mode)
+                                               : hir::ParamMode::Value});
       lowered.params.push_back(local);
     }
 
@@ -1875,8 +1881,18 @@ void HirBuilder::declare_functions() {
           continue;
         }
         const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-        lowered.locals.push_back({param.name, type, true,
-                                  false, param.span, false, param_mode(param.mode)});
+        const bool allow_ref = !lifecycle_hook && !is_operator;
+        const bool by_ref = allow_ref &&
+                            (param.mode == ast::ParamMode::Ref ||
+                             param.mode == ast::ParamMode::ConstRef ||
+                             param.mode == ast::ParamMode::MoveRef);
+        const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
+        const hir::ParamMode stored_mode =
+            by_ref ? param_mode(param.mode)
+                   : lifecycle_hook ? param_mode(param.mode) : hir::ParamMode::Value;
+        lowered.locals.push_back({param.name, local_type, true,
+                                  param.mode == ast::ParamMode::ConstRef, param.span,
+                                  by_ref, stored_mode});
         lowered.params.push_back(local);
       }
 
@@ -2666,8 +2682,14 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
       TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
       if (!param.name.valid()) continue;
       const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
-      lowered.locals.push_back({param.name, type, true,
-                                false, param.span, false, param_mode(param.mode)});
+      const bool by_ref = param.mode == ast::ParamMode::Ref ||
+                          param.mode == ast::ParamMode::ConstRef ||
+                          param.mode == ast::ParamMode::MoveRef;
+      const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
+      lowered.locals.push_back({param.name, local_type, true,
+                                param.mode == ast::ParamMode::ConstRef, param.span,
+                                by_ref, by_ref ? param_mode(param.mode)
+                                               : hir::ParamMode::Value});
       lowered.params.push_back(local);
     }
     const FuncId id = unit_.add_function(std::move(lowered));
@@ -2992,6 +3014,27 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
   const Span span = unit_.expr(value).span;
   value = unit_.add_expr(expected, span, hir::HirConvert{value});
   return true;
+}
+
+HirExprId HirBuilder::build_argument(const ast::Expr& argument,
+                                     const hir::HirLocal& parameter, Span span) {
+  const bool by_ref = parameter.mode == hir::ParamMode::Ref ||
+                      parameter.mode == hir::ParamMode::ConstRef ||
+                      parameter.mode == hir::ParamMode::MoveRef;
+  if (!by_ref) return build_expr(argument, parameter.type);
+  if (!place_capable_expr(argument)) {
+    error(span, DiagId::SemaTypeMismatch,
+          "a ref argument must be an addressable lvalue");
+    return make_error(span);
+  }
+  std::optional<hir::HirPlace> place = resolve_place(argument);
+  if (!place) return make_error(span);
+  if (parameter.mode != hir::ParamMode::ConstRef &&
+      current_->locals[place->local.value()].is_const) {
+    error(span, DiagId::SemaConstAssignment,
+          "a mutable ref argument cannot bind a const value");
+  }
+  return unit_.add_expr(parameter.type, span, hir::HirAddressOf{*place});
 }
 
 HirExprId HirBuilder::coerce(HirExprId value, TypeId expected, Span span) {
@@ -5998,6 +6041,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
 
         std::vector<HirExprId> args;
         args.reserve(call.args.size() + 1);
+        std::vector<TypeId> param_types;
+        std::vector<hir::ParamMode> param_modes;
+        param_types.reserve(function.params.size());
+        param_modes.reserve(function.params.size());
+        for (LocalId param : function.params) {
+          param_types.push_back(function.locals[param.value()].type);
+          param_modes.push_back(function.locals[param.value()].mode);
+        }
         if (types_.is_class(receiver_type)) {
           // Class methods take the handle itself as `this`.
           args.push_back(unit_.add_expr(receiver_type, member.base->span,
@@ -6011,10 +6062,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         for (std::size_t i = 0; i < call.args.size(); ++i) {
           const TypeId expected_arg =
-              i + 1 < function.params.size()
-                  ? function.locals[function.params[i + 1].value()].type
-                  : types_.error_type();
-          args.push_back(materialize_copy(build_expr(*call.args[i], expected_arg), expr.span));
+              i + 1 < param_types.size() ? param_types[i + 1] : types_.error_type();
+          const hir::ParamMode mode =
+              i + 1 < param_modes.size() ? param_modes[i + 1] : hir::ParamMode::Value;
+          const hir::HirLocal parameter{InternedString{}, expected_arg, true, false,
+                                        expr.span, false, mode};
+          args.push_back(materialize_copy(build_argument(*call.args[i], parameter, expr.span),
+                                          expr.span));
         }
         note_call_arguments(callee, 0, args, expr.span);
         return finish(add(function.return_type, hir::HirCall{callee, std::move(args)}));
@@ -6287,9 +6341,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           const TypeId method_result = function.return_type;
           std::vector<TypeId> param_types;
+          std::vector<hir::ParamMode> param_modes;
           param_types.reserve(function.params.size());
+          param_modes.reserve(function.params.size());
           for (LocalId param : function.params) {
             param_types.push_back(function.locals[param.value()].type);
+            param_modes.push_back(function.locals[param.value()].mode);
           }
           std::vector<HirExprId> args;
           args.reserve(call.args.size() + 1);
@@ -6298,7 +6355,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           for (std::size_t i = 0; i < call.args.size(); ++i) {
             const TypeId expected_arg =
                 i + 1 < param_types.size() ? param_types[i + 1] : types_.error_type();
-            args.push_back(build_expr(*call.args[i], expected_arg));
+            const hir::ParamMode mode =
+                i + 1 < param_modes.size() ? param_modes[i + 1] : hir::ParamMode::Value;
+            const hir::HirLocal parameter{InternedString{}, expected_arg, true, false,
+                                          expr.span, false, mode};
+            args.push_back(build_argument(*call.args[i], parameter, expr.span));
           }
           note_call_arguments(method, 0, args, expr.span);
           return finish(add(method_result, hir::HirCall{method, std::move(args)}));
@@ -6329,18 +6390,34 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       // table, so capture the signature facts first.
       const TypeId call_result = function.return_type;
       std::vector<TypeId> param_types;
+      std::vector<hir::ParamMode> param_modes;
       param_types.reserve(function.params.size());
+      param_modes.reserve(function.params.size());
       for (LocalId param : function.params) {
         param_types.push_back(function.locals[param.value()].type);
+        param_modes.push_back(function.locals[param.value()].mode);
       }
       std::vector<HirExprId> args;
       if (generic_resolved) {
         args = std::move(generic_args);
+        for (hir::ParamMode mode : param_modes) {
+          if (mode == hir::ParamMode::Ref || mode == hir::ParamMode::ConstRef ||
+              mode == hir::ParamMode::MoveRef) {
+            error(expr.span, DiagId::SemaUnsupported,
+                  "ref parameters in generic functions are not implemented yet");
+            break;
+          }
+        }
       } else {
         for (std::size_t i = 0; i < call.args.size(); ++i) {
           const TypeId expected_arg =
               i < param_types.size() ? param_types[i] : types_.error_type();
-          args.push_back(materialize_copy(build_expr(*call.args[i], expected_arg), expr.span));
+          const hir::ParamMode mode =
+              i < param_modes.size() ? param_modes[i] : hir::ParamMode::Value;
+          const hir::HirLocal parameter{InternedString{}, expected_arg, true, false,
+                                        expr.span, false, mode};
+          args.push_back(materialize_copy(build_argument(*call.args[i], parameter, expr.span),
+                                          expr.span));
         }
       }
       note_call_arguments(*callee, 0, args, expr.span);
