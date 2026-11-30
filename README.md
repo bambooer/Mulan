@@ -50,7 +50,7 @@ arguments, constructor overloads, `new C(...)`, true `ref`/`const ref` parameter
 and methods, `ref`/`const ref` returns (read and write through the call),
 ref-returning `operator[]` reads/writes, moved-from tracking for `move`d variables, class handle
 move transfer (source cleared to null), ref parameters on lifecycle hooks/operators/generic functions and methods/interface methods,
-ref returns from interface and generic methods,
+ref returns from interface and generic methods, compound assignment through ref returns,
 `T()` zero values in generic bodies, user-defined struct copy/move lifecycle hooks
 (copy/move constructors and `operator=`), member operator overloading (arithmetic, bitwise/shift,
 comparison and compound assignment, with derived `!=`/`>`/`<=`/`>=`/`op=` forms), and the `para`

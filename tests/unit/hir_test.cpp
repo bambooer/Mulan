@@ -1755,6 +1755,20 @@ MU_TEST(hir, tracks_moved_from_values) {
   CHECK(!match_one_move.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_compound_assignment_through_ref_returns) {
+  Lowered lowered(
+      "struct B { int a; ref int operator[](isize i) { return a; } "
+      "ref int get() { return a; } }\n"
+      "int main() { B b = B(1); b[0] += 2; b.get() += 3; b.get() = 10; "
+      "return b.a - 10; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+  Lowered const_compound(
+      "struct B { int a; const ref int get() const { return a; } }\n"
+      "int main() { B b = B(1); b.get() += 2; return 0; }\n");
+  CHECK(const_compound.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_ref_lvalue_writes) {
   Lowered lowered(
       "ref int first(ref int x) { return x; }\n"

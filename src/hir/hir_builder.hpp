@@ -144,6 +144,8 @@ class HirBuilder {
   [[nodiscard]] HirExprId build_generic_ref_argument(
       const ast::Expr& argument, const ast::Param& parameter,
       std::optional<InternedString> type_parameter, Span span);
+  std::optional<hir::HirPlace> resolve_ref_assignment_place(const ast::Expr& target,
+                                                            Span span, bool* handled);
   [[nodiscard]] std::optional<FuncId> direct_callee(const ast::CallExpr& call);
   [[nodiscard]] HirExprId materialize_copy(HirExprId value, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.

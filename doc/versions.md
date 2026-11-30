@@ -1837,6 +1837,17 @@ Support ref returns from interface and generic methods.
   (149 CTests). Build 475.
 - Not yet: alias-based moved reads, formal borrow pass.
 
+#### build 476 — 2026-11-30
+
+Use ref-returning calls as assignment places for compound assignments.
+
+- Assignment targets that are ref-returning calls or ref-returning `operator[]` resolve to a
+  shared temporary reference place; both `=` and compound assignments (`+=`, ...) go through it.
+  This removes the duplicated special-case blocks and also covers `f() =` for indexed calls.
+- Const ref returns/const methods still reject writes.
+- 1 new unit test (404 total) and a ref_compound fixture (150 CTests). Build 476.
+- Not yet: field writes through `f().field`, alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
