@@ -741,6 +741,7 @@ struct FuncDecl final : Node {
   bool is_const_method = false;
   bool is_private = false;
   bool returns_ref = false;
+  bool returns_const_ref = false;
   TypeExpr* return_type = nullptr;
   InternedString name;
   std::vector<Param> params;

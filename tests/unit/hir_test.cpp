@@ -1705,6 +1705,27 @@ MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
   CHECK(lowered.dump().find("(call S.__copy_ctor ") == std::string_view::npos);
 }
 
+MU_TEST(hir, lowers_ref_lvalue_writes) {
+  Lowered lowered(
+      "ref int first(ref int x) { return x; }\n"
+      "struct Buf { int a; ref int operator[](isize i) { return a; } }\n"
+      "int main() { int x = 1; first(x) = 4; Buf b = Buf(1); b[0] = 7; "
+      "return b.a - 7; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_const_ref_lvalue_writes) {
+  Lowered returned(
+      "const ref int peek(ref int x) { return x; }\n"
+      "int main() { int a = 1; peek(a) = 2; return 0; }\n");
+  CHECK(returned.diag.has_errors());
+  Lowered indexed(
+      "struct Buf { int a; const ref int operator[](isize i) const { return a; } }\n"
+      "int main() { Buf b = Buf(1); b[0] = 2; return 0; }\n");
+  CHECK(indexed.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_ref_returns) {
   Lowered lowered(
       "ref int first(ref int x) { return x; }\n"

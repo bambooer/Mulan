@@ -85,7 +85,8 @@ class HirBuilder {
   [[nodiscard]] HirStmtId build_for_in(const ast::ForInStmt& for_in);
   // Conservative "all paths return": returns, or an `if/else` whose branches both do.
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
-  [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected);
+  [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected,
+                                    bool want_ref_pointer = false);
   [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);
   std::optional<TypeId> statement_return_type(HirStmtId statement);
   std::uint32_t lambda_counter_ = 0;
@@ -139,6 +140,7 @@ class HirBuilder {
                                          const hir::HirLocal& parameter, Span span);
   [[nodiscard]] hir::HirFunction& apply_returns_ref(hir::HirFunction& function);
   [[nodiscard]] HirExprId read_ref_result(HirExprId call, Span span);
+  [[nodiscard]] std::optional<FuncId> direct_callee(const ast::CallExpr& call);
   [[nodiscard]] HirExprId materialize_copy(HirExprId value, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);

@@ -420,6 +420,7 @@ struct HirFunction {
   InternedString name;
   TypeId return_type;
   bool returns_ref = false;
+  bool returns_const_ref = false;
   bool is_extern = false;
   bool is_unsafe = false;
   bool is_noexcept = false;

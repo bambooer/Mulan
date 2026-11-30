@@ -1678,6 +1678,7 @@ void HirBuilder::declare_functions() {
     lowered.return_type =
         function->return_type ? lower_type(*function->return_type) : types_.error_type();
     lowered.returns_ref = function->returns_ref;
+    lowered.returns_const_ref = function->returns_const_ref;
     lowered.is_extern = function->is_extern;
     lowered.is_unsafe = function->is_unsafe;
     lowered.is_noexcept = function->is_noexcept;
@@ -1846,6 +1847,7 @@ void HirBuilder::declare_functions() {
         lowered.return_type =
             method->return_type ? lower_type(*method->return_type) : types_.error_type();
         lowered.returns_ref = method->returns_ref;
+        lowered.returns_const_ref = method->returns_const_ref;
         lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
         lowered.is_operator = true;
@@ -1858,6 +1860,7 @@ void HirBuilder::declare_functions() {
         lowered.return_type =
             method->return_type ? lower_type(*method->return_type) : types_.error_type();
         lowered.returns_ref = method->returns_ref;
+        lowered.returns_const_ref = method->returns_const_ref;
         lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
       }
@@ -2671,6 +2674,7 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
                                 ? lower_type(*method->return_type)
                                 : types_.error_type();
       lowered.returns_ref = method->returns_ref;
+        lowered.returns_const_ref = method->returns_const_ref;
     }
     const LocalId this_local{0};
     const TypeId this_type =
@@ -3049,6 +3053,34 @@ HirExprId HirBuilder::read_ref_result(HirExprId call, Span span) {
   const TypeId type = unit_.expr(call).type;
   if (!types_.is_pointer(type)) return call;
   return unit_.add_expr(types_.info(type).element, span, hir::HirDeref{call});
+}
+
+std::optional<FuncId> HirBuilder::direct_callee(const ast::CallExpr& call) {
+  if (call.callee == nullptr) return std::nullopt;
+  if (call.callee->kind == ast::NodeKind::Identifier) {
+    const auto& name = static_cast<const ast::IdentifierExpr&>(*call.callee).name;
+    if (const auto found = function_symbols_.find(name);
+        found != function_symbols_.end()) {
+      for (const FunctionSymbol& symbol : found->second) {
+        if (symbol.unit == current_unit_) return symbol.id;
+      }
+      if (!found->second.empty()) return found->second.front().id;
+    }
+    if (current_this_.valid()) {
+      const auto method = method_ids_.find(method_key(current_method_owner_, name));
+      if (method != method_ids_.end()) return method->second;
+    }
+    return std::nullopt;
+  }
+  if (call.callee->kind == ast::NodeKind::Field) {
+    const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
+    if (member.arrow) return std::nullopt;
+    const auto receiver = guess_expr_type(*member.base);
+    if (!receiver.has_value()) return std::nullopt;
+    const auto method = method_ids_.find(method_key(*receiver, member.field));
+    if (method != method_ids_.end()) return method->second;
+  }
+  return std::nullopt;
 }
 
 HirExprId HirBuilder::coerce(HirExprId value, TypeId expected, Span span) {
@@ -3636,15 +3668,84 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       }
     }
   }
+  if (assign.target->kind == ast::NodeKind::Call) {
+    const auto callee = direct_callee(static_cast<const ast::CallExpr&>(*assign.target));
+    if (callee.has_value() && unit_.function(*callee).returns_ref) {
+      if (unit_.function(*callee).returns_const_ref || current_method_is_const_) {
+        error(assign.span, DiagId::SemaConstAssignment,
+              "cannot assign through a const ref return");
+        return {};
+      }
+      const HirExprId pointer = build_expr(*assign.target, TypeId{}, true);
+      const TypeId pointer_type = unit_.expr(pointer).type;
+      if (!types_.is_pointer(pointer_type)) {
+        error(assign.span, DiagId::SemaTypeMismatch,
+              "a ref-returning call did not produce a reference");
+        return {};
+      }
+      const LocalId temp = add_local(interner_.intern("$ref"), pointer_type, false,
+                                     false, assign.span, false);
+      pending_stmts_.push_back(unit_.add_stmt(
+          assign.span, hir::HirLocalDecl{temp, pointer}));
+      const TypeId element = types_.info(pointer_type).element;
+      const HirExprId value = build_expr(*assign.value, element);
+      hir::HirPlace place{temp, {hir::HirProjection{
+                                    hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+      return unit_.add_stmt(assign.span, hir::HirAssign{place, value});
+    }
+  }
   if (assign.target->kind == ast::NodeKind::Index) {
     const auto& index_target = static_cast<const ast::IndexExpr&>(*assign.target);
     const auto base_guess = guess_expr_type(*index_target.base);
     if (base_guess.has_value() &&
         (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
         operator_types_.contains(base_guess->value())) {
-      error(assign.span, DiagId::SemaUnsupported,
-            "assignment through user-defined operator[] is not implemented yet");
-      return {};
+      std::optional<hir::HirPlace> receiver;
+      HirExprId base_value;
+      if (place_capable_expr(*index_target.base)) {
+        receiver = resolve_place(*index_target.base);
+      }
+      if (!receiver.has_value()) base_value = build_expr(*index_target.base, TypeId{});
+      const TypeId owner = receiver.has_value() ? place_type(*receiver)
+                                                : unit_.expr(base_value).type;
+      const HirExprId index_value = build_index(*index_target.index, assign.span);
+      const std::vector<FuncId> found = matching_operators(
+          owner, interner_.intern("[]"), types_.isize_type(), true);
+      if (found.size() != 1) {
+        error(assign.span, DiagId::SemaTypeMismatch,
+              found.empty() ? "no matching operator '[]' for assignment"
+                            : "call to operator '[]' is ambiguous");
+        return {};
+      }
+      const hir::HirFunction& function = unit_.function(found.front());
+      if (!function.returns_ref) {
+        error(assign.span, DiagId::SemaTypeMismatch,
+              "operator[] must return ref to support assignment");
+        return {};
+      }
+      if (function.returns_const_ref) {
+        error(assign.span, DiagId::SemaConstAssignment,
+              "cannot assign through a const ref operator[]");
+        return {};
+      }
+      const HirExprId pointer =
+          build_operator_call(found.front(), receiver, base_value, index_value, true,
+                              assign.span);
+      const TypeId pointer_type = unit_.expr(pointer).type;
+      if (!types_.is_pointer(pointer_type)) {
+        error(assign.span, DiagId::SemaTypeMismatch,
+              "ref-returning operator[] did not produce a reference");
+        return {};
+      }
+      const LocalId temp = add_local(interner_.intern("$ref"), pointer_type, false,
+                                     false, assign.span, false);
+      pending_stmts_.push_back(unit_.add_stmt(
+          assign.span, hir::HirLocalDecl{temp, pointer}));
+      const TypeId element = types_.info(pointer_type).element;
+      const HirExprId value = build_expr(*assign.value, element);
+      hir::HirPlace place{temp, {hir::HirProjection{
+                                    hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+      return unit_.add_stmt(assign.span, hir::HirAssign{place, value});
     }
   }
   std::optional<hir::HirPlace> place = resolve_place(*assign.target);
@@ -4923,7 +5024,8 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
                 expected, lambda.span);
 }
 
-HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
+HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
+                                 bool want_ref_pointer) {
   const auto finish = [&](HirExprId id) { return coerce(id, expected, expr.span); };
   const auto add = [&](TypeId type, hir::HirExprData data) {
     return unit_.add_expr(type, expr.span, std::move(data));
@@ -6124,7 +6226,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         }
         note_call_arguments(callee, 0, args, expr.span);
         HirExprId call_expr = add(function.return_type, hir::HirCall{callee, std::move(args)});
-        if (unit_.function(callee).returns_ref) {
+        if (unit_.function(callee).returns_ref && !want_ref_pointer) {
           call_expr = read_ref_result(call_expr, expr.span);
         }
         return finish(call_expr);
@@ -6419,7 +6521,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
           }
           note_call_arguments(method, 0, args, expr.span);
           HirExprId call_expr = add(method_result, hir::HirCall{method, std::move(args)});
-          if (unit_.function(method).returns_ref) {
+          if (unit_.function(method).returns_ref && !want_ref_pointer) {
             call_expr = read_ref_result(call_expr, expr.span);
           }
           return finish(call_expr);
@@ -6483,7 +6585,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
       }
       note_call_arguments(*callee, 0, args, expr.span);
       HirExprId call_expr = add(call_result, hir::HirCall{*callee, std::move(args)});
-      if (call_returns_ref) call_expr = read_ref_result(call_expr, expr.span);
+      if (call_returns_ref && !want_ref_pointer) call_expr = read_ref_result(call_expr, expr.span);
       return finish(call_expr);
     }
     case ast::NodeKind::Field: {
@@ -6547,13 +6649,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected) {
         const std::vector<FuncId> found = matching_operators(
             owner, interner_.intern("[]"), types_.isize_type(), true);
         if (found.size() == 1) {
+          HirExprId call = build_operator_call(found.front(), place, base_value,
+                                               index_value, true, expr.span);
           if (unit_.function(found.front()).returns_ref) {
-            error(expr.span, DiagId::SemaUnsupported,
-                  "ref-returning operator[] is not implemented yet");
-            return make_error(expr.span);
+            call = read_ref_result(call, expr.span);
           }
-          return finish(build_operator_call(found.front(), place, base_value,
-                                            index_value, true, expr.span));
+          return finish(call);
         }
         if (found.size() > 1) {
           error(expr.span, DiagId::SemaTypeMismatch,

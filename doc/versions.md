@@ -1699,6 +1699,18 @@ Implement ref-returning functions and methods.
 - Not yet: assignment/lvalue use through a ref-returning call, ref-returning `operator[]`,
   interface/generic ref returns.
 
+#### build 464 — 2026-11-30
+
+Support lvalue writes through ref returns.
+
+- `f() = value` writes through a `ref`-returning call; `const ref` returns (and const methods)
+  reject the write. Ref-returning `operator[]` now supports both reads (auto-deref) and writes
+  through the returned reference; a value-returning `operator[]` is rejected for assignment.
+- Add the `returns_const_ref` flag to functions/methods and propagate it through HIR.
+- 2 new unit tests (395 total) and a ref_lvalue_write fixture (141 CTests). Build 464.
+- Not yet: compound assignment through ref returns, field writes through `f().field`, ref
+  parameters in hooks/operators/interfaces/generics, moved-from tracking.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

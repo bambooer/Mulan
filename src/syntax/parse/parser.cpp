@@ -608,12 +608,14 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   const Span start = peek().span;
 
   bool returns_ref = false;
+  bool returns_const_ref = false;
   if (match(TokenKind::KwRef)) {
     returns_ref = true;
   } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
     advance();
     advance();
     returns_ref = true;
+    returns_const_ref = true;
   }
 
   ast::TypeExpr* return_type = parse_type();
@@ -679,6 +681,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
                                                 return_type, name, std::move(params), body);
   function->is_extern = is_extern;
   function->is_export = is_export;
+  function->returns_const_ref = returns_const_ref;
   function->is_noexcept = is_noexcept;
   function->is_variadic = is_variadic;
   if (is_variadic && !is_extern) {
@@ -827,12 +830,14 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
 
     const Span member_start = peek().span;
     bool member_returns_ref = false;
+    bool member_returns_const_ref = false;
     if (match(TokenKind::KwRef)) {
       member_returns_ref = true;
     } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
       advance();
       advance();
       member_returns_ref = true;
+      member_returns_const_ref = true;
     }
     ast::TypeExpr* type = parse_type();
     if (type == nullptr) {
@@ -886,6 +891,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         }
         op->is_const_method = op_const;
         op->returns_ref = member_returns_ref;
+        op->returns_const_ref = member_returns_const_ref;
         op->is_noexcept = op_noexcept;
         op->is_private = section_private;
         methods.push_back(op);
@@ -943,6 +949,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       method->type_constraints = std::move(method_type_constraints);
       method->is_const_method = is_const_method;
       method->returns_ref = member_returns_ref;
+      method->returns_const_ref = member_returns_const_ref;
       method->is_noexcept = method_noexcept;
       method->is_private = section_private;
       methods.push_back(method);
