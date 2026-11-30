@@ -1934,6 +1934,26 @@ MU_TEST(hir, enforces_nocopy_nomove) {
       "nomove struct N { int v; }\n"
       "int main() { N n = N(1); N m = move n; return 0; }\n");
   CHECK(move.diag.has_errors());
+  Lowered argument(
+      "nocopy struct A { int v; }\n"
+      "void f(A x) { }\n"
+      "int main() { A a = A(1); f(move a); return 0; }\n");
+  CHECK(!argument.diag.has_errors());
+  Lowered argument_copy(
+      "nocopy struct A { int v; }\n"
+      "void f(A x) { }\n"
+      "int main() { A a = A(1); f(a); return 0; }\n");
+  CHECK(argument_copy.diag.has_errors());
+  Lowered return_move(
+      "nocopy struct A { int v; }\n"
+      "A f(A x) { return move x; }\n"
+      "int main() { A a = A(1); A b = f(move a); return b.v - 1; }\n");
+  CHECK(!return_move.diag.has_errors());
+  Lowered return_copy(
+      "nocopy struct A { int v; }\n"
+      "A f(A x) { return x; }\n"
+      "int main() { A a = A(1); return 0; }\n");
+  CHECK(return_copy.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_multidimensional_static_arrays) {

@@ -3679,6 +3679,12 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
                       parameter.mode == hir::ParamMode::MoveRef;
   if (!by_ref) {
     HirExprId value = build_expr(argument, parameter.type);
+    if (types_.is_struct(parameter.type) && types_.info(parameter.type).is_nocopy &&
+        std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data) &&
+        !move_exprs_.contains(value.value())) {
+      error(span, DiagId::SemaUnsupported,
+            "cannot copy a value of a nocopy type as an argument");
+    }
     if (value.valid() && std::holds_alternative<hir::HirMove>(unit_.expr(value).data) &&
         (types_.is_class(unit_.expr(value).type) ||
          types_.is_interface_value(unit_.expr(value).type) ||
@@ -4073,7 +4079,14 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
           (void)build_expr(*ret.value, TypeId{});
           error(ret.span, DiagId::SemaReturnType, "void function cannot return a value");
         } else {
-          value = materialize_copy(build_expr(*ret.value, expected), ret.span);
+          HirExprId raw = build_expr(*ret.value, expected);
+          if (types_.is_struct(expected) && types_.info(expected).is_nocopy &&
+              std::holds_alternative<hir::HirPlaceRead>(unit_.expr(raw).data) &&
+              !move_exprs_.contains(raw.value())) {
+            error(ret.span, DiagId::SemaUnsupported,
+                  "cannot copy a value of a nocopy type by return");
+          }
+          value = materialize_copy(raw, ret.span);
         }
       } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
         error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");

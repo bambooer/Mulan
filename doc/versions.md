@@ -2034,6 +2034,17 @@ Add nocopy/nomove struct modifiers.
 - Not yet: copy/move enforcement across call arguments and returns, `nocopy`/`nomove` hook
   declaration checks, multi-dimensional dynamic arrays, alias-based moved reads, formal borrow
   pass.
+
+#### build 495 — 2026-12-01
+
+Enforce nocopy across arguments and returns.
+
+- Passing a nocopy lvalue by value now requires an explicit move; returning a nocopy lvalue by
+  value likewise requires `move`. Temps and moves stay allowed.
+- nocopy_nomove fixture and HIR tests cover both directions; 414 unit tests and 161 CTests pass.
+  Build 495.
+- Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
   reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, multi-dimensional arrays, alias-based moved reads,
