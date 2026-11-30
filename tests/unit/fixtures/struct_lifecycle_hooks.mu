@@ -60,8 +60,8 @@ int main() {
     Tracked copy = source;
     copy = source;
     Tracked moved = move copy;
-    moved = move source;
     Tracked returned = duplicate(source);
     consume(source);
+    moved = move source;
     return (copies - 4) + (assigns - 1) + (moves - 1) + (move_assigns - 1);
 }

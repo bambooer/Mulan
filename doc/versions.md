@@ -1711,6 +1711,20 @@ Support lvalue writes through ref returns.
 - Not yet: compound assignment through ref returns, field writes through `f().field`, ref
   parameters in hooks/operators/interfaces/generics, moved-from tracking.
 
+#### build 465 — 2026-11-30
+
+Track moved-from locals after `move`.
+
+- `move x` marks a whole local moved; later reads, field/index access and re-moves are rejected
+  until the local is reassigned. Simple assignment (`x = ...`) restores it.
+- Moving a variable declared outside the current branch/loop is rejected (conservative rule:
+  no branch/loop move propagation yet); locals declared inside the same branch remain movable.
+- Moved state is per function (and isolated inside lambdas); `move` from a field/element is
+  accepted but not tracked as a partial move yet.
+- 1 new unit test (396 total) and a moved_from fixture (142 CTests). Build 465.
+- Not yet: partial moves through fields/elements, branch merge intersection, source zeroing for
+  moved class handles, use of moved values through aliases.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

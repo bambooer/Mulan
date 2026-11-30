@@ -2129,6 +2129,9 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_is_const_ = entry_const;
   // Local ids are per function, so origins must not survive into the next body.
   origins_.clear();
+  moved_locals_.clear();
+  local_control_depth_.clear();
+  control_depth_ = 0;
   const auto saved_bindings = type_bindings_;
   for (const auto& [param, argument] : entry_bindings) {
     type_bindings_[param] = argument;
@@ -2196,7 +2199,17 @@ LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, b
   const LocalId id{static_cast<std::uint32_t>(current_->locals.size())};
   current_->locals.push_back({name, type, is_param, is_const, span, is_ref});
   scope_.emplace(name, id);
+  local_control_depth_[id.value()] = control_depth_;
   return id;
+}
+
+void HirBuilder::check_moved_place(LocalId local, Span span) {
+  if (allow_moved_place_) return;
+  if (moved_locals_.contains(local.value())) {
+    error(span, DiagId::SemaUnsupported,
+          "use of moved value '" +
+              std::string(interner_.view(current_->locals[local.value()].name)) + "'");
+  }
 }
 
 std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
@@ -3194,11 +3207,15 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         error(if_statement.condition->span, DiagId::SemaTypeMismatch,
               "'if' condition must be bool");
       }
+      ++control_depth_;
       const HirStmtId then_branch =
           if_statement.then_branch ? build_block(*if_statement.then_branch) : HirStmtId{};
+      --control_depth_;
       HirStmtId else_branch;
       if (if_statement.else_branch != nullptr) {
+        ++control_depth_;
         else_branch = build_stmt(*if_statement.else_branch);
+        --control_depth_;
       }
       return unit_.add_stmt(if_statement.span, hir::HirIf{condition, then_branch, else_branch});
     }
@@ -3212,7 +3229,9 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       }
       HirStmtId body;
       ++loop_depth_;
+      ++control_depth_;
       if (while_statement.body) body = build_block(*while_statement.body);
+      --control_depth_;
       --loop_depth_;
       return unit_.add_stmt(while_statement.span, hir::HirWhile{condition, body});
     }
@@ -3230,10 +3249,12 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         }
       }
       HirStmtId step;
-      if (for_statement.step != nullptr) step = build_stmt(*for_statement.step);
       HirStmtId body;
       ++loop_depth_;
+      ++control_depth_;
+      if (for_statement.step != nullptr) step = build_stmt(*for_statement.step);
       if (for_statement.body != nullptr) body = build_block(*for_statement.body);
+      --control_depth_;
       --loop_depth_;
       return unit_.add_stmt(for_statement.span,
                             hir::HirFor{init, condition, step, body});
@@ -3293,7 +3314,9 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       const auto& try_stmt = static_cast<const ast::TryStmt&>(statement);
       hir::HirTry lowered;
       std::vector<TypeId> caught_types;
+      ++control_depth_;
       lowered.body = try_stmt.body != nullptr ? build_block(*try_stmt.body) : HirStmtId{};
+      --control_depth_;
       for (const ast::CatchClause& clause : try_stmt.catches) {
         const TypeId type =
             clause.type != nullptr ? lower_type(*clause.type) : types_.error_type();
@@ -3324,8 +3347,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         const auto saved_scope = scope_;
         scope_[clause.name] = binding;
         ++catch_depth_;
+        ++control_depth_;
         const HirStmtId body =
             clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
+        --control_depth_;
         --catch_depth_;
         scope_ = saved_scope;
         lowered.catches.push_back({type, binding, body, dynamic_binding});
@@ -3483,6 +3508,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
     const auto local = find_local(identifier.name);
     if (local) {
+      check_moved_place(*local, target.span);
       if (current_->locals[local->value()].is_ref) {
         return hir::HirPlace{
             *local, {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
@@ -3748,7 +3774,13 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       return unit_.add_stmt(assign.span, hir::HirAssign{place, value});
     }
   }
+  const bool simple_local_assign =
+      assign.op == ast::AssignOp::Assign &&
+      assign.target->kind == ast::NodeKind::Identifier;
+  const bool saved_allow_moved = allow_moved_place_;
+  allow_moved_place_ = simple_local_assign;
   std::optional<hir::HirPlace> place = resolve_place(*assign.target);
+  allow_moved_place_ = saved_allow_moved;
   if (!place) return {};
   if (current_method_is_const_ && place->local == current_this_) {
     error(assign.span, DiagId::SemaConstMethod,
@@ -3840,6 +3872,9 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     }
     const bool from_lvalue =
         std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data);
+    if (place->projections.empty()) {
+      moved_locals_.erase(place->local.value());
+    }
     if (types_.is_struct(target_type) && from_lvalue && unit_.expr(value).type == target_type) {
       if (const auto hook = hook_for(target_type, move_exprs_.contains(value.value()), true)) {
         const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type), assign.span,
@@ -3995,12 +4030,14 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
         span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));
   }
   ++loop_depth_;
+  ++control_depth_;
   if (for_in.body != nullptr) {
     for (const ast::Stmt* statement : for_in.body->stmts) {
       const HirStmtId id = build_stmt(*statement);
       if (id.valid()) body_block.stmts.push_back(id);
     }
   }
+  --control_depth_;
   --loop_depth_;
   const HirStmtId body = unit_.add_stmt(span, std::move(body_block));
 
@@ -4074,7 +4111,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
       } else {
         wildcard = i;
       }
+      ++control_depth_;
       bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+      --control_depth_;
       patterns.push_back(HirExprId{});
       variant_keys.push_back(std::nullopt);
       continue;
@@ -4220,7 +4259,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
     }
     patterns.push_back(pattern);
     variant_keys.push_back(std::nullopt);
-    bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+    ++control_depth_;
+      bodies.push_back(arm.body != nullptr ? build_block(*arm.body) : HirStmtId{});
+      --control_depth_;
   }
 
   if (wildcard.has_value() && *wildcard + 1 != match_stmt.arms.size()) {
@@ -4891,9 +4932,15 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   auto saved_scope = std::move(scope_);
   auto saved_pending = std::move(pending_stmts_);
   auto saved_origins = std::move(origins_);
+  auto saved_moved = std::move(moved_locals_);
+  auto saved_depths = std::move(local_control_depth_);
+  const std::uint32_t saved_control_depth = control_depth_;
   scope_.clear();
   pending_stmts_.clear();
   origins_.clear();
+  moved_locals_.clear();
+  local_control_depth_.clear();
+  control_depth_ = 0;
   current_func_id_ = id;
   current_ = &unit_.function(id);
   current_this_ = LocalId{};
@@ -4980,6 +5027,9 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   current_method_owner_ = saved_owner;
   scope_ = std::move(saved_scope);
   origins_ = std::move(saved_origins);
+  moved_locals_ = std::move(saved_moved);
+  local_control_depth_ = std::move(saved_depths);
+  control_depth_ = saved_control_depth;
   if (saved_func.valid()) current_ = &unit_.function(saved_func);
 
   std::vector<TypeId> params;
@@ -5555,6 +5605,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         const TypeId moved_type = place_type(*place);
         if (types_.is_error(moved_type)) return make_error(expr.span);
+        const LocalId base = place->local;
+        const auto depth = local_control_depth_.find(base.value());
+        const std::uint32_t declared_depth = depth == local_control_depth_.end()
+                                                 ? 0
+                                                 : depth->second;
+        const bool outer_move = control_depth_ > declared_depth;
+        if (outer_move) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "cannot move a variable declared outside a branch or loop");
+        }
+        if (!outer_move && place->projections.empty()) {
+          moved_locals_.insert(base.value());
+        }
         const HirExprId moved = unit_.add_expr(moved_type, expr.span, hir::HirPlaceRead{*place});
         move_exprs_.insert(moved.value());
         return finish(moved);

@@ -517,6 +517,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_REF_LVALUE_WRITE}" -o "${MUC_REF_LVALUE_WRITE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MOVED_FROM
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/moved_from.mu")
+  set(MUC_MOVED_FROM_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/moved_from${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_moved_from
+    COMMAND muc build "${MUC_MOVED_FROM}" -o "${MUC_MOVED_FROM_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

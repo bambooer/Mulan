@@ -48,7 +48,7 @@ rvalues, non-capturing lambdas and delegates, weak `[weak x]` class captures, we
 initializers, named construction
 arguments, constructor overloads, `new C(...)`, true `ref`/`const ref` parameters on free functions
 and methods, `ref`/`const ref` returns (read and write through the call),
-ref-returning `operator[]` reads/writes, user-defined struct copy/move lifecycle hooks
+ref-returning `operator[]` reads/writes, moved-from tracking for `move`d variables, user-defined struct copy/move lifecycle hooks
 (copy/move constructors and `operator=`), member operator overloading (arithmetic, bitwise/shift,
 comparison and compound assignment, with derived `!=`/`>`/`<=`/`>=`/`op=` forms), and the `para`
 statement/expression forms.

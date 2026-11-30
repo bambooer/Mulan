@@ -1705,6 +1705,27 @@ MU_TEST(hir, aggregate_literal_does_not_call_copy_hook) {
   CHECK(lowered.dump().find("(call S.__copy_ctor ") == std::string_view::npos);
 }
 
+MU_TEST(hir, tracks_moved_from_values) {
+  Lowered good(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); S b = move a; a = S(2); "
+      "return a.v + b.v - 3; }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered read_after_move(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); S b = move a; return a.v; }\n");
+  CHECK(read_after_move.diag.has_errors());
+  Lowered move_twice(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); S b = move a; S c = move a; return 0; }\n");
+  CHECK(move_twice.diag.has_errors());
+  Lowered branch_move(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); if a.v > 0 { S b = move a; } return a.v; }\n");
+  CHECK(branch_move.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_ref_lvalue_writes) {
   Lowered lowered(
       "ref int first(ref int x) { return x; }\n"
