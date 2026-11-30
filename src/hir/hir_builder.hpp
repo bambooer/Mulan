@@ -90,6 +90,10 @@ class HirBuilder {
   std::uint32_t lambda_counter_ = 0;
   std::unordered_set<std::uint32_t> frame_ref_locals_;
   [[nodiscard]] bool expr_has_frame_ref(HirExprId value) const;
+  // Whether a value of this type can hold a delegate (directly or in a field/element).
+  [[nodiscard]] bool type_carries_delegate(TypeId type) const;
+  [[nodiscard]] bool type_carries_delegate(TypeId type,
+                                           std::unordered_set<std::uint32_t>& seen) const;
   [[nodiscard]] HirExprId coerce(HirExprId value, TypeId expected, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);

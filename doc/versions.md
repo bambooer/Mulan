@@ -1489,6 +1489,18 @@ Reject ref-capture escapes through parameters, nested captures, and lambda retur
 - 6 new unit tests (361 total) and 2 CLI fixtures (132 tests).
 - Not yet: escapes through aggregate construction and call results, and `[weak]` captures.
 
+#### build 449 — 2026-11-30
+
+Reject ref-capture escapes hidden in aggregates.
+
+- Struct, union, and array literals and variant payloads that carry a frame-ref delegate taint
+  the value they build; reading a delegate-carrying projection or element of a tainted local
+  keeps the taint, and match bindings and for-in elements propagate it.
+- `type_carries_delegate` walks struct/union/class fields, array elements, and variant payloads
+  with cycle protection.
+- 3 new unit tests (364 total) and 1 CLI fixture (133 tests).
+- Not yet: escapes through constructor calls (`new W(f)`, `W(f)`) and other call results.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

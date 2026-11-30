@@ -1087,6 +1087,34 @@ MU_TEST(hir, keeps_ref_escape_state_per_function) {
   CHECK(!lowered.verify().has_value());
 }
 
+MU_TEST(hir, rejects_struct_literal_ref_escape) {
+  CHECK(Lowered(
+            "struct W { delegate (int) => int f; }\n"
+            "W make() { int value = 1; W w = { [ref value](int y) => value + y }; "
+            "return w; }\n"
+            "int main() { W w = make(); return w.f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, rejects_variant_payload_ref_escape) {
+  CHECK(Lowered(
+            "delegate (int) => int make() { int value = 1; "
+            "Option<delegate (int) => int> o = Some([ref value](int y) => value + y); "
+            "match o { Some(f): { return f; } None: { return [value](int y) => y; } } }\n"
+            "int main() { auto f = make(); return f(1) - 2; }\n")
+            .reports(muc::DiagId::SemaUnsupported));
+}
+
+MU_TEST(hir, allows_wrapped_ref_captures_in_scope) {
+  Lowered lowered(
+      "struct W { delegate (int) => int f; }\n"
+      "int make() { int value = 1; W w = { [ref value](int y) => value + y }; "
+      "return w.f(2); }\n"
+      "int main() { return make() - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, captures_lambda_delegates) {
   Lowered lowered(
       "int inc(int x) { return x + 1; }\n"

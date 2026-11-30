@@ -2670,6 +2670,7 @@ std::optional<hir::HirPlace> HirBuilder::materialize_place(const ast::Expr& targ
   if (types_.is_error(type) || types_.is_void(type)) return std::nullopt;
   const LocalId temp =
       add_local(interner_.intern("$tmp"), type, false, false, target.span, false);
+  if (expr_has_frame_ref(value)) frame_ref_locals_.insert(temp.value());
   pending_stmts_.push_back(
       unit_.add_stmt(target.span, hir::HirAssign{hir::HirPlace{temp, {}}, value}));
   return hir::HirPlace{temp, {}};
@@ -2999,6 +3000,10 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   const LocalId value_local =
       add_local(for_in.value_name, value_type, false, for_in.is_const_ref, span,
                 for_in.by_reference);
+  if (frame_ref_locals_.contains(iterable->local.value()) &&
+      type_carries_delegate(element_type)) {
+    frame_ref_locals_.insert(value_local.value());
+  }
   scope_[for_in.value_name] = value_local;
   LocalId index_local;
   if (for_in.index_name.valid()) {
@@ -3082,6 +3087,7 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const std::string temp_name = "$match" + std::to_string(match_counter_++);
   const LocalId temp =
       add_local(interner_.intern(temp_name), type, false, false, match_stmt.span);
+  if (expr_has_frame_ref(scrutinee)) frame_ref_locals_.insert(temp.value());
 
   std::vector<HirStmtId> bodies;
   std::vector<HirExprId> patterns;               // constant patterns
@@ -3199,6 +3205,7 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
                   {hir::HirProjection{hir::HirProjection::Kind::VariantPayload,
                                       HirExprId{}, *alternative,
                                       static_cast<std::uint32_t>(b)}}}});
+          if (expr_has_frame_ref(value)) frame_ref_locals_.insert(local.value());
           initializers.push_back(unit_.add_stmt(
               argument->span, hir::HirLocalDecl{local, value}));
         }
@@ -3624,15 +3631,67 @@ bool HirBuilder::expr_has_frame_ref(HirExprId value) const {
   }
   if (const auto* read = std::get_if<hir::HirPlaceRead>(&expression.data)) {
     if (!frame_ref_locals_.contains(read->place.local.value())) return false;
-    // Only delegate values carry a borrow; reading a plain value through a captured
-    // address produces a copy that no longer refers to the frame.
-    if (!types_.is_delegate(expression.type)) return false;
-    if (read->place.projections.empty()) return true;
-    // A ref-bound local stores the address itself, so reads go through one deref.
-    return read->place.projections.size() == 1 &&
-           read->place.projections.front().kind == hir::HirProjection::Kind::Deref;
+    // Only values that can hold a delegate carry the borrow onward; reading a plain
+    // value through a captured address produces a copy that no longer refers to the frame.
+    return type_carries_delegate(expression.type);
+  }
+  if (const auto* literal = std::get_if<hir::HirStructLiteral>(&expression.data)) {
+    for (HirExprId field : literal->fields) {
+      if (expr_has_frame_ref(field)) return true;
+    }
+    return false;
+  }
+  if (const auto* literal = std::get_if<hir::HirArrayLiteral>(&expression.data)) {
+    for (HirExprId element : literal->elements) {
+      if (expr_has_frame_ref(element)) return true;
+    }
+    return false;
+  }
+  if (const auto* literal = std::get_if<hir::HirUnionLiteral>(&expression.data)) {
+    return expr_has_frame_ref(literal->value);
+  }
+  if (const auto* alternative = std::get_if<hir::HirVariantConstruct>(&expression.data)) {
+    for (HirExprId argument : alternative->args) {
+      if (expr_has_frame_ref(argument)) return true;
+    }
+    return false;
   }
   return false;
+}
+
+bool HirBuilder::type_carries_delegate(TypeId type) const {
+  std::unordered_set<std::uint32_t> seen;
+  return type_carries_delegate(type, seen);
+}
+
+bool HirBuilder::type_carries_delegate(
+    TypeId type, std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || !seen.insert(type.value()).second) return false;
+  switch (types_.kind(type)) {
+    case TypeKind::Delegate: return true;
+    case TypeKind::Array:
+    case TypeKind::DynamicArray: {
+      const TypeInfo& info = types_.info(type);
+      return info.element.valid() && type_carries_delegate(info.element, seen);
+    }
+    case TypeKind::Struct:
+    case TypeKind::Union:
+    case TypeKind::Class: {
+      for (const StructField& field : types_.info(type).fields) {
+        if (type_carries_delegate(field.type, seen)) return true;
+      }
+      return false;
+    }
+    case TypeKind::Variant: {
+      for (const VariantAlt& alternative : types_.info(type).alternatives) {
+        for (TypeId payload : alternative.payload) {
+          if (type_carries_delegate(payload, seen)) return true;
+        }
+      }
+      return false;
+    }
+    default: return false;
+  }
 }
 
 HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,

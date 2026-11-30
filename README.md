@@ -47,7 +47,7 @@ rvalues, non-capturing lambdas and delegates, nested aggregate initializers, nam
 arguments, constructor overloads, `new C(...)`, and the `para`
 statement/expression forms.
 
-Not yet supported: `[weak]` captures and ref-capture escapes through aggregate construction and
+Not yet supported: `[weak]` captures and ref-capture escapes through constructor calls and
 call results, parallel `para` execution (sections currently run
 sequentially), borrow checking, copy/move hooks,
 dynamic-array literals and multi-dimensional arrays, variant payload assignment, and non-printf f-string formatting
