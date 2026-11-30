@@ -1926,9 +1926,18 @@ MU_TEST(hir, lowers_multidimensional_static_arrays) {
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
   Lowered user_operator(
-      "struct S { int[2][2] d; ref int operator[](isize i) { return d[i][0]; } }\n"
-      "int main() { S s = {}; return s[0, 1]; }\n");
-  CHECK(user_operator.diag.has_errors());
+      "struct S { int[2][2] d; ref int operator[](isize i, isize j) { return d[i][j]; } }\n"
+      "int main() { S s = {}; s[0, 1] = 5; return s[0, 1] - 5; }\n");
+  CHECK(!user_operator.diag.has_errors());
+  CHECK(!user_operator.verify().has_value());
+  Lowered interface_operator(
+      "interface I { ref int operator[](isize i, isize j); }\n"
+      "class C : I { int[2][2] d; C() { d = {}; } "
+      "ref int operator[](isize i, isize j) { return d[i][j]; } }\n"
+      "int main() { C c = new C(); dynamic I i = c; "
+      "// SAFETY: i is live\n unsafe { i[0, 1] = 5; return i[0, 1] - 5; } }\n");
+  CHECK(!interface_operator.diag.has_errors());
+  CHECK(!interface_operator.verify().has_value());
 }
 
 MU_TEST(hir, computes_type_predicates) {

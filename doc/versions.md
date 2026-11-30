@@ -2012,6 +2012,18 @@ Support static multi-dimensional array syntax.
 - 1 new unit test (413 total) and a static_multidim fixture (159 CTests). Build 492.
 - Not yet: user/interface multi-index operator[], multi-dimensional dynamic arrays, `nocopy`/
   `nomove` modifiers, alias-based moved reads, formal borrow pass.
+
+#### build 493 — 2026-12-01
+
+Support 1-3 index user and interface operator[].
+
+- `a[i, j]` / `a[i, j, k]` select user and interface operator[] declarations by arity and call
+  them with all indices; ref-returning forms still drive assignment places (dynamic dispatch
+  remains unsafe). Static arrays keep their nested projection lowering.
+- 2 HIR tests extended and a multi_index_operator fixture (160 CTests); 413 unit tests pass.
+  Build 493.
+- Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
+  reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, multi-dimensional arrays, alias-based moved reads,
   formal borrow pass.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,

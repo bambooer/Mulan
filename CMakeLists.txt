@@ -661,6 +661,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_MULTIDIM}" -o "${MUC_STATIC_MULTIDIM_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MULTI_INDEX_OPERATOR
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/multi_index_operator.mu")
+  set(MUC_MULTI_INDEX_OPERATOR_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/multi_index_operator${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_multi_index_operator
+    COMMAND muc build "${MUC_MULTI_INDEX_OPERATOR}" -o "${MUC_MULTI_INDEX_OPERATOR_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

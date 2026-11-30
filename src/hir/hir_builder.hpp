@@ -293,6 +293,9 @@ class HirBuilder {
   [[nodiscard]] std::vector<FuncId> matching_operators(TypeId owner, InternedString symbol,
                                                        TypeId operand,
                                                        bool has_operand) const;
+  [[nodiscard]] std::vector<FuncId> matching_operators_multi(
+      TypeId owner, InternedString symbol,
+      const std::vector<TypeId>& operands) const;
   [[nodiscard]] std::optional<FuncId> select_operator(TypeId owner, std::string_view symbol,
                                                       TypeId operand, bool has_operand,
                                                       Span span);
@@ -300,6 +303,9 @@ class HirBuilder {
                                               const std::optional<hir::HirPlace>& receiver_place,
                                               HirExprId receiver_value, HirExprId operand,
                                               bool has_operand, Span span);
+  [[nodiscard]] HirExprId build_operator_call_multi(
+      FuncId callee, const std::optional<hir::HirPlace>& receiver_place,
+      HirExprId receiver_value, const std::vector<HirExprId>& operands, Span span);
   [[nodiscard]] std::optional<HirExprId> build_user_binary(
       const std::optional<hir::HirPlace>& lhs_place, HirExprId lhs_value,
       const std::optional<hir::HirPlace>& rhs_place, HirExprId rhs_value, BinaryOp op,

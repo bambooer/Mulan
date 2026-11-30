@@ -422,6 +422,29 @@ std::vector<FuncId> HirBuilder::matching_operators(TypeId owner, InternedString 
   return matches;
 }
 
+
+std::vector<FuncId> HirBuilder::matching_operators_multi(
+    TypeId owner, InternedString symbol,
+    const std::vector<TypeId>& operands) const {
+  const auto found = operator_ids_.find(method_key(owner, symbol));
+  if (found == operator_ids_.end()) return {};
+  std::vector<FuncId> matches;
+  for (FuncId id : found->second) {
+    const hir::HirFunction& function = unit_.function(id);
+    if (function.params.size() != operands.size() + 1) continue;
+    bool compatible = true;
+    for (std::size_t i = 0; i < operands.size() && compatible; ++i) {
+      const hir::HirLocal& parameter = function.locals[function.params[i + 1].value()];
+      const TypeId param = parameter.is_ref && types_.is_pointer(parameter.type)
+                               ? types_.info(parameter.type).element
+                               : parameter.type;
+      compatible = types_.implicitly_convertible(operands[i], param);
+    }
+    if (compatible) matches.push_back(id);
+  }
+  return matches;
+}
+
 std::optional<FuncId> HirBuilder::select_operator(TypeId owner, std::string_view symbol,
                                                   TypeId operand, bool has_operand,
                                                   Span span) {
@@ -472,6 +495,31 @@ HirExprId HirBuilder::build_operator_call(
                                   hir::HirAddressOf{place}));
   }
   if (has_operand) args.push_back(ref_argument(operand, callee, span));
+  note_call_arguments(callee, 0, args, span);
+  return unit_.add_expr(unit_.function(callee).return_type, span,
+                        hir::HirCall{callee, std::move(args)});
+}
+
+
+HirExprId HirBuilder::build_operator_call_multi(
+    FuncId callee, const std::optional<hir::HirPlace>& receiver_place,
+    HirExprId receiver_value, const std::vector<HirExprId>& operands, Span span) {
+  const TypeId receiver_type = receiver_place.has_value()
+                                   ? place_type(*receiver_place)
+                                   : unit_.expr(receiver_value).type;
+  std::vector<HirExprId> args;
+  if (types_.is_class(receiver_type)) {
+    args.push_back(receiver_value.valid()
+                       ? receiver_value
+                       : unit_.add_expr(receiver_type, span,
+                                        hir::HirPlaceRead{*receiver_place}));
+  } else {
+    const hir::HirPlace place =
+        materialize_operator_receiver(receiver_place, receiver_value, span);
+    args.push_back(unit_.add_expr(types_.pointer_to(receiver_type), span,
+                                  hir::HirAddressOf{place}));
+  }
+  for (HirExprId operand : operands) args.push_back(ref_argument(operand, callee, span));
   note_call_arguments(callee, 0, args, span);
   return unit_.add_expr(unit_.function(callee).return_type, span,
                         hir::HirCall{callee, std::move(args)});
@@ -3785,18 +3833,13 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     const auto& index_target = static_cast<const ast::IndexExpr&>(target);
     const auto base_guess = guess_expr_type(*index_target.base);
     if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
-      if (!index_target.extra_indices.empty()) {
-        error(span, DiagId::SemaUnsupported,
-              "multi-index operator[] on interface values is not supported yet");
-        *handled = true;
-        return std::nullopt;
-      }
       *handled = true;
       std::optional<hir::HirPlace> receiver = materialize_place(*index_target.base);
       if (!receiver.has_value()) return std::nullopt;
       const TypeId interface_type =
           types_.is_dynamic_interface(*base_guess) ? types_.info(*base_guess).element
                                                    : *base_guess;
+      const std::size_t index_count = 1 + index_target.extra_indices.size();
       const std::vector<InterfaceSig>* signatures =
           dispatchable_signatures(interface_type);
       const InterfaceSig* signature = nullptr;
@@ -3805,10 +3848,12 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
         for (std::size_t i = 0; i < signatures->size(); ++i) {
           const InterfaceSig& candidate = (*signatures)[i];
           if (candidate.name != interner_.intern("operator[]")) continue;
-          if (candidate.params.size() != 1 ||
-              candidate.params[0] != types_.isize_type()) {
-            continue;
+          if (candidate.params.size() != index_count) continue;
+          bool isize_params = true;
+          for (TypeId param : candidate.params) {
+            isize_params = isize_params && param == types_.isize_type();
           }
+          if (!isize_params) continue;
           slot = static_cast<std::uint32_t>(i);
           signature = &candidate;
           break;
@@ -3816,8 +3861,8 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
       }
       if (!slot.has_value() || signature == nullptr) {
         error(span, DiagId::SemaTypeMismatch,
-              "interface '" + std::string(types_.name(interface_type)) +
-                  "' has no single-index operator[]");
+              "interface '" + std::string(types_.name(interface_type)) + "' has no " +
+                  std::to_string(index_count) + "-index operator[]");
         return std::nullopt;
       }
       if (!signature->returns_ref) {
@@ -3835,13 +3880,17 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
               "dynamic ref-returning subscript requires an 'unsafe' block");
         return std::nullopt;
       }
-      const HirExprId index_value = build_index(*index_target.index, span);
+      std::vector<HirExprId> index_values{build_index(*index_target.index, span)};
+      for (const ast::Expr* extra : index_target.extra_indices) {
+        index_values.push_back(build_index(*extra, span));
+      }
       const HirExprId receiver_value =
           unit_.add_expr(*base_guess, span, hir::HirPlaceRead{*receiver});
       const TypeId pointer_type = types_.pointer_to(signature->return_type);
       const HirExprId pointer = unit_.add_expr(
           pointer_type, span,
-          hir::HirDynamicCall{receiver_value, interface_type, *slot, {index_value}});
+          hir::HirDynamicCall{receiver_value, interface_type, *slot,
+                              std::move(index_values)});
       const LocalId temp = add_local(interner_.intern("$ref"), pointer_type, false,
                                      false, span, false);
       pending_stmts_.push_back(
@@ -3854,12 +3903,6 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
         !operator_types_.contains(base_guess->value())) {
       return std::nullopt;
     }
-    if (!index_target.extra_indices.empty()) {
-      error(span, DiagId::SemaUnsupported,
-            "multi-index user operator[] is not supported yet");
-      *handled = true;
-      return std::nullopt;
-    }
     *handled = true;
     std::optional<hir::HirPlace> receiver;
     HirExprId base_value;
@@ -3869,9 +3912,13 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     if (!receiver.has_value()) base_value = build_expr(*index_target.base, TypeId{});
     const TypeId owner = receiver.has_value() ? place_type(*receiver)
                                               : unit_.expr(base_value).type;
-    const HirExprId index_value = build_index(*index_target.index, span);
-    const std::vector<FuncId> found = matching_operators(
-        owner, interner_.intern("[]"), types_.isize_type(), true);
+    std::vector<HirExprId> index_values{build_index(*index_target.index, span)};
+    for (const ast::Expr* extra : index_target.extra_indices) {
+      index_values.push_back(build_index(*extra, span));
+    }
+    const std::vector<TypeId> index_types(index_values.size(), types_.isize_type());
+    const std::vector<FuncId> found =
+        matching_operators_multi(owner, interner_.intern("[]"), index_types);
     if (found.size() != 1) {
       error(span, DiagId::SemaTypeMismatch,
             found.empty() ? "no matching operator '[]' for assignment"
@@ -3889,8 +3936,8 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
             "cannot assign through a const ref operator[]");
       return std::nullopt;
     }
-    const HirExprId pointer = build_operator_call(found.front(), receiver, base_value,
-                                                  index_value, true, span);
+    const HirExprId pointer = build_operator_call_multi(found.front(), receiver, base_value,
+                                                        index_values, span);
     const TypeId pointer_type = unit_.expr(pointer).type;
     if (!types_.is_pointer(pointer_type)) {
       error(span, DiagId::SemaTypeMismatch,
@@ -7886,11 +7933,6 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const auto& index_expr = static_cast<const ast::IndexExpr&>(expr);
       const auto base_guess = guess_expr_type(*index_expr.base);
       if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
-        if (!index_expr.extra_indices.empty()) {
-          error(expr.span, DiagId::SemaUnsupported,
-                "multi-index operator[] on interface values is not supported yet");
-          return make_error(expr.span);
-        }
         std::optional<hir::HirPlace> receiver = materialize_place(*index_expr.base);
         if (!receiver) return make_error(expr.span);
         check_moved_place(*receiver, expr.span);
@@ -7898,6 +7940,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             types_.is_dynamic_interface(*base_guess)
                 ? types_.info(*base_guess).element
                 : *base_guess;
+        const std::size_t index_count = 1 + index_expr.extra_indices.size();
         const std::vector<InterfaceSig>* signatures =
             dispatchable_signatures(interface_type);
         std::optional<std::uint32_t> slot;
@@ -7906,10 +7949,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           for (std::size_t i = 0; i < signatures->size(); ++i) {
             const InterfaceSig& candidate = (*signatures)[i];
             if (candidate.name != interner_.intern("operator[]")) continue;
-            if (candidate.params.size() != 1 ||
-                candidate.params[0] != types_.isize_type()) {
-              continue;
+            if (candidate.params.size() != index_count) continue;
+            bool isize_params = true;
+            for (TypeId param : candidate.params) {
+              isize_params = isize_params && param == types_.isize_type();
             }
+            if (!isize_params) continue;
             slot = static_cast<std::uint32_t>(i);
             signature = &candidate;
             break;
@@ -7918,10 +7963,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (!slot.has_value() || signature == nullptr) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "interface '" + std::string(types_.name(interface_type)) +
-                    "' has no single-index operator[]");
+                    "' has no " + std::to_string(index_count) + "-index operator[]");
           return make_error(expr.span);
         }
-        const HirExprId index_value = build_index(*index_expr.index, expr.span);
+        std::vector<HirExprId> index_values{
+            build_index(*index_expr.index, expr.span)};
+        for (const ast::Expr* extra : index_expr.extra_indices) {
+          index_values.push_back(build_index(*extra, expr.span));
+        }
         const HirExprId receiver_value = add(
             *base_guess, hir::HirPlaceRead{*receiver});
         const TypeId result_type =
@@ -7929,7 +7978,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                    : signature->return_type;
         HirExprId call = add(result_type,
                              hir::HirDynamicCall{receiver_value, interface_type, *slot,
-                                                 {index_value}});
+                                                 std::move(index_values)});
         if (signature->returns_ref) {
           if (unsafe_depth_ == 0) {
             error(expr.span, DiagId::SemaUnsafeRequired,
@@ -7942,11 +7991,6 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (base_guess.has_value() &&
           (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
           operator_types_.contains(base_guess->value())) {
-        if (!index_expr.extra_indices.empty()) {
-          error(expr.span, DiagId::SemaUnsupported,
-                "multi-index user operator[] is not supported yet");
-          return make_error(expr.span);
-        }
         std::optional<hir::HirPlace> place;
         HirExprId base_value;
         if (place_capable_expr(*index_expr.base)) {
@@ -7956,12 +8000,18 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (place.has_value()) check_moved_place(*place, expr.span);
         const TypeId owner = place.has_value() ? place_type(*place)
                                                : unit_.expr(base_value).type;
-        const HirExprId index_value = build_index(*index_expr.index, expr.span);
-        const std::vector<FuncId> found = matching_operators(
-            owner, interner_.intern("[]"), types_.isize_type(), true);
+        std::vector<HirExprId> index_values{
+            build_index(*index_expr.index, expr.span)};
+        for (const ast::Expr* extra : index_expr.extra_indices) {
+          index_values.push_back(build_index(*extra, expr.span));
+        }
+        const std::vector<TypeId> index_types(index_values.size(),
+                                              types_.isize_type());
+        const std::vector<FuncId> found =
+            matching_operators_multi(owner, interner_.intern("[]"), index_types);
         if (found.size() == 1) {
-          HirExprId call = build_operator_call(found.front(), place, base_value,
-                                               index_value, true, expr.span);
+          HirExprId call = build_operator_call_multi(
+              found.front(), place, base_value, index_values, expr.span);
           if (unit_.function(found.front()).returns_ref) {
             call = read_ref_result(call, expr.span);
           }
