@@ -1776,6 +1776,18 @@ MU_TEST(hir, rejects_const_ref_lvalue_writes) {
   CHECK(indexed.diag.has_errors());
 }
 
+MU_TEST(hir, moves_class_handles_without_extra_retain) {
+  Lowered lowered(
+      "class C { int* flag; C(int* f) { flag = f; } "
+      "~C() { // SAFETY: flag is live\n unsafe { *flag = *flag + 1; } } }\n"
+      "int move_init(int* f) { C a = new C(f); C b = move a; return 0; }\n"
+      "int move_assign(int* f) { C a = new C(f); C b = null; b = move a; return 0; }\n"
+      "int main() { int flag = 0; move_init(&flag); flag = 0; "
+      "move_assign(&flag); return flag - 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_type_parameter_zero_values) {
   Lowered lowered(
       "struct S { int v; }\n"

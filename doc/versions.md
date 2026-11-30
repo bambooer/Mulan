@@ -1767,6 +1767,18 @@ Zero values for type parameters and null comparisons for class handles.
 - 2 new unit tests (398 total) and a generic_zero fixture (144 CTests). Build 469.
 - Not yet: `T{}` aggregate-zero spelling in generic bodies, source zeroing for moved class handles.
 
+#### build 470 — 2026-11-30
+
+Transfer identity handles on `move`.
+
+- `move a` in a local initialization or assignment transfers class/interface/delegate/dynamic-array/
+  weak ownership to the destination without an extra retain; the source is cleared to null without
+  releasing the old value. MIR gains a `moves` flag on assignments and a `ClearStmt`.
+- Struct moves keep using the user move hooks; moving through arguments/returns still uses the
+  normal copy path.
+- 1 new unit test (399 total) and a class_move fixture (145 CTests). Build 470.
+- Not yet: move transfer through arguments/returns, self-move diagnostics, alias tracking.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

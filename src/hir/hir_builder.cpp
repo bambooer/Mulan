@@ -5718,7 +5718,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                 "cannot move a variable declared outside a branch or loop");
         }
         if (!outer_move) mark_place_moved(place_key(*place));
-        const HirExprId moved = unit_.add_expr(moved_type, expr.span, hir::HirPlaceRead{*place});
+        const bool handle_move = types_.is_class(moved_type) ||
+                                 types_.is_interface_value(moved_type) ||
+                                 types_.is_delegate(moved_type) ||
+                                 types_.is_dynamic_array(moved_type) ||
+                                 types_.is_weak(moved_type);
+        const HirExprId moved =
+            handle_move
+                ? unit_.add_expr(moved_type, expr.span, hir::HirMove{*place})
+                : unit_.add_expr(moved_type, expr.span, hir::HirPlaceRead{*place});
         move_exprs_.insert(moved.value());
         return finish(moved);
       }

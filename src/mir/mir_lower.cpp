@@ -138,12 +138,14 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
                types_.is_weak(destination)) &&
               !zero_initialization) {
             if (const auto* operand = std::get_if<mir::Operand>(&assign->rvalue)) {
-              if (types_.is_weak(destination)) {
-                rewritten.push_back(mir::Stmt{
-                    stmt.span,
-                    mir::RetainStmt{mir::Operand{destination, operand->value}}});
-              } else {
-                rewritten.push_back(mir::Stmt{stmt.span, mir::RetainStmt{*operand}});
+              if (!assign->moves) {
+                if (types_.is_weak(destination)) {
+                  rewritten.push_back(mir::Stmt{
+                      stmt.span,
+                      mir::RetainStmt{mir::Operand{destination, operand->value}}});
+                } else {
+                  rewritten.push_back(mir::Stmt{stmt.span, mir::RetainStmt{*operand}});
+                }
               }
             }
             rewritten.push_back(
@@ -386,6 +388,26 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           (void)lower_expr(data.expr);
         } else if constexpr (std::is_same_v<T, hir::HirLocalDecl>) {
           const hir::HirExpr& init_expr = hir_.expr(data.init);
+          if (const auto* move = std::get_if<hir::HirMove>(&init_expr.data);
+              move != nullptr &&
+              (types_.is_class(init_expr.type) ||
+               types_.is_interface_value(init_expr.type) ||
+               types_.is_delegate(init_expr.type) ||
+               types_.is_dynamic_array(init_expr.type) ||
+               types_.is_weak(init_expr.type))) {
+            TypeId source_type = types_.error_type();
+            mir::Place source = lower_place(move->place, &source_type, statement.span);
+            mir::AssignStmt assign;
+            assign.place = mir::Place{MirLocalId{data.local.value()}, {}};
+            assign.rvalue = mir::Operand{init_expr.type, source};
+            assign.moves = true;
+            emit(mir::Stmt{statement.span, std::move(assign)});
+            mir::ClearStmt clear;
+            clear.place = std::move(source);
+            clear.type = source_type;
+            emit(mir::Stmt{statement.span, std::move(clear)});
+            return;
+          }
           if (const auto* literal = std::get_if<hir::HirStructLiteral>(&init_expr.data)) {
             // Zero the whole value first so empty literals still initialize the local and
             // omitted fields are well defined.
@@ -434,8 +456,29 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           assign.rvalue = std::move(init);
           emit(mir::Stmt{statement.span, std::move(assign)});
         } else if constexpr (std::is_same_v<T, hir::HirAssign>) {
+          const hir::HirExpr& value_expr = hir_.expr(data.value);
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, statement.span);
+          if (const auto* move = std::get_if<hir::HirMove>(&value_expr.data);
+              move != nullptr &&
+              (types_.is_class(value_expr.type) ||
+               types_.is_interface_value(value_expr.type) ||
+               types_.is_delegate(value_expr.type) ||
+               types_.is_dynamic_array(value_expr.type) ||
+               types_.is_weak(value_expr.type))) {
+            TypeId source_type = types_.error_type();
+            mir::Place source = lower_place(move->place, &source_type, statement.span);
+            mir::AssignStmt assign;
+            assign.place = std::move(place);
+            assign.rvalue = mir::Operand{value_expr.type, source};
+            assign.moves = true;
+            emit(mir::Stmt{statement.span, std::move(assign)});
+            mir::ClearStmt clear;
+            clear.place = std::move(source);
+            clear.type = source_type;
+            emit(mir::Stmt{statement.span, std::move(clear)});
+            return;
+          }
           mir::Operand value = lower_expr(data.value);
           if (std::holds_alternative<mir::VoidValue>(value.value)) {
             internal("assignment of a void value");
@@ -1188,6 +1231,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           upgrade.throwing = false;
           emit(mir::Stmt{expr.span, std::move(upgrade)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirMove>) {
+          TypeId place_type = types_.error_type();
+          mir::Place place = lower_place(data.place, &place_type, expr.span);
+          return mir::Operand{expr.type, std::move(place)};
         } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
           mir::Operand operand = lower_expr(data.value);
           if (types_.is_weak(expr.type) && types_.is_class(operand.type)) {

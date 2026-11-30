@@ -399,6 +399,15 @@ class Verifier {
                      "' does not match destination '" + std::string(types_.name(*destination)) +
                      "'");
               }
+            } else if constexpr (std::is_same_v<T, mir::ClearStmt>) {
+              const auto type = place_type(function, data.place, "clear");
+              if (!type) return;
+              if (data.type != *type) fail("clear: type does not match the place");
+              if (!types_.is_class(*type) && !types_.is_interface_value(*type) &&
+                  !types_.is_delegate(*type) && !types_.is_dynamic_array(*type) &&
+                  !types_.is_weak(*type)) {
+                fail("clear: place is not a managed handle");
+              }
             } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
               if (!data.callee.valid() || data.callee.value() >= unit_.functions.size()) {
                 fail("call: callee index out of range");
@@ -1050,6 +1059,8 @@ class Verifier {
                 using T = std::decay_t<decltype(data)>;
                 if constexpr (std::is_same_v<T, mir::AssignStmt>) {
                   if (data.place.local.valid()) out[data.place.local.value()] = true;
+                } else if constexpr (std::is_same_v<T, mir::ClearStmt>) {
+                  if (data.place.local.valid()) out[data.place.local.value()] = true;
                 } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
                   if (data.has_destination && data.destination.local.valid()) {
                     out[data.destination.local.value()] = true;
@@ -1111,6 +1122,8 @@ class Verifier {
               using T = std::decay_t<decltype(data)>;
               if constexpr (std::is_same_v<T, mir::AssignStmt>) {
                 check_rvalue_initialized(function, function_index, b, data.rvalue, initialized);
+                if (data.place.local.valid()) initialized[data.place.local.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::ClearStmt>) {
                 if (data.place.local.valid()) initialized[data.place.local.value()] = true;
               } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
                 check_operand_initialized(function, function_index, b, data.index, initialized);

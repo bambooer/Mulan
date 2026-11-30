@@ -199,6 +199,13 @@ using Rvalue = std::variant<Operand, UnaryRvalue, BinaryRvalue, CastRvalue, Addr
 struct AssignStmt {
   Place place;
   Rvalue rvalue;
+  bool moves = false;  // ownership transfers from the rvalue; no retain
+};
+
+// Clears a managed handle place to null without releasing the old value.
+struct ClearStmt {
+  Place place;
+  TypeId type;
 };
 
 struct CallStmt {
@@ -321,7 +328,7 @@ struct ReleaseStmt {
   Operand value;
 };
 
-using StmtData = std::variant<AssignStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
+using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
                               WeakUpgradeStmt,
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,

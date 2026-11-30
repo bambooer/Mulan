@@ -452,6 +452,10 @@ class Verifier {
             if (!types_.is_weak(source) || expr.type != types_.info(source).element) {
               fail("weak upgrade: expected a weak value of the result type");
             }
+          } else if constexpr (std::is_same_v<T, hir::HirMove>) {
+            const std::optional<TypeId> type = verify_place(function, data.place, "move");
+            if (!type) return;
+            if (expr.type != *type) fail("move: type does not match the place");
           } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
             if (types_.kind(expr.type) != TypeKind::Struct) {
               fail("struct literal: type is not a struct");

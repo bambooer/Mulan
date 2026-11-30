@@ -1503,6 +1503,9 @@ class Generator {
               llvm::Value* address = place_address(builder, data.place);
               builder.CreateStore(value, address);
             }
+          } else if constexpr (std::is_same_v<T, mir::ClearStmt>) {
+            llvm::Value* address = place_address(builder, data.place);
+            builder.CreateStore(llvm::Constant::getNullValue(type(data.type)), address);
           } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
             llvm::Value* index = operand(builder, data.index);
             llvm::Type* index_type = type(types_.isize_type());

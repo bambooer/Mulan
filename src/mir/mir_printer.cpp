@@ -198,6 +198,8 @@ class Printer {
           using T = std::decay_t<decltype(data)>;
           if constexpr (std::is_same_v<T, mir::AssignStmt>) {
             line(3, place(function, data.place) + " = " + rvalue(function, data.rvalue));
+          } else if constexpr (std::is_same_v<T, mir::ClearStmt>) {
+            line(3, "clear " + place(function, data.place));
           } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
             line(3, "check_bounds " + operand(function, data.index) + " < " +
                         std::to_string(data.length) + " else bb" +
