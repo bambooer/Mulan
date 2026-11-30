@@ -5730,8 +5730,10 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
     element_value = read_ref_result(element_value, span);
   }
 
-  body_block.stmts.push_back(unit_.add_stmt(
-      span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
+  if (element_value.valid()) {
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
+  }
   if (index_local.valid()) {
     body_block.stmts.push_back(unit_.add_stmt(
         span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));
@@ -5970,6 +5972,15 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   }
   const TypeId value_type =
       for_in.by_reference ? types_.pointer_to(element_type) : element_type;
+  const std::optional<FuncId> hooked_move =
+      for_in.by_move && types_.is_struct(element_type)
+          ? hook_for(element_type, true, true)
+          : std::nullopt;
+  if (for_in.by_move && types_.is_struct(element_type) &&
+      !hooked_move.has_value()) {
+    error(span, DiagId::SemaUnsupported,
+          "for move over a hook-bearing struct requires a move assignment");
+  }
   const LocalId value_local =
       add_local(for_in.value_name, value_type, false, for_in.is_const_ref, span,
                 for_in.by_reference);
@@ -5993,6 +6004,18 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   HirExprId element_value;
   if (for_in.by_reference) {
     element_value = unit_.add_expr(value_type, span, hir::HirAddressOf{element_place});
+  } else if (hooked_move.has_value()) {
+    const HirExprId slot = unit_.add_expr(
+        types_.pointer_to(element_type), span,
+        hir::HirAddressOf{hir::HirPlace{value_local, {}}});
+    const HirExprId source = unit_.add_expr(
+        element_type, span, hir::HirPlaceRead{element_place});
+    const HirExprId argument = ref_argument(source, *hooked_move, span);
+    const HirExprId call = unit_.add_expr(
+        types_.void_type(), span, hir::HirCall{*hooked_move, {slot, argument}});
+    note_call_arguments(*hooked_move, 0, {slot, argument}, span);
+    body_block.stmts.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
+    element_value = HirExprId{};
   } else if (for_in.by_move) {
     const bool handle_move = types_.is_class(element_type) ||
                              types_.is_interface_value(element_type) ||
@@ -6013,8 +6036,10 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
     element_value = unit_.add_expr(element_type, span,
                                    hir::HirPlaceRead{element_place});
   }
-  body_block.stmts.push_back(unit_.add_stmt(
-      span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
+  if (element_value.valid()) {
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{value_local, {}}, element_value}));
+  }
   if (index_local.valid()) {
     body_block.stmts.push_back(unit_.add_stmt(
         span, hir::HirAssign{hir::HirPlace{index_local, {}}, read(hidden_index, isize)}));
@@ -6067,6 +6092,10 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
       span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, sum});
 
   hir::HirBlock outer;
+  if (hooked_move.has_value()) {
+    outer.stmts.push_back(unit_.add_stmt(
+        span, hir::HirLocalDecl{value_local, zero_expr(element_type, span)}));
+  }
   outer.stmts.push_back(unit_.add_stmt(span, hir::HirFor{init, condition, step, body}));
   return unit_.add_stmt(span, std::move(outer));
 }

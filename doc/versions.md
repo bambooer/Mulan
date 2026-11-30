@@ -2528,6 +2528,16 @@ Support field/index access on unit/extern globals.
 - global_members fixture added; 422 unit tests and 183 CTests pass. Build 541.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 542 — 2026-12-01
+
+Allow for-move over hook-bearing struct arrays.
+
+- Array move iteration now calls the element move-assignment hook for structs with lifecycle
+  hooks (the loop binding is zero-initialized once and assigned through the hook each iteration).
+- for_move_hook fixture added; 422 unit tests and 184 CTests pass. Build 542.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

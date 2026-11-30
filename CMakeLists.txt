@@ -853,6 +853,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_GLOBAL_MEMBERS}" -o "${MUC_GLOBAL_MEMBERS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_FOR_MOVE_HOOK
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/for_move_hook.mu")
+  set(MUC_FOR_MOVE_HOOK_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/for_move_hook${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_for_move_hook
+    COMMAND muc build "${MUC_FOR_MOVE_HOOK}" -o "${MUC_FOR_MOVE_HOOK_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
