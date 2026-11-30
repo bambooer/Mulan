@@ -185,6 +185,12 @@ class HirBuilder {
   void check_type_constraints(const std::vector<InternedString>& params,
                               const std::vector<ast::ConstraintExpr*>& constraints,
                               const std::vector<TypeId>& arguments, Span span);
+  [[nodiscard]] bool type_copyable(TypeId type,
+                                   std::unordered_set<std::uint32_t>& seen) const;
+  [[nodiscard]] bool type_movable(TypeId type,
+                                  std::unordered_set<std::uint32_t>& seen) const;
+  [[nodiscard]] bool type_has_default(TypeId type,
+                                      std::unordered_set<std::uint32_t>& seen) const;
   [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
                                                  const std::vector<TypeId>& arguments,
                                                  Span span);

@@ -2596,6 +2596,110 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   return id;
 }
 
+
+bool HirBuilder::type_copyable(TypeId type,
+                               std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  if (types_.is_void(type)) return false;
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
+          move_ctor_ids_.contains(type.value()) ||
+          copy_assign_ids_.contains(type.value()) ||
+          move_assign_ids_.contains(type.value())) {
+        return copy_ctor_ids_.contains(type.value());
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_copyable(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_copyable(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Variant:
+      for (const VariantAlt& alt : types_.info(type).alternatives) {
+        for (TypeId payload : alt.payload) {
+          if (!type_copyable(payload, seen)) return false;
+        }
+      }
+      return true;
+    case TypeKind::Array: return type_copyable(types_.info(type).element, seen);
+    default: return true;
+  }
+}
+
+bool HirBuilder::type_movable(TypeId type,
+                              std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  if (types_.is_void(type)) return false;
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
+          move_ctor_ids_.contains(type.value()) ||
+          copy_assign_ids_.contains(type.value()) ||
+          move_assign_ids_.contains(type.value())) {
+        return move_ctor_ids_.contains(type.value());
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_movable(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union:
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_movable(field.type, seen)) return false;
+      }
+      return true;
+    case TypeKind::Variant:
+      for (const VariantAlt& alt : types_.info(type).alternatives) {
+        for (TypeId payload : alt.payload) {
+          if (!type_movable(payload, seen)) return false;
+        }
+      }
+      return true;
+    case TypeKind::Array: return type_movable(types_.info(type).element, seen);
+    default: return true;
+  }
+}
+
+bool HirBuilder::type_has_default(TypeId type,
+                                  std::unordered_set<std::uint32_t>& seen) const {
+  if (!types_.valid(type) || types_.is_error(type)) return true;
+  if (types_.is_void(type)) return false;
+  if (!seen.insert(type.value()).second) return true;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      const bool manual = dtor_ids_.contains(type.value()) ||
+                          copy_ctor_ids_.contains(type.value()) ||
+                          move_ctor_ids_.contains(type.value()) ||
+                          copy_assign_ids_.contains(type.value()) ||
+                          move_assign_ids_.contains(type.value());
+      if (manual) {
+        const auto ctors = ctor_lists_.find(type.value());
+        if (ctors != ctor_lists_.end()) {
+          for (FuncId ctor : ctors->second) {
+            if (unit_.function(ctor).params.size() == 1) return true;
+          }
+        }
+        return false;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!type_has_default(field.type, seen)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union:
+    case TypeKind::Variant: return true;
+    case TypeKind::Array: return type_has_default(types_.info(type).element, seen);
+    default: return true;
+  }
+}
+
 void HirBuilder::check_type_constraints(const std::vector<InternedString>& params,
                                          const std::vector<ast::ConstraintExpr*>& constraints,
                                          const std::vector<TypeId>& arguments, Span span) {
@@ -2631,8 +2735,19 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
                types_.kind(subject) != TypeKind::Interface &&
                types_.kind(subject) != TypeKind::DynamicInterface;
       }
-      if (name == "copyable" || name == "movable" || name == "has_default" ||
-          name == "sendable" || name == "shareable") {
+      if (name == "copyable") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_copyable(subject, seen);
+      }
+      if (name == "movable") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_movable(subject, seen);
+      }
+      if (name == "has_default") {
+        std::unordered_set<std::uint32_t> seen;
+        return type_has_default(subject, seen);
+      }
+      if (name == "sendable" || name == "shareable") {
         return true;
       }
       error(span, DiagId::SemaUnsupported,

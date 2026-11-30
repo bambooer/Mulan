@@ -1919,6 +1919,29 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, computes_type_predicates) {
+  Lowered good(
+      "struct S { int v; }\n"
+      "void c<T: copyable(T)>(T x) { } void m<T: movable(T)>(T x) { }\n"
+      "int main() { S s = S(1); c(s); m(s); return 0; }\n");
+  CHECK(!good.diag.has_errors());
+  Lowered not_copyable(
+      "struct M { ~M() { } }\n"
+      "void c<T: copyable(T)>(T x) { }\n"
+      "int main() { M m = M(); c(m); return 0; }\n");
+  CHECK(not_copyable.diag.has_errors());
+  Lowered not_movable(
+      "struct M { ~M() { } }\n"
+      "void m<T: movable(T)>(T x) { }\n"
+      "int main() { M v = M(); m(v); return 0; }\n");
+  CHECK(not_movable.diag.has_errors());
+  Lowered no_default(
+      "struct M { ~M() { } }\n"
+      "void d<T: has_default(T)>(T x) { }\n"
+      "int main() { M v = M(); d(v); return 0; }\n");
+  CHECK(no_default.diag.has_errors());
+}
+
 MU_TEST(hir, tracks_partial_moves_of_elements) {
   Lowered good(
       "int main() { int[2] a = {1, 2}; int x = move a[0]; "

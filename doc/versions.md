@@ -1937,6 +1937,17 @@ Iterate cursor-based containers with for-in.
 - 1 new unit test (411 total) and a cursor_forin fixture (157 CTests). Build 485.
 - Not yet: multi-dimensional arrays, alias-based moved reads, formal borrow pass.
 
+#### build 486 — 2026-12-01
+
+Compute copyability, movability, and default-construction predicates.
+
+- `copyable(T)` / `movable(T)` / `has_default(T)` constraints now derive from fields, arrays,
+  unions, variants and lifecycle hooks instead of returning true; manual structs without the
+  matching hook fail the constraint.
+- 1 new unit test (412 total) and a predicates fixture (158 CTests). Build 486.
+- Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
+  alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -645,6 +645,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_CURSOR_FORIN}" -o "${MUC_CURSOR_FORIN_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_PREDICATES
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/predicates.mu")
+  set(MUC_PREDICATES_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/predicates${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_predicates
+    COMMAND muc build "${MUC_PREDICATES}" -o "${MUC_PREDICATES_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE
