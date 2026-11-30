@@ -208,9 +208,10 @@ class HirBuilder {
                                     std::unordered_set<std::uint32_t>& seen) const;
   struct ManifestConstant {
     TypeId type;
-    enum class Kind { Integer, Float, Bool } kind = Kind::Integer;
+    enum class Kind { Integer, Float, Bool, String } kind = Kind::Integer;
     std::int64_t integer = 0;
     double floating = 0.0;
+    const ast::Expr* literal = nullptr;
   };
   std::unordered_map<InternedString, ManifestConstant> manifest_;
   [[nodiscard]] std::optional<ManifestConstant> eval_manifest(

@@ -1794,6 +1794,12 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     }
     return std::nullopt;
   }
+  if (expr.kind == ast::NodeKind::StringLiteral) {
+    ManifestConstant constant;
+    constant.kind = ManifestConstant::Kind::String;
+    constant.literal = &expr;
+    return constant;
+  }
   const auto value = eval_const_expression(
       expr, [&](InternedString name) -> std::optional<ConstValue> {
         const auto found = manifest_.find(name);
@@ -1843,9 +1849,11 @@ void HirBuilder::declare_global_consts() {
       const bool integer = types_.is_integer(type);
       const bool floating = types_.is_float(type);
       const bool boolean = types_.is_bool(type);
-      if (!integer && !floating && !boolean) {
+      const bool string = type == types_.string_type() ||
+                          (types_.is_class(type) && types_.name(type) == "String");
+      if (!integer && !floating && !boolean && !string) {
         error(declaration->span, DiagId::SemaTypeMismatch,
-              "a unit-level const must have an integer, float, or bool type");
+              "a unit-level const must be a scalar or String value");
         continue;
       }
       if (declaration->init == nullptr) continue;
@@ -1853,6 +1861,16 @@ void HirBuilder::declare_global_consts() {
       if (!value.has_value()) {
         error(declaration->init->span, DiagId::SemaNotConstant,
               "a unit-level const initializer must be a compile-time constant");
+        continue;
+      }
+      if (string) {
+        if (value->kind != ManifestConstant::Kind::String) {
+          error(declaration->init->span, DiagId::SemaTypeMismatch,
+                "a String constant requires a string literal initializer");
+          continue;
+        }
+        value->type = type;
+        manifest_.emplace(declaration->name, *value);
         continue;
       }
       if (floating) {
@@ -4617,6 +4635,16 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
         }
       }
     }
+    if (manifest_.contains(identifier.name)) {
+      const HirExprId value = build_expr(target, TypeId{});
+      const TypeId type = unit_.expr(value).type;
+      const LocalId temp = add_local(
+          interner_.intern("$const" + std::to_string(match_counter_++)), type, false,
+          true, target.span, false);
+      pending_stmts_.push_back(
+          unit_.add_stmt(target.span, hir::HirLocalDecl{temp, value}));
+      return hir::HirPlace{temp, {}};
+    }
     error(target.span, DiagId::SemaUnknownName,
           "unknown name '" + std::string(interner_.view(identifier.name)) + "'");
     return std::nullopt;
@@ -7059,6 +7087,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (const auto constant = manifest_.find(identifier.name);
           constant != manifest_.end()) {
         const ManifestConstant& value = constant->second;
+        if (value.kind == ManifestConstant::Kind::String && value.literal != nullptr) {
+          return finish(build_expr(*value.literal, value.type));
+        }
         if (types_.is_bool(value.type)) {
           return finish(add(value.type,
                              hir::HirBoolLiteral{value.integer != 0}));

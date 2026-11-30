@@ -2086,6 +2086,18 @@ Support range for-in.
 - 1 new unit test (418 total) and a range_forin fixture (165 CTests). Build 499.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 500 — 2026-12-01
+
+Allow String literal unit constants.
+
+- `const String S = "..."` is a manifest constant; uses lower to the string literal, and member
+  access materializes it into a read-only temporary. Non-literal or mismatched initializers are
+  diagnosed.
+- unit_constants fixture and HIR tests cover String constants; 418 unit tests and 165 CTests pass.
+  Build 500.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

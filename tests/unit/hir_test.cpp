@@ -1988,6 +1988,14 @@ MU_TEST(hir, lowers_unit_constants) {
   Lowered mismatch(
       "const int X = 1.5;\nint main() { return X; }\n");
   CHECK(mismatch.diag.has_errors());
+  Lowered string_constant(
+      "const String S = \"hi\";\n"
+      "int main() { if S.length() != 2 { return 1; } return 0; }\n");
+  CHECK(!string_constant.diag.has_errors());
+  CHECK(!string_constant.verify().has_value());
+  Lowered string_mismatch(
+      "const int X = \"hi\";\nint main() { return X; }\n");
+  CHECK(string_mismatch.diag.has_errors());
 }
 
 MU_TEST(hir, enforces_nocopy_nomove) {
