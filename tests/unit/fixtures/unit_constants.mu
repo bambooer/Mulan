@@ -6,6 +6,7 @@ const String GREETING = "hi";
 struct Pair { int a; int b; }
 const int PAIR_SIZE = sizeof(Pair);
 const int B_OFFSET = offsetof(Pair, b);
+const byte* NULL_PTR = null;
 
 int main() {
     int[M] values = {};
@@ -14,5 +15,6 @@ int main() {
     if GREETING.length() != 2 { return 3; }
     if PAIR_SIZE != 8 { return 4; }
     if B_OFFSET != 4 { return 5; }
+    if NULL_PTR != null { return 6; }
     return N - 4;
 }

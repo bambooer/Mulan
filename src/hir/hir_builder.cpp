@@ -1897,6 +1897,11 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     }
     return std::nullopt;
   }
+  if (expr.kind == ast::NodeKind::NullLiteral) {
+    ManifestConstant constant;
+    constant.kind = ManifestConstant::Kind::Null;
+    return constant;
+  }
   if (expr.kind == ast::NodeKind::StringLiteral) {
     ManifestConstant constant;
     constant.kind = ManifestConstant::Kind::String;
@@ -1954,9 +1959,12 @@ void HirBuilder::declare_global_consts() {
       const bool boolean = types_.is_bool(type);
       const bool string = type == types_.string_type() ||
                           (types_.is_class(type) && types_.name(type) == "String");
-      if (!integer && !floating && !boolean && !string) {
+      const bool pointer = types_.is_pointer(type) ||
+                           types_.is_function_pointer(type) ||
+                           types_.is_delegate(type);
+      if (!integer && !floating && !boolean && !string && !pointer) {
         error(declaration->span, DiagId::SemaTypeMismatch,
-              "a unit-level const must be a scalar or String value");
+              "a unit-level const must be a scalar, pointer, delegate, or String value");
         continue;
       }
       if (declaration->init == nullptr) continue;
@@ -1964,6 +1972,16 @@ void HirBuilder::declare_global_consts() {
       if (!value.has_value()) {
         error(declaration->init->span, DiagId::SemaNotConstant,
               "a unit-level const initializer must be a compile-time constant");
+        continue;
+      }
+      if (pointer) {
+        if (value->kind != ManifestConstant::Kind::Null) {
+          error(declaration->init->span, DiagId::SemaTypeMismatch,
+                "a pointer unit const requires a null initializer");
+          continue;
+        }
+        value->type = type;
+        manifest_.emplace(declaration->name, *value);
         continue;
       }
       if (string) {
@@ -7289,6 +7307,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         const ManifestConstant& value = constant->second;
         if (value.kind == ManifestConstant::Kind::String && value.literal != nullptr) {
           return finish(build_expr(*value.literal, value.type));
+        }
+        if (value.kind == ManifestConstant::Kind::Null) {
+          return finish(add(value.type, hir::HirNullLiteral{}));
         }
         if (types_.is_bool(value.type)) {
           return finish(add(value.type,

@@ -2213,6 +2213,16 @@ Allow sizeof/alignof/offsetof in unit constants.
 - unit_constants fixture extended; 420 unit tests and 169 CTests pass. Build 511.
 - Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 512 — 2026-12-01
+
+Allow null pointer unit constants.
+
+- Unit-level const can now declare pointer/function-pointer/delegate types initialized with
+  `null`; non-null initializers are rejected.
+- unit_constants fixture extended; 420 unit tests and 169 CTests pass. Build 512.
+- Not yet: class/interface type patterns, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
