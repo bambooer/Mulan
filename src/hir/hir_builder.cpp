@@ -2377,6 +2377,14 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       } else if (!types_.is_void(expected) && !types_.is_error(expected)) {
         error(ret.span, DiagId::SemaReturnType, "non-void function must return a value");
       }
+      if (value.valid()) {
+        if (const auto* make =
+                std::get_if<hir::HirMakeCapturingDelegate>(&unit_.expr(value).data);
+            make != nullptr && make->has_frame_ref) {
+          error(ret.span, DiagId::SemaUnsupported,
+                "a ref capture of a function-local cannot escape by return");
+        }
+      }
       return unit_.add_stmt(ret.span, hir::HirReturn{value});
     }
     case ast::NodeKind::ExprStmt: {
@@ -3783,10 +3791,17 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
             hir::HirPlaceRead{hir::HirPlace{capture.local, {}}}));
       }
     }
+    bool has_frame_ref = false;
+    for (const CaptureInfo& capture : capture_infos) {
+      if (!capture.is_ref) continue;
+      const hir::HirLocal& local = current_->locals[capture.local.value()];
+      if (!local.is_param && !local.is_ref) has_frame_ref = true;
+    }
     return coerce(unit_.add_expr(
                       delegate_type, lambda.span,
                       hir::HirMakeCapturingDelegate{id, env_type,
-                                                    std::move(capture_values)}),
+                                                    std::move(capture_values),
+                                                    has_frame_ref}),
                   expected, lambda.span);
   }
   const TypeId function_type =

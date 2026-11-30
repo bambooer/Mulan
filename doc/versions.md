@@ -1457,6 +1457,15 @@ Capture delegates by value in lambdas.
 - 1 new unit test (353 total) and a lambda_delegate_capture fixture (130 CLI tests).
 - Not yet: `[weak]` captures and ref-capture escape checks.
 
+#### build 446 — 2026-11-30
+
+Reject returning lambdas that capture frame-local references.
+
+- A direct `return` of a lambda with `[ref x]` where `x` is a frame-local is a compile error;
+  ref parameters and ref locals remain allowed.
+- 1 new unit test (354 total); CLI tests unchanged at 130.
+- Not yet: ref-capture escapes through locals, fields, or globals, and `[weak]` captures.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -158,6 +158,7 @@ struct HirMakeCapturingDelegate {
   FuncId function;
   TypeId env_type;
   std::vector<HirExprId> captures;
+  bool has_frame_ref = false;
 };
 
 // Wrap a function-pointer value as a delegate (null environment, no captures).
