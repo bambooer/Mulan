@@ -3320,6 +3320,27 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
           functions != function_symbols_.end() && !functions->second.empty()) {
         return unit_.function(functions->second.front().id).return_type;
       }
+      if (!call.type_args.empty()) {
+        if (const auto generic = generic_funcs_.find(
+                std::string(interner_.view(callee.name)));
+            generic != generic_funcs_.end()) {
+          const ast::FuncDecl* declaration = generic->second.declaration;
+          if (declaration != nullptr &&
+              declaration->type_params.size() == call.type_args.size() &&
+              declaration->return_type != nullptr) {
+            const auto saved = type_bindings_;
+            for (std::size_t i = 0; i < call.type_args.size(); ++i) {
+              if (call.type_args[i] != nullptr) {
+                type_bindings_[declaration->type_params[i]] =
+                    lower_type(*call.type_args[i]);
+              }
+            }
+            const TypeId result = lower_type(*declaration->return_type);
+            type_bindings_ = saved;
+            return result;
+          }
+        }
+      }
       return std::nullopt;
     }
     case ast::NodeKind::Field: {

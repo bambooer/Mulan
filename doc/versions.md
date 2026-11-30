@@ -1306,6 +1306,15 @@ Use method-call return types in overload selection.
 - 346 unit tests and 121 CLI tests pass (ctor_typed covers method-call arguments).
 - Not yet: generic-call inference during overload selection.
 
+#### build 429 — 2026-11-30
+
+Use explicitly instantiated generic-call results in overload selection.
+
+- Calls like `identity<int>(5)` contribute the instantiated return type when disambiguating
+  same-arity constructors.
+- 346 unit tests and 121 CLI tests pass (ctor_typed covers generic-call arguments).
+- Not yet: inferred (non-explicit) generic calls during overload selection.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.

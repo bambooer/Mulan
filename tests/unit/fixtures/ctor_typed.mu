@@ -10,6 +10,10 @@ int make_int() {
     return 5;
 }
 
+T identity<T>(T value) {
+    return value;
+}
+
 class Pick {
     int value;
 
@@ -35,6 +39,7 @@ int main() {
     Pick e = new Pick(h.x);
     Pick f = new Pick(make_int());
     Pick g = new Pick(h.get());
+    Pick i = new Pick(identity<int>(5));
     return a.get() - 7 + b.get() - 10 + c.get() - 3 + d.get() - 10
-         + e.get() - 4 + f.get() - 5 + g.get() - 4;
+         + e.get() - 4 + f.get() - 5 + g.get() - 4 + i.get() - 5;
 }
