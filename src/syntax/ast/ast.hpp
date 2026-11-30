@@ -578,6 +578,7 @@ struct Param {
   TypeExpr* type = nullptr;
   InternedString name;
   ParamMode mode = ParamMode::Value;
+  Expr* default_value = nullptr;
 };
 
 enum class CaptureMode : std::uint8_t { Value, Ref, Weak };

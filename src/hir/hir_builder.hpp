@@ -159,6 +159,11 @@ class HirBuilder {
                                                             Span span, bool* handled,
                                                             bool for_write = true);
   [[nodiscard]] std::optional<FuncId> direct_callee(const ast::CallExpr& call);
+  [[nodiscard]] bool validate_default_arguments(
+      const std::vector<ast::Param>& params, bool allowed, Span span);
+  void store_default_arguments(FuncId function, const std::vector<ast::Param>& params,
+                               std::size_t offset);
+  void fill_default_arguments(FuncId function, std::vector<HirExprId>& args, Span span);
   [[nodiscard]] HirExprId materialize_copy(HirExprId value, Span span);
   // Wraps `value` in an implicit conversion when allowed; false means the types do not unify.
   bool convert_to(HirExprId& value, TypeId expected);
@@ -382,6 +387,7 @@ class HirBuilder {
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;
   std::unordered_map<InternedString, TypeId> type_bindings_;
+  std::unordered_map<std::uint32_t, std::vector<const ast::Expr*>> parameter_defaults_;
   bool allow_self_in_types_ = false;
   struct ExternVarSymbol {
     TypeId type;

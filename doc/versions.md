@@ -2320,6 +2320,18 @@ Require const ref returns from const methods.
 - 1 new unit test (421 total); 175 CTests pass. Build 521.
 - Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
   multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
+
+#### build 522 — 2026-12-01
+
+Support trailing default arguments.
+
+- Free functions and methods accept trailing by-value default arguments; calls fill missing
+  arguments statically. Defaults must be compile-time constants and are rejected on constructors,
+  interfaces, lambdas, extern/export declarations, generic declarations, ref parameters, and
+  non-trailing positions.
+- default_params fixture and HIR tests added; 422 unit tests and 176 CTests pass. Build 522.
+- Not yet: variant/type-pattern guards, runtime tag/version checks for escaped payload refs,
+  multi-dimensional dynamic arrays, alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

@@ -1669,6 +1669,7 @@ std::vector<ast::Param> Parser::parse_params(bool* variadic) {
     } else if (at(TokenKind::Identifier)) {
       param.name = intern(advance());
       param.span = finish(param.span);
+      if (match(TokenKind::Equal)) param.default_value = parse_expression();
     } else {
       error(peek(), DiagId::ParseExpectedToken,
             "expected a parameter name, found " + std::string(token_kind_name(peek().kind)));

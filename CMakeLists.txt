@@ -789,6 +789,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_CLASS_IS_AS}" -o "${MUC_CLASS_IS_AS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_DEFAULT_PARAMS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/default_params.mu")
+  set(MUC_DEFAULT_PARAMS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/default_params${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_default_params
+    COMMAND muc build "${MUC_DEFAULT_PARAMS}" -o "${MUC_DEFAULT_PARAMS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

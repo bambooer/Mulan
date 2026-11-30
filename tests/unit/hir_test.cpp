@@ -1965,6 +1965,35 @@ MU_TEST(hir, rejects_mutable_ref_return_from_const_methods) {
   CHECK(!good.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_default_arguments) {
+  Lowered good(
+      "int add(int a, int b = 2) { return a + b; } "
+      "struct S { int v; int get(int x = 4) const { return v + x; } } "
+      "int main() { S s = S(1); return add(1) + s.get() - 8; }");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered nontrailing(
+      "int f(int a = 1, int b) { return a + b; } "
+      "int main() { return 0; }");
+  CHECK(nontrailing.diag.has_errors());
+  Lowered ref_default(
+      "int f(ref int a = 1) { return 0; } "
+      "int main() { return 0; }");
+  CHECK(ref_default.diag.has_errors());
+  Lowered constructor(
+      "class C { C(int x = 1) { } } "
+      "int main() { return 0; }");
+  CHECK(constructor.diag.has_errors());
+  Lowered interface(
+      "interface I { int f(int x = 1); } "
+      "int main() { return 0; }");
+  CHECK(interface.diag.has_errors());
+  Lowered nonconstant(
+      "int g() { return 1; } int f(int x = g()) { return x; } "
+      "int main() { return 0; }");
+  CHECK(nonconstant.diag.has_errors());
+}
+
 MU_TEST(hir, requires_complete_manual_lifecycle) {
   Lowered dtor_only(
       "struct S { int v; ~S() { } }\nint main() { return 0; }\n");

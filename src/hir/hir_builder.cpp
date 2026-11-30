@@ -956,6 +956,9 @@ void HirBuilder::declare_interfaces() {
     for (const ast::InterfaceDecl* declaration : programs_[unit]->interfaces) {
     const std::string name(interner_.view(declaration->name));
     const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    for (const ast::InterfaceMethodDecl& method : declaration->methods) {
+      (void)validate_default_arguments(method.params, false, method.span);
+    }
     if (!declaration->type_params.empty()) {
       if (generic_interfaces_.contains(name)) {
         error(declaration->span, DiagId::SemaDuplicateName,
@@ -1117,6 +1120,7 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   const bool saved_allow_self = allow_self_in_types_;
   allow_self_in_types_ = true;
   for (const ast::InterfaceMethodDecl& method : found->second.first->methods) {
+    (void)validate_default_arguments(method.params, false, method.span);
     InterfaceSig signature;
     signature.name = method.name;
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
@@ -2024,6 +2028,78 @@ void HirBuilder::declare_global_consts() {
   }
 }
 
+bool HirBuilder::validate_default_arguments(
+    const std::vector<ast::Param>& params, bool allowed, Span span) {
+  bool ok = true;
+  bool saw_default = false;
+  for (const ast::Param& param : params) {
+    if (param.default_value == nullptr) {
+      if (saw_default) {
+        error(param.span, DiagId::SemaTypeMismatch,
+              "default arguments must be trailing parameters");
+        ok = false;
+      }
+      continue;
+    }
+    saw_default = true;
+    if (!allowed) {
+      error(param.span, DiagId::SemaUnsupported,
+            "default arguments are not allowed here");
+      ok = false;
+    }
+    if (param.mode != ast::ParamMode::Value && param.mode != ast::ParamMode::Const) {
+      error(param.span, DiagId::SemaTypeMismatch,
+            "only by-value parameters may have default arguments");
+      ok = false;
+    }
+    if (!eval_manifest(*param.default_value).has_value()) {
+      error(param.default_value->span, DiagId::SemaNotConstant,
+            "a default argument must be a compile-time constant");
+      ok = false;
+    }
+  }
+  (void)span;
+  return ok;
+}
+
+void HirBuilder::store_default_arguments(FuncId function,
+                                         const std::vector<ast::Param>& params,
+                                         std::size_t offset) {
+  std::vector<const ast::Expr*> defaults(offset + params.size(), nullptr);
+  bool any = false;
+  for (std::size_t i = 0; i < params.size(); ++i) {
+    defaults[offset + i] = params[i].default_value;
+    any = any || params[i].default_value != nullptr;
+  }
+  if (any) parameter_defaults_[function.value()] = std::move(defaults);
+}
+
+void HirBuilder::fill_default_arguments(FuncId function, std::vector<HirExprId>& args,
+                                        Span span) {
+  const hir::HirFunction& callee = unit_.function(function);
+  const auto found = parameter_defaults_.find(function.value());
+  if (args.size() >= callee.params.size()) return;
+  if (found == parameter_defaults_.end()) {
+    error(span, DiagId::SemaArgumentCount,
+          "function '" + std::string(interner_.view(callee.name)) + "' expects " +
+              std::to_string(callee.params.size()) + " argument(s), got " +
+              std::to_string(args.size()));
+    return;
+  }
+  const std::vector<const ast::Expr*>& defaults = found->second;
+  for (std::size_t i = args.size(); i < callee.params.size(); ++i) {
+    if (i >= defaults.size() || defaults[i] == nullptr) {
+      error(span, DiagId::SemaArgumentCount,
+            "function '" + std::string(interner_.view(callee.name)) +
+                "' is missing argument " + std::to_string(i + 1));
+      return;
+    }
+    const hir::HirLocal& parameter = callee.locals[callee.params[i].value()];
+    HirExprId value = build_expr(*defaults[i], parameter.type);
+    args.push_back(materialize_copy(value, span));
+  }
+}
+
 void HirBuilder::declare_functions() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
@@ -2031,6 +2107,7 @@ void HirBuilder::declare_functions() {
     const std::string name(interner_.view(function->name));
     const ast::Visibility visibility = effective_visibility(function->visibility);
     if (!function->type_params.empty()) {
+      (void)validate_default_arguments(function->params, false, function->span);
       if (generic_funcs_.contains(name)) {
         error(function->span, DiagId::SemaDuplicateName,
               "duplicate generic function '" + name + "'");
@@ -2134,7 +2211,10 @@ void HirBuilder::declare_functions() {
       }
     }
 
+    const bool defaults_ok = validate_default_arguments(
+        function->params, !function->is_extern && !function->is_export, function->span);
     const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
+    if (defaults_ok) store_default_arguments(id, function->params, 0);
     if (!duplicate) {
       function_symbols_[function->name].push_back({id, current_unit_, visibility});
     }
@@ -2471,7 +2551,15 @@ void HirBuilder::declare_functions() {
         error(method->span, DiagId::SemaConstAssignment,
               "a const method must return a const ref, not a mutable ref");
       }
+      const bool defaults_allowed = !method->is_constructor &&
+                                    !method->is_destructor && !lifecycle_hook &&
+                                    !is_operator;
+      const bool defaults_ok = validate_default_arguments(
+          method->params, defaults_allowed, method->span);
       const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
+      if (defaults_ok && defaults_allowed) {
+        store_default_arguments(id, method->params, 1);
+      }
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
       } else if (copy_ctor || move_ctor) {
@@ -2815,6 +2903,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
                                              : hir::ParamMode::Value});
     lowered.params.push_back(local);
   }
+  (void)validate_default_arguments(declaration->params, false, declaration->span);
   const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_method_instances_.emplace(instance_key, id);
@@ -3466,6 +3555,7 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
   const bool saved_allow_self = allow_self_in_types_;
   allow_self_in_types_ = true;
   for (const ast::InterfaceMethodDecl& method : declaration->methods) {
+    (void)validate_default_arguments(method.params, false, method.span);
     InterfaceSig signature;
     signature.name = method.name;
     signature.return_type = method.return_type != nullptr ? lower_type(*method.return_type)
@@ -6718,6 +6808,7 @@ bool HirBuilder::type_carries_delegate(
 
 HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
                                             TypeId expected) {
+  (void)validate_default_arguments(lambda.params, false, lambda.span);
   const std::string name = "_mulan_lambda_" + std::to_string(lambda_counter_++);
   struct CaptureInfo {
     InternedString name;
@@ -8269,7 +8360,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           error(expr.span, DiagId::SemaConstMethod,
                 "const method cannot call a non-const method on 'this'");
         }
-        if (call.args.size() + 1 != function.params.size()) {
+        if (call.args.size() + 1 > function.params.size()) {
           error(expr.span, DiagId::SemaArgumentCount,
                 "method '" + std::string(interner_.view(member.field)) + "' expects " +
                     std::to_string(function.params.size() - 1) + " argument(s), got " +
@@ -8307,6 +8398,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           args.push_back(materialize_copy(build_argument(*call.args[i], parameter, expr.span),
                                           expr.span));
         }
+        fill_default_arguments(callee, args, expr.span);
         note_call_arguments(callee, 0, args, expr.span);
         HirExprId call_expr = add(function.return_type, hir::HirCall{callee, std::move(args)});
         if (unit_.function(callee).returns_ref && !want_ref_pointer) {
@@ -8578,7 +8670,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             error(expr.span, DiagId::SemaConstMethod,
                   "const method cannot call a non-const method on 'this'");
           }
-          if (call.args.size() + 1 != function.params.size()) {
+          if (call.args.size() + 1 > function.params.size()) {
             error(expr.span, DiagId::SemaArgumentCount,
                   "method '" + std::string(interner_.view(callee_name)) + "' expects " +
                       std::to_string(function.params.size() - 1) + " argument(s), got " +
@@ -8606,6 +8698,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                           expr.span, false, mode};
             args.push_back(build_argument(*call.args[i], parameter, expr.span));
           }
+          fill_default_arguments(method, args, expr.span);
           note_call_arguments(method, 0, args, expr.span);
           HirExprId call_expr = add(method_result, hir::HirCall{method, std::move(args)});
           if (unit_.function(method).returns_ref && !want_ref_pointer) {
@@ -8634,7 +8727,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         error(expr.span, DiagId::SemaUnsafeRequired,
               "calling an extern function requires an 'unsafe' block");
       }
-      if ((!function.is_variadic && call.args.size() != function.params.size()) ||
+      if ((!function.is_variadic && call.args.size() > function.params.size()) ||
           (function.is_variadic && call.args.size() < function.params.size())) {
         error(expr.span, DiagId::SemaArgumentCount,
               "function '" + std::string(interner_.view(function.name)) + "' expects " +
@@ -8667,6 +8760,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           args.push_back(materialize_copy(build_argument(*call.args[i], parameter, expr.span),
                                           expr.span));
         }
+      }
+      if (!generic_resolved && !function.is_variadic) {
+        fill_default_arguments(*callee, args, expr.span);
       }
       note_call_arguments(*callee, 0, args, expr.span);
       HirExprId call_expr = add(call_result, hir::HirCall{*callee, std::move(args)});
