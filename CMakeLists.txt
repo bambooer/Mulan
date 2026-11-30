@@ -837,6 +837,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_VARIANT_GUARD}" -o "${MUC_VARIANT_GUARD_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_MULTI_DECLARATORS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/multi_declarators.mu")
+  set(MUC_MULTI_DECLARATORS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/multi_declarators${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_multi_declarators
+    COMMAND muc build "${MUC_MULTI_DECLARATORS}" -o "${MUC_MULTI_DECLARATORS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

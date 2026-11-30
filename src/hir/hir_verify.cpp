@@ -126,6 +126,13 @@ class Verifier {
       }
       return;
     }
+    if (const auto* group = std::get_if<hir::HirStmtGroup>(&statement.data)) {
+      for (HirStmtId child : group->stmts) {
+        verify_stmt(function, child);
+        if (!error_.empty()) return;
+      }
+      return;
+    }
     if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
       const bool returns_void = types_.is_void(function.return_type);
       if (returns_void) {

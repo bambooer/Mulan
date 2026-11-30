@@ -219,6 +219,16 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
             top_level[decl->local.value()] = true;
           }
         }
+        if (const auto* group = std::get_if<hir::HirStmtGroup>(&hir_.stmt(child).data)) {
+          for (HirStmtId member : group->stmts) {
+            if (const auto* decl =
+                    std::get_if<hir::HirLocalDecl>(&hir_.stmt(member).data)) {
+              if (decl->local.valid() && decl->local.value() < top_level.size()) {
+                top_level[decl->local.value()] = true;
+              }
+            }
+          }
+        }
       }
     }
     // Zero struct locals that own a destructor so every return path can drop safely.
@@ -341,6 +351,15 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
                     std::get_if<hir::HirLocalDecl>(&hir_.stmt(child).data)) {
               if (decl->local.valid()) declared.push_back(decl->local);
             }
+            if (const auto* group =
+                    std::get_if<hir::HirStmtGroup>(&hir_.stmt(child).data)) {
+              for (HirStmtId member : group->stmts) {
+                if (const auto* decl =
+                        std::get_if<hir::HirLocalDecl>(&hir_.stmt(member).data)) {
+                  if (decl->local.valid()) declared.push_back(decl->local);
+                }
+              }
+            }
           }
           block_scopes_.push_back(std::move(declared));
           for (HirStmtId child : data.stmts) {
@@ -348,6 +367,10 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           }
           emit_scope_drops(block_scopes_.size() - 1, statement.span);
           block_scopes_.pop_back();
+        } else if constexpr (std::is_same_v<T, hir::HirStmtGroup>) {
+          for (HirStmtId child : data.stmts) {
+            lower_stmt(hir_.stmt(child));
+          }
         } else if constexpr (std::is_same_v<T, hir::HirReturn>) {
           mir::ReturnTerminator terminator;
           bool drops_before_return = false;

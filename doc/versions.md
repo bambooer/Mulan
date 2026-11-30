@@ -2467,6 +2467,17 @@ Support ref payload bindings in guarded variant matches.
 - variant_guard fixture extended; 422 unit tests and 181 CTests pass. Build 535.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 536 — 2026-12-01
+
+Support declaration lists.
+
+- `T a = ..., b = ...;` parses into one declaration with extra declarators; HIR lowers them as a
+  flat statement group with no extra lexical scope. `for (int i = 0, j = n; ...)` works; `auto`
+  declaration lists are rejected.
+- multi_declarators fixture added; 422 unit tests and 182 CTests pass. Build 536.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

@@ -1798,6 +1798,10 @@ ast::Stmt* Parser::parse_decl_statement(bool consume_semicolon) {
     const InternedString name = intern(advance());
     ast::Expr* init = nullptr;
     if (match(TokenKind::Equal)) init = parse_expression();
+    if (at(TokenKind::Comma)) {
+      error(peek(), DiagId::SemaUnsupported,
+            "'auto' declarations cannot declare multiple variables");
+    }
     if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
     return program_.make<ast::DeclStmt>(finish(start), nullptr, is_const, true, name, init);
   }
@@ -1815,8 +1819,25 @@ ast::Stmt* Parser::parse_decl_statement(bool consume_semicolon) {
   const InternedString name = intern(advance());
   ast::Expr* init = nullptr;
   if (match(TokenKind::Equal)) init = parse_expression();
+  auto* declaration = program_.make<ast::DeclStmt>(
+      finish(start), type, is_const, false, name, init);
+  while (match(TokenKind::Comma)) {
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected a variable name");
+      break;
+    }
+    const InternedString extra_name = intern(advance());
+    ast::Expr* extra_init = nullptr;
+    if (match(TokenKind::Equal)) {
+      extra_init = parse_expression();
+    } else {
+      error(peek(), DiagId::SemaMissingInitializer,
+            "each declaration in a declaration list needs an initializer");
+    }
+    declaration->extra_declarators.emplace_back(extra_name, extra_init);
+  }
   if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
-  return program_.make<ast::DeclStmt>(finish(start), type, is_const, false, name, init);
+  return declaration;
 }
 
 ast::Stmt* Parser::make_increment(ast::Expr* target, Span span, bool increment) {

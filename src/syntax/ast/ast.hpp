@@ -439,6 +439,7 @@ struct DeclStmt final : Stmt {
   bool is_auto = false;
   InternedString name;
   Expr* init = nullptr;
+  std::vector<std::pair<InternedString, Expr*>> extra_declarators;
 };
 
 struct EmptyStmt final : Stmt {

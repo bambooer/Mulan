@@ -340,6 +340,11 @@ struct HirBlock {
   std::vector<HirStmtId> stmts;
 };
 
+// A flat sequence of statements that does not introduce a lexical scope.
+struct HirStmtGroup {
+  std::vector<HirStmtId> stmts;
+};
+
 struct HirReturn {
   HirExprId value;  // invalid for `return;`
 };
@@ -419,7 +424,7 @@ using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirWeakBind,
                  HirIf, HirWhile,
                  HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
-                 HirTry, HirExternStore, HirPara>;
+                 HirTry, HirExternStore, HirPara, HirStmtGroup>;
 
 struct HirStmt {
   HirId id;

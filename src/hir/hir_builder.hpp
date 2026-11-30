@@ -85,6 +85,10 @@ class HirBuilder {
   // Statements emitted while lowering an expression (rvalue materialization).
   std::vector<HirStmtId> pending_stmts_;
   [[nodiscard]] HirStmtId build_assignment(const ast::AssignStmt& assign);
+  [[nodiscard]] HirStmtId build_local_declaration(TypeId type, bool is_const,
+                                                  InternedString name,
+                                                  const ast::Expr* init_expr, Span span,
+                                                  HirExprId prebuilt_init = {});
   [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
   [[nodiscard]] HirStmtId build_variant_guarded_match(
       const ast::MatchStmt& match_stmt, HirExprId scrutinee, TypeId type);

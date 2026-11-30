@@ -4430,6 +4430,55 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
   return unit_.add_stmt(statement.span, std::move(block));
 }
 
+HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
+                                            InternedString name,
+                                            const ast::Expr* init_expr, Span span,
+                                            HirExprId prebuilt_init) {
+  const std::string name_text(interner_.view(name));
+  if (find_local(name)) {
+    error(span, DiagId::SemaDuplicateName,
+          "duplicate local variable '" + name_text + "' (no shadowing yet)");
+  }
+  HirExprId init = prebuilt_init;
+  if (!init.valid()) {
+    if (init_expr != nullptr) {
+      init = build_expr(*init_expr, type);
+    } else {
+      error(span, DiagId::SemaMissingInitializer,
+            "local variable '" + name_text + "' must be initialized");
+    }
+  }
+  if (types_.is_void(type)) {
+    error(span, DiagId::SemaVoidValue, "local variable cannot have type 'void'");
+    type = types_.error_type();
+  }
+  const LocalId local = add_local(name, type, false, is_const, span);
+  merge_origins(local, expr_origins(init));
+  const bool from_lvalue = init.valid() &&
+                           std::holds_alternative<hir::HirPlaceRead>(unit_.expr(init).data);
+  if (types_.is_struct(type) && types_.info(type).is_nocopy && from_lvalue &&
+      !move_exprs_.contains(init.value())) {
+    error(span, DiagId::SemaUnsupported, "cannot copy a value of a nocopy type");
+  }
+  if (types_.is_struct(type) && from_lvalue && unit_.expr(init).type == type) {
+    if (const auto hook = hook_for(type, move_exprs_.contains(init.value()), false)) {
+      const hir::HirPlace destination{local, {}};
+      const HirExprId slot = unit_.add_expr(types_.pointer_to(type), span,
+                                            hir::HirAddressOf{destination});
+      const HirExprId argument = ref_argument(init, *hook, span);
+      const HirExprId call = unit_.add_expr(types_.void_type(), span,
+                                            hir::HirCall{*hook, {slot, argument}});
+      note_call_arguments(*hook, 0, {slot, argument}, span);
+      hir::HirBlock init_block;
+      init_block.stmts.push_back(unit_.add_stmt(
+          span, hir::HirLocalDecl{local, zero_expr(type, span)}));
+      init_block.stmts.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
+      return unit_.add_stmt(span, std::move(init_block));
+    }
+  }
+  return unit_.add_stmt(span, hir::HirLocalDecl{local, init});
+}
+
 HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
   switch (statement.kind) {
     case ast::NodeKind::Block: {
@@ -4716,61 +4765,30 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     }
     case ast::NodeKind::DeclStmt: {
       const auto& decl = static_cast<const ast::DeclStmt&>(statement);
-      const std::string name(interner_.view(decl.name));
-      if (find_local(decl.name)) {
-        error(decl.span, DiagId::SemaDuplicateName,
-              "duplicate local variable '" + name + "' (no shadowing yet)");
-      }
-
-      TypeId type = types_.error_type();
-      HirExprId init;
       if (decl.is_auto) {
         if (decl.init == nullptr) {
           error(decl.span, DiagId::SemaMissingInitializer,
-                "'auto' requires an initializer: '" + name + "'");
-        } else {
-          init = build_expr(*decl.init, TypeId{});
-          type = unit_.expr(init).type;
+                "'auto' requires an initializer");
+          return {};
         }
-      } else {
-        type = decl.type != nullptr ? lower_type(*decl.type) : types_.error_type();
-        if (decl.init != nullptr) {
-          init = build_expr(*decl.init, type);
-        } else {
-          error(decl.span, DiagId::SemaMissingInitializer,
-                "local variable '" + name + "' must be initialized");
-        }
+        const HirExprId init = build_expr(*decl.init, TypeId{});
+        const TypeId type = unit_.expr(init).type;
+        return build_local_declaration(type, decl.is_const, decl.name, nullptr,
+                                       decl.span, init);
       }
-      if (types_.is_void(type)) {
-        error(decl.span, DiagId::SemaVoidValue, "local variable cannot have type 'void'");
-        type = types_.error_type();
+      const TypeId type =
+          decl.type != nullptr ? lower_type(*decl.type) : types_.error_type();
+      std::vector<HirStmtId> declarations;
+      const HirStmtId first = build_local_declaration(
+          type, decl.is_const, decl.name, decl.init, decl.span);
+      if (first.valid()) declarations.push_back(first);
+      for (const auto& [extra_name, extra_init] : decl.extra_declarators) {
+        const HirStmtId extra = build_local_declaration(
+            type, decl.is_const, extra_name, extra_init, decl.span);
+        if (extra.valid()) declarations.push_back(extra);
       }
-      const LocalId local = add_local(decl.name, type, false, decl.is_const, decl.span);
-      merge_origins(local, expr_origins(init));
-      const bool from_lvalue = init.valid() &&
-                               std::holds_alternative<hir::HirPlaceRead>(unit_.expr(init).data);
-      if (types_.is_struct(type) && types_.info(type).is_nocopy && from_lvalue &&
-          !move_exprs_.contains(init.value())) {
-        error(decl.span, DiagId::SemaUnsupported,
-              "cannot copy a value of a nocopy type");
-      }
-      if (types_.is_struct(type) && from_lvalue && unit_.expr(init).type == type) {
-        if (const auto hook = hook_for(type, move_exprs_.contains(init.value()), false)) {
-          const hir::HirPlace destination{local, {}};
-          const HirExprId slot =
-              unit_.add_expr(types_.pointer_to(type), decl.span, hir::HirAddressOf{destination});
-          const HirExprId argument = ref_argument(init, *hook, decl.span);
-          const HirExprId call = unit_.add_expr(types_.void_type(), decl.span,
-                                                hir::HirCall{*hook, {slot, argument}});
-          note_call_arguments(*hook, 0, {slot, argument}, decl.span);
-          return unit_.add_stmt(
-              decl.span,
-              hir::HirBlock{{unit_.add_stmt(decl.span,
-                                            hir::HirLocalDecl{local, zero_expr(type, decl.span)}),
-                             unit_.add_stmt(decl.span, hir::HirExprStmt{call})}});
-        }
-      }
-      return unit_.add_stmt(decl.span, hir::HirLocalDecl{local, init});
+      if (declarations.size() == 1) return declarations.front();
+      return unit_.add_stmt(decl.span, hir::HirStmtGroup{std::move(declarations)});
     }
     default:
       error(statement.span, DiagId::SemaUnsupported, "this statement is not implemented yet");

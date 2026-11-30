@@ -211,6 +211,11 @@ class Printer {
       for (HirStmtId section : para->sections) print_stmt(function, section, indent + 1);
       return;
     }
+    if (const auto* group = std::get_if<hir::HirStmtGroup>(&statement.data)) {
+      line(indent, "group");
+      for (HirStmtId child : group->stmts) print_stmt(function, child, indent + 1);
+      return;
+    }
     if (const auto* try_stmt = std::get_if<hir::HirTry>(&statement.data)) {
       line(indent, "try");
       print_stmt(function, try_stmt->body, indent + 1);
