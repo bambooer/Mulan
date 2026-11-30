@@ -1,4 +1,12 @@
 int main() {
-    int[] values = new int[4];
-    return values.length() as int - 4;
+    int[] a = new int[3];
+    a[0] = 5;
+    a[1] = 7;
+    int sum = a[0] + a[1];
+    try {
+        int out = a[3];
+        return 1;
+    } catch (IndexError e) {
+        return sum - 12;
+    }
 }

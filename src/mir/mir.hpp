@@ -36,6 +36,7 @@ struct Projection {
     PtrIndex,
     VariantTag,
     VariantPayload,
+    DynamicIndex,
   } kind = Kind::Index;
   MirLocalId index;              // an isize-typed local holding the index (Index only)
   std::uint32_t field = 0;       // struct field index (Field) or alternative index
@@ -204,6 +205,8 @@ struct CallStmt {
 struct CheckBoundsStmt {
   Operand index;
   std::uint64_t length = 0;
+  bool has_dynamic_length = false;
+  Operand length_operand;
   BlockId fail;  // raised as IndexError when the check fails
 };
 

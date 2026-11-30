@@ -1340,7 +1340,16 @@ Add dynamic array allocation and length.
 - `T[]` types and `new T[n]` allocate an RC block `{rc, d0, data...}`; `.length()` reads `d0`
   at runtime.
 - 1 new unit test (347 total) and a dynamic_array fixture (122 CLI tests).
-- Not yet: dynamic-array indexing/literals, multi-dimensional arrays, and release. 
+- Not yet: dynamic-array indexing/literals, multi-dimensional arrays, and release.
+
+#### build 433 — 2026-11-30
+
+Add dynamic-array indexing.
+
+- `a[i]` on a `T[]` bounds-checks against the runtime `d0` and accesses `data + i * sizeof(T)`;
+  out-of-range indexing raises `IndexError`.
+- 1 new unit test (348 total) and the dynamic_array fixture (123 CLI tests) now covers indexing.
+- Not yet: dynamic-array literals, multi-dimensional arrays, and release.
 
 #### build 424 — 2026-11-30
 

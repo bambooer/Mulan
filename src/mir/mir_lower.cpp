@@ -61,8 +61,10 @@ TypeId mirror_place_type(const TypeTable& types, const mir::MirFunction& functio
   for (const mir::Projection& projection : place.projections) {
     switch (projection.kind) {
       case mir::Projection::Kind::Index:
+      case mir::Projection::Kind::DynamicIndex:
       case mir::Projection::Kind::PtrIndex:
-        if (types.kind(type) == TypeKind::Array || types.is_pointer(type)) {
+        if (types.kind(type) == TypeKind::Array ||
+            types.is_dynamic_array(type) || types.is_pointer(type)) {
           type = types.info(type).element;
         }
         break;
@@ -1164,7 +1166,31 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
   lowered.local = MirLocalId{place.local.value()};
   TypeId type = function_->locals.at(place.local.value()).type;
   for (const hir::HirProjection& projection : place.projections) {
-    if (projection.kind == hir::HirProjection::Kind::Index) {
+    if (projection.kind == hir::HirProjection::Kind::Index &&
+        types_.kind(type) == TypeKind::DynamicArray) {
+      const MirLocalId length = new_temp(types_.isize_type());
+      mir::DynamicLengthStmt load_length;
+      load_length.value = mir::Operand{type, lowered};
+      load_length.destination = length;
+      emit(mir::Stmt{span, std::move(load_length)});
+
+      const MirLocalId index = new_temp(types_.isize_type());
+      mir::AssignStmt store_index;
+      store_index.place = mir::Place{index, {}};
+      store_index.rvalue = lower_expr(projection.index);
+      emit(mir::Stmt{span, std::move(store_index)});
+
+      mir::CheckBoundsStmt check;
+      check.index = copy_of(index, types_.isize_type());
+      check.has_dynamic_length = true;
+      check.length_operand = mir::Operand{types_.isize_type(), mir::Place{length, {}}};
+      check.fail = emit_raise(types_.index_error_type(), span);
+      emit(mir::Stmt{span, std::move(check)});
+
+      lowered.projections.push_back(
+          mir::Projection{mir::Projection::Kind::DynamicIndex, index, 0});
+      type = types_.info(type).element;
+    } else if (projection.kind == hir::HirProjection::Kind::Index) {
       if (types_.kind(type) != TypeKind::Array) internal("index projection on a non-array");
       const std::uint64_t length = types_.info(type).length;
 

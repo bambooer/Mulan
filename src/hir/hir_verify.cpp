@@ -306,7 +306,9 @@ class Verifier {
     TypeId type = function.locals[place.local.value()].type;
     for (const hir::HirProjection& projection : place.projections) {
       if (projection.kind == hir::HirProjection::Kind::Index) {
-        if (!types_.valid(type) || types_.kind(type) != TypeKind::Array) {
+        if (!types_.valid(type) ||
+            (types_.kind(type) != TypeKind::Array &&
+             !types_.is_dynamic_array(type))) {
           fail(std::string(where) + ": index projection on a non-array");
           return std::nullopt;
         }

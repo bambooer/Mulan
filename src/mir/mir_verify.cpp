@@ -80,6 +80,17 @@ class Verifier {
           return std::nullopt;
         }
         type = info.alternatives[projection.field].payload[projection.payload_index];
+      } else if (projection.kind == mir::Projection::Kind::DynamicIndex) {
+        if (!types_.valid(*type) || !types_.is_dynamic_array(*type)) {
+          fail(std::string(where) + ": dynamic index on a non-dynamic array");
+          return std::nullopt;
+        }
+        const std::optional<TypeId> index_type = local_type(function, projection.index);
+        if (!index_type || *index_type != types_.isize_type()) {
+          fail(std::string(where) + ": dynamic index local is not isize");
+          return std::nullopt;
+        }
+        type = types_.info(*type).element;
       } else if (projection.kind == mir::Projection::Kind::Deref ||
                  projection.kind == mir::Projection::Kind::PtrIndex) {
         if (types_.valid(*type) && types_.is_class(*type)) {
@@ -414,11 +425,19 @@ class Verifier {
               }
             } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
               if (!check_operand(function, data.index, "bounds check")) return;
+              if (data.has_dynamic_length) {
+                if (!check_operand(function, data.length_operand, "bounds length")) return;
+                if (data.length_operand.type != types_.isize_type()) {
+                  fail("bounds check: dynamic length is not isize");
+                }
+              }
               if (data.index.type != types_.isize_type()) {
                 fail("bounds check: index is not isize");
                 return;
               }
-              if (data.length == 0) fail("bounds check: zero length");
+              if (data.length == 0 && !data.has_dynamic_length) {
+                fail("bounds check: zero length");
+              }
               if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
                 fail("bounds check: fail block out of range");
               }

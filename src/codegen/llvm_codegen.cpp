@@ -277,6 +277,20 @@ class Generator {
         address = builder.CreateInBoundsGEP(array_type, address,
                                             {llvm::ConstantInt::get(index_type, 0), index});
         current = types_.info(current).element;
+      } else if (projection.kind == mir::Projection::Kind::DynamicIndex) {
+        llvm::Value* handle = builder.CreateLoad(
+            llvm::PointerType::getUnqual(context_), address);
+        llvm::Value* data = builder.CreateGEP(
+            llvm::Type::getInt8Ty(context_), handle,
+            llvm::ConstantInt::get(index_type, 16));
+        llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
+        const std::uint64_t element_bytes =
+            (types_.info(types_.info(current).element).bits + 7) / 8;
+        address = builder.CreateGEP(
+            llvm::Type::getInt8Ty(context_), data,
+            builder.CreateMul(index,
+                              llvm::ConstantInt::get(index_type, element_bytes)));
+        current = types_.info(current).element;
       } else if (projection.kind == mir::Projection::Kind::Field) {
         if (types_.kind(current) == TypeKind::Struct) {
           address = builder.CreateStructGEP(type(current), address, projection.field);
@@ -1054,8 +1068,10 @@ class Generator {
             llvm::Type* index_type = type(types_.isize_type());
             llvm::Value* negative =
                 builder.CreateICmpSLT(index, llvm::ConstantInt::get(index_type, 0));
-            llvm::Value* too_large = builder.CreateICmpSGE(
-                index, llvm::ConstantInt::get(index_type, data.length));
+            llvm::Value* length = data.has_dynamic_length
+                                      ? operand(builder, data.length_operand)
+                                      : llvm::ConstantInt::get(index_type, data.length);
+            llvm::Value* too_large = builder.CreateICmpSGE(index, length);
             llvm::Value* failed = builder.CreateOr(negative, too_large);
             branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {

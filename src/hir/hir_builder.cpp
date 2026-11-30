@@ -2584,7 +2584,10 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
   TypeId type = current_->locals[place.local.value()].type;
   for (const hir::HirProjection& projection : place.projections) {
     if (projection.kind == hir::HirProjection::Kind::Index) {
-      if (types_.kind(type) != TypeKind::Array) return types_.error_type();
+      if (types_.kind(type) != TypeKind::Array &&
+          !types_.is_dynamic_array(type)) {
+        return types_.error_type();
+      }
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::Deref ||
                projection.kind == hir::HirProjection::Kind::PtrIndex) {
@@ -2728,7 +2731,8 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     std::optional<hir::HirPlace> base = resolve_place(*index.base);
     if (!base) return std::nullopt;
     const TypeId base_type = place_type(*base);
-    if (types_.kind(base_type) == TypeKind::Array) {
+    if (types_.kind(base_type) == TypeKind::Array ||
+        types_.is_dynamic_array(base_type)) {
       base->projections.push_back(hir::HirProjection{hir::HirProjection::Kind::Index,
                                                      build_index(*index.index, target.span), 0});
       return base;
