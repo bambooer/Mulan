@@ -2478,6 +2478,16 @@ Support declaration lists.
 - multi_declarators fixture added; 422 unit tests and 182 CTests pass. Build 536.
 - Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
+
+#### build 537 — 2026-12-01
+
+Allow enum constants as unit-level const values.
+
+- `const Color C = Color.Green;` evaluates enum variant field expressions into manifest integers
+  and lowers uses as enum-typed integer literals.
+- unit_constants fixture extended; 422 unit tests and 182 CTests pass. Build 537.
+- Not yet: runtime tag/version checks for escaped payload refs, multi-dimensional dynamic arrays,
+  alias-based moved reads, formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved

@@ -1906,6 +1906,23 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     }
     return std::nullopt;
   }
+  if (expr.kind == ast::NodeKind::Field) {
+    const auto& field = static_cast<const ast::FieldExpr&>(expr);
+    if (field.base != nullptr && field.base->kind == ast::NodeKind::Identifier) {
+      const auto& base = static_cast<const ast::IdentifierExpr&>(*field.base);
+      const auto type = peek_type(interner_.view(base.name));
+      if (type.has_value() && types_.is_enum(*type)) {
+        for (const EnumVariant& variant : types_.info(*type).variants) {
+          if (variant.name != interner_.view(field.field)) continue;
+          ManifestConstant constant;
+          constant.kind = ManifestConstant::Kind::Integer;
+          constant.integer = static_cast<std::int64_t>(variant.value);
+          return constant;
+        }
+      }
+    }
+    return std::nullopt;
+  }
   if (expr.kind == ast::NodeKind::NullLiteral) {
     ManifestConstant constant;
     constant.kind = ManifestConstant::Kind::Null;
@@ -1971,7 +1988,8 @@ void HirBuilder::declare_global_consts() {
       const bool pointer = types_.is_pointer(type) ||
                            types_.is_function_pointer(type) ||
                            types_.is_delegate(type);
-      if (!integer && !floating && !boolean && !string && !pointer) {
+      const bool enum_type = types_.is_enum(type);
+      if (!integer && !floating && !boolean && !string && !pointer && !enum_type) {
         error(declaration->span, DiagId::SemaTypeMismatch,
               "a unit-level const must be a scalar, pointer, delegate, or String value");
         continue;
@@ -1981,6 +1999,16 @@ void HirBuilder::declare_global_consts() {
       if (!value.has_value()) {
         error(declaration->init->span, DiagId::SemaNotConstant,
               "a unit-level const initializer must be a compile-time constant");
+        continue;
+      }
+      if (enum_type) {
+        if (value->kind != ManifestConstant::Kind::Integer) {
+          error(declaration->init->span, DiagId::SemaTypeMismatch,
+                "an enum constant requires an enum variant initializer");
+          continue;
+        }
+        value->type = type;
+        manifest_.emplace(declaration->name, *value);
         continue;
       }
       if (pointer) {
@@ -8098,6 +8126,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         if (value.kind == ManifestConstant::Kind::Null) {
           return finish(add(value.type, hir::HirNullLiteral{}));
+        }
+        if (types_.is_enum(value.type)) {
+          return finish(add(value.type, hir::HirIntLiteral{
+                                      static_cast<std::uint64_t>(value.integer)}));
         }
         if (types_.is_bool(value.type)) {
           return finish(add(value.type,
