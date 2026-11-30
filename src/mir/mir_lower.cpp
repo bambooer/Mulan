@@ -99,7 +99,10 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
     mir::BasicBlock& entry = function.blocks[function.entry.value()];
     // Zero-initialize managed locals so releases are safe on every path.
     const auto managed_storage = [&](const auto& self, TypeId type) -> bool {
-      if (types_.is_class(type) || types_.is_interface_value(type)) return true;
+      if (types_.is_class(type) || types_.is_interface_value(type) ||
+          types_.is_dynamic_array(type)) {
+        return true;
+      }
       if (types_.kind(type) == TypeKind::Array) return self(self, types_.info(type).element);
       return false;
     };
@@ -128,7 +131,8 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
                std::holds_alternative<mir::NullConstant>(
                    std::get_if<mir::Operand>(&assign->rvalue)->value));
           if ((types_.is_class(destination) ||
-               types_.is_interface_value(destination)) &&
+               types_.is_interface_value(destination) ||
+               types_.is_dynamic_array(destination)) &&
               !zero_initialization) {
             if (const auto* operand = std::get_if<mir::Operand>(&assign->rvalue)) {
               rewritten.push_back(mir::Stmt{stmt.span, mir::RetainStmt{*operand}});
@@ -145,15 +149,18 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
       if (!block.terminator) continue;
       auto* ret = std::get_if<mir::ReturnTerminator>(&*block.terminator);
       if (ret == nullptr) continue;
-      if (ret->has_value && (types_.is_class(ret->value.type) ||
-                             types_.is_interface_value(ret->value.type))) {
+      if (ret->has_value &&
+          (types_.is_class(ret->value.type) ||
+           types_.is_interface_value(ret->value.type) ||
+           types_.is_dynamic_array(ret->value.type))) {
         block.stmts.push_back(
             mir::Stmt{function.span, mir::RetainStmt{ret->value}});
       }
       for (std::size_t i = 0; i < function.locals.size(); ++i) {
         const mir::MirLocal& local = function.locals[i];
         if ((!types_.is_class(local.type) &&
-             !types_.is_interface_value(local.type)) ||
+             !types_.is_interface_value(local.type) &&
+             !types_.is_dynamic_array(local.type)) ||
             local.is_param) {
           continue;
         }

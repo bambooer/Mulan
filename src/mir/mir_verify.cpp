@@ -857,8 +857,9 @@ class Verifier {
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
               if (!types_.is_class(data.value.type) &&
-                  !types_.is_interface_value(data.value.type)) {
-                fail("reference count: operand is not a class handle or interface value");
+                  !types_.is_interface_value(data.value.type) &&
+                  !types_.is_dynamic_array(data.value.type)) {
+                fail("reference count: operand is not a managed value");
               }
             }
           },

@@ -1351,6 +1351,15 @@ Add dynamic-array indexing.
 - 1 new unit test (348 total) and the dynamic_array fixture (123 CLI tests) now covers indexing.
 - Not yet: dynamic-array literals, multi-dimensional arrays, and release.
 
+#### build 434 — 2026-11-30
+
+Add RC retain/release for dynamic arrays.
+
+- Dynamic-array locals zero-initialize as null; assignment and return retain the block, and
+  scope/assignment release frees it when the count reaches zero.
+- 347 unit tests and 122 CLI tests pass.
+- Not yet: releasing element payloads, dynamic-array literals, and multi-dimensional arrays.
+
 #### build 424 — 2026-11-30
 
 Drop function-scope struct locals when an exception leaves the function.

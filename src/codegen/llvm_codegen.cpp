@@ -727,6 +727,61 @@ class Generator {
       builder.CreateRetVoid();
     }
 
+    array_retain_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr}, false),
+        llvm::GlobalValue::ExternalLinkage, "muc_rt_array_retain", *module_);
+    {
+      llvm::IRBuilder<> builder(
+          llvm::BasicBlock::Create(context_, "entry", array_retain_hook_));
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "done", array_retain_hook_);
+      llvm::BasicBlock* increment =
+          llvm::BasicBlock::Create(context_, "inc", array_retain_hook_);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(
+              array_retain_hook_->getArg(0),
+              llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_))),
+          done, increment);
+      builder.SetInsertPoint(increment);
+      llvm::Value* rc = builder.CreateLoad(i64, array_retain_hook_->getArg(0));
+      builder.CreateStore(
+          builder.CreateAdd(rc, llvm::ConstantInt::get(i64, 1)),
+          array_retain_hook_->getArg(0));
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
+    array_release_hook_ = llvm::Function::Create(
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr}, false),
+        llvm::GlobalValue::ExternalLinkage, "muc_rt_array_release", *module_);
+    {
+      llvm::IRBuilder<> builder(
+          llvm::BasicBlock::Create(context_, "entry", array_release_hook_));
+      llvm::BasicBlock* done =
+          llvm::BasicBlock::Create(context_, "done", array_release_hook_);
+      llvm::BasicBlock* decrement =
+          llvm::BasicBlock::Create(context_, "dec", array_release_hook_);
+      llvm::BasicBlock* release =
+          llvm::BasicBlock::Create(context_, "free", array_release_hook_);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(
+              array_release_hook_->getArg(0),
+              llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_))),
+          done, decrement);
+      builder.SetInsertPoint(decrement);
+      llvm::Value* rc = builder.CreateLoad(i64, array_release_hook_->getArg(0));
+      llvm::Value* next = builder.CreateSub(rc, llvm::ConstantInt::get(i64, 1));
+      builder.CreateStore(next, array_release_hook_->getArg(0));
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i64, 0)), release, done);
+      builder.SetInsertPoint(release);
+      builder.CreateCall(free_, {array_release_hook_->getArg(0)});
+      builder.CreateBr(done);
+      builder.SetInsertPoint(done);
+      builder.CreateRetVoid();
+    }
+
     pad_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(ptr, {ptr, i64, i64, i64}, false),
         llvm::GlobalValue::ExternalLinkage, "muc_rt_pad_string", *module_);
@@ -1786,7 +1841,10 @@ class Generator {
             }
             builder.CreateCall(retain_hook_, {value});
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            if (types_.is_interface_value(data.value.type)) {
+            if (types_.is_dynamic_array(data.value.type)) {
+              builder.CreateCall(array_release_hook_,
+                                 {operand(builder, data.value)});
+            } else if (types_.is_interface_value(data.value.type)) {
               llvm::Value* value = operand(builder, data.value);
               llvm::Value* data_pointer = builder.CreateExtractValue(value, {0});
               llvm::Value* itable = builder.CreateExtractValue(value, {1});
@@ -1918,6 +1976,8 @@ class Generator {
   llvm::Function* float_to_string_g_hook_ = nullptr;
   llvm::Function* copy_hook_ = nullptr;
   llvm::Function* pad_hook_ = nullptr;
+  llvm::Function* array_retain_hook_ = nullptr;
+  llvm::Function* array_release_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;
