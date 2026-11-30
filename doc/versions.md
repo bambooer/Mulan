@@ -1369,6 +1369,16 @@ Release class elements when a dynamic array is freed.
 - 347 unit tests and 123 CLI tests pass (dynamic_array_class fixture).
 - Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
 
+#### build 437 — 2026-11-30
+
+Release struct elements with destructors in dynamic arrays.
+
+- A specialized release helper calls the element destructor on each element address before freeing
+  the block; class elements still use the handle-dropping path.
+- Fixed the return-drop pass indexing past `top_level_locals_` after temporaries were added.
+- 348 unit tests and 125 CLI tests pass (dynamic_array_struct fixture).
+- Not yet: dynamic-array literals and multi-dimensional arrays.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

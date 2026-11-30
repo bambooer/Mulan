@@ -880,6 +880,15 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_DYNAMIC_ARRAY_FOR}" -o "${MUC_DYNAMIC_ARRAY_FOR_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_DYNAMIC_ARRAY_STRUCT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/dynamic_array_struct.mu")
+  set(MUC_DYNAMIC_ARRAY_STRUCT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/dynamic_array_struct${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_dynamic_array_struct
+    COMMAND muc build "${MUC_DYNAMIC_ARRAY_STRUCT}"
+            -o "${MUC_DYNAMIC_ARRAY_STRUCT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_NOEXCEPT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/noexcept.mu")
   set(MUC_NOEXCEPT_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/noexcept${CMAKE_EXECUTABLE_SUFFIX}")

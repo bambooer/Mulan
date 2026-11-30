@@ -260,7 +260,10 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
       if (!std::holds_alternative<mir::ReturnTerminator>(*bb.terminator)) continue;
       for (std::size_t i = local_count; i-- > 0;) {
         const mir::MirLocal& local = lowered.locals[i];
-        if (local.is_param || !has_struct_dtor(local.type) || !top_level[i]) continue;
+        if (local.is_param || !has_struct_dtor(local.type) ||
+            i >= top_level_locals_.size() || !top_level[i]) {
+          continue;
+        }
         const TypeId pointer_type = types_.pointer_to(local.type);
         const MirLocalId pointer = new_temp(pointer_type);
         mir::AssignStmt address;
