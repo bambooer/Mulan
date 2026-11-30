@@ -645,6 +645,33 @@ void Parser::parse_top_item() {
     parse_function(visibility, is_unsafe, true);
     return;
   }
+  if (!at(TokenKind::KwRef) &&
+      !(at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef)) {
+    const std::size_t saved = pos_;
+    ast::TypeExpr* type = parse_type();
+    if (type != nullptr && at(TokenKind::Identifier)) {
+      const Token& name_token = peek();
+      const InternedString name = intern(advance());
+      if (match(TokenKind::Semicolon)) {
+        if (!is_unsafe) {
+          error(name_token, DiagId::SemaUnsupported,
+                "unit-level variables must be declared unsafe");
+        }
+        program_.global_vars.push_back(program_.make<ast::GlobalVarDecl>(
+            finish(name_token.span), visibility, name, type, is_unsafe));
+        return;
+      }
+      if (match(TokenKind::Equal)) {
+        error(name_token, DiagId::SemaUnsupported,
+              "an unsafe unit variable is zero-initialized and cannot have an initializer");
+        (void)parse_expression();
+        (void)expect(TokenKind::Semicolon, "';'");
+        return;
+      }
+    }
+    pos_ = saved;
+    pending_greater_ = 0;
+  }
   if (at_function_start()) {
     parse_function(visibility, is_unsafe);
     return;

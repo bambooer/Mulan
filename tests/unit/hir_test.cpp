@@ -1919,6 +1919,24 @@ MU_TEST(hir, indexes_dynamic_interfaces) {
   CHECK(ref_unsafe.diag.has_errors());
 }
 
+MU_TEST(hir, declares_unsafe_unit_variables) {
+  Lowered good(
+      "unsafe int counter;\n"
+      "int main() { // SAFETY: test global\n unsafe { counter = 5; return counter - 5; } }\n");
+  CHECK(!good.diag.has_errors());
+  CHECK(!good.verify().has_value());
+  Lowered unsafe_read(
+      "unsafe int counter;\nint main() { return counter; }\n");
+  CHECK(unsafe_read.diag.has_errors());
+  Lowered non_unsafe(
+      "int counter;\nint main() { return 0; }\n");
+  CHECK(non_unsafe.diag.has_errors());
+  Lowered non_pod(
+      "class C { int v; C() { v = 0; } }\nunsafe C global;\n"
+      "int main() { return 0; }\n");
+  CHECK(non_pod.diag.has_errors());
+}
+
 MU_TEST(hir, lowers_unit_constants) {
   Lowered good(
       "const int N = 4;\nconst int M = N * 2;\nconst bool B = M == 8;\n"

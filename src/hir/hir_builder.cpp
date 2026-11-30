@@ -361,6 +361,7 @@ hir::HirUnit HirBuilder::build() {
   declare_structs();
   declare_extern_vars();
   declare_export_vars();
+  declare_global_vars();
   declare_global_consts();
   declare_functions();
   check_conformance();
@@ -1748,6 +1749,40 @@ HirExprId HirBuilder::materialize_copy(HirExprId value, Span span) {
       unit_.add_stmt(span, hir::HirLocalDecl{temp, zero_expr(type, span)}));
   pending_stmts_.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
   return unit_.add_expr(type, span, hir::HirPlaceRead{place});
+}
+
+void HirBuilder::declare_global_vars() {
+  for (std::size_t unit_index = 0; unit_index < programs_.size(); ++unit_index) {
+    current_unit_ = static_cast<std::uint32_t>(unit_index);
+    for (const ast::GlobalVarDecl* declaration : programs_[unit_index]->global_vars) {
+      if (declaration->type == nullptr) continue;
+      const TypeId type = lower_type(*declaration->type);
+      if (types_.is_error(type)) continue;
+      if (!declaration->is_unsafe) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "unit-level variables must be declared unsafe");
+        continue;
+      }
+      std::unordered_set<std::uint32_t> seen;
+      if (!type_is_pod(type, seen)) {
+        error(declaration->span, DiagId::SemaTypeMismatch,
+              "an unsafe unit variable must have a POD type");
+        continue;
+      }
+      if (extern_vars_.contains(declaration->name)) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate global variable '" +
+                  std::string(interner_.view(declaration->name)) + "'");
+        continue;
+      }
+      extern_vars_[declaration->name].push_back(
+          {type, current_unit_, effective_visibility(declaration->visibility)});
+      hir::DefinedGlobal global;
+      global.name = declaration->name;
+      global.type = type;
+      unit_.defined_globals.push_back(global);
+    }
+  }
 }
 
 std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
@@ -4748,7 +4783,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
           external.has_value()) {
         if (unsafe_depth_ == 0) {
           error(assign.span, DiagId::SemaUnsafeRequired,
-                "writing an extern variable requires an 'unsafe' block");
+                "writing a global variable requires an 'unsafe' block");
         }
         const HirExprId value = build_expr(*assign.value, *external);
         const EscapeOrigins origins = expr_origins(value);
@@ -6874,7 +6909,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
               external.has_value()) {
             if (unsafe_depth_ == 0) {
               error(expr.span, DiagId::SemaUnsafeRequired,
-                    "reading an extern variable requires an 'unsafe' block");
+                    "reading a global variable requires an 'unsafe' block");
             }
             return finish(add(*external, hir::HirExternRead{identifier.name}));
           }

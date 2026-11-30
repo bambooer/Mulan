@@ -79,6 +79,7 @@ enum class NodeKind : std::uint8_t {
   FuncDecl,
   ExternVarDecl,
   GlobalConstDecl,
+  GlobalVarDecl,
   ExportVarDecl,
   StructDecl,
   EnumDecl,
@@ -733,6 +734,20 @@ struct GlobalConstDecl final : Node {
   Expr* init = nullptr;
 };
 
+struct GlobalVarDecl final : Node {
+  GlobalVarDecl(Span span, Visibility visibility, InternedString name, TypeExpr* type,
+                bool is_unsafe)
+      : Node(NodeKind::GlobalVarDecl, span),
+        visibility(visibility),
+        name(name),
+        type(type),
+        is_unsafe(is_unsafe) {}
+  Visibility visibility = Visibility::None;
+  InternedString name;
+  TypeExpr* type = nullptr;
+  bool is_unsafe = false;
+};
+
 struct FuncDecl final : Node {
   FuncDecl(Span span, Visibility visibility, bool is_unsafe, bool returns_ref,
            TypeExpr* return_type, InternedString name, std::vector<Param> params,
@@ -799,6 +814,7 @@ class Program {
   std::vector<InterfaceDecl*> interfaces;
   std::vector<ExternVarDecl*> extern_vars;
   std::vector<GlobalConstDecl*> global_consts;
+  std::vector<GlobalVarDecl*> global_vars;
   std::vector<ExportVarDecl*> export_vars;
   std::vector<FuncDecl*> functions;
   // Fragments such as f-string interpolations are parsed by a nested Parser; their arena must

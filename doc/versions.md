@@ -2054,6 +2054,17 @@ Add unit-level compile-time constants.
 - 1 new unit test (415 total) and a unit_constants fixture (162 CTests). Build 496.
 - Not yet: runtime `unsafe` unit variables, multi-dimensional dynamic arrays, variant payload refs,
   alias-based moved reads, formal borrow pass.
+
+#### build 497 — 2026-12-01
+
+Add zero-initialized unsafe unit variables.
+
+- `unsafe T name;` declarations at unit scope become zero-initialized defined globals; reads and
+  writes require an `unsafe` block, only POD types are accepted, initializers are rejected, and
+  names are resolved through the existing global read/write paths.
+- 1 new unit test (416 total) and a unit_variables fixture (163 CTests). Build 497.
+- Not yet: multi-dimensional dynamic arrays, variant payload refs, alias-based moved reads,
+  formal borrow pass.
 - Not yet: `nocopy`/`nomove` hook declaration checks, multi-dimensional dynamic arrays,
   alias-based moved reads, formal borrow pass.
 - Not yet: multi-dimensional dynamic arrays, `nocopy`/`nomove` modifiers, alias-based moved
