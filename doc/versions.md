@@ -1888,6 +1888,16 @@ Index dynamic interface values.
 - 1 new unit test (407 total) and an interface_index fixture (153 CTests). Build 480.
 - Not yet: writes through dynamic interface subscripts, alias-based moved reads, formal borrow pass.
 
+#### build 481 — 2026-11-30
+
+Write through dynamic interface ref subscripts.
+
+- `i[0] = value` on an interface with a ref-returning operator[] dispatches through the itable and
+  stores through the returned pointer; writes require unsafe and const ref subscripts are
+  rejected. The ref assignment place resolver now handles interface bases.
+- interface_index now covers ref reads and writes; 407 unit tests and 153 CTests pass. Build 481.
+- Not yet: alias-based moved reads, formal borrow pass.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

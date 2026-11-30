@@ -3389,6 +3389,65 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
   if (target.kind == ast::NodeKind::Index) {
     const auto& index_target = static_cast<const ast::IndexExpr&>(target);
     const auto base_guess = guess_expr_type(*index_target.base);
+    if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
+      *handled = true;
+      std::optional<hir::HirPlace> receiver = materialize_place(*index_target.base);
+      if (!receiver.has_value()) return std::nullopt;
+      const TypeId interface_type =
+          types_.is_dynamic_interface(*base_guess) ? types_.info(*base_guess).element
+                                                   : *base_guess;
+      const std::vector<InterfaceSig>* signatures =
+          dispatchable_signatures(interface_type);
+      const InterfaceSig* signature = nullptr;
+      std::optional<std::uint32_t> slot;
+      if (signatures != nullptr) {
+        for (std::size_t i = 0; i < signatures->size(); ++i) {
+          const InterfaceSig& candidate = (*signatures)[i];
+          if (candidate.name != interner_.intern("operator[]")) continue;
+          if (candidate.params.size() != 1 ||
+              candidate.params[0] != types_.isize_type()) {
+            continue;
+          }
+          slot = static_cast<std::uint32_t>(i);
+          signature = &candidate;
+          break;
+        }
+      }
+      if (!slot.has_value() || signature == nullptr) {
+        error(span, DiagId::SemaTypeMismatch,
+              "interface '" + std::string(types_.name(interface_type)) +
+                  "' has no single-index operator[]");
+        return std::nullopt;
+      }
+      if (!signature->returns_ref) {
+        error(span, DiagId::SemaTypeMismatch,
+              "interface operator[] must return ref to support assignment");
+        return std::nullopt;
+      }
+      if (signature->returns_const_ref) {
+        error(span, DiagId::SemaConstAssignment,
+              "cannot assign through a const ref interface operator[]");
+        return std::nullopt;
+      }
+      if (unsafe_depth_ == 0) {
+        error(span, DiagId::SemaUnsafeRequired,
+              "dynamic ref-returning subscript requires an 'unsafe' block");
+        return std::nullopt;
+      }
+      const HirExprId index_value = build_index(*index_target.index, span);
+      const HirExprId receiver_value =
+          unit_.add_expr(*base_guess, span, hir::HirPlaceRead{*receiver});
+      const TypeId pointer_type = types_.pointer_to(signature->return_type);
+      const HirExprId pointer = unit_.add_expr(
+          pointer_type, span,
+          hir::HirDynamicCall{receiver_value, interface_type, *slot, {index_value}});
+      const LocalId temp = add_local(interner_.intern("$ref"), pointer_type, false,
+                                     false, span, false);
+      pending_stmts_.push_back(
+          unit_.add_stmt(span, hir::HirLocalDecl{temp, pointer}));
+      return hir::HirPlace{temp, {hir::HirProjection{
+                                     hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
+    }
     if (!base_guess.has_value() ||
         (!types_.is_struct(*base_guess) && !types_.is_class(*base_guess)) ||
         !operator_types_.contains(base_guess->value())) {

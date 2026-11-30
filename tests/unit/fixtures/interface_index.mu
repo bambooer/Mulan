@@ -17,6 +17,7 @@ class RefGetter : IRef {
     int v;
 
     RefGetter(int x) { v = x; }
+    int get() const { return v; }
     ref int operator[](isize i) const { return v; }
 }
 
@@ -30,6 +31,8 @@ int main() {
     // SAFETY: ir refers to the live RefGetter object
     unsafe {
         if ir[0] != 7 { return 2; }
+        ir[0] = 9;
     }
+    if r.get() != 9 { return 3; }
     return 0;
 }
