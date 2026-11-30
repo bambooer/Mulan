@@ -533,6 +533,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_PARTIAL_MOVE}" -o "${MUC_PARTIAL_MOVE_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_GENERIC_ZERO
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_zero.mu")
+  set(MUC_GENERIC_ZERO_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic_zero${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic_zero
+    COMMAND muc build "${MUC_GENERIC_ZERO}" -o "${MUC_GENERIC_ZERO_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

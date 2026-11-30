@@ -1776,6 +1776,25 @@ MU_TEST(hir, rejects_const_ref_lvalue_writes) {
   CHECK(indexed.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_type_parameter_zero_values) {
+  Lowered lowered(
+      "struct S { int v; }\n"
+      "class C { int v; C(int x) { v = x; } }\n"
+      "T zero<T>() { return T(); }\n"
+      "int main() { int i = zero<int>(); S s = zero<S>(); C c = zero<C>(); "
+      "if c != null { return 3; } return i + s.v; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, compares_class_handles_with_null) {
+  Lowered lowered(
+      "class C { int v; C(int x) { v = x; } }\n"
+      "int main() { C c = null; if c == null { return 0; } return 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_ref_returns) {
   Lowered lowered(
       "ref int first(ref int x) { return x; }\n"

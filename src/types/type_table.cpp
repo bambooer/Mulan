@@ -463,7 +463,7 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   // An error type silences follow-up diagnostics instead of producing cascades.
   if (is_error(from) || is_error(to)) return true;
   if (is_null(from) && (is_pointer(to) || is_function_pointer(to) || is_delegate(to) ||
-                        is_weak(to))) {
+                        is_weak(to) || is_class(to) || is_interface_value(to))) {
     return true;
   }
   if (is_class(from) && is_weak(to)) return info(to).element == from;

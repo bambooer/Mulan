@@ -1757,6 +1757,16 @@ Merge moved state across match arms.
 - 396 unit tests and 143 CTests still pass. Build 468.
 - Not yet: source zeroing for moved class handles, alias tracking.
 
+#### build 469 — 2026-11-30
+
+Zero values for type parameters and null comparisons for class handles.
+
+- `T()` in a generic body lowers to the zero value of the bound type (scalar zero, struct zero,
+  class/interface/delegate `null`).
+- Class/interface handles accept `null` on assignment and compare with `==`/`!=` against `null`.
+- 2 new unit tests (398 total) and a generic_zero fixture (144 CTests). Build 469.
+- Not yet: `T{}` aggregate-zero spelling in generic bodies, source zeroing for moved class handles.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

@@ -5836,6 +5836,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
           return finish(result);
         }
+        const TypeId other_type = unit_.expr(other).type;
+        if (types_.is_class(other_type) || types_.is_interface_value(other_type) ||
+            types_.is_function_pointer(other_type) || types_.is_weak(other_type)) {
+          const HirExprId typed_null =
+              unit_.add_expr(other_type, expr.span, hir::HirNullLiteral{});
+          return finish(add(types_.bool_type(),
+                            hir::HirBinary{binary.op, other, typed_null}));
+        }
         if (null_on_right) {
           lhs = other;
           rhs = build_expr(*binary.rhs, TypeId{});
@@ -6689,6 +6697,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             call_expr = read_ref_result(call_expr, expr.span);
           }
           return finish(call_expr);
+        }
+      }
+      if (!callee && call.args.empty() && !find_local(callee_name)) {
+        if (const auto binding = type_bindings_.find(callee_name);
+            binding != type_bindings_.end()) {
+          return finish(zero_expr(binding->second, expr.span));
         }
       }
       if (!callee) {
