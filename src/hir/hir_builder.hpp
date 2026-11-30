@@ -215,12 +215,16 @@ class HirBuilder {
 
   hir::HirUnit unit_;
   std::unordered_map<InternedString, LocalId> scope_;
-  std::unordered_set<std::uint32_t> moved_locals_;
+  std::unordered_set<std::string> moved_places_;
   std::unordered_map<std::uint32_t, std::uint32_t> local_control_depth_;
   std::uint32_t control_depth_ = 0;
   int move_barrier_depth_ = 0;
   bool allow_moved_place_ = false;
-  void check_moved_place(LocalId local, Span span);
+  [[nodiscard]] std::string place_key(const hir::HirPlace& place) const;
+  [[nodiscard]] bool place_is_moved(const std::string& key) const;
+  void mark_place_moved(const std::string& key);
+  void clear_moved_place(const std::string& key);
+  void check_moved_place(const hir::HirPlace& place, Span span);
   hir::HirFunction* current_ = nullptr;
   FuncId current_func_id_;
   TypeId current_method_owner_;

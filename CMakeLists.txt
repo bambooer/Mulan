@@ -525,6 +525,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MOVED_FROM}" -o "${MUC_MOVED_FROM_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_PARTIAL_MOVE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/partial_move.mu")
+  set(MUC_PARTIAL_MOVE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/partial_move${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_partial_move
+    COMMAND muc build "${MUC_PARTIAL_MOVE}" -o "${MUC_PARTIAL_MOVE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONSTRAINT
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/constraint.mu")
   set(MUC_CONSTRAINT_EXE

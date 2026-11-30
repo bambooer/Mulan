@@ -1734,6 +1734,15 @@ MU_TEST(hir, tracks_moved_from_values) {
       "int main() { S a = S(1); for (int i = 0; i < 1; i++) { S b = move a; } "
       "return a.v; }\n");
   CHECK(loop_move.diag.has_errors());
+  Lowered partial_read(
+      "struct I { int v; } struct O { I a; I b; }\n"
+      "int main() { O o = O(I(1), I(2)); I x = move o.a; return o.a.v; }\n");
+  CHECK(partial_read.diag.has_errors());
+  Lowered partial_other(
+      "struct I { int v; } struct O { I a; I b; }\n"
+      "int main() { O o = O(I(1), I(2)); I x = move o.a; "
+      "o.a = I(3); return o.b.v + o.a.v + x.v; }\n");
+  CHECK(!partial_other.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_ref_lvalue_writes) {

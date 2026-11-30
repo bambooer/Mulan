@@ -1736,6 +1736,17 @@ Merge moved-from state across if/else branches.
 - Not yet: partial moves through fields/elements, match-arm merge, source zeroing for moved class
   handles.
 
+#### build 467 — 2026-11-30
+
+Track partial moves through fields.
+
+- Moved state is keyed by a place path (`local.field...`); moving `o.a` only blocks reads/writes of
+  `o.a` and the whole `o`, while `o.b` remains usable. Assigning the moved field restores that
+  path; assigning the whole local clears every path. Index/deref moves conservatively mark the
+  whole local.
+- 396 unit tests and 143 CTests still pass. Build 467.
+- Not yet: match-arm moved-state merge, source zeroing for moved class handles, alias tracking.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
