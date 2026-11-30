@@ -156,6 +156,7 @@ struct HirDelegateEquals {
 // Wrap a function-pointer value as a delegate (null environment, no captures).
 struct HirMakeDelegate {
   HirExprId value;
+  FuncId source;
 };
 
 // Call through a function-pointer value.

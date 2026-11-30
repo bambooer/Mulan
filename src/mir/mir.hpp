@@ -173,6 +173,7 @@ struct NewArrayStmt {
 struct MakeDelegateStmt {
   Operand value;
   MirLocalId destination;
+  FuncId source;
 };
 struct IndirectCallStmt {
   Operand callee;

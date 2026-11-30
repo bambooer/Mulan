@@ -1012,6 +1012,37 @@ class Generator {
     builder.SetInsertPoint(ok);
   }
 
+  llvm::Function* delegate_thunk(FuncId id) {
+    if (const auto found = delegate_thunks_.find(id.value());
+        found != delegate_thunks_.end()) {
+      return found->second;
+    }
+    const mir::MirFunction& target = unit_.functions.at(id.value());
+    std::vector<llvm::Type*> params{llvm::PointerType::getUnqual(context_)};
+    for (MirLocalId param : target.params) {
+      params.push_back(type(target.locals[param.value()].type));
+    }
+    llvm::Function* thunk = llvm::Function::Create(
+        llvm::FunctionType::get(type(target.return_type), params, false),
+        llvm::GlobalValue::InternalLinkage,
+        "muc_delegate_thunk_" + std::to_string(id.value()), *module_);
+    llvm::IRBuilder<> builder(
+        llvm::BasicBlock::Create(context_, "entry", thunk));
+    std::vector<llvm::Value*> args;
+    for (std::size_t i = 1; i < params.size(); ++i) {
+      args.push_back(thunk->getArg(static_cast<unsigned>(i)));
+    }
+    llvm::Value* result =
+        builder.CreateCall(llvm_functions_.at(id.value()), args);
+    if (types_.is_void(target.return_type)) {
+      builder.CreateRetVoid();
+    } else {
+      builder.CreateRet(result);
+    }
+    delegate_thunks_[id.value()] = thunk;
+    return thunk;
+  }
+
   llvm::Value* operand(llvm::IRBuilder<>& builder, const mir::Operand& value) {
     return std::visit(
         [&](const auto& data) -> llvm::Value* {
@@ -1637,7 +1668,9 @@ class Generator {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             const TypeId delegate = current_function_->locals[data.destination.value()].type;
             llvm::Value* slot_value = slot(data.destination);
-            builder.CreateStore(operand(builder, data.value),
+            llvm::Value* code = data.source.valid() ? delegate_thunk(data.source)
+                                                    : operand(builder, data.value);
+            builder.CreateStore(code,
                                 builder.CreateStructGEP(type(delegate), slot_value, 0));
             builder.CreateStore(llvm::ConstantPointerNull::get(
                                     llvm::cast<llvm::PointerType>(ptr)),
@@ -1934,12 +1967,15 @@ class Generator {
             builder.CreateStore(byte, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
             llvm::Value* callee = operand(builder, data.callee);
-            if (types_.is_delegate(data.callee.type)) {
-              callee = builder.CreateExtractValue(callee, {0});
-            }
             const TypeInfo& signature = types_.info(data.callee.type);
             std::vector<llvm::Type*> params;
             std::vector<llvm::Value*> args;
+            if (types_.is_delegate(data.callee.type)) {
+              llvm::Value* env = builder.CreateExtractValue(callee, {1});
+              callee = builder.CreateExtractValue(callee, {0});
+              params.push_back(llvm::PointerType::getUnqual(context_));
+              args.push_back(env);
+            }
             for (std::size_t i = 0; i < data.args.size(); ++i) {
               params.push_back(type(signature.fields[i].type));
               args.push_back(operand(builder, data.args[i]));
@@ -2114,6 +2150,7 @@ class Generator {
   llvm::Function* copy_hook_ = nullptr;
   llvm::Function* pad_hook_ = nullptr;
   llvm::Function* array_retain_hook_ = nullptr;
+  std::unordered_map<std::uint32_t, llvm::Function*> delegate_thunks_;
   llvm::Function* array_release_hook_ = nullptr;
   llvm::Function* array_release_struct_hook_ = nullptr;
   llvm::Function* bounds_hook_ = nullptr;

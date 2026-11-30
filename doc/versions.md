@@ -1379,6 +1379,16 @@ Release struct elements with destructors in dynamic arrays.
 - 348 unit tests and 125 CLI tests pass (dynamic_array_struct fixture).
 - Not yet: dynamic-array literals and multi-dimensional arrays.
 
+#### build 438 — 2026-11-30
+
+Use an environment-first delegate calling convention.
+
+- Delegate values carry `{code, env}` and are invoked as `code(env, args)`; named-function conversions
+  go through a generated `muc_delegate_thunk_<id>` that drops the env and forwards arguments.
+- This is the ABI groundwork for capturing lambdas; captures are not implemented yet.
+- 348 unit tests and 125 CLI tests pass.
+- Not yet: capture lists and environment synthesis.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.
