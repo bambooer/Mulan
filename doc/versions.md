@@ -1591,6 +1591,18 @@ Declare operators in interfaces and check static conformance.
 - Not yet: resolving operator calls on constrained generic type parameters, dynamic-interface
   operator dispatch, default operator bodies.
 
+#### build 456 — 2026-11-30
+
+Allow structs to satisfy interface constraints and operators on constrained generics.
+
+- Constraint satisfaction now accepts struct conformance in addition to class conformance, so
+  `T: IAdd` can be satisfied by a struct implementing the interface.
+- Instantiating a generic body with a constrained type parameter resolves operator calls through
+  the substituted concrete type, including interface-declared operator requirements.
+- 1 new unit test (384 total), 136 CTests unchanged. Build 456.
+- Not yet: definition-time witness checking for operators, dynamic-interface dispatch, default
+  operator bodies.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

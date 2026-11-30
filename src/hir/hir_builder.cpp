@@ -2412,7 +2412,7 @@ void HirBuilder::check_type_constraints(const std::vector<InternedString>& param
     if (types_.is_error(target) || types_.is_error(argument)) return true;
     if (types_.is_interface(target)) {
       if (argument == target) return true;
-      if (!types_.is_class(argument)) return false;
+      if (!types_.is_class(argument) && !types_.is_struct(argument)) return false;
       return class_conforms(argument, target);
     }
     return argument == target;

@@ -1786,6 +1786,17 @@ MU_TEST(hir, checks_interface_operator_conformance) {
   CHECK(bad.diag.has_errors());
 }
 
+MU_TEST(hir, lowers_operator_on_constrained_type_parameter) {
+  Lowered lowered(
+      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "struct V : IAdd { int v; "
+      "V operator+(const ref V other) const { return V(v + other.v); } }\n"
+      "T twice<T: IAdd>(T a, T b) { return a + b; }\n"
+      "int main() { V c = twice(V(1), V(2)); return c.v - 3; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, rejects_missing_operator) {
   Lowered lowered(
       "struct S { int v; }\n"
