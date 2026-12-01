@@ -1917,6 +1917,13 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     const ast::Expr& expr) {
   if (expr.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+    if (const auto bound = value_bindings_.find(identifier.name);
+        bound != value_bindings_.end()) {
+      ManifestConstant constant;
+      constant.kind = ManifestConstant::Kind::Integer;
+      constant.integer = bound->second;
+      return constant;
+    }
     if (const auto found = manifest_.find(identifier.name); found != manifest_.end()) {
       return found->second;
     }
@@ -3688,20 +3695,30 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
   return interface_type;
 }
 
-TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
-                                               const std::vector<TypeId>& arguments,
-                                               Span span) {
+TypeId HirBuilder::instantiate_generic_class(
+    const GenericDecl& generic, const std::vector<TypeId>& arguments,
+    const std::vector<std::int64_t>& value_arguments, Span span) {
   const ast::StructDecl* declaration = generic.declaration;
-  if (arguments.size() != declaration->type_params.size()) {
+  std::size_t type_param_count = 0;
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    if (i >= declaration->value_params.size() || !declaration->value_params[i]) {
+      ++type_param_count;
+    }
+  }
+  if (arguments.size() != type_param_count ||
+      value_arguments.size() + type_param_count != declaration->type_params.size()) {
     error(span, DiagId::SemaArgumentCount,
           "generic type expects " + std::to_string(declaration->type_params.size()) +
-              " argument(s), got " + std::to_string(arguments.size()));
+              " argument(s)");
     return types_.error_type();
   }
   std::string instance_key = "g" + std::to_string(generic.unit) + "$" +
                              std::string(interner_.view(declaration->name)) + "<";
   for (TypeId argument : arguments) {
     instance_key += std::to_string(argument.value()) + ",";
+  }
+  for (std::int64_t value : value_arguments) {
+    instance_key += "v" + std::to_string(value) + ",";
   }
   instance_key += ">";
   if (const auto cached = generic_instances_.find(instance_key);
@@ -3714,20 +3731,48 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
     return types_.error_type();
   }
   std::string display = std::string(interner_.view(declaration->name)) + "<";
-  for (std::size_t i = 0; i < arguments.size(); ++i) {
-    if (i != 0) display += ", ";
-    display += type_name(arguments[i]);
+  {
+    std::size_t type_index = 0;
+    std::size_t value_index = 0;
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      if (i != 0) display += ", ";
+      const bool is_value =
+          i < declaration->value_params.size() && declaration->value_params[i];
+      if (is_value) {
+        display += std::to_string(value_arguments[value_index++]);
+      } else {
+        display += type_name(arguments[type_index++]);
+      }
+    }
   }
   display += ">";
 
   const auto saved_bindings = type_bindings_;
+  const auto saved_values = value_bindings_;
   std::vector<std::pair<InternedString, TypeId>> bindings;
-  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
-    type_bindings_[declaration->type_params[i]] = arguments[i];
-    bindings.emplace_back(declaration->type_params[i], arguments[i]);
+  std::vector<InternedString> type_param_names;
+  std::vector<ast::ConstraintExpr*> type_constraints;
+  {
+    std::size_t type_index = 0;
+    std::size_t value_index = 0;
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      const bool is_value =
+          i < declaration->value_params.size() && declaration->value_params[i];
+      if (is_value) {
+        value_bindings_[declaration->type_params[i]] =
+            value_arguments[value_index++];
+        continue;
+      }
+      type_bindings_[declaration->type_params[i]] = arguments[type_index];
+      bindings.emplace_back(declaration->type_params[i], arguments[type_index]);
+      type_param_names.push_back(declaration->type_params[i]);
+      type_constraints.push_back(i < declaration->type_constraints.size()
+                                     ? declaration->type_constraints[i]
+                                     : nullptr);
+      ++type_index;
+    }
   }
-  check_type_constraints(declaration->type_params, declaration->type_constraints,
-                         arguments, span);
+  check_type_constraints(type_param_names, type_constraints, arguments, span);
   std::vector<StructFieldSpec> fields;
   for (const ast::FieldDecl& field : declaration->fields) {
     if (!field.name.valid()) continue;
@@ -3819,6 +3864,7 @@ TypeId HirBuilder::instantiate_generic_class(const GenericDecl& generic,
   }
   generic_in_progress_.erase(instance_key);
   type_bindings_ = saved_bindings;
+  value_bindings_ = saved_values;
   return instance;
 }
 
@@ -3917,8 +3963,8 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       const std::string_view name = interner_.view(generic.name);
       std::vector<TypeId> arguments;
       for (const ast::TypeExpr* argument : generic.args) {
-        TypeId lowered_arg = argument != nullptr ? lower_type(*argument)
-                                                 : types_.error_type();
+        if (argument == nullptr) continue;  // a value-argument position (`Buf<3>`)
+        TypeId lowered_arg = lower_type(*argument);
         if (types_.is_void(lowered_arg)) {
           error(type.span, DiagId::SemaVoidValue,
                 "generic argument cannot be 'void'");
@@ -3964,62 +4010,54 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         return types_.dynamic_interface_type(base);
       } else if (const auto generic_decl = generic_decls_.find(std::string(name));
                  generic_decl != generic_decls_.end()) {
+        // Map arguments to the declared kinds (type vs `<N: isize>` value, S10.3.R10).
         const ast::StructDecl* declaration = generic_decl->second.declaration;
-        if (declaration->is_class ||
-            !declaration->methods.empty()) {
-          return instantiate_generic_class(generic_decl->second, arguments, type.span);
+        std::vector<TypeId> type_arguments;
+        std::vector<std::int64_t> value_arguments;
+        for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+          const bool is_value =
+              i < declaration->value_params.size() && declaration->value_params[i];
+          if (is_value) {
+            std::int64_t value = 0;
+            if (i < generic.value_args.size() && generic.value_args[i] != nullptr) {
+              const auto constant = eval_manifest(*generic.value_args[i]);
+              if (!constant.has_value() ||
+                  constant->kind != ManifestConstant::Kind::Integer) {
+                error(type.span, DiagId::SemaTypeMismatch,
+                      "generic value argument must be an integer constant");
+              } else {
+                value = constant->integer;
+              }
+            } else {
+              error(type.span, DiagId::SemaArgumentCount,
+                    "generic type '" + std::string(name) +
+                        "' expects a value argument for '" +
+                        std::string(interner_.view(declaration->type_params[i])) + "'");
+            }
+            value_arguments.push_back(value);
+          } else {
+            if (i < generic.args.size() && generic.args[i] != nullptr) {
+              type_arguments.push_back(lower_type(*generic.args[i]));
+            } else {
+              error(type.span, DiagId::SemaArgumentCount,
+                    "generic type '" + std::string(name) +
+                        "' expects a type argument for '" +
+                        std::string(interner_.view(declaration->type_params[i])) + "'");
+              type_arguments.push_back(types_.error_type());
+            }
+          }
         }
-        if (arguments.size() != declaration->type_params.size()) {
+        if (generic.args.size() != declaration->type_params.size() ||
+            generic.value_args.size() != declaration->type_params.size()) {
           error(type.span, DiagId::SemaArgumentCount,
                 "generic type '" + std::string(name) + "' expects " +
                     std::to_string(declaration->type_params.size()) +
-                    " argument(s)");
-          return types_.error_type();
+                    " argument(s), got " +
+                    std::to_string(std::max(generic.args.size(),
+                                            generic.value_args.size())));
         }
-        std::string instance_key = "g" + std::to_string(generic_decl->second.unit) +
-                                   "$" + std::string(name) + "<";
-        for (TypeId argument : arguments) {
-          instance_key += std::to_string(argument.value()) + ",";
-        }
-        instance_key += ">";
-        if (const auto cached = generic_instances_.find(instance_key);
-            cached != generic_instances_.end()) {
-          return cached->second;
-        }
-        if (!generic_in_progress_.insert(instance_key).second) {
-          error(type.span, DiagId::SemaUnsupported,
-                "recursive generic instantiation by value is not allowed");
-          return types_.error_type();
-        }
-        std::string instance_display = std::string(name) + "<";
-        for (std::size_t i = 0; i < arguments.size(); ++i) {
-          if (i != 0) instance_display += ", ";
-          instance_display += type_name(arguments[i]);
-        }
-        instance_display += ">";
-
-        const auto saved_bindings = type_bindings_;
-        for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
-          type_bindings_[declaration->type_params[i]] = arguments[i];
-        }
-        check_type_constraints(declaration->type_params, declaration->type_constraints,
-                               arguments, type.span);
-        std::vector<StructFieldSpec> fields;
-        for (const ast::FieldDecl& field : declaration->fields) {
-          if (!field.name.valid()) continue;
-          TypeId field_type = field.type != nullptr ? lower_type(*field.type)
-                                                    : types_.error_type();
-          fields.push_back({std::string(interner_.view(field.name)), field_type,
-                            field.is_private});
-        }
-        type_bindings_ = saved_bindings;
-        generic_in_progress_.erase(instance_key);
-        validate_layout(fields, declaration->layout, declaration->span);
-        const TypeId instance = types_.struct_type(
-            instance_key, instance_display, fields, declaration->layout.packed,
-            declaration->layout.align, declaration->is_nocopy, declaration->is_nomove);
-        generic_instances_.emplace(instance_key, instance);
-        return instance;
+        return instantiate_generic_class(generic_decl->second, type_arguments,
+                                         value_arguments, type.span);
       } else {
         error(type.span, DiagId::SemaUnsupported,
               "only Option<T>, Result<T, E>, and generic structs are implemented yet");
@@ -9694,7 +9732,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (const auto generic = generic_decls_.find(generic_name);
             generic != generic_decls_.end() && generic->second.declaration->is_class) {
           const TypeId instance =
-              instantiate_generic_class(generic->second, explicit_types, expr.span);
+              instantiate_generic_class(generic->second, explicit_types, {}, expr.span);
           if (types_.is_error(instance)) return make_error(expr.span);
           const auto ctor = ctor_ids_.find(instance.value());
           if (ctor == ctor_ids_.end()) {

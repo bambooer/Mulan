@@ -235,8 +235,12 @@ class HirBuilder {
   };
   std::unordered_map<InternedString, ManifestConstant> manifest_;
   [[nodiscard]] std::optional<ManifestConstant> eval_manifest(const ast::Expr& expr);
-  [[nodiscard]] TypeId instantiate_generic_class(const GenericDecl& generic,
-                                                 const std::vector<TypeId>& arguments,
+  // Value parameters of the generic instance being lowered (`<N: isize>`), consulted by
+  // eval_manifest before named constants.
+  std::unordered_map<InternedString, std::int64_t> value_bindings_;
+  [[nodiscard]] TypeId instantiate_generic_class(
+      const GenericDecl& generic, const std::vector<TypeId>& arguments,
+      const std::vector<std::int64_t>& value_arguments,
                                                  Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);

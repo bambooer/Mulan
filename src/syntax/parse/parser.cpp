@@ -838,6 +838,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
 
   std::vector<InternedString> type_params;
   std::vector<ast::ConstraintExpr*> type_constraints;
+  std::vector<bool> value_params;
   if (match(TokenKind::Less)) {
     do {
       if (!at(TokenKind::Identifier)) {
@@ -845,7 +846,21 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         break;
       }
       type_params.push_back(intern(advance()));
-      type_constraints.push_back(match(TokenKind::Colon) ? parse_constraint() : nullptr);
+      bool is_value_param = false;
+      if (match(TokenKind::Colon)) {
+        // `<N: isize>` declares a compile-time value parameter (S10.3.R10).
+        if (at(TokenKind::KwIsize) &&
+            (peek(1).kind == TokenKind::Comma || peek(1).kind == TokenKind::Greater)) {
+          advance();
+          is_value_param = true;
+          type_constraints.push_back(nullptr);
+        } else {
+          type_constraints.push_back(parse_constraint());
+        }
+      } else {
+        type_constraints.push_back(nullptr);
+      }
+      value_params.push_back(is_value_param);
     } while (match(TokenKind::Comma));
     if (!expect(TokenKind::Greater, "'>'")) {
       skip_top_item();
@@ -1109,6 +1124,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       finish(start), visibility, name, std::move(fields), std::move(methods), layout,
       is_class, std::move(interfaces), std::move(type_params));
   declaration->type_constraints = std::move(type_constraints);
+  declaration->value_params = std::move(value_params);
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
@@ -1664,18 +1680,34 @@ ast::TypeExpr* Parser::parse_type_core() {
     }
     if (match(TokenKind::Less)) {
       std::vector<ast::TypeExpr*> args;
+      std::vector<ast::Expr*> value_args;
       if (!at_greater()) {
         do {
+          // A value argument starts with an integer literal (S10.3.R10); the declaration
+          // decides per position whether it is a type or a value.
+          if (at(TokenKind::IntegerLiteral) ||
+              (at(TokenKind::Minus) && peek(1).kind == TokenKind::IntegerLiteral)) {
+            // parse_unary stops before binary operators so  terminates the list.
+            ast::Expr* value = parse_unary();
+            if (value == nullptr) break;
+            args.push_back(nullptr);
+            value_args.push_back(value);
+            continue;
+          }
           ast::TypeExpr* argument = parse_type();
           if (argument == nullptr) break;
           args.push_back(argument);
+          value_args.push_back(nullptr);
         } while (match(TokenKind::Comma));
       }
       if (!consume_greater()) {
         error_expected("'>'");
         return nullptr;
       }
-      return program_.make<ast::GenericType>(finish(token.span), name, std::move(args));
+      auto* generic = program_.make<ast::GenericType>(finish(token.span), name,
+                                                      std::move(args));
+      generic->value_args = std::move(value_args);
+      return generic;
     }
     return program_.make<ast::NamedType>(token.span, name, false);
   }

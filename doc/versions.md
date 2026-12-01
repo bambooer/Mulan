@@ -2585,6 +2585,19 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 555 — 2026-12-01
+
+Const generic arguments.
+
+- `<N: isize>` declares a compile-time value parameter on structs/classes (S10.3.R10);
+  use sites take integer arguments (`Buf<3>`) positionally mixed with type arguments
+  (`Pair<T, N>`); value arguments are evaluated through the manifest-constant machinery.
+- Instances are keyed by type and value arguments, so `Buf<3>` and `Buf<5>` are distinct
+  types with their own layout; field array lengths resolve `N` through the value bindings.
+- const_generics fixture (sizes, indexing, mixed parameters); 201 CTests pass.
+- Not yet: value parameters on interfaces/functions, value-parameter constraints,
+  qualified construction/consts, payload-ref tag checks, para capture checks.
+
 #### build 554 — 2026-12-01
 
 Sealed interfaces.

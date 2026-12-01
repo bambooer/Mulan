@@ -152,6 +152,8 @@ struct TypeExpr : Node {
   TypeExpr(NodeKind kind, Span span) : Node(kind, span) {}
 };
 
+struct Expr;
+
 struct NamedType final : TypeExpr {
   NamedType(Span span, InternedString name, bool builtin)
       : TypeExpr(NodeKind::NamedType, span), name(name), builtin(builtin) {}
@@ -164,6 +166,8 @@ struct GenericType final : TypeExpr {
       : TypeExpr(NodeKind::GenericType, span), name(name), args(std::move(args)) {}
   InternedString name;
   std::vector<TypeExpr*> args;
+  // Value arguments (`Buf<3>`, S10.3.R10): positional with `args`; the other slot is null.
+  std::vector<Expr*> value_args;
 };
 
 struct FunctionType final : TypeExpr {
@@ -648,6 +652,8 @@ struct StructDecl final : Node {
   std::vector<TypeExpr*> interfaces;
   std::vector<InternedString> type_params;
   std::vector<ConstraintExpr*> type_constraints;
+  // Parallel to type_params: `true` for `<N: isize>` value parameters (S10.3.R10).
+  std::vector<bool> value_params;
 };
 
 struct UnionDecl final : Node {
