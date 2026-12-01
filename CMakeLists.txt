@@ -759,6 +759,15 @@ if(MUC_BUILD_TESTS)
   set_tests_properties(cli_check_internal_unit_cross_library_rejected
                        PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_STDLIB_STRING
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_string.mu")
+  set(MUC_STDLIB_STRING_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/stdlib_string${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_stdlib_string
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs"
+            build "${MUC_STDLIB_STRING}" -o "${MUC_STDLIB_STRING_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_STDLIB_MEM
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_mem.mu")
   set(MUC_STDLIB_MEM_EXE

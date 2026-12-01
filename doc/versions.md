@@ -2585,6 +2585,16 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 553 — 2026-12-01
+
+Add std.string.
+
+- `libs/std/string.mu` provides byte-oriented helpers over the builtin `String`:
+  `starts_with`, `ends_with`, `index_of`, `contains`, `repeat` (S02, lib_spec unit map).
+- stdlib_string fixture; 195 CTests pass.
+- Not yet: UTF-8 decoding/iteration, `join`/`split` (need collections), qualified
+  construction/consts, std.option/result/fmt.
+
 #### build 552 — 2026-12-01
 
 Enforce unit gates.
