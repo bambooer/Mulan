@@ -2585,6 +2585,21 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 566 — 2026-12-02
+
+Gate extension methods behind their declaring unit's `use` edge and keep them out of
+conformance.
+
+- Extension methods record their declaring unit; lookup (`obj.m()`, unqualified
+  `m()` on `this`, iterator/length protocols, method-type guessing) only sees them when
+  that unit is directly used and passes the unit gate/library rules. An invisible
+  extension reports `extension method 'm' is not visible; add 'use X;'`.
+- Extension methods are never members: interface conformance synthesis, `dynamic I`
+  method tables, and default-method synthesis ignore them.
+- New ext_units fixtures (visible call, indirect-load must-fail, no-use must-fail) and an
+  extend_method_not_conformance must-fail probe; 225 CTests pass.
+- Not yet: extension methods still have no per-method visibility (unit gate only).
+
 #### build 565 — 2026-12-02
 
 Allow same-named unsafe unit globals in different units.

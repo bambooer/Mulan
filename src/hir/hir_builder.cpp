@@ -1381,7 +1381,8 @@ void HirBuilder::check_conformance() {
                 }
               }
             } else {
-              already_synthesized = method_ids_.contains(key);
+              already_synthesized =
+                  method_ids_.contains(key) && !is_extension_method(key);
             }
             if (has_default && !types_.is_error(owner_type) && !already_synthesized) {
               {
@@ -1562,10 +1563,16 @@ void HirBuilder::check_conformance() {
                 break;
               }
             }
-          } else if (const auto method =
-                         method_ids_.find(method_key(TypeId{concrete}, signature.name));
-                     method != method_ids_.end()) {
-            conformance.methods.push_back(method->second);
+          } else {
+            // Extension methods are not members and cannot satisfy an interface (S12.4.R04).
+            const std::uint64_t concrete_key =
+                method_key(TypeId{concrete}, signature.name);
+            if (!is_extension_method(concrete_key)) {
+              if (const auto method = method_ids_.find(concrete_key);
+                  method != method_ids_.end()) {
+                conformance.methods.push_back(method->second);
+              }
+            }
           }
         }
       }
@@ -1723,6 +1730,21 @@ bool HirBuilder::unit_imported(std::uint32_t unit) const {
     if (used == unit) return true;
   }
   return false;
+}
+
+bool HirBuilder::method_visible(std::uint64_t key) const {
+  const auto found = extension_method_units_.find(key);
+  if (found == extension_method_units_.end()) return true;
+  // Extension methods follow their declaring unit's gate and `use` edge.
+  return can_see(found->second, ast::Visibility::Internal);
+}
+
+std::optional<FuncId> HirBuilder::find_method(TypeId owner, InternedString name) const {
+  const std::uint64_t key = method_key(owner, name);
+  const auto found = method_ids_.find(key);
+  if (found == method_ids_.end()) return std::nullopt;
+  if (!method_visible(key)) return std::nullopt;
+  return found->second;
 }
 
 void HirBuilder::declare_structs() {
@@ -2102,6 +2124,7 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
     method_ids_.emplace(key, id);
     method_private_.emplace(key, false);
+    extension_method_units_.emplace(key, extension.unit);
     std::vector<std::pair<InternedString, TypeId>> bindings;
     for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
       bindings.emplace_back(extension.type_params[i], arguments[i]);
@@ -2677,6 +2700,7 @@ void HirBuilder::declare_functions() {
       TypeId owner;
       const ast::FuncDecl* method;
       std::uint32_t unit;
+      bool is_extension;
     };
     std::vector<MethodEntry> method_entries;
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
@@ -2689,13 +2713,14 @@ void HirBuilder::declare_functions() {
       }
       if (!owner.has_value()) continue;
       for (const ast::FuncDecl* method : declaration->methods) {
-        method_entries.push_back({*owner, method, current_unit_});
+        method_entries.push_back({*owner, method, current_unit_, false});
       }
     }
     for (const auto& [owner_value, methods] : extension_methods_) {
       for (const ExtensionMethod& method : methods) {
         if (method.unit != static_cast<std::uint32_t>(unit)) continue;
-        method_entries.push_back({TypeId{owner_value}, method.declaration, method.unit});
+        method_entries.push_back(
+            {TypeId{owner_value}, method.declaration, method.unit, true});
       }
     }
 
@@ -3046,6 +3071,7 @@ void HirBuilder::declare_functions() {
       } else {
         method_ids_.emplace(key, id);
         method_private_.emplace(key, method->is_private);
+        if (entry.is_extension) extension_method_units_.emplace(key, entry.unit);
       }
       if (method->body != nullptr) {
         bodies_.push_back(
@@ -4921,7 +4947,9 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
         if (!found_match) return false;
         continue;
       }
-      const auto method = method_ids_.find(method_key(actual, signature.name));
+      const std::uint64_t method_key_value = method_key(actual, signature.name);
+      if (is_extension_method(method_key_value)) return false;
+      const auto method = method_ids_.find(method_key_value);
       if (method == method_ids_.end()) return false;
       methods.push_back(method->second);
     }
@@ -5261,8 +5289,10 @@ std::optional<FuncId> HirBuilder::direct_callee(const ast::CallExpr& call) {
       if (!found->second.empty()) return found->second.front().id;
     }
     if (current_this_.valid()) {
-      const auto method = method_ids_.find(method_key(current_method_owner_, name));
-      if (method != method_ids_.end()) return method->second;
+      if (const auto method = find_method(current_method_owner_, name);
+          method.has_value()) {
+        return *method;
+      }
     }
     return std::nullopt;
   }
@@ -5271,8 +5301,10 @@ std::optional<FuncId> HirBuilder::direct_callee(const ast::CallExpr& call) {
     if (member.arrow) return std::nullopt;
     const auto receiver = guess_expr_type(*member.base);
     if (!receiver.has_value()) return std::nullopt;
-    const auto method = method_ids_.find(method_key(*receiver, member.field));
-    if (method != method_ids_.end()) return method->second;
+    if (const auto method = find_method(*receiver, member.field);
+        method.has_value()) {
+      return *method;
+    }
   }
   return std::nullopt;
 }
@@ -6511,14 +6543,13 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
   TypeId cursor_type = owner;
   hir::HirPlace cursor_place = iterable;
   HirStmtId cursor_init{};
-  const auto iterator = method_ids_.find(
-      method_key(owner, interner_.intern("iterator")));
-  if (iterator != method_ids_.end()) {
-    const hir::HirFunction& fn = unit_.function(iterator->second);
+  const auto iterator = find_method(owner, interner_.intern("iterator"));
+  if (iterator.has_value()) {
+    const hir::HirFunction& fn = unit_.function(*iterator);
     std::vector<HirExprId> args{receiver(owner, iterable)};
-    note_call_arguments(iterator->second, 0, args, span);
+    note_call_arguments(*iterator, 0, args, span);
     const HirExprId call = unit_.add_expr(
-        fn.return_type, span, hir::HirCall{iterator->second, std::move(args)});
+        fn.return_type, span, hir::HirCall{*iterator, std::move(args)});
     cursor_type = fn.return_type;
     const LocalId temp = add_local(
         interner_.intern("$cursor" + std::to_string(match_counter_++)), cursor_type,
@@ -6526,11 +6557,9 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
     cursor_init = unit_.add_stmt(span, hir::HirLocalDecl{temp, call});
     cursor_place = hir::HirPlace{temp, {}};
   }
-  const auto next = method_ids_.find(
-      method_key(cursor_type, interner_.intern("next")));
-  const auto current = method_ids_.find(
-      method_key(cursor_type, interner_.intern("current")));
-  if (next == method_ids_.end() || current == method_ids_.end()) {
+  const auto next = find_method(cursor_type, interner_.intern("next"));
+  const auto current = find_method(cursor_type, interner_.intern("current"));
+  if (!next.has_value() || !current.has_value()) {
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
           "for-in cursor requires next() and current()");
     return {};
@@ -6539,8 +6568,8 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
     error(for_in.iterable->span, DiagId::SemaUnsupported,
           "a cursor for-in has no index binding");
   }
-  const hir::HirFunction& next_fn = unit_.function(next->second);
-  const hir::HirFunction& current_fn = unit_.function(current->second);
+  const hir::HirFunction& next_fn = unit_.function(*next);
+  const hir::HirFunction& current_fn = unit_.function(*current);
   if (next_fn.return_type != types_.bool_type()) {
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
           "cursor next() must return bool");
@@ -6582,10 +6611,10 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
 
   hir::HirBlock body_block;
   std::vector<HirExprId> current_args{receiver(cursor_type, cursor_place)};
-  note_call_arguments(current->second, 0, current_args, span);
+  note_call_arguments(*current, 0, current_args, span);
   HirExprId element_value = unit_.add_expr(
       current_fn.return_type, span,
-      hir::HirCall{current->second, std::move(current_args)});
+      hir::HirCall{*current, std::move(current_args)});
   if (for_in.by_move) {
     const bool handle_move = types_.is_class(element) ||
                              types_.is_interface_value(element) ||
@@ -6645,9 +6674,9 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
   }
 
   std::vector<HirExprId> next_args{receiver(cursor_type, cursor_place)};
-  note_call_arguments(next->second, 0, next_args, span);
+  note_call_arguments(*next, 0, next_args, span);
   const HirExprId condition = unit_.add_expr(
-      types_.bool_type(), span, hir::HirCall{next->second, std::move(next_args)});
+      types_.bool_type(), span, hir::HirCall{*next, std::move(next_args)});
   hir::HirBlock outer;
   if (const HirStmtId guard = borrow_guard(owner, iterable, for_in.by_reference, span);
       guard.valid()) {
@@ -6678,9 +6707,8 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   const auto read = [&](LocalId local, TypeId type) {
     return unit_.add_expr(type, span, hir::HirPlaceRead{hir::HirPlace{local, {}}});
   };
-  const auto length_method = method_ids_.find(
-      method_key(owner, interner_.intern("length")));
-  if (length_method == method_ids_.end()) {
+  const auto length_method = find_method(owner, interner_.intern("length"));
+  if (!length_method.has_value()) {
     error(for_in.iterable->span, DiagId::SemaTypeMismatch,
           "for-in container requires a length() method");
     return {};
@@ -6744,13 +6772,13 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
                : unit_.add_expr(types_.pointer_to(owner), span,
                                 hir::HirAddressOf{iterable});
   };
-  const hir::HirFunction& length_fn = unit_.function(length_method->second);
+  const hir::HirFunction& length_fn = unit_.function(*length_method);
   const TypeId length_result = length_fn.return_type;
   std::vector<HirExprId> length_args{receiver()};
-  note_call_arguments(length_method->second, 0, length_args, span);
+  note_call_arguments(*length_method, 0, length_args, span);
   HirExprId length_value = unit_.add_expr(
       length_result, span,
-      hir::HirCall{length_method->second, std::move(length_args)});
+      hir::HirCall{*length_method, std::move(length_args)});
   if (length_result != isize) {
     if (types_.is_integer(length_result)) {
       length_value = unit_.add_expr(isize, span, hir::HirCast{length_value});
@@ -7011,11 +7039,14 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
     if (types_.is_struct(array_type) || types_.is_class(array_type)) {
       const bool has_next = method_ids_.contains(
-          method_key(array_type, interner_.intern("next")));
+          method_key(array_type, interner_.intern("next"))) &&
+          method_visible(method_key(array_type, interner_.intern("next")));
       const bool has_current = method_ids_.contains(
-          method_key(array_type, interner_.intern("current")));
+          method_key(array_type, interner_.intern("current"))) &&
+          method_visible(method_key(array_type, interner_.intern("current")));
       const bool has_iterator = method_ids_.contains(
-          method_key(array_type, interner_.intern("iterator")));
+          method_key(array_type, interner_.intern("iterator"))) &&
+          method_visible(method_key(array_type, interner_.intern("iterator")));
       if (has_iterator || (has_next && has_current)) {
         return build_for_in_cursor(for_in, *iterable, array_type);
       }
@@ -8284,9 +8315,9 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
         const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
         const auto base = guess_expr_type(*member.base);
         if (!base.has_value()) return std::nullopt;
-        const auto method = method_ids_.find(method_key(*base, member.field));
-        if (method == method_ids_.end()) return std::nullopt;
-        return unit_.function(method->second).return_type;
+        const auto method = find_method(*base, member.field);
+        if (!method.has_value()) return std::nullopt;
+        return unit_.function(*method).return_type;
       }
       if (call.callee->kind != ast::NodeKind::Identifier) return std::nullopt;
       const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
@@ -10502,7 +10533,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                 "method call on a value that is not a struct, class, or variant");
           return make_error(expr.span);
         }
-        const auto found = method_ids_.find(method_key(receiver_type, member.field));
+        const std::uint64_t member_key = method_key(receiver_type, member.field);
+        const auto found = method_ids_.find(member_key);
+        if (found != method_ids_.end() && !method_visible(member_key)) {
+          const std::string declaring =
+              std::string(programs_[extension_method_units_.at(member_key)]->unit_name);
+          error(expr.span, DiagId::SemaUnknownName,
+                "extension method '" + std::string(interner_.view(member.field)) +
+                    "' is not visible; add 'use " + declaring + ";'");
+          return make_error(expr.span);
+        }
         if (found == method_ids_.end()) {
           if (const auto generic =
                   generic_methods_.find(method_key(receiver_type, member.field));
@@ -10848,7 +10888,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       }
       if (!callee && current_this_.valid()) {
         // Unqualified `method(...)` inside a method calls the method on `this`.
-        const auto found = method_ids_.find(method_key(current_method_owner_, callee_name));
+        const std::uint64_t this_method_key =
+            method_key(current_method_owner_, callee_name);
+        const auto found = method_ids_.find(this_method_key);
+        if (found != method_ids_.end() && !method_visible(this_method_key)) {
+          const std::string declaring = std::string(
+              programs_[extension_method_units_.at(this_method_key)]->unit_name);
+          error(expr.span, DiagId::SemaUnknownName,
+                "extension method '" + std::string(interner_.view(callee_name)) +
+                    "' is not visible; add 'use " + declaring + ";'");
+          return make_error(expr.span);
+        }
         if (found != method_ids_.end()) {
           const FuncId method = found->second;
           const hir::HirFunction& function = unit_.function(method);

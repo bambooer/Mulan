@@ -466,6 +466,15 @@ class HirBuilder {
   };
   std::unordered_map<std::string, std::vector<BuiltinExtension>> builtin_extensions_;
   std::unordered_set<std::uint32_t> builtin_extensions_ready_;
+  // Declaring unit of each extension method; extension methods are visible only when that
+  // unit is directly used (S15.3.R02) and never satisfy members/conformance.
+  std::unordered_map<std::uint64_t, std::uint32_t> extension_method_units_;
+  [[nodiscard]] bool is_extension_method(std::uint64_t key) const {
+    return extension_method_units_.contains(key);
+  }
+  [[nodiscard]] bool method_visible(std::uint64_t key) const;
+  [[nodiscard]] std::optional<FuncId> find_method(TypeId owner,
+                                                  InternedString name) const;
   void record_builtin_extensions();
   void declare_builtin_extension_methods(std::string_view base_name,
                                          const std::vector<TypeId>& arguments,
