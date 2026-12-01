@@ -220,6 +220,10 @@ class Printer {
                         operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt>) {
             line(3, "borrow_release " + operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::TagCheckStmt>) {
+            line(3, "check_tag " + operand(function, data.value) + " == " +
+                        std::to_string(data.alternative) + " else bb" +
+                        std::to_string(data.fail.value()));
           } else if constexpr (std::is_same_v<T, mir::BorrowCheckStmt>) {
             line(3, "check_borrow " + operand(function, data.value) + " else bb" +
                         std::to_string(data.fail.value()));

@@ -5124,6 +5124,13 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
     const auto local = find_local(identifier.name);
     if (local) {
+      if (const auto checked = checked_ref_bindings_.find(local->value());
+          checked != checked_ref_bindings_.end()) {
+        // Scoped payload refs re-check the active tag at every use (S03.5.R05/R06).
+        pending_stmts_.push_back(unit_.add_stmt(
+            target.span,
+            hir::HirTagCheck{checked->second.first, checked->second.second}));
+      }
       if (current_->locals[local->value()].is_ref) {
         return hir::HirPlace{
             *local, {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
@@ -6485,6 +6492,7 @@ HirStmtId HirBuilder::build_variant_guarded_match(
         hir::HirBinary{BinaryOp::Equal, tag, tag_value});
     HirExprId condition = with_and(not_done(), tag_equal);
     const auto saved_scope = scope_;
+    const auto saved_checked = checked_ref_bindings_;
     hir::HirBlock wrapped;
     bool skip_arm = false;
     for (std::size_t bindex = 0; bindex < binding_count && bindex < alt.payload.size();
@@ -6522,6 +6530,9 @@ HirStmtId HirBuilder::build_variant_guarded_match(
                                          : alt.payload[bindex];
       const LocalId local = add_local(binding_name, binding_type, false, const_ref,
                                       argument->span, by_ref);
+      if (by_ref && ref_scrutinee.has_value()) {
+        checked_ref_bindings_[local.value()] = {*ref_scrutinee, *alternative};
+      }
       scope_[binding_name] = local;
       const HirExprId value =
           by_ref
@@ -6534,6 +6545,7 @@ HirStmtId HirBuilder::build_variant_guarded_match(
     }
     if (skip_arm) {
       scope_ = saved_scope;
+      checked_ref_bindings_ = saved_checked;
       continue;
     }
     const HirStmtId body =
@@ -6552,6 +6564,7 @@ HirStmtId HirBuilder::build_variant_guarded_match(
       wrapped.stmts.push_back(mark_done());
     }
     scope_ = saved_scope;
+    checked_ref_bindings_ = saved_checked;
     stmts.push_back(unit_.add_stmt(
         arm.span, hir::HirIf{condition,
                              unit_.add_stmt(arm.span, std::move(wrapped)),
@@ -7073,6 +7086,9 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
               binding_name,
               by_ref ? types_.pointer_to(alt.payload[b]) : alt.payload[b], false,
               const_ref, argument->span, by_ref);
+          if (by_ref && ref_scrutinee.has_value()) {
+            checked_ref_bindings_[local.value()] = {*ref_scrutinee, *alternative};
+          }
           bindings.emplace_back(binding_name, local);
           const HirExprId value =
               by_ref
@@ -7086,11 +7102,13 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         }
 
         const auto saved_scope = scope_;
+        const auto saved_checked = checked_ref_bindings_;
         for (const auto& [name, local] : bindings) scope_[name] = local;
         moved_places_ = initial_moved;
         const HirStmtId arm_body =
             arm.body != nullptr ? build_block(*arm.body) : HirStmtId{};
         scope_ = saved_scope;
+        checked_ref_bindings_ = saved_checked;
         arm_moved.push_back(moved_places_);
 
         hir::HirBlock wrapped;

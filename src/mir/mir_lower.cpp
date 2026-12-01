@@ -407,6 +407,14 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           }
           emit_scope_drops(block_scopes_.size() - 1, statement.span);
           block_scopes_.pop_back();
+        } else if constexpr (std::is_same_v<T, hir::HirTagCheck>) {
+          TypeId variant_type = types_.error_type();
+          mir::Place variant = lower_place(data.variant, &variant_type, statement.span);
+          mir::TagCheckStmt check;
+          check.value = mir::Operand{variant_type, std::move(variant)};
+          check.alternative = data.alternative;
+          check.fail = emit_raise(types_.borrow_conflict_error_type(), statement.span);
+          emit(mir::Stmt{statement.span, std::move(check)});
         } else if constexpr (std::is_same_v<T, hir::HirBorrowAcquire>) {
           function_->locals[data.destination.value()].is_borrow_guard = true;
           TypeId source_type = types_.error_type();

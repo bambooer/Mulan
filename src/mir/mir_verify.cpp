@@ -501,6 +501,14 @@ class Verifier {
                   (!data.fail.valid() || data.fail.value() >= function.blocks.size())) {
                 fail("weak upgrade: fail block out of range");
               }
+            } else if constexpr (std::is_same_v<T, mir::TagCheckStmt>) {
+              if (!check_operand(function, data.value, "tag check")) return;
+              if (!types_.is_variant(data.value.type)) {
+                fail("tag check: operand is not a variant");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("tag check: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size()) {
@@ -1094,6 +1102,12 @@ class Verifier {
             predecessors[cast->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
+        } else if (const auto* tag_check =
+                       std::get_if<mir::TagCheckStmt>(&statement.data)) {
+          if (tag_check->fail.valid() && tag_check->fail.value() < blocks) {
+            predecessors[tag_check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
         } else if (const auto* borrow =
                        std::get_if<mir::BorrowCheckStmt>(&statement.data)) {
           if (borrow->fail.valid() && borrow->fail.value() < blocks) {
@@ -1240,7 +1254,8 @@ class Verifier {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt> ||
-                                   std::is_same_v<T, mir::BorrowCheckStmt>) {
+                                   std::is_same_v<T, mir::BorrowCheckStmt> ||
+                                   std::is_same_v<T, mir::TagCheckStmt>) {
                 check_operand_initialized(function, function_index, b, data.value, initialized);
               } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
                 check_operand_initialized(function, function_index, b, data.pointer, initialized);

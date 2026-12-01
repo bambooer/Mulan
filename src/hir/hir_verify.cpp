@@ -133,6 +133,16 @@ class Verifier {
       }
       return;
     }
+    if (const auto* check = std::get_if<hir::HirTagCheck>(&statement.data)) {
+      const std::optional<TypeId> type =
+          verify_place(function, check->variant, "tag check");
+      if (!type.has_value()) return;
+      if (!types_.is_variant(*type)) {
+        fail("tag check: scrutinee is not a variant");
+        return;
+      }
+      return;
+    }
     if (const auto* acquire = std::get_if<hir::HirBorrowAcquire>(&statement.data)) {
       if (!acquire->destination.valid() ||
           acquire->destination.value() >= function.locals.size()) {

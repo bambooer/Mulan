@@ -759,6 +759,14 @@ if(MUC_BUILD_TESTS)
   set_tests_properties(cli_check_internal_unit_cross_library_rejected
                        PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_VARIANT_TAGCHECK
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant_payload_tagcheck.mu")
+  set(MUC_VARIANT_TAGCHECK_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/variant_tagcheck${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_variant_tagcheck
+    COMMAND muc build "${MUC_VARIANT_TAGCHECK}" -o "${MUC_VARIANT_TAGCHECK_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_QUALIFIED_NO_USE
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/no_use.mu")
   set(MUC_QUALIFIED_NO_USE_EXE

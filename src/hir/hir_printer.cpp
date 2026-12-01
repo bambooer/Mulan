@@ -142,6 +142,11 @@ class Printer {
       for (HirStmtId child : group->stmts) print_stmt(function, child, indent);
       return;
     }
+    if (const auto* check = std::get_if<hir::HirTagCheck>(&statement.data)) {
+      line(indent, "tag-check " + place(function, check->variant) + " == " +
+                       std::to_string(check->alternative));
+      return;
+    }
     if (const auto* acquire = std::get_if<hir::HirBorrowAcquire>(&statement.data)) {
       const hir::HirLocal& local = function.locals[acquire->destination.value()];
       line(indent, "borrow " + name(local.name) + " <- " +

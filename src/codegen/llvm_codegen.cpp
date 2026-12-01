@@ -2126,6 +2126,15 @@ class Generator {
             emit_release_at(builder, data.value.type, address);
             builder.CreateBr(done);
             builder.SetInsertPoint(done);
+          } else if constexpr (std::is_same_v<T, mir::TagCheckStmt>) {
+            llvm::Value* address = operand_address(builder, data.value);
+            llvm::Value* tag = builder.CreateLoad(llvm::Type::getInt32Ty(context_), address);
+            branch_on_failure(
+                builder,
+                builder.CreateICmpNE(tag, llvm::ConstantInt::get(
+                                             llvm::Type::getInt32Ty(context_),
+                                             data.alternative)),
+                data.fail);
           } else if constexpr (std::is_same_v<T, mir::BorrowCheckStmt>) {
             llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
             llvm::Value* address = operand_address(builder, data.value);

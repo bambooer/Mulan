@@ -440,11 +440,19 @@ struct HirBorrowAcquire {
   HirPlace source;
 };
 
+// Scoped payload ref re-check (S03.5.R05/R06): the active tag of `variant` must still be
+// `alternative` at each use of the binding; a mismatch raises BorrowConflictError.
+struct HirTagCheck {
+  HirPlace variant;
+  std::uint32_t alternative = 0;
+};
+
 using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirWeakBind,
                  HirIf, HirWhile,
                  HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
-                 HirTry, HirExternStore, HirPara, HirStmtGroup, HirBorrowAcquire>;
+                 HirTry, HirExternStore, HirPara, HirStmtGroup, HirBorrowAcquire,
+                 HirTagCheck>;
 
 struct HirStmt {
   HirId id;

@@ -2585,6 +2585,18 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 557 — 2026-12-01
+
+Runtime tag checks for scoped payload refs.
+
+- A `ref`/`const ref` payload binding re-checks the variant's active tag at every use; a
+  mismatch (the scrutinee was reassigned through an alias during the arm) raises
+  BorrowConflictError (S03.5.R05/R06). Without a tag change the binding stays valid.
+- MIR gains TagCheckStmt (codegen, printer, verifier); the HIR builder tracks checked
+  bindings per arm and materializes the check ahead of each use.
+- variant_payload_tagcheck fixture; 203 CTests pass.
+- Not yet: para capture checks, qualified consts/globals.
+
 #### build 556 — 2026-12-01
 
 Qualified construction and qualified-name discovery.

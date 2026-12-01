@@ -290,6 +290,14 @@ struct BorrowCheckStmt {
   BlockId fail;
 };
 
+// Scoped payload ref use: the variant's active tag must still equal `alternative`
+// (S03.5.R05/R06); a mismatch raises BorrowConflictError.
+struct TagCheckStmt {
+  Operand value;  // the variant value
+  std::uint32_t alternative = 0;
+  BlockId fail;
+};
+
 // Allocates a class object: refcount header is initialized to one; the handle is stored in
 // `destination`.
 struct AllocateStmt {
@@ -377,7 +385,7 @@ struct ReleaseStmt {
 
 using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
                               WeakUpgradeStmt, BorrowAcquireStmt, BorrowReleaseStmt,
-                              BorrowCheckStmt,
+                              BorrowCheckStmt, TagCheckStmt,
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,

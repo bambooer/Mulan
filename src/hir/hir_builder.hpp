@@ -276,6 +276,10 @@ class HirBuilder {
   std::unordered_map<InternedString, std::vector<FunctionSymbol>> function_symbols_;
   // Interfaces declared `sealed` (S09.3.R01.6), keyed by TypeId value.
   std::unordered_set<std::uint32_t> sealed_interfaces_;
+  // Scoped payload ref bindings: local -> (scrutinee place, expected alternative). Every
+  // use re-checks the active tag (S03.5.R05/R06).
+  std::unordered_map<std::uint32_t, std::pair<hir::HirPlace, std::uint32_t>>
+      checked_ref_bindings_;
   // Full unit names (`a.b`) to their program index, for qualified names.
   std::unordered_map<std::string, std::uint32_t> unit_by_name_;
   // Resolves `a.b.f` / `a.b.T` to a symbol in the target unit (S15.3.R03): public symbols
