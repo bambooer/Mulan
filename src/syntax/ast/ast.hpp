@@ -853,6 +853,8 @@ class Program {
 
   FileId file;
   std::string unit_name;
+  // Unit header gate (S15.3.R01.4); Internal is the default and the no-header case.
+  Visibility unit_visibility = Visibility::Internal;
   std::vector<std::string> uses;
   std::vector<StructDecl*> structs;
   std::vector<EnumDecl*> enums;

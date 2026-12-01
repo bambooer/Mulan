@@ -2585,6 +2585,16 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 549 — 2026-12-01
+
+Accept nameless unit headers.
+
+- `unit;`, `public unit;`, `internal unit;` and `private unit;` parse per S15.3.R01.3; the
+  unit gate visibility is recorded on the program for loader/HIR enforcement.
+- 190 CTests pass.
+- Not yet: qualified names (`a.b.T`), unit gate enforcement, `-I` roots with the default
+  `libs` library root, stdlib bootstrap.
+
 #### build 548 — 2026-12-01
 
 Multi-dimensional dynamic arrays (`T[,]`, `T[,,]`).

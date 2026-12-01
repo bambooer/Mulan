@@ -446,23 +446,28 @@ void Parser::parse_top_item() {
     advance();
     if (is_use) match(TokenKind::Dot);  // `use .relative;`
     std::string name;
-    if (!at(TokenKind::Identifier)) {
-      error(peek(), DiagId::ParseExpectedToken,
-            is_use ? "expected a unit name after 'use'" : "expected a unit name after 'unit'");
-      skip_top_item();
-      return;
-    }
-    name = std::string(token_text(peek()));
-    advance();
-    while (match(TokenKind::Dot)) {
+    // `unit;` / `public unit;` omit the name (it defaults to the file stem, S15.3.R01.3).
+    if (is_use || !at(TokenKind::Semicolon)) {
       if (!at(TokenKind::Identifier)) {
-        error(peek(), DiagId::ParseExpectedToken, "expected a unit name segment after '.'");
+        error(peek(), DiagId::ParseExpectedToken,
+              is_use ? "expected a unit name after 'use'"
+                     : "expected a unit name or ';' after 'unit'");
         skip_top_item();
         return;
       }
-      name += ".";
-      name += std::string(token_text(peek()));
+      name = std::string(token_text(peek()));
       advance();
+      while (match(TokenKind::Dot)) {
+        if (!at(TokenKind::Identifier)) {
+          error(peek(), DiagId::ParseExpectedToken,
+                "expected a unit name segment after '.'");
+          skip_top_item();
+          return;
+        }
+        name += ".";
+        name += std::string(token_text(peek()));
+        advance();
+      }
     }
     if (!expect(TokenKind::Semicolon, "';'")) {
       skip_top_item();
@@ -472,6 +477,11 @@ void Parser::parse_top_item() {
       program_.uses.push_back(std::move(name));
     } else {
       program_.unit_name = std::move(name);
+      if (visibility == ast::Visibility::Public) {
+        program_.unit_visibility = ast::Visibility::Public;
+      } else if (visibility == ast::Visibility::Private) {
+        program_.unit_visibility = ast::Visibility::Private;
+      }
     }
     return;
   }
