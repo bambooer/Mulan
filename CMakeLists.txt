@@ -827,6 +827,15 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/gates/use_sealed_cross_library.mu")
   set_tests_properties(cli_check_sealed_cross_library_rejected PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_CSTD_BASICS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/cstd_basics.mu")
+  set(MUC_CSTD_BASICS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/cstd_basics${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_cstd_basics
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs"
+            build "${MUC_CSTD_BASICS}" -o "${MUC_CSTD_BASICS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_STDLIB_STRING
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_string.mu")
   set(MUC_STDLIB_STRING_EXE

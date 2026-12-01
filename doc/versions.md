@@ -2585,6 +2585,17 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 560 — 2026-12-01
+
+Import cstd: ISO C raw bindings.
+
+- `libs/cstd/stdlib.mu`, `string.mu`, `stdio.mu` and `math.mu` declare the ISO C functions
+  and variables with their exact C names and ABI (L1 bindings, call sites stay unsafe).
+- cstd_basics fixture (malloc/memset/memcpy/strlen/sqrt/free through `use cstd.*`);
+  207 CTests pass.
+- Not yet: cstd.stdint typedefs (needs type aliases), cstd.time, aggregate coercion for
+  indirect C function-pointer calls.
+
 #### build 559 — 2026-12-01
 
 Fix the Win64 C ABI for by-value aggregates.
