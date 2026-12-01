@@ -2585,6 +2585,24 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 564 — 2026-12-02
+
+Scope unit-level constants per unit, support qualified const/global access, and require `use`
+for every qualified name.
+
+- Unit-level constants now live in a per-unit symbol table (`manifest_symbols_`): the same
+  name may be declared in different units, visibility follows the unit gate and `use`
+  closure, and an unqualified reference that sees two candidates reports ambiguity. This
+  removes the previous cross-unit leak of private constants and the false duplicate error.
+- Qualified references now cover constants and unsafe unit variables (`a.b.CONST`,
+  `a.b.global` read/write/member/subscript); the target unit must be directly `use`d.
+- Qualified type, function, construction, constant, and global lookups all require a direct
+  `use` edge; the loader no longer auto-loads units discovered only from qualified
+  references (S15.3.R03.3 was rewritten accordingly). A missing `use` is a compile error.
+- New fixtures: qualified_const_global, qualified_same_name (success);
+  use_private_const, ambiguous_shared, units/no_use (must-fail). 219 CTests pass.
+- Not yet: extension methods still ignore the declaring unit's visibility/use edge.
+
 #### build 563 — 2026-12-02
 
 Implement transparent type aliases (`type Name<T, ...> = TypeExpr;`).

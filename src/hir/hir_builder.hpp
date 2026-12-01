@@ -188,6 +188,17 @@ class HirBuilder {
   [[nodiscard]] std::optional<hir::HirPlace> resolve_place(const ast::Expr& target);
   [[nodiscard]] std::optional<hir::HirPlace> build_global_place(
       const ast::Expr& target, Span span);
+  // `a.b.Name`: the innermost field chain flattened to [base, f1, ...] (S15.3.R03).
+  [[nodiscard]] static bool flatten_field_chain(const ast::Expr& expr,
+                                                std::vector<InternedString>& names);
+  struct QualifiedName {
+    std::uint32_t unit = 0;
+    std::string unit_name;
+    std::vector<InternedString> trailing;
+  };
+  // Splits a qualified reference into its (longest imported) unit prefix and tail.
+  [[nodiscard]] std::optional<QualifiedName> split_qualified_name(const ast::Expr& expr,
+                                                                  Span span);
   // Evaluates a non-place expression into a temp local so field/method access can use it.
   [[nodiscard]] std::optional<hir::HirPlace> materialize_place(const ast::Expr& target);
   [[nodiscard]] HirExprId build_index(const ast::Expr& index, Span span);
@@ -234,8 +245,20 @@ class HirBuilder {
     double floating = 0.0;
     const ast::Expr* literal = nullptr;
   };
-  std::unordered_map<InternedString, ManifestConstant> manifest_;
+  // Unit-level constants keyed by their source name; entries are unit-scoped and only
+  // visible through a `use` edge (S15.3.R04).
+  struct ManifestSymbol {
+    ManifestConstant constant;
+    std::uint32_t unit = 0;
+    ast::Visibility visibility = ast::Visibility::None;
+  };
+  std::unordered_map<InternedString, std::vector<ManifestSymbol>> manifest_symbols_;
+  [[nodiscard]] std::optional<ManifestConstant> find_manifest(InternedString name, Span span,
+                                                             bool report_ambiguous = true);
+  [[nodiscard]] std::optional<ManifestConstant> find_manifest_in_unit(
+      std::uint32_t unit, InternedString name);
   [[nodiscard]] std::optional<ManifestConstant> eval_manifest(const ast::Expr& expr);
+  [[nodiscard]] HirExprId build_manifest_value(const ManifestConstant& value, Span span);
   // Value parameters of the generic instance being lowered (`<N: isize>`), consulted by
   // eval_manifest before named constants.
   std::unordered_map<InternedString, std::int64_t> value_bindings_;
@@ -487,6 +510,10 @@ class HirBuilder {
   };
   std::unordered_map<InternedString, std::vector<ExternVarSymbol>> extern_vars_;
   [[nodiscard]] std::optional<TypeId> find_extern_var(InternedString name) const;
+  [[nodiscard]] std::optional<TypeId> find_extern_var_in_unit(std::uint32_t unit,
+                                                             InternedString name) const;
+  // A unit is reachable by name only through a direct `use` edge (or from itself).
+  [[nodiscard]] bool unit_imported(std::uint32_t unit) const;
   std::vector<BodyEntry> bodies_;
   std::vector<std::pair<TypeId, const ast::StructDecl*>> declared_structs_;
 

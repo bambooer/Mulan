@@ -1846,7 +1846,6 @@ ast::TypeExpr* Parser::parse_type_core() {
     }
     if (dotted.find('.') != std::string::npos) {
       name = interner_.intern(dotted);
-      program_.qualified_prefixes.push_back(dotted.substr(0, dotted.rfind('.')));
     }
     if (match(TokenKind::Less)) {
       std::vector<ast::TypeExpr*> args;
@@ -2715,14 +2714,6 @@ ast::Expr* Parser::parse_postfix() {
   const Span start = peek().span;
   ast::Expr* expr = parse_primary();
   if (expr == nullptr) return nullptr;
-  // Tracks the dotted text while the expression stays a pure identifier/field chain, so
-  // `a.b.f` records `a.b`/`a` as candidate unit prefixes (S15.3.R03.3).
-  std::string chain_text;
-  if (expr->kind == ast::NodeKind::Identifier) {
-    chain_text = std::string(interner_.view(
-        static_cast<const ast::IdentifierExpr&>(*expr).name));
-  }
-
   std::vector<ast::TypeExpr*> pending_type_args;
   while (!at_end()) {
     if (expr->kind == ast::NodeKind::Identifier && generic_call_ahead()) {
@@ -2760,7 +2751,6 @@ ast::Expr* Parser::parse_postfix() {
       call->type_args = std::move(pending_type_args);
       pending_type_args.clear();
       expr = call;
-      chain_text.clear();
       continue;
     }
     if (match(TokenKind::LBracket)) {
@@ -2776,7 +2766,6 @@ ast::Expr* Parser::parse_postfix() {
       auto* indexed = program_.make<ast::IndexExpr>(finish(start), expr, index);
       indexed->extra_indices = std::move(extra_indices);
       expr = indexed;
-      chain_text.clear();
       continue;
     }
     if (at(TokenKind::Dot) || at(TokenKind::Arrow)) {
@@ -2787,12 +2776,6 @@ ast::Expr* Parser::parse_postfix() {
         return nullptr;
       }
       const InternedString field = intern(advance());
-      if (!arrow && !chain_text.empty()) {
-        program_.qualified_prefixes.push_back(chain_text);
-        chain_text += "." + std::string(interner_.view(field));
-      } else {
-        chain_text.clear();
-      }
       expr = program_.make<ast::FieldExpr>(finish(start), expr, field, arrow);
       continue;
     }
@@ -2800,7 +2783,6 @@ ast::Expr* Parser::parse_postfix() {
       ast::TypeExpr* type = parse_type();
       if (type == nullptr) return nullptr;
       expr = program_.make<ast::CastExpr>(finish(start), expr, type);
-      chain_text.clear();
       continue;
     }
     if (match(TokenKind::Question)) {

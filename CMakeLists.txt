@@ -785,13 +785,35 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_VARIANT_TAGCHECK}" -o "${MUC_VARIANT_TAGCHECK_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
-  set(MUC_QUALIFIED_NO_USE
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/no_use.mu")
-  set(MUC_QUALIFIED_NO_USE_EXE
-      "${CMAKE_CURRENT_BINARY_DIR}/tests/qualified_no_use${CMAKE_EXECUTABLE_SUFFIX}")
-  add_test(NAME cli_build_run_qualified_no_use
-    COMMAND muc build "${MUC_QUALIFIED_NO_USE}" -o "${MUC_QUALIFIED_NO_USE_EXE}" --run
-            --cc "${CMAKE_C_COMPILER}")
+  add_test(NAME cli_check_qualified_requires_use
+    COMMAND muc --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/no_use.mu")
+  set_tests_properties(cli_check_qualified_requires_use PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_QUALIFIED_CONST_GLOBAL
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/qualified_const_global.mu")
+  set(MUC_QUALIFIED_CONST_GLOBAL_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/qualified_const_global${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_qualified_const_global
+    COMMAND muc build "${MUC_QUALIFIED_CONST_GLOBAL}" -o "${MUC_QUALIFIED_CONST_GLOBAL_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_use_private_const
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/use_private_const.mu")
+  set_tests_properties(cli_check_use_private_const PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_QUALIFIED_SAME_NAME
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/qualified_same_name.mu")
+  set(MUC_QUALIFIED_SAME_NAME_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/qualified_same_name${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_qualified_same_name
+    COMMAND muc build "${MUC_QUALIFIED_SAME_NAME}" -o "${MUC_QUALIFIED_SAME_NAME_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_ambiguous_shared
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/ambiguous_shared.mu")
+  set_tests_properties(cli_check_ambiguous_shared PROPERTIES WILL_FAIL TRUE)
 
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")

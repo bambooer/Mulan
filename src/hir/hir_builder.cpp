@@ -1684,6 +1684,26 @@ std::optional<TypeId> HirBuilder::find_extern_var(InternedString name) const {
   return std::nullopt;
 }
 
+std::optional<TypeId> HirBuilder::find_extern_var_in_unit(std::uint32_t unit,
+                                                          InternedString name) const {
+  const auto found = extern_vars_.find(name);
+  if (found == extern_vars_.end()) return std::nullopt;
+  for (const ExternVarSymbol& symbol : found->second) {
+    if (symbol.unit != unit) continue;
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    return symbol.type;
+  }
+  return std::nullopt;
+}
+
+bool HirBuilder::unit_imported(std::uint32_t unit) const {
+  if (unit == current_unit_) return true;
+  for (std::size_t used : uses_[current_unit_]) {
+    if (used == unit) return true;
+  }
+  return false;
+}
+
 void HirBuilder::declare_structs() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
@@ -2176,6 +2196,38 @@ void HirBuilder::declare_global_vars() {
   }
 }
 
+std::optional<HirBuilder::ManifestConstant> HirBuilder::find_manifest(InternedString name,
+                                                                     Span span,
+                                                                     bool report_ambiguous) {
+  const auto found = manifest_symbols_.find(name);
+  if (found == manifest_symbols_.end()) return std::nullopt;
+  std::optional<ManifestConstant> result;
+  for (const ManifestSymbol& symbol : found->second) {
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    if (result.has_value()) {
+      if (report_ambiguous) {
+        error(span, DiagId::SemaDuplicateName,
+              "ambiguous unit-level constant '" + std::string(interner_.view(name)) + "'");
+      }
+      return std::nullopt;
+    }
+    result = symbol.constant;
+  }
+  return result;
+}
+
+std::optional<HirBuilder::ManifestConstant> HirBuilder::find_manifest_in_unit(
+    std::uint32_t unit, InternedString name) {
+  const auto found = manifest_symbols_.find(name);
+  if (found == manifest_symbols_.end()) return std::nullopt;
+  for (const ManifestSymbol& symbol : found->second) {
+    if (symbol.unit != unit) continue;
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    return symbol.constant;
+  }
+  return std::nullopt;
+}
+
 std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     const ast::Expr& expr) {
   if (expr.kind == ast::NodeKind::Identifier) {
@@ -2187,8 +2239,9 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
       constant.integer = bound->second;
       return constant;
     }
-    if (const auto found = manifest_.find(identifier.name); found != manifest_.end()) {
-      return found->second;
+    if (const auto found = find_manifest(identifier.name, expr.span);
+        found.has_value()) {
+      return found;
     }
     return std::nullopt;
   }
@@ -2233,6 +2286,10 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
         }
       }
     }
+    if (const auto qualified = split_qualified_name(expr, expr.span);
+        qualified.has_value() && qualified->trailing.size() == 1) {
+      return find_manifest_in_unit(qualified->unit, qualified->trailing[0]);
+    }
     return std::nullopt;
   }
   if (expr.kind == ast::NodeKind::NullLiteral) {
@@ -2248,9 +2305,9 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
   }
   const auto value = eval_const_expression(
       expr, [&](InternedString name) -> std::optional<ConstValue> {
-        const auto found = manifest_.find(name);
-        if (found == manifest_.end()) return std::nullopt;
-        const ManifestConstant& constant = found->second;
+        const auto found = find_manifest(name, expr.span);
+        if (!found.has_value()) return std::nullopt;
+        const ManifestConstant& constant = *found;
         if (constant.kind == ManifestConstant::Kind::Float) {
           return ConstValue{ConstValue::Kind::Float, 0, constant.floating};
         }
@@ -2279,15 +2336,43 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
   return constant;
 }
 
+HirExprId HirBuilder::build_manifest_value(const ManifestConstant& value, Span span) {
+  if (value.kind == ManifestConstant::Kind::String && value.literal != nullptr) {
+    return build_expr(*value.literal, value.type);
+  }
+  if (value.kind == ManifestConstant::Kind::Null) {
+    return unit_.add_expr(value.type, span, hir::HirNullLiteral{});
+  }
+  if (types_.is_enum(value.type)) {
+    return unit_.add_expr(value.type, span,
+                          hir::HirIntLiteral{static_cast<std::uint64_t>(value.integer)});
+  }
+  if (types_.is_bool(value.type)) {
+    return unit_.add_expr(value.type, span,
+                          hir::HirBoolLiteral{value.integer != 0});
+  }
+  if (types_.is_integer(value.type)) {
+    return unit_.add_expr(value.type, span,
+                          hir::HirIntLiteral{static_cast<std::uint64_t>(value.integer)});
+  }
+  return unit_.add_expr(value.type, span, hir::HirFloatLiteral{value.floating});
+}
+
 void HirBuilder::declare_global_consts() {
   for (std::size_t unit_index = 0; unit_index < programs_.size(); ++unit_index) {
     current_unit_ = static_cast<std::uint32_t>(unit_index);
     for (const ast::GlobalConstDecl* declaration : programs_[unit_index]->global_consts) {
-      if (manifest_.contains(declaration->name)) {
-        error(declaration->span, DiagId::SemaDuplicateName,
-              "duplicate unit-level constant '" +
-                  std::string(interner_.view(declaration->name)) + "'");
-        continue;
+      if (manifest_symbols_.contains(declaration->name)) {
+        bool duplicate = false;
+        for (const ManifestSymbol& symbol : manifest_symbols_[declaration->name]) {
+          if (symbol.unit == current_unit_) duplicate = true;
+        }
+        if (duplicate) {
+          error(declaration->span, DiagId::SemaDuplicateName,
+                "duplicate unit-level constant '" +
+                    std::string(interner_.view(declaration->name)) + "'");
+          continue;
+        }
       }
       if (declaration->type == nullptr) continue;
       const TypeId type = lower_type(*declaration->type);
@@ -2320,7 +2405,8 @@ void HirBuilder::declare_global_consts() {
           continue;
         }
         value->type = type;
-        manifest_.emplace(declaration->name, *value);
+        manifest_symbols_[declaration->name].push_back(
+          {*value, current_unit_, effective_visibility(declaration->visibility)});
         continue;
       }
       if (pointer) {
@@ -2330,7 +2416,8 @@ void HirBuilder::declare_global_consts() {
           continue;
         }
         value->type = type;
-        manifest_.emplace(declaration->name, *value);
+        manifest_symbols_[declaration->name].push_back(
+          {*value, current_unit_, effective_visibility(declaration->visibility)});
         continue;
       }
       if (string) {
@@ -2340,7 +2427,8 @@ void HirBuilder::declare_global_consts() {
           continue;
         }
         value->type = type;
-        manifest_.emplace(declaration->name, *value);
+        manifest_symbols_[declaration->name].push_back(
+          {*value, current_unit_, effective_visibility(declaration->visibility)});
         continue;
       }
       if (floating) {
@@ -2363,7 +2451,8 @@ void HirBuilder::declare_global_consts() {
         continue;
       }
       value->type = type;
-      manifest_.emplace(declaration->name, *value);
+      manifest_symbols_[declaration->name].push_back(
+          {*value, current_unit_, effective_visibility(declaration->visibility)});
     }
   }
 }
@@ -4424,6 +4513,11 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
                 "private unit '" + unit_name + "' is not accessible");
           return types_.error_type();
         }
+        if (!unit_imported(unit->second)) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unit '" + unit_name + "' is not imported; add 'use " + unit_name + ";'");
+          return types_.error_type();
+        }
         const auto found = type_symbols_.find(interner_.intern(type_name));
         if (found != type_symbols_.end()) {
           for (const TypeSymbol& symbol : found->second) {
@@ -5639,6 +5733,62 @@ std::optional<hir::HirPlace> HirBuilder::materialize_place(const ast::Expr& targ
   return hir::HirPlace{temp, {}};
 }
 
+bool HirBuilder::flatten_field_chain(const ast::Expr& expr,
+                                     std::vector<InternedString>& names) {
+  std::vector<InternedString> reversed;
+  const ast::Expr* cursor = &expr;
+  while (cursor->kind == ast::NodeKind::Field) {
+    const auto& field = static_cast<const ast::FieldExpr&>(*cursor);
+    if (field.arrow || field.base == nullptr) return false;
+    reversed.push_back(field.field);
+    cursor = field.base;
+  }
+  if (cursor->kind != ast::NodeKind::Identifier) return false;
+  names.push_back(static_cast<const ast::IdentifierExpr&>(*cursor).name);
+  for (auto it = reversed.rbegin(); it != reversed.rend(); ++it) names.push_back(*it);
+  return names.size() >= 2;
+}
+
+std::optional<HirBuilder::QualifiedName> HirBuilder::split_qualified_name(
+    const ast::Expr& expr, Span span) {
+  std::vector<InternedString> names;
+  if (!flatten_field_chain(expr, names)) return std::nullopt;
+  if (find_local(names[0]) || find_extern_var(names[0]).has_value()) {
+    return std::nullopt;
+  }
+  std::string missing_unit_name;
+  for (std::size_t len = names.size() - 1; len >= 1; --len) {
+    std::string unit_name(interner_.view(names[0]));
+    for (std::size_t i = 1; i < len; ++i) {
+      unit_name += ".";
+      unit_name += interner_.view(names[i]);
+    }
+    const auto unit = unit_by_name_.find(unit_name);
+    if (unit == unit_by_name_.end()) continue;
+    if (!unit_imported(unit->second)) {
+      if (missing_unit_name.empty()) missing_unit_name = unit_name;
+      continue;
+    }
+    if (programs_[unit->second]->unit_visibility == ast::Visibility::Private) {
+      error(span, DiagId::SemaUnknownName,
+            "private unit '" + unit_name + "' is not accessible");
+      return std::nullopt;
+    }
+    QualifiedName result;
+    result.unit = unit->second;
+    result.unit_name = unit_name;
+    result.trailing.assign(names.begin() + static_cast<std::ptrdiff_t>(len),
+                           names.end());
+    return result;
+  }
+  if (!missing_unit_name.empty()) {
+    error(span, DiagId::SemaUnknownName,
+          "unit '" + missing_unit_name + "' is not imported; add 'use " +
+              missing_unit_name + ";'");
+  }
+  return std::nullopt;
+}
+
 std::optional<hir::HirPlace> HirBuilder::build_global_place(
     const ast::Expr& target, Span span) {
   std::vector<const ast::Expr*> path;
@@ -5663,7 +5813,53 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
   if (cursor->kind != ast::NodeKind::Identifier || path.empty()) return std::nullopt;
   const auto& identifier = static_cast<const ast::IdentifierExpr&>(*cursor);
   if (find_local(identifier.name)) return std::nullopt;
-  const auto external = find_extern_var(identifier.name);
+
+  // A qualified global (`unit.var`, `a.b.var`) names its unit through the innermost field
+  // nodes; the unit must be imported (S15.3.R03.3/S15.3.R04).
+  std::vector<const ast::Expr*> inner_fields;
+  for (auto it = path.rbegin(); it != path.rend() && (*it)->kind == ast::NodeKind::Field;
+       ++it) {
+    inner_fields.push_back(*it);
+  }
+  InternedString var_name = identifier.name;
+  std::optional<TypeId> external;
+  std::size_t consumed = 0;
+  std::size_t missing_unit_len = 0;
+  for (std::size_t len = inner_fields.size(); len >= 1; --len) {
+    std::string unit_name(interner_.view(identifier.name));
+    for (std::size_t i = 0; i + 1 < len; ++i) {
+      unit_name += ".";
+      unit_name +=
+          interner_.view(static_cast<const ast::FieldExpr&>(*inner_fields[i]).field);
+    }
+    const auto unit = unit_by_name_.find(unit_name);
+    if (unit == unit_by_name_.end()) continue;
+    if (!unit_imported(unit->second)) {
+      if (missing_unit_len == 0) missing_unit_len = len;
+      continue;
+    }
+    const InternedString candidate =
+        static_cast<const ast::FieldExpr&>(*inner_fields[len - 1]).field;
+    const auto type = find_extern_var_in_unit(unit->second, candidate);
+    if (type.has_value()) {
+      var_name = candidate;
+      external = type;
+      consumed = len;
+      break;
+    }
+  }
+  if (!external.has_value() && missing_unit_len != 0) {
+    std::string unit_name(interner_.view(identifier.name));
+    for (std::size_t i = 0; i + 1 < missing_unit_len; ++i) {
+      unit_name += ".";
+      unit_name +=
+          interner_.view(static_cast<const ast::FieldExpr&>(*inner_fields[i]).field);
+    }
+    error(span, DiagId::SemaUnknownName,
+          "unit '" + unit_name + "' is not imported; add 'use " + unit_name + ";'");
+    return std::nullopt;
+  }
+  if (!external.has_value()) external = find_extern_var(identifier.name);
   if (!external.has_value()) return std::nullopt;
   if (unsafe_depth_ == 0) {
     error(span, DiagId::SemaUnsafeRequired,
@@ -5672,21 +5868,22 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
   const TypeId base_type = *external;
   const TypeId pointer_type = types_.pointer_to(base_type);
   const HirExprId address = unit_.add_expr(
-      pointer_type, span, hir::HirGlobalAddress{identifier.name, base_type});
+      pointer_type, span, hir::HirGlobalAddress{var_name, base_type});
   const LocalId temp = add_local(interner_.intern("$global$" + std::to_string(match_counter_++)),
                                  pointer_type, false, false, span, false);
   pending_stmts_.push_back(
       unit_.add_stmt(span, hir::HirLocalDecl{temp, address}));
   hir::HirPlace place{
       temp, {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0}}};
-  for (auto node = path.rbegin(); node != path.rend(); ++node) {
+  for (std::size_t i = path.size() - consumed; i > 0; --i) {
+    const ast::Expr* node = path[i - 1];
     const TypeId current = place_type(place);
-    if ((*node)->kind == ast::NodeKind::Field) {
-      const auto& field = static_cast<const ast::FieldExpr&>(**node);
+    if (node->kind == ast::NodeKind::Field) {
+      const auto& field = static_cast<const ast::FieldExpr&>(*node);
       if (types_.kind(current) != TypeKind::Struct &&
           types_.kind(current) != TypeKind::Union &&
           types_.kind(current) != TypeKind::Class) {
-        error((*node)->span, DiagId::SemaTypeMismatch,
+        error(node->span, DiagId::SemaTypeMismatch,
               "field access requires a struct, union, or class");
         return std::nullopt;
       }
@@ -5699,7 +5896,7 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
         }
       }
       if (!field_index.has_value()) {
-        error((*node)->span, DiagId::SemaUnknownName,
+        error(node->span, DiagId::SemaUnknownName,
               "type '" + type_name(current) + "' has no field '" +
                   std::string(interner_.view(field.field)) + "'");
         return std::nullopt;
@@ -5708,8 +5905,8 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
           hir::HirProjection::Kind::Field, HirExprId{}, *field_index});
       continue;
     }
-    const auto& index = static_cast<const ast::IndexExpr&>(**node);
-    const HirExprId index_value = build_index(*index.index, (*node)->span);
+    const auto& index = static_cast<const ast::IndexExpr&>(*node);
+    const HirExprId index_value = build_index(*index.index, node->span);
     if (types_.is_pointer(current)) {
       place.projections.push_back(hir::HirProjection{
           hir::HirProjection::Kind::PtrIndex, index_value, 0});
@@ -5718,7 +5915,7 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
       place.projections.push_back(hir::HirProjection{
           hir::HirProjection::Kind::Index, index_value, 0});
     } else {
-      error((*node)->span, DiagId::SemaTypeMismatch,
+      error(node->span, DiagId::SemaTypeMismatch,
             "global subscript requires an array or pointer");
       return std::nullopt;
     }
@@ -5759,7 +5956,19 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
         }
       }
     }
-    if (manifest_.contains(identifier.name)) {
+    bool visible_constant = false;
+    if (const auto found = manifest_symbols_.find(identifier.name);
+        found != manifest_symbols_.end()) {
+      for (const ManifestSymbol& symbol : found->second) {
+        if (can_see(symbol.unit, symbol.visibility)) visible_constant = true;
+      }
+    }
+    if (visible_constant) {
+      // The value path reports ambiguity; a failed quiet lookup means the name was already
+      // diagnosed, so stop instead of recursing through `build_expr`.
+      if (!find_manifest(identifier.name, target.span, false).has_value()) {
+        return std::nullopt;
+      }
       const HirExprId value = build_expr(target, TypeId{});
       const TypeId type = unit_.expr(value).type;
       const LocalId temp = add_local(
@@ -9380,28 +9589,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
         }
       }
-      if (const auto constant = manifest_.find(identifier.name);
-          constant != manifest_.end()) {
-        const ManifestConstant& value = constant->second;
-        if (value.kind == ManifestConstant::Kind::String && value.literal != nullptr) {
-          return finish(build_expr(*value.literal, value.type));
-        }
-        if (value.kind == ManifestConstant::Kind::Null) {
-          return finish(add(value.type, hir::HirNullLiteral{}));
-        }
-        if (types_.is_enum(value.type)) {
-          return finish(add(value.type, hir::HirIntLiteral{
-                                      static_cast<std::uint64_t>(value.integer)}));
-        }
-        if (types_.is_bool(value.type)) {
-          return finish(add(value.type,
-                             hir::HirBoolLiteral{value.integer != 0}));
-        }
-        if (types_.is_integer(value.type)) {
-          return finish(add(value.type, hir::HirIntLiteral{
-                                      static_cast<std::uint64_t>(value.integer)}));
-        }
-        return finish(add(value.type, hir::HirFloatLiteral{value.floating}));
+      if (const auto constant = find_manifest(identifier.name, expr.span);
+          constant.has_value()) {
+        return finish(build_manifest_value(*constant, expr.span));
       }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);
@@ -9822,11 +10012,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             prefix += segments[i];
           }
           if (unit_by_name_.contains(prefix)) {
+            const auto unit_index = unit_by_name_.find(prefix);
+            if (!unit_imported(unit_index->second)) {
+              error(expr.span, DiagId::SemaUnknownName,
+                    "unit '" + prefix + "' is not imported; add 'use " + prefix + ";'");
+              return make_error(expr.span);
+            }
             const InternedString callee_name = interner_.intern(segments.back());
             const auto callee = find_qualified_function(prefix, callee_name);
             if (!callee.has_value()) {
               // Qualified struct construction `a.b.T(...)`.
-              const auto unit_index = unit_by_name_.find(prefix);
               const auto type_found = type_symbols_.find(callee_name);
               if (unit_index != unit_by_name_.end() && type_found != type_symbols_.end()) {
                 for (const TypeSymbol& symbol : type_found->second) {
@@ -10762,6 +10957,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                     std::string(interner_.view(field_expr.field)) + "'");
           return make_error(expr.span);
         }
+      }
+      if (const auto qualified = split_qualified_name(expr, expr.span);
+          qualified.has_value() && qualified->trailing.size() == 1) {
+        // `a.b.CONST`: the unit must be imported; the constant resolves as a value.
+        if (const auto constant =
+                find_manifest_in_unit(qualified->unit, qualified->trailing[0]);
+            constant.has_value()) {
+          return finish(build_manifest_value(*constant, expr.span));
+        }
+        error(expr.span, DiagId::SemaUnknownName,
+              "unit '" + qualified->unit_name + "' has no constant or global named '" +
+                  std::string(interner_.view(qualified->trailing[0])) + "'");
+        return make_error(expr.span);
       }
       std::optional<hir::HirPlace> place = resolve_place(expr);
       if (!place) return make_error(expr.span);

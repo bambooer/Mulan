@@ -192,31 +192,6 @@ class Loader {
       }
       used_units.push_back(*dependency);
     }
-    // Qualified references (`a.b.T`, `a.b.f`) load their candidate units without a `use`
-    // edge (S15.3.R03.3); a prefix that names no file is not an error.
-    for (const std::string& prefix : program.qualified_prefixes) {
-      if (prefix.empty()) continue;
-      const std::filesystem::path relative = use_to_relative_path(prefix);
-      std::filesystem::path candidate = from_dir / relative;
-      std::error_code ec;
-      if (!std::filesystem::exists(candidate, ec)) {
-        candidate = entry_dir_ / relative;
-        if (!std::filesystem::exists(candidate, ec)) {
-          bool found = false;
-          for (const std::filesystem::path& root : roots_) {
-            const std::filesystem::path rooted = root / relative;
-            if (std::filesystem::exists(rooted, ec)) {
-              candidate = rooted;
-              found = true;
-              break;
-            }
-          }
-          if (!found) continue;
-        }
-      }
-      const auto dependency = load(candidate, false);
-      if (!dependency.has_value()) deps_ok = false;
-    }
     active_.erase(key);
     if (!deps_ok) return std::nullopt;
 
