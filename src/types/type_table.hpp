@@ -138,7 +138,8 @@ class TypeTable {
   TypeId pointer_to(TypeId element) const;
   TypeId weak_to(TypeId element) const;
   TypeId array_of(TypeId element, std::uint64_t length) const;
-  TypeId dynamic_array_of(TypeId element) const;
+  // `T[]` (rank 1), `T[,]` (rank 2), `T[,,]` (rank 3); the rank is part of the type.
+  TypeId dynamic_array_of(TypeId element, std::uint32_t rank = 1) const;
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
   // Re-declaring the same name returns the existing type.

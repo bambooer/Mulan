@@ -2585,6 +2585,25 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 548 — 2026-12-01
+
+Multi-dimensional dynamic arrays (`T[,]`, `T[,,]`).
+
+- `dynamic_array_of` takes the rank (1-3, part of the type identity); the type syntax
+  accepts `[]`, `[,]` and `[,,]`.
+- The dynamic array header is now `{ rc, total, active borrows, d0 .. d(r-1) }`; data starts
+  at `24 + 8*rank`. The release hooks take the data offset as an argument, so one
+  implementation serves every rank.
+- `new T[m]` / `new T[m,n]` / `new T[m,n,k]` allocates a rectangular block (row-major,
+  zero-initialized) and stores the dimensions.
+- Subscripts take one index per dimension (`a[i,j]`, `a[i,j,k]`) with a per-dimension bounds
+  check; row views are rejected (`E_SEMA` "needs n indices"). `length()`, `length(i)` and
+  `length(i,j)` implement the prefix-length interface with bounds-checked prefixes.
+- `for-in` over rank > 1 dynamic arrays is rejected (no row view), matching static arrays.
+- dynamic_multidim fixture; 190 CTests pass.
+- Not yet: rank > 3, multi-dim literals, cursor chains carrying stdlib BorrowGuards,
+  shared-container gates, para fiber runtime, stdlib bootstrap.
+
 #### build 547 — 2026-12-01
 
 Count-based borrow guards for ref iteration.

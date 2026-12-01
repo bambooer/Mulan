@@ -85,6 +85,17 @@ class Verifier {
           fail(std::string(where) + ": dynamic index on a non-dynamic array");
           return std::nullopt;
         }
+        if (1 + projection.extra_indices.size() != types_.info(*type).length) {
+          fail(std::string(where) + ": dynamic index needs one index per dimension");
+          return std::nullopt;
+        }
+        for (const MirLocalId extra : projection.extra_indices) {
+          const std::optional<TypeId> extra_type = local_type(function, extra);
+          if (!extra_type || *extra_type != types_.isize_type()) {
+            fail(std::string(where) + ": dynamic index local is not isize");
+            return std::nullopt;
+          }
+        }
         const std::optional<TypeId> index_type = local_type(function, projection.index);
         if (!index_type || *index_type != types_.isize_type()) {
           fail(std::string(where) + ": dynamic index local is not isize");
@@ -812,6 +823,9 @@ class Verifier {
               if (!types_.is_dynamic_array(data.value.type)) {
                 fail("dynamic length: value is not a dynamic array");
               }
+              if (data.axis >= types_.info(data.value.type).length) {
+                fail("dynamic length: axis out of range for the array rank");
+              }
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
                   function.locals[data.destination.value()].type != types_.isize_type()) {
@@ -847,9 +861,17 @@ class Verifier {
                       function.locals[data.destination.value()].type)) {
                 fail("new array: destination is not a dynamic array");
               }
-              if (!check_operand(function, data.length, "new array length")) return;
-              if (data.length.type != types_.isize_type()) {
-                fail("new array: length is not isize");
+              if (data.lengths.empty()) fail("new array: no dimension lengths");
+              for (const mir::Operand& length : data.lengths) {
+                if (!check_operand(function, length, "new array length")) return;
+                if (length.type != types_.isize_type()) {
+                  fail("new array: length is not isize");
+                }
+              }
+              if (types_.info(
+                      function.locals[data.destination.value()].type).length !=
+                  data.lengths.size()) {
+                fail("new array: dimension count does not match the array rank");
               }
             } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
               if (!data.destination.valid() ||
@@ -1330,8 +1352,10 @@ class Verifier {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
-                check_operand_initialized(function, function_index, b, data.length,
-                                          initialized);
+                for (const mir::Operand& length : data.lengths) {
+                  check_operand_initialized(function, function_index, b, length,
+                                            initialized);
+                }
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }

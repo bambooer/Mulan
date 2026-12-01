@@ -1564,6 +1564,19 @@ ast::TypeExpr* Parser::parse_type() {
       continue;
     }
     if (match(TokenKind::LBracket)) {
+      if (at(TokenKind::Comma) || at(TokenKind::RBracket)) {
+        // Dynamic multi-dimensional form: `[]`, `[,]`, `[,,]` (rank from the comma count).
+        std::uint32_t rank = 1;
+        while (match(TokenKind::Comma)) ++rank;
+        if (!expect(TokenKind::RBracket, "']'")) return type;
+        if (rank > 3) {
+          error(peek(), DiagId::ParseUnexpectedToken,
+                "dynamic arrays support rank 1 to 3 ('T[]', 'T[,]', 'T[,,]')");
+          rank = 3;
+        }
+        type = program_.make<ast::ArrayType>(finish(start), type, nullptr, rank);
+        continue;
+      }
       std::vector<ast::Expr*> lengths;
       if (!at(TokenKind::RBracket)) {
         do {
@@ -2556,16 +2569,21 @@ ast::Expr* Parser::parse_primary() {
       advance();
       ast::TypeExpr* type = parse_type();
       if (type == nullptr) return nullptr;
-      ast::Expr* array_length = nullptr;
+      std::vector<ast::Expr*> array_lengths;
       if (type->kind == ast::NodeKind::ArrayType) {
-        auto* array_type = static_cast<ast::ArrayType*>(type);
-        if (array_type->length == nullptr) {
-          error(peek(), DiagId::ParseExpectedToken,
-                "'new T[]' needs a length, e.g. 'new T[n]'");
-          return nullptr;
+        // Unwrap `T[m,n,...]` into its dimension expressions; the bare element type stays.
+        ast::TypeExpr* base = type;
+        while (base->kind == ast::NodeKind::ArrayType) {
+          auto* array_type = static_cast<ast::ArrayType*>(base);
+          if (array_type->length == nullptr) {
+            error(peek(), DiagId::ParseExpectedToken,
+                  "'new T[]' needs explicit lengths, e.g. 'new T[n]' or 'new T[m,n]'");
+            return nullptr;
+          }
+          array_lengths.push_back(static_cast<ast::Expr*>(array_type->length));
+          base = array_type->element;
         }
-        array_length = static_cast<ast::Expr*>(array_type->length);
-        type = program_.make<ast::ArrayType>(array_type->span, array_type->element, nullptr);
+        type = base;
       }
       std::vector<ast::Expr*> args;
       std::vector<InternedString> arg_names;
@@ -2588,7 +2606,7 @@ ast::Expr* Parser::parse_primary() {
       auto* expression =
           program_.make<ast::NewExpr>(finish(start), type, std::move(args),
                                       std::move(arg_names));
-      expression->array_length = array_length;
+      expression->array_lengths = std::move(array_lengths);
       return expression;
     }
     case TokenKind::KwTrue:

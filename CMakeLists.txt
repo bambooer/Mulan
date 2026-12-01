@@ -741,6 +741,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_DYNAMIC_MULTIDIM
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/dynamic_multidim.mu")
+  set(MUC_DYNAMIC_MULTIDIM_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/dynamic_multidim${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_dynamic_multidim
+    COMMAND muc build "${MUC_DYNAMIC_MULTIDIM}" -o "${MUC_DYNAMIC_MULTIDIM_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_BORROW_GUARD
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/borrow_guard.mu")
   set(MUC_BORROW_GUARD_EXE

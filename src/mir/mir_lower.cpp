@@ -1084,10 +1084,34 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           emit(mir::Stmt{expr.span, std::move(check)});
           return copy_of(destination, types_.bool_type());
         } else if constexpr (std::is_same_v<T, hir::HirDynamicLength>) {
+          mir::Operand array = lower_expr(data.value);
+          // S02.2.R03: each prefix index must address a valid row before its dimension is
+          // read (out-of-range prefixes raise a bounds error, never return 0).
+          for (std::size_t axis = 0; axis < data.prefix.size(); ++axis) {
+            const MirLocalId dimension = new_temp(types_.isize_type());
+            mir::DynamicLengthStmt dim;
+            dim.value = array;
+            dim.destination = dimension;
+            dim.axis = static_cast<std::uint32_t>(axis);
+            emit(mir::Stmt{expr.span, std::move(dim)});
+            const MirLocalId index = new_temp(types_.isize_type());
+            mir::AssignStmt store_index;
+            store_index.place = mir::Place{index, {}};
+            store_index.rvalue = lower_expr(data.prefix[axis]);
+            emit(mir::Stmt{expr.span, std::move(store_index)});
+            mir::CheckBoundsStmt check;
+            check.index = copy_of(index, types_.isize_type());
+            check.has_dynamic_length = true;
+            check.length_operand =
+                mir::Operand{types_.isize_type(), mir::Place{dimension, {}}};
+            check.fail = emit_raise(types_.index_error_type(), expr.span);
+            emit(mir::Stmt{expr.span, std::move(check)});
+          }
           const MirLocalId destination = new_temp(types_.isize_type());
           mir::DynamicLengthStmt length;
-          length.value = lower_expr(data.value);
+          length.value = std::move(array);
           length.destination = destination;
+          length.axis = data.axis;
           emit(mir::Stmt{expr.span, std::move(length)});
           return copy_of(destination, types_.isize_type());
         } else if constexpr (std::is_same_v<T, hir::HirMakeCapturingDelegate>) {
@@ -1105,7 +1129,9 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           const MirLocalId destination = new_temp(expr.type);
           mir::NewArrayStmt allocate;
           allocate.element = data.element;
-          allocate.length = lower_expr(data.length);
+          for (HirExprId length : data.lengths) {
+            allocate.lengths.push_back(lower_expr(length));
+          }
           allocate.destination = destination;
           emit(mir::Stmt{expr.span, std::move(allocate)});
           return copy_of(destination, expr.type);
@@ -1398,30 +1424,52 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
   mir::Place lowered;
   lowered.local = MirLocalId{place.local.value()};
   TypeId type = function_->locals.at(place.local.value()).type;
-  for (const hir::HirProjection& projection : place.projections) {
+  const auto lower_dynamic_index = [&](HirExprId index_expr) -> MirLocalId {
+    const MirLocalId index = new_temp(types_.isize_type());
+    mir::AssignStmt store_index;
+    store_index.place = mir::Place{index, {}};
+    store_index.rvalue = lower_expr(index_expr);
+    emit(mir::Stmt{span, std::move(store_index)});
+    return index;
+  };
+  const auto check_dimension = [&](const MirLocalId index, std::uint32_t axis) {
+    const MirLocalId dimension = new_temp(types_.isize_type());
+    mir::DynamicLengthStmt dim;
+    dim.value = mir::Operand{type, lowered};
+    dim.destination = dimension;
+    dim.axis = axis;
+    emit(mir::Stmt{span, std::move(dim)});
+    mir::CheckBoundsStmt check;
+    check.index = copy_of(index, types_.isize_type());
+    check.has_dynamic_length = true;
+    check.length_operand =
+        mir::Operand{types_.isize_type(), mir::Place{dimension, {}}};
+    check.fail = emit_raise(types_.index_error_type(), span);
+    emit(mir::Stmt{span, std::move(check)});
+  };
+  for (std::size_t p = 0; p < place.projections.size(); ++p) {
+    const hir::HirProjection& projection = place.projections[p];
     if (projection.kind == hir::HirProjection::Kind::Index &&
         types_.kind(type) == TypeKind::DynamicArray) {
-      const MirLocalId length = new_temp(types_.isize_type());
-      mir::DynamicLengthStmt load_length;
-      load_length.value = mir::Operand{type, lowered};
-      load_length.destination = length;
-      emit(mir::Stmt{span, std::move(load_length)});
-
-      const MirLocalId index = new_temp(types_.isize_type());
-      mir::AssignStmt store_index;
-      store_index.place = mir::Place{index, {}};
-      store_index.rvalue = lower_expr(projection.index);
-      emit(mir::Stmt{span, std::move(store_index)});
-
-      mir::CheckBoundsStmt check;
-      check.index = copy_of(index, types_.isize_type());
-      check.has_dynamic_length = true;
-      check.length_operand = mir::Operand{types_.isize_type(), mir::Place{length, {}}};
-      check.fail = emit_raise(types_.index_error_type(), span);
-      emit(mir::Stmt{span, std::move(check)});
-
-      lowered.projections.push_back(
-          mir::Projection{mir::Projection::Kind::DynamicIndex, index, 0});
+      // A rank-r subscript arrives as one projection carrying r indices; each dimension is
+      // bounds-checked against its own length.
+      const std::uint32_t rank = static_cast<std::uint32_t>(types_.info(type).length);
+      std::vector<MirLocalId> indices;
+      indices.push_back(lower_dynamic_index(projection.index));
+      for (const HirExprId extra : projection.extra_indices) {
+        indices.push_back(lower_dynamic_index(extra));
+      }
+      if (indices.size() != rank) {
+        internal("multi-dimensional dynamic subscript needs one index per dimension");
+      }
+      for (std::uint32_t axis = 0; axis < rank; ++axis) {
+        check_dimension(indices[axis], axis);
+      }
+      mir::Projection multi{mir::Projection::Kind::DynamicIndex, indices.front(), 0};
+      for (std::size_t k = 1; k < indices.size(); ++k) {
+        multi.extra_indices.push_back(indices[k]);
+      }
+      lowered.projections.push_back(std::move(multi));
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::Index) {
       if (types_.kind(type) != TypeKind::Array) internal("index projection on a non-array");

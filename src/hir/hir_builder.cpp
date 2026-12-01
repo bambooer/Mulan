@@ -3974,7 +3974,7 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         return types_.error_type();
       }
       if (array.length == nullptr) {
-        return types_.dynamic_array_of(element);
+        return types_.dynamic_array_of(element, array.rank);
       }
       std::uint64_t length_value = 0;
       if (array.length->kind == ast::NodeKind::IntLiteral) {
@@ -5072,6 +5072,18 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto& index = static_cast<const ast::IndexExpr&>(target);
     std::optional<hir::HirPlace> base = resolve_place(*index.base);
     if (!base) return std::nullopt;
+    // S02.2.R04.12: a rank-r dynamic array needs exactly r indices; no row views.
+    const TypeId indexed = place_type(*base);
+    if (types_.is_dynamic_array(indexed) && types_.info(indexed).length > 1) {
+      const std::size_t count = 1 + index.extra_indices.size();
+      if (count != types_.info(indexed).length) {
+        error(target.span, DiagId::SemaTypeMismatch,
+              "'" + std::string(types_.name(indexed)) + "' needs " +
+                  std::to_string(types_.info(indexed).length) +
+                  " indices; subscripts do not produce row views");
+        return std::nullopt;
+      }
+    }
     const auto append_index = [&](const ast::Expr& subscript,
                                   std::optional<hir::HirPlace>& place) -> bool {
       const TypeId current = place_type(*place);
@@ -5094,6 +5106,18 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
             "indexing a value that is neither an array nor a pointer");
       return false;
     };
+    if (types_.is_dynamic_array(place_type(*base)) &&
+        types_.info(place_type(*base)).length > 1) {
+      // The count check above guarantees one subscript per dimension; they travel as a
+      // single projection (`a[i,j]`) so the place type reduces exactly once.
+      hir::HirProjection projection{hir::HirProjection::Kind::Index,
+                                    build_index(*index.index, target.span), 0};
+      for (const ast::Expr* extra : index.extra_indices) {
+        projection.extra_indices.push_back(build_index(*extra, target.span));
+      }
+      base->projections.push_back(std::move(projection));
+      return base;
+    }
     if (!append_index(*index.index, base)) return std::nullopt;
     for (const ast::Expr* extra : index.extra_indices) {
       if (!append_index(*extra, base)) return std::nullopt;
@@ -5988,6 +6012,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   check_moved_place(*iterable, for_in.span);
   const TypeId array_type = place_type(*iterable);
   const bool dynamic = types_.is_dynamic_array(array_type);
+  if (dynamic && types_.info(array_type).length > 1) {
+    error(for_in.span, DiagId::SemaUnsupported,
+          "multi-dimensional dynamic arrays have no row view and cannot be iterated");
+    return {};
+  }
   if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
     if (types_.is_struct(array_type) || types_.is_class(array_type)) {
       const bool has_next = method_ids_.contains(
@@ -6043,7 +6072,7 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
         span, hir::HirAssign{
                   hir::HirPlace{hidden_length, {}},
                   unit_.add_expr(isize, span,
-                                 hir::HirDynamicLength{iterable_value})});
+                                 hir::HirDynamicLength{iterable_value, 0, {}})});
   }
   const TypeId value_type =
       for_in.by_reference ? types_.pointer_to(element_type) : element_type;
@@ -7991,16 +8020,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const TypeId class_type =
           new_expr.type != nullptr ? lower_type(*new_expr.type) : types_.error_type();
       if (types_.is_error(class_type)) return make_error(expr.span);
-      if (new_expr.array_length != nullptr) {
-        if (!types_.is_dynamic_array(class_type)) {
-          error(expr.span, DiagId::SemaTypeMismatch,
-                "'new T[n]' requires a dynamic array element type");
-          return make_error(expr.span);
+      if (!new_expr.array_lengths.empty()) {
+        const std::uint32_t rank =
+            static_cast<std::uint32_t>(new_expr.array_lengths.size());
+        const TypeId array_type = types_.dynamic_array_of(class_type, rank);
+        std::vector<HirExprId> lengths;
+        lengths.reserve(new_expr.array_lengths.size());
+        for (const ast::Expr* length_expr : new_expr.array_lengths) {
+          lengths.push_back(build_expr(*length_expr, types_.isize_type()));
         }
-        const HirExprId length =
-            build_expr(*new_expr.array_length, types_.isize_type());
-        return finish(add(class_type, hir::HirNewArray{
-                                         types_.info(class_type).element, length}));
+        return finish(
+            add(array_type, hir::HirNewArray{class_type, std::move(lengths)}));
       }
       if (!types_.is_class(class_type)) {
         error(expr.span, DiagId::SemaTypeMismatch,
@@ -8248,7 +8278,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             hir::HirIntLiteral{static_cast<std::uint64_t>(decoded.size())});
         const HirExprId allocation = unit_.add_expr(
             byte_array, expr.span,
-            hir::HirNewArray{types_.byte_type(), length});
+            hir::HirNewArray{types_.byte_type(), {length}});
         pending_stmts_.push_back(
             unit_.add_stmt(expr.span, hir::HirLocalDecl{temp, allocation}));
         for (std::size_t i = 0; i < decoded.size(); ++i) {
@@ -9033,13 +9063,24 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         if (types_.is_dynamic_array(receiver_type) &&
             interner_.view(member.field) == "length") {
-          if (!call.args.empty()) {
+          const std::uint32_t rank =
+              static_cast<std::uint32_t>(types_.info(receiver_type).length);
+          if (call.args.size() >= rank) {
             error(expr.span, DiagId::SemaArgumentCount,
-                  "'length()' takes no arguments");
+                  "'length()' takes at most " + std::to_string(rank - 1) +
+                      " prefix argument(s)");
+          }
+          std::vector<HirExprId> prefix;
+          prefix.reserve(call.args.size());
+          for (const ast::Expr* argument : call.args) {
+            prefix.push_back(build_expr(*argument, types_.isize_type()));
           }
           const HirExprId value = unit_.add_expr(
               receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
-          return finish(add(types_.isize_type(), hir::HirDynamicLength{value}));
+          return finish(add(types_.isize_type(),
+                            hir::HirDynamicLength{
+                                value, static_cast<std::uint32_t>(prefix.size()),
+                                std::move(prefix)}));
         }
         if (types_.is_class(receiver_type) && types_.name(receiver_type) == "String") {
           const std::string_view method = interner_.view(member.field);
@@ -9735,8 +9776,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         const HirExprId length = unit_.add_expr(
             isize, expr.span,
             hir::HirIntLiteral{static_cast<std::uint64_t>(literal.elements.size())});
-        const HirExprId allocation =
-            unit_.add_expr(expected, expr.span, hir::HirNewArray{element, length});
+        if (types_.info(expected).length > 1) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "multi-dimensional dynamic arrays need 'new T[m,n]'; literals are rank-1");
+        }
+        const HirExprId allocation = unit_.add_expr(
+            expected, expr.span, hir::HirNewArray{element, {length}});
         pending_stmts_.push_back(unit_.add_stmt(
             expr.span, hir::HirLocalDecl{temp, allocation}));
         for (std::size_t i = 0; i < literal.elements.size(); ++i) {

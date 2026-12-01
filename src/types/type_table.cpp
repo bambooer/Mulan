@@ -112,15 +112,20 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   return composite(key, std::move(info));
 }
 
-TypeId TypeTable::dynamic_array_of(TypeId element) const {
+TypeId TypeTable::dynamic_array_of(TypeId element, std::uint32_t rank) const {
   TypeInfo info;
   info.kind = TypeKind::DynamicArray;
   info.element = element;
   info.bits = pointer_bits_;
   info.align = pointer_align_;
-  info.name = std::string(types_[element.value()].name) + "[]";
-  const std::uint64_t key =
-      (static_cast<std::uint64_t>(element.value()) << 32) | 0xFFFFFFFFull;
+  // Dynamic arrays reuse `length` as the rank: 1 (`T[]`), 2 (`T[,]`), 3 (`T[,,]`).
+  info.length = rank;
+  std::string suffix = "[";
+  for (std::uint32_t i = 1; i < rank; ++i) suffix += ",";
+  suffix += "]";
+  info.name = std::string(types_[element.value()].name) + suffix;
+  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) |
+                            (0xFFFFFF00ull | rank);
   return composite(key, std::move(info));
 }
 

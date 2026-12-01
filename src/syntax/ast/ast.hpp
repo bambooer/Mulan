@@ -190,10 +190,11 @@ struct PointerType final : TypeExpr {
 };
 
 struct ArrayType final : TypeExpr {
-  ArrayType(Span span, TypeExpr* element, Node* length)
-      : TypeExpr(NodeKind::ArrayType, span), element(element), length(length) {}
+  ArrayType(Span span, TypeExpr* element, Node* length, std::uint32_t rank = 1)
+      : TypeExpr(NodeKind::ArrayType, span), element(element), length(length), rank(rank) {}
   TypeExpr* element = nullptr;
-  Node* length = nullptr;  // nullptr for `[]`
+  Node* length = nullptr;  // nullptr for `[]` / `[,]` / `[,,]`
+  std::uint32_t rank = 1;  // dynamic arrays: number of dimensions (`T[,]` = 2)
 };
 
 // ---------------------------------------------------------------------------- expressions
@@ -318,7 +319,9 @@ struct NewExpr final : Expr {
   TypeExpr* type = nullptr;
   std::vector<Expr*> args;
   std::vector<InternedString> arg_names;
-  Expr* array_length = nullptr;  // `new T[n]`
+  // `new T[m]` / `new T[m,n]` / `new T[m,n,k]`: dimension lengths, outermost first; empty
+  // for a class construction.
+  std::vector<Expr*> array_lengths;
 };
 
 struct FieldExpr final : Expr {

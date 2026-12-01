@@ -43,6 +43,8 @@ struct Projection {
   MirLocalId index;              // an isize-typed local holding the index (Index only)
   std::uint32_t field = 0;       // struct field index (Field) or alternative index
   std::uint32_t payload_index = 0;  // payload position within a variant alternative
+  // Additional indices for a multi-dimensional dynamic array subscript (`a[i,j]`).
+  std::vector<MirLocalId> extra_indices;
 };
 
 struct Place {
@@ -186,13 +188,15 @@ struct PadStringStmt {
   char fill = ' ';
   char align = '>';
 };
+// Reads dimension `axis` (0-based) of a rectangular dynamic array header.
 struct DynamicLengthStmt {
   Operand value;
   MirLocalId destination;
+  std::uint32_t axis = 0;
 };
 struct NewArrayStmt {
   TypeId element;
-  Operand length;
+  std::vector<Operand> lengths;  // outermost dimension first
   MirLocalId destination;
 };
 struct MakeCapturingDelegateStmt {

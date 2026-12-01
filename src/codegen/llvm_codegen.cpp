@@ -279,17 +279,29 @@ class Generator {
                                             {llvm::ConstantInt::get(index_type, 0), index});
         current = types_.info(current).element;
       } else if (projection.kind == mir::Projection::Kind::DynamicIndex) {
+        llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+        const std::uint32_t rank =
+            static_cast<std::uint32_t>(types_.info(current).length);
         llvm::Value* handle = builder.CreateLoad(
             llvm::PointerType::getUnqual(context_), address);
         llvm::Value* data = builder.CreateGEP(
-            llvm::Type::getInt8Ty(context_), handle,
-            llvm::ConstantInt::get(index_type, 24));
-        llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
+            i8, handle, llvm::ConstantInt::get(index_type, 24 + 8ull * rank));
+        // Row-major: offset = ((i0 * d1 + i1) * d2 + i2) ...
+        llvm::Value* offset = builder.CreateLoad(index_type, slot(projection.index));
+        for (std::size_t axis = 1; axis < rank; ++axis) {
+          llvm::Value* dimension = builder.CreateLoad(
+              index_type,
+              builder.CreateGEP(i8, handle,
+                                llvm::ConstantInt::get(index_type, 24 + 8 * axis)));
+          llvm::Value* next =
+              builder.CreateLoad(index_type, slot(projection.extra_indices[axis - 1]));
+          offset = builder.CreateAdd(builder.CreateMul(offset, dimension), next);
+        }
         const std::uint64_t element_bytes =
             (types_.info(types_.info(current).element).bits + 7) / 8;
         address = builder.CreateGEP(
-            llvm::Type::getInt8Ty(context_), data,
-            builder.CreateMul(index,
+            i8, data,
+            builder.CreateMul(offset,
                               llvm::ConstantInt::get(index_type, element_bytes)));
         current = types_.info(current).element;
       } else if (projection.kind == mir::Projection::Kind::Field) {
@@ -524,7 +536,11 @@ class Generator {
                           ? static_cast<llvm::Value*>(aggregate_release_fn(element))
                           : llvm::ConstantPointerNull::get(
                                 llvm::PointerType::getUnqual(context_));
-      builder.CreateCall(hook, {value, element_size, element_drop});
+      builder.CreateCall(
+          hook, {value, element_size, element_drop,
+                 llvm::ConstantInt::get(
+                     llvm::Type::getInt64Ty(context_),
+                     24 + 8ull * static_cast<std::uint64_t>(types_.info(type_id).length))});
       return;
     }
     if (types_.is_interface_value(type_id)) {
@@ -1347,7 +1363,7 @@ class Generator {
 
     array_release_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
-                                {ptr, i64, ptr}, false),
+                                {ptr, i64, ptr, i64}, false),
         llvm::GlobalValue::ExternalLinkage, "muc_rt_array_release", *module_);
     {
       llvm::IRBuilder<> builder(
@@ -1401,9 +1417,8 @@ class Generator {
       builder.SetInsertPoint(loop_body);
       llvm::Value* element_address = builder.CreateGEP(
           llvm::Type::getInt8Ty(context_), array_release_hook_->getArg(0),
-          builder.CreateAdd(
-              llvm::ConstantInt::get(i64, 24),
-              builder.CreateMul(index, array_release_hook_->getArg(1))));
+          builder.CreateAdd(array_release_hook_->getArg(3),
+                            builder.CreateMul(index, array_release_hook_->getArg(1))));
       llvm::Value* element =
           builder.CreateLoad(llvm::PointerType::getUnqual(context_), element_address);
       builder.CreateCondBr(
@@ -1431,7 +1446,8 @@ class Generator {
 
 
     array_release_interface_hook_ = llvm::Function::Create(
-        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr, i64, ptr}, false),
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr, i64, ptr, i64},
+                                false),
         llvm::GlobalValue::ExternalLinkage, "muc_rt_array_release_interface", *module_);
     {
       llvm::IRBuilder<> builder(llvm::BasicBlock::Create(
@@ -1476,9 +1492,8 @@ class Generator {
       builder.SetInsertPoint(loop_body);
       llvm::Value* element_address = builder.CreateGEP(
           llvm::Type::getInt8Ty(context_), array_release_interface_hook_->getArg(0),
-          builder.CreateAdd(
-              llvm::ConstantInt::get(i64, 24),
-              builder.CreateMul(index, array_release_interface_hook_->getArg(1))));
+          builder.CreateAdd(array_release_interface_hook_->getArg(3),
+                            builder.CreateMul(index, array_release_interface_hook_->getArg(1))));
       llvm::Value* data = builder.CreateLoad(
           llvm::PointerType::getUnqual(context_), element_address);
       builder.CreateCondBr(
@@ -1513,7 +1528,7 @@ class Generator {
 
     array_release_struct_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
-                                {ptr, i64, ptr}, false),
+                                {ptr, i64, ptr, i64}, false),
         llvm::GlobalValue::ExternalLinkage, "muc_rt_array_release_struct",
         *module_);
     {
@@ -1557,9 +1572,8 @@ class Generator {
       builder.SetInsertPoint(loop_body);
       llvm::Value* element_address = builder.CreateGEP(
           llvm::Type::getInt8Ty(context_), array_release_struct_hook_->getArg(0),
-          builder.CreateAdd(
-              llvm::ConstantInt::get(i64, 24),
-              builder.CreateMul(index, array_release_struct_hook_->getArg(1))));
+          builder.CreateAdd(array_release_struct_hook_->getArg(3),
+                            builder.CreateMul(index, array_release_struct_hook_->getArg(1))));
       builder.CreateCall(
           llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
                                   {llvm::PointerType::getUnqual(context_)}, false),
@@ -2492,24 +2506,36 @@ class Generator {
             llvm::Value* handle = operand(builder, data.value);
             llvm::Value* length = builder.CreateLoad(
                 i64, builder.CreateGEP(llvm::Type::getInt8Ty(context_), handle,
-                                       llvm::ConstantInt::get(i64, 8)));
+                                       llvm::ConstantInt::get(
+                                           i64, 24 + 8ull * data.axis)));
             builder.CreateStore(length, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
-            llvm::Value* length = operand(builder, data.length);
+            llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+            const std::uint64_t rank = data.lengths.size();
+            // Header: { rc@0, total@8, active borrows@16, d0@24 .. d(r-1) }, then data.
+            const std::uint64_t data_offset = 24 + 8 * rank;
+            llvm::Value* total = llvm::ConstantInt::get(i64, 1);
+            for (const mir::Operand& length : data.lengths) {
+              total = builder.CreateMul(total, operand(builder, length));
+            }
             const std::uint64_t element_bytes =
                 (types_.info(data.element).bits + 7) / 8;
             llvm::Value* bytes = builder.CreateAdd(
-                llvm::ConstantInt::get(i64, 24),
+                llvm::ConstantInt::get(i64, data_offset),
                 builder.CreateMul(
-                    length, llvm::ConstantInt::get(i64, element_bytes)));
+                    total, llvm::ConstantInt::get(i64, element_bytes)));
             llvm::Value* block = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(i64, 1), bytes});
             builder.CreateStore(llvm::ConstantInt::get(i64, 1), block);
             builder.CreateStore(
-                length,
-                builder.CreateGEP(llvm::Type::getInt8Ty(context_), block,
-                                  llvm::ConstantInt::get(i64, 8)));
+                total, builder.CreateGEP(i8, block, llvm::ConstantInt::get(i64, 8)));
+            for (std::uint64_t axis = 0; axis < rank; ++axis) {
+              builder.CreateStore(
+                  operand(builder, data.lengths[axis]),
+                  builder.CreateGEP(i8, block,
+                                    llvm::ConstantInt::get(i64, 24 + 8 * axis)));
+            }
             builder.CreateStore(block, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
