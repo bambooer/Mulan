@@ -749,6 +749,16 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_QUALIFIED_NAMES}" -o "${MUC_QUALIFIED_NAMES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  add_test(NAME cli_check_private_unit_rejected
+    COMMAND muc --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/gates/use_priv.mu")
+  set_tests_properties(cli_check_private_unit_rejected PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_internal_unit_cross_library_rejected
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/gates/use_internal_cross_library.mu")
+  set_tests_properties(cli_check_internal_unit_cross_library_rejected
+                       PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_STDLIB_MEM
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_mem.mu")
   set(MUC_STDLIB_MEM_EXE

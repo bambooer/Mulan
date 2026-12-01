@@ -37,6 +37,10 @@ struct LoadedUnits {
   bool ok = false;
 };
 
+// Library of a unit (S15.3.R07.1): the first dotted segment of root-based names; ad-hoc
+// single-segment units share the entry directory's library (the empty name).
+[[nodiscard]] std::string unit_library(std::string_view unit_name);
+
 // Resolves `use a.b;` relative to the using file's directory, then the entry directory,
 // then each search root (`-I`, plus the default `libs` root) where `a.b` maps to
 // `<root>/a/b.mu`; detects duplicate loads by canonical path and `use` cycles, and returns

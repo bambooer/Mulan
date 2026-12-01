@@ -103,6 +103,42 @@ class Loader {
     if (diag_.has_errors()) return std::nullopt;
     if (entry) entry_token_count_ = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
 
+    // The canonical full name is the path below the search root; an explicit header name
+    // only has to match the file stem (S15.3.R01.3). It is needed before resolving the unit
+    // gates of `use` dependencies.
+    std::error_code relative_ec;
+    std::filesystem::path name_path =
+        std::filesystem::relative(path, entry_dir_, relative_ec);
+    for (const std::filesystem::path& root : roots_) {
+      if (const auto below = std::filesystem::relative(path, root, relative_ec);
+          !relative_ec && !below.empty() && below.string().rfind("..", 0) != 0) {
+        name_path = below;
+        break;
+      }
+    }
+    std::string full_name;
+    {
+      std::string stem;
+      for (const auto& segment : name_path) {
+        const std::string part = segment.string();
+        if (part.empty()) continue;
+        if (!full_name.empty()) full_name += ".";
+        const std::string without_ext =
+            part.ends_with(".mu") ? part.substr(0, part.size() - 3) : part;
+        full_name += without_ext;
+        stem = without_ext;
+      }
+      if (!program.unit_name.empty() && program.unit_name != stem) {
+        diag_.report(make_diagnostic(
+            DiagId::DirectiveError,
+            "unit name '" + program.unit_name + "' does not match file stem '" + stem + "'"));
+      }
+      program.unit_name = full_name;
+    }
+    const auto library_of = [](const std::string& unit_name) {
+      return unit_library(unit_name);
+    };
+
     active_.insert(key);
     bool deps_ok = true;
     std::vector<std::size_t> used_units;
@@ -136,50 +172,33 @@ class Loader {
       const auto dependency = load(candidate, false);
       if (!dependency.has_value()) {
         deps_ok = false;
-      } else {
-        used_units.push_back(*dependency);
+        continue;
       }
+      // Unit gates (S15.3.R02.3): private units cannot be used; internal units only from
+      // the same library.
+      const UnitSource& target = units_[*dependency];
+      if (target.program.unit_visibility == ast::Visibility::Private) {
+        report(sources_.full_span(file), "unit '" + target.unit_name + "' is private");
+        deps_ok = false;
+        continue;
+      }
+      if (target.program.unit_visibility == ast::Visibility::Internal &&
+          library_of(target.unit_name) != library_of(full_name)) {
+        report(sources_.full_span(file),
+               "unit '" + target.unit_name + "' is internal to library '" +
+                   library_of(target.unit_name) + "'");
+        deps_ok = false;
+        continue;
+      }
+      used_units.push_back(*dependency);
     }
     active_.erase(key);
     if (!deps_ok) return std::nullopt;
 
-    std::error_code relative_ec;
     UnitSource unit;
     unit.path = path;
     unit.used_units = std::move(used_units);
-    // The canonical unit name is the path below the search root it was found in; ad-hoc
-    // files fall back to their path relative to the entry directory.
-    std::filesystem::path name_path =
-        std::filesystem::relative(path, entry_dir_, relative_ec);
-    for (const std::filesystem::path& root : roots_) {
-      if (const auto below = std::filesystem::relative(path, root, relative_ec);
-          !relative_ec && !below.empty() && below.string().rfind("..", 0) != 0) {
-        name_path = below;
-        break;
-      }
-    }
-    // The canonical full name always comes from the path below the search root; an explicit
-    // header name only has to match the file stem (S15.3.R01.3).
-    {
-      std::string dotted;
-      std::string stem;
-      for (const auto& segment : name_path) {
-        const std::string part = segment.string();
-        if (part.empty()) continue;
-        if (!dotted.empty()) dotted += ".";
-        const std::string without_ext =
-            part.ends_with(".mu") ? part.substr(0, part.size() - 3) : part;
-        dotted += without_ext;
-        stem = without_ext;
-      }
-      if (!program.unit_name.empty() && program.unit_name != stem) {
-        diag_.report(make_diagnostic(
-            DiagId::DirectiveError,
-            "unit name '" + program.unit_name + "' does not match file stem '" + stem + "'"));
-      }
-      unit.unit_name = dotted;
-      program.unit_name = dotted;
-    }
+    unit.unit_name = full_name;
     unit.program = std::move(program);
     const auto index = units_.size();
     units_.push_back(std::move(unit));
@@ -202,6 +221,12 @@ class Loader {
 };
 
 }  // namespace
+
+std::string unit_library(std::string_view unit_name) {
+  const std::size_t dot = unit_name.find('.');
+  return std::string(dot == std::string_view::npos ? std::string_view{}
+                                                   : unit_name.substr(0, dot));
+}
 
 LoadedUnits load_units(const std::filesystem::path& entry, SourceManager& sources,
                        StringInterner& interner, const TargetInfo& target,

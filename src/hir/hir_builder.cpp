@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "base/string_interner.hpp"
+#include "load/unit_loader.hpp"
 
 namespace muc {
 namespace {
@@ -669,6 +670,15 @@ std::string HirBuilder::type_name(TypeId type) const {
 bool HirBuilder::can_see(std::uint32_t unit, ast::Visibility visibility) const {
   if (unit == current_unit_) return true;
   if (visibility == ast::Visibility::Private) return false;
+  // Unit gate (S15.3.R01.4): private units gate everything; internal units gate other
+  // libraries; effective visibility = min(declaration, unit gate, library).
+  const ast::Program& target = *programs_[unit];
+  if (target.unit_visibility == ast::Visibility::Private) return false;
+  if (target.unit_visibility == ast::Visibility::Internal &&
+      unit_library(target.unit_name) !=
+          unit_library(programs_[current_unit_]->unit_name)) {
+    return false;
+  }
   for (std::size_t used : uses_[current_unit_]) {
     if (used == unit) return true;
   }
@@ -2820,12 +2830,8 @@ std::optional<FuncId> HirBuilder::find_qualified_function(const std::string& uni
   if (target->unit_visibility == ast::Visibility::Private) return std::nullopt;
   const auto found = function_symbols_.find(name);
   if (found == function_symbols_.end()) return std::nullopt;
-  const auto library_of = [](const std::string& full_name) {
-    const std::size_t dot = full_name.find('.');
-    return full_name.substr(0, dot);
-  };
-  const std::string current_library = library_of(programs_[current_unit_]->unit_name);
-  const std::string target_library = library_of(unit_name);
+  const std::string current_library = unit_library(programs_[current_unit_]->unit_name);
+  const std::string target_library = unit_library(unit_name);
   for (const FunctionSymbol& symbol : found->second) {
     if (symbol.unit != unit->second) continue;
     if (symbol.visibility == ast::Visibility::Private) continue;

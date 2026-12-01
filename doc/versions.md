@@ -2585,6 +2585,23 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 552 — 2026-12-01
+
+Enforce unit gates.
+
+- `use` rejects private units and internal units from another library (S15.3.R02.3); the
+  library of a unit is the first dotted segment of root-based names, and ad-hoc
+  single-segment units share the entry directory's library.
+- Name resolution applies the same gate: effective visibility is the minimum of the
+  declaration, the unit gate, and the library boundary (S15.3.R01.4).
+- The loader computes a unit's full name before resolving its dependencies so gate messages
+  and checks have it available.
+- cli_check_private_unit_rejected and cli_check_internal_unit_cross_library_rejected
+  (WILL_FAIL) cover the gates; the loader unit test now declares `public unit`.
+- 194 CTests pass.
+- Not yet: qualified construction/consts, qualified-name discovery in the loader,
+  std.string/option/result/fmt.
+
 #### build 551 — 2026-12-01
 
 Unit-qualified names.

@@ -104,7 +104,7 @@ MU_TEST(loader, reports_use_cycles) {
 MU_TEST(loader, supports_dotted_unit_names) {
   TempDir dir;
   std::filesystem::create_directories(dir.path / "pkg");
-  dir.write("pkg/math.mu", "int two() { return 2; }\n");
+  dir.write("pkg/math.mu", "public unit;\nint two() { return 2; }\n");
   dir.write("main.mu", "use pkg.math;\nint main() { return two(); }\n");
 
   Loaded loaded(dir.path / "main.mu");
