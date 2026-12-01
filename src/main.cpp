@@ -179,7 +179,8 @@ struct FrontEnd {
       uses.push_back(unit.used_units);
     }
 
-    muc::HirBuilder builder(programs, uses, sources, interner, types, diag);
+    muc::HirBuilder builder(programs, uses, sources, interner, types, diag,
+                            build.single_thread);
     hir_unit = builder.build();
     if (report_user_errors()) return false;
     if (const auto error = muc::verify_hir(hir_unit, types)) {

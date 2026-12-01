@@ -34,7 +34,8 @@ class HirBuilder {
   // Multi-unit form. `uses[i]` lists the unit indices that unit i directly uses.
   HirBuilder(std::vector<const ast::Program*> programs,
              std::vector<std::vector<std::size_t>> uses, const SourceManager& sources,
-             StringInterner& interner, TypeTable& types, DiagnosticSink& diag);
+             StringInterner& interner, TypeTable& types, DiagnosticSink& diag,
+             bool single_threaded = false);
 
   // Always returns a unit; user errors are reported to the sink. Pass functions are declared
   // first so bodies may call functions declared later in the file.
@@ -280,6 +281,14 @@ class HirBuilder {
   // use re-checks the active tag (S03.5.R05/R06).
   std::unordered_map<std::uint32_t, std::pair<hir::HirPlace, std::uint32_t>>
       checked_ref_bindings_;
+  // `para` capture tracking (S16): locals resolved while a section is built, plus `this`.
+  bool single_threaded_ = false;
+  mutable std::unordered_set<std::uint32_t>* active_captures_ = nullptr;
+  mutable std::size_t capture_boundary_ = 0;
+  mutable bool captured_this_ = false;
+  // Validates the captures collected while building the current `para` section and resets
+  // the tracking state (sendable + copyable, `this` rejected).
+  void check_para_captures(Span span);
   // Full unit names (`a.b`) to their program index, for qualified names.
   std::unordered_map<std::string, std::uint32_t> unit_by_name_;
   // Resolves `a.b.f` / `a.b.T` to a symbol in the target unit (S15.3.R03): public symbols

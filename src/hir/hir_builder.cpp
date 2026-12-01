@@ -344,13 +344,15 @@ HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources
 
 HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
                        std::vector<std::vector<std::size_t>> uses, const SourceManager& sources,
-                       StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
+                       StringInterner& interner, TypeTable& types, DiagnosticSink& diag,
+                       bool single_threaded)
     : programs_(std::move(programs)),
       uses_(std::move(uses)),
       sources_(sources),
       interner_(interner),
       types_(types),
-      diag_(diag) {
+      diag_(diag),
+      single_threaded_(single_threaded) {
   uses_.resize(programs_.size());
   for (std::size_t i = 0; i < programs_.size(); ++i) {
     if (!programs_[i]->unit_name.empty()) {
@@ -2851,6 +2853,9 @@ void HirBuilder::check_moved_place(const hir::HirPlace& place, Span span) {
 std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
   const auto found = scope_.find(name);
   if (found == scope_.end()) return std::nullopt;
+  if (active_captures_ != nullptr && found->second.value() < capture_boundary_) {
+    active_captures_->insert(found->second.value());
+  }
   return found->second;
 }
 
@@ -3438,6 +3443,31 @@ bool HirBuilder::type_nothrow_assignable(
   }
 }
 
+
+void HirBuilder::check_para_captures(Span span) {
+  if (active_captures_ != nullptr) {
+    for (std::uint32_t value : *active_captures_) {
+      const hir::HirLocal& local = current_->locals[value];
+      std::unordered_set<std::uint32_t> sendable_seen;
+      if (!type_sendable(local.type, sendable_seen)) {
+        error(span, DiagId::SemaUnsupported,
+              "'para' capture '" + std::string(interner_.view(local.name)) +
+                  "' must be sendable");
+      }
+      std::unordered_set<std::uint32_t> seen;
+      if (!type_copyable(local.type, seen)) {
+        error(span, DiagId::SemaUnsupported,
+              "'para' capture '" + std::string(interner_.view(local.name)) +
+                  "' must be copyable");
+      }
+    }
+  }
+  if (captured_this_) {
+    error(span, DiagId::SemaUnsupported, "'para' cannot capture 'this'");
+  }
+  active_captures_ = nullptr;
+  captured_this_ = false;
+}
 
 bool HirBuilder::type_sendable(TypeId type,
                                std::unordered_set<std::uint32_t>& seen) const {
@@ -4853,10 +4883,19 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     }
     case ast::NodeKind::ParaStmt: {
       const auto& para = static_cast<const ast::ParaStmt&>(statement);
+      if (single_threaded_) {
+        error(statement.span, DiagId::SemaUnsupported,
+              "'para' is not available in single-threaded builds");
+      }
       hir::HirPara lowered;
       for (const ast::BlockStmt* section : para.sections) {
+        std::unordered_set<std::uint32_t> captures;
+        active_captures_ = &captures;
+        capture_boundary_ = current_->locals.size();
+        captured_this_ = false;
         lowered.sections.push_back(section != nullptr ? build_block(*section)
                                                       : HirStmtId{});
+        check_para_captures(statement.span);
       }
       return unit_.add_stmt(statement.span, std::move(lowered));
     }
@@ -5140,6 +5179,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     // Implicit `this.field` inside a struct or class method.
     if (current_this_.valid() && (types_.is_struct(current_method_owner_) ||
                                   types_.is_class(current_method_owner_))) {
+      if (active_captures_ != nullptr) captured_this_ = true;
       const TypeInfo& info = types_.info(current_method_owner_);
       for (std::size_t i = 0; i < info.fields.size(); ++i) {
         if (info.fields[i].name == interner_.view(identifier.name)) {
@@ -5170,6 +5210,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
       return std::nullopt;
     }
+    if (active_captures_ != nullptr) captured_this_ = true;
     if (current_this_.value() < current_->locals.size() &&
         types_.is_class(current_->locals[current_this_.value()].type)) {
       return hir::HirPlace{current_this_, {}};
@@ -8341,7 +8382,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (para.sections.empty()) {
         return make_error(expr.span);
       }
+      if (single_threaded_) {
+        error(expr.span, DiagId::SemaUnsupported,
+              "'para' is not available in single-threaded builds");
+      }
+      std::unordered_set<std::uint32_t> first_captures;
+      active_captures_ = &first_captures;
+      capture_boundary_ = current_->locals.size();
+      captured_this_ = false;
       const HirExprId first = build_expr(*para.sections[0], TypeId{});
+      check_para_captures(expr.span);
       const TypeId element = unit_.expr(first).type;
       if (types_.is_void(element) || types_.is_error(element)) {
         error(expr.span, DiagId::SemaVoidValue,
@@ -8351,7 +8401,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       std::vector<HirExprId> values;
       values.push_back(first);
       for (std::size_t i = 1; i < para.sections.size(); ++i) {
+        std::unordered_set<std::uint32_t> captures;
+        active_captures_ = &captures;
+        capture_boundary_ = current_->locals.size();
+        captured_this_ = false;
         values.push_back(build_expr(*para.sections[i], element));
+        check_para_captures(expr.span);
       }
       const TypeId array_type = types_.array_of(element, para.sections.size());
       return finish(add(array_type, hir::HirArrayLiteral{std::move(values)}));

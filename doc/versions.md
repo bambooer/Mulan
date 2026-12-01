@@ -2585,6 +2585,17 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 558 — 2026-12-01
+
+Compile-time `para` capture checks.
+
+- Captures collected while building each `para` section must be sendable and copyable;
+  `this` cannot be captured; single-threaded builds reject `para` (S16). Applies to `para`
+  statements and `para` expressions (`para for` still lowers to a sequential for-in and is
+  checked with the runtime milestone).
+- para_capture_not_sendable and para_capture_this must-fail tests; 205 CTests pass.
+- Not yet: the fiber runtime (`para` stays sequential), qualified consts/globals.
+
 #### build 557 — 2026-12-01
 
 Runtime tag checks for scoped payload refs.
