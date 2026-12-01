@@ -1603,7 +1603,8 @@ void HirBuilder::declare_extern_vars() {
         error(declaration->span, DiagId::SemaTypeMismatch,
               "extern variable type is not C-compatible");
       }
-      extern_vars_[declaration->name].push_back({type, current_unit_, visibility});
+      extern_vars_[declaration->name].push_back(
+          {type, current_unit_, visibility, declaration->name});
     }
   }
 }
@@ -1637,7 +1638,8 @@ void HirBuilder::declare_export_vars() {
         error(declaration->span, DiagId::SemaTypeMismatch,
               "export variable type is not C-compatible");
       }
-      extern_vars_[declaration->name].push_back({type, current_unit_, visibility});
+      extern_vars_[declaration->name].push_back(
+          {type, current_unit_, visibility, declaration->name});
       hir::DefinedGlobal global;
       global.name = declaration->name;
       global.type = type;
@@ -1675,23 +1677,42 @@ void HirBuilder::declare_export_vars() {
   }
 }
 
-std::optional<TypeId> HirBuilder::find_extern_var(InternedString name) const {
-  const auto found = extern_vars_.find(name);
-  if (found == extern_vars_.end()) return std::nullopt;
-  for (const ExternVarSymbol& symbol : found->second) {
-    if (can_see(symbol.unit, symbol.visibility)) return symbol.type;
-  }
-  return std::nullopt;
+InternedString HirBuilder::unit_global_symbol(std::uint32_t unit, InternedString name) {
+  return interner_.intern("__mug_u" + std::to_string(unit) + "_" +
+                          std::string(interner_.view(name)));
 }
 
-std::optional<TypeId> HirBuilder::find_extern_var_in_unit(std::uint32_t unit,
-                                                          InternedString name) const {
+std::optional<HirBuilder::ExternVarRef> HirBuilder::find_extern_var(InternedString name,
+                                                                  Span span,
+                                                                  bool report_ambiguous) {
+  const auto found = extern_vars_.find(name);
+  if (found == extern_vars_.end()) return std::nullopt;
+  std::optional<ExternVarRef> result;
+  for (const ExternVarSymbol& symbol : found->second) {
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    if (result.has_value()) {
+      if (result->symbol != symbol.symbol) {
+        if (report_ambiguous) {
+          error(span, DiagId::SemaDuplicateName,
+                "ambiguous global variable '" + std::string(interner_.view(name)) + "'");
+        }
+        return std::nullopt;
+      }
+      continue;
+    }
+    result = ExternVarRef{symbol.type, symbol.symbol};
+  }
+  return result;
+}
+
+std::optional<HirBuilder::ExternVarRef> HirBuilder::find_extern_var_in_unit(
+    std::uint32_t unit, InternedString name) const {
   const auto found = extern_vars_.find(name);
   if (found == extern_vars_.end()) return std::nullopt;
   for (const ExternVarSymbol& symbol : found->second) {
     if (symbol.unit != unit) continue;
     if (!can_see(symbol.unit, symbol.visibility)) continue;
-    return symbol.type;
+    return ExternVarRef{symbol.type, symbol.symbol};
   }
   return std::nullopt;
 }
@@ -2180,16 +2201,26 @@ void HirBuilder::declare_global_vars() {
               "an unsafe unit variable must have a POD type");
         continue;
       }
-      if (extern_vars_.contains(declaration->name)) {
+      bool duplicate = false;
+      if (const auto found = extern_vars_.find(declaration->name);
+          found != extern_vars_.end()) {
+        for (const ExternVarSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_) duplicate = true;
+        }
+      }
+      if (duplicate) {
         error(declaration->span, DiagId::SemaDuplicateName,
               "duplicate global variable '" +
                   std::string(interner_.view(declaration->name)) + "'");
         continue;
       }
+      const InternedString linker_name = unit_global_symbol(
+          current_unit_, declaration->name);
       extern_vars_[declaration->name].push_back(
-          {type, current_unit_, effective_visibility(declaration->visibility)});
+          {type, current_unit_, effective_visibility(declaration->visibility),
+           linker_name});
       hir::DefinedGlobal global;
-      global.name = declaration->name;
+      global.name = linker_name;
       global.type = type;
       unit_.defined_globals.push_back(global);
     }
@@ -5753,7 +5784,8 @@ std::optional<HirBuilder::QualifiedName> HirBuilder::split_qualified_name(
     const ast::Expr& expr, Span span) {
   std::vector<InternedString> names;
   if (!flatten_field_chain(expr, names)) return std::nullopt;
-  if (find_local(names[0]) || find_extern_var(names[0]).has_value()) {
+  if (find_local(names[0]) ||
+      find_extern_var(names[0], span, false).has_value()) {
     return std::nullopt;
   }
   std::string missing_unit_name;
@@ -5840,10 +5872,10 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
     }
     const InternedString candidate =
         static_cast<const ast::FieldExpr&>(*inner_fields[len - 1]).field;
-    const auto type = find_extern_var_in_unit(unit->second, candidate);
-    if (type.has_value()) {
-      var_name = candidate;
-      external = type;
+    const auto ref = find_extern_var_in_unit(unit->second, candidate);
+    if (ref.has_value()) {
+      var_name = ref->symbol;
+      external = ref->type;
       consumed = len;
       break;
     }
@@ -5859,7 +5891,13 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
           "unit '" + unit_name + "' is not imported; add 'use " + unit_name + ";'");
     return std::nullopt;
   }
-  if (!external.has_value()) external = find_extern_var(identifier.name);
+  if (!external.has_value()) {
+    if (const auto ref = find_extern_var(identifier.name, span);
+        ref.has_value()) {
+      var_name = ref->symbol;
+      external = ref->type;
+    }
+  }
   if (!external.has_value()) return std::nullopt;
   if (unsafe_depth_ == 0) {
     error(span, DiagId::SemaUnsafeRequired,
@@ -6165,16 +6203,16 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       assign.op != ast::AssignOp::Assign) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(*assign.target);
     if (!find_local(identifier.name)) {
-      if (const auto external = find_extern_var(identifier.name);
+      if (const auto external = find_extern_var(identifier.name, assign.span);
           external.has_value()) {
         if (unsafe_depth_ == 0) {
           error(assign.span, DiagId::SemaUnsafeRequired,
                 "writing a global variable requires an 'unsafe' block");
         }
-        const TypeId type = *external;
+        const TypeId type = external->type;
         const BinaryOp op = *compound_op(assign.op);
         HirExprId lhs = unit_.add_expr(type, assign.span,
-                                       hir::HirExternRead{identifier.name});
+                                       hir::HirExternRead{external->symbol});
         HirExprId rhs = build_expr(*assign.value, TypeId{});
         const TypeId rhs_type = unit_.expr(rhs).type;
         TypeId lhs_type = type;
@@ -6196,7 +6234,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
             lhs_type, assign.span, hir::HirBinary{op, lhs, rhs});
         return unit_.add_stmt(
             assign.span,
-            hir::HirExternStore{identifier.name, type, combined});
+            hir::HirExternStore{external->symbol, type, combined});
       }
     }
   }
@@ -6204,13 +6242,13 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
       assign.op == ast::AssignOp::Assign) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(*assign.target);
     if (!find_local(identifier.name)) {
-      if (const auto external = find_extern_var(identifier.name);
+      if (const auto external = find_extern_var(identifier.name, assign.span);
           external.has_value()) {
         if (unsafe_depth_ == 0) {
           error(assign.span, DiagId::SemaUnsafeRequired,
                 "writing a global variable requires an 'unsafe' block");
         }
-        const HirExprId value = build_expr(*assign.value, *external);
+        const HirExprId value = build_expr(*assign.value, external->type);
         const EscapeOrigins origins = expr_origins(value);
         if (origins.frame) {
           error(assign.span, DiagId::SemaUnsupported,
@@ -6218,7 +6256,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         }
         note_escape(origins);
         return unit_.add_stmt(
-            assign.span, hir::HirExternStore{identifier.name, *external, value});
+            assign.span, hir::HirExternStore{external->symbol, external->type, value});
       }
     }
   }
@@ -8234,9 +8272,9 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       if (const auto local = find_local(identifier.name); local.has_value()) {
         return current_->locals[local->value()].type;
       }
-      if (const auto external = find_extern_var(identifier.name);
+      if (const auto external = find_extern_var(identifier.name, expr.span);
           external.has_value()) {
-        return external;
+        return external->type;
       }
       return std::nullopt;
     }
@@ -9567,13 +9605,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
         }
         if (!implicit_field) {
-          if (const auto external = find_extern_var(identifier.name);
+          if (const auto external = find_extern_var(identifier.name, expr.span);
               external.has_value()) {
             if (unsafe_depth_ == 0) {
               error(expr.span, DiagId::SemaUnsafeRequired,
                     "reading a global variable requires an 'unsafe' block");
             }
-            return finish(add(*external, hir::HirExternRead{identifier.name}));
+            return finish(add(external->type, hir::HirExternRead{external->symbol}));
           }
           if (const auto function = find_function(identifier.name, expr.span);
               function.has_value()) {
@@ -9612,10 +9650,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           const auto& identifier =
               static_cast<const ast::IdentifierExpr&>(*unary.operand);
           if (!find_local(identifier.name)) {
-            if (const auto external = find_extern_var(identifier.name);
+            if (const auto external = find_extern_var(identifier.name, expr.span);
                 external.has_value()) {
-              return finish(add(types_.pointer_to(*external),
-                                hir::HirGlobalAddress{identifier.name, *external}));
+              return finish(add(types_.pointer_to(external->type),
+                                hir::HirGlobalAddress{external->symbol, external->type}));
             }
           }
         }

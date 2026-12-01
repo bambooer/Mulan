@@ -507,11 +507,21 @@ class HirBuilder {
     TypeId type;
     std::uint32_t unit = 0;
     ast::Visibility visibility = ast::Visibility::Internal;
+    // Linker name: the source name for `extern`/`export` (C ABI), a unit-mangled name for
+    // language-level unsafe unit variables so same-named globals in different units coexist.
+    InternedString symbol;
+  };
+  struct ExternVarRef {
+    TypeId type;
+    InternedString symbol;
   };
   std::unordered_map<InternedString, std::vector<ExternVarSymbol>> extern_vars_;
-  [[nodiscard]] std::optional<TypeId> find_extern_var(InternedString name) const;
-  [[nodiscard]] std::optional<TypeId> find_extern_var_in_unit(std::uint32_t unit,
-                                                             InternedString name) const;
+  [[nodiscard]] std::optional<ExternVarRef> find_extern_var(InternedString name, Span span,
+                                                            bool report_ambiguous = true);
+  [[nodiscard]] std::optional<ExternVarRef> find_extern_var_in_unit(std::uint32_t unit,
+                                                                   InternedString name) const;
+  [[nodiscard]] InternedString unit_global_symbol(std::uint32_t unit,
+                                                  InternedString name);
   // A unit is reachable by name only through a direct `use` edge (or from itself).
   [[nodiscard]] bool unit_imported(std::uint32_t unit) const;
   std::vector<BodyEntry> bodies_;

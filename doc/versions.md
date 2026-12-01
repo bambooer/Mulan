@@ -2585,6 +2585,21 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 565 — 2026-12-02
+
+Allow same-named unsafe unit globals in different units.
+
+- Language-level unit variables now get an internal mangled linker name
+  (`__mug_u<unit>_<name>`) so two units may each declare `unsafe int counter;`; the
+  source name stays the visibility key and qualified access resolves to the defining
+  unit's symbol. `extern`/`export` variables keep their exact C symbol names.
+- Unqualified lookup reports an ambiguous-global error when two visible units define
+  different symbols with the same name; duplicates are only rejected within a unit.
+- All global reads/writes/address-of sites now use the resolved linker symbol.
+- New fixtures: qualified_same_globals (success) and ambiguous_globals (must-fail);
+  221 CTests pass.
+- Not yet: extension methods still ignore the declaring unit's use edge.
+
 #### build 564 — 2026-12-02
 
 Scope unit-level constants per unit, support qualified const/global access, and require `use`

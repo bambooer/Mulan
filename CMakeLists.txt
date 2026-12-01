@@ -815,6 +815,19 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/ambiguous_shared.mu")
   set_tests_properties(cli_check_ambiguous_shared PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_QUALIFIED_SAME_GLOBALS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/qualified_same_globals.mu")
+  set(MUC_QUALIFIED_SAME_GLOBALS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/qualified_same_globals${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_qualified_same_globals
+    COMMAND muc build "${MUC_QUALIFIED_SAME_GLOBALS}"
+            -o "${MUC_QUALIFIED_SAME_GLOBALS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_ambiguous_globals
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/ambiguous_globals.mu")
+  set_tests_properties(cli_check_ambiguous_globals PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE
