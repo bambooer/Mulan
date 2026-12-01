@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 550 — 2026-12-01
+
+Library search roots and the first stdlib unit.
+
+- `muc -I DIR` (repeatable, also `-IDIR`) adds library search roots; the default `libs`
+  root is always appended. `use a.b` resolves to `<root>/a/b.mu` when it is not found next
+  to the using unit or the entry unit (S15.3.R01.6).
+- Unit full names are path-derived below the search root they were found in.
+- Function declarations reuse an existing module declaration with the same signature, so a
+  user `extern void* malloc(usize)` binds to the runtime's `malloc` instead of a uniquified
+  `malloc.8`.
+- `libs/std/mem.mu` provides `mu_alloc` / `mu_free` (S13.2, allocator family names); the
+  stdlib_mem fixture builds and runs through `use std.mem`.
+- 191 CTests pass.
+- Not yet: qualified names (`a.b.f`), unit gate enforcement, std.string/option/result/fmt.
+
 #### build 549 — 2026-12-01
 
 Accept nameless unit headers.

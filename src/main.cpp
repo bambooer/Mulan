@@ -138,6 +138,9 @@ int dump_tokens(const char* path) {
 }
 
 // One front-end run: every command that needs more than tokens shares this pipeline.
+// Library search roots collected from `-I`; the default `libs` root is always appended.
+std::vector<std::filesystem::path> g_include_roots;
+
 struct FrontEnd {
   muc::SourceManager sources;
   muc::DiagnosticSink diag;
@@ -156,8 +159,10 @@ struct FrontEnd {
   [[nodiscard]] std::size_t token_count() const { return entry_tokens; }
 
   bool run(const char* path) {
+    std::vector<std::filesystem::path> roots = g_include_roots;
+    roots.emplace_back("libs");
     muc::LoadedUnits loaded = muc::load_units(path, sources, interner, target, build, defines,
-                                              diag);
+                                              diag, roots);
     entry_tokens = loaded.entry_token_count;
     units = std::move(loaded.units);
     if (!loaded.ok) {
@@ -391,6 +396,18 @@ int run(int argc, char** argv) {
   args.push_back(argc > 0 ? argv[0] : "muc");
   for (int i = 1; i < argc; ++i) {
     const std::string_view argument = argv[i];
+    if (argument == "-I") {
+      if (i + 1 >= argc) {
+        std::cerr << "muc: -I requires a directory" << '\n';
+        return kExitUsage;
+      }
+      g_include_roots.emplace_back(argv[++i]);
+      continue;
+    }
+    if (argument.size() > 2 && argument.substr(0, 2) == "-I") {
+      g_include_roots.emplace_back(std::string(argument.substr(2)));
+      continue;
+    }
     if (argument == "--define") {
       if (i + 1 >= argc) {
         std::cerr << "muc: --define requires NAME[=VALUE]\n";

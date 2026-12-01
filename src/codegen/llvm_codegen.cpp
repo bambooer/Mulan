@@ -210,9 +210,18 @@ class Generator {
     }
     auto* function_type =
         llvm::FunctionType::get(return_type, params, function.is_variadic);
-    llvm::Function* llvm_function = llvm::Function::Create(
-        function_type, llvm::GlobalValue::ExternalLinkage, interner_.view(function.name),
-        *module_);
+    // Reuse an existing declaration with the same signature (the runtime pre-declares
+    // malloc/free/printf); a direct Create would uniquify the symbol (`malloc.8`) and break
+    // linking of the C ABI.
+    llvm::Function* llvm_function = nullptr;
+    if (llvm::Function* existing = module_->getFunction(interner_.view(function.name));
+        existing != nullptr && existing->getFunctionType() == function_type) {
+      llvm_function = existing;
+    } else {
+      llvm_function = llvm::Function::Create(
+          function_type, llvm::GlobalValue::ExternalLinkage, interner_.view(function.name),
+          *module_);
+    }
     // Keep unwind tables and frame pointers available for debuggers and future EH work.
     llvm_function->addFnAttr(llvm::Attribute::UWTable);
     llvm_function->addFnAttr("frame-pointer", "all");

@@ -47,14 +47,16 @@ class Loader {
  public:
   Loader(const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
          const TargetInfo& target, const BuildConfig& build,
-         const std::map<std::string, std::string>& defines, DiagnosticSink& diag)
+         const std::map<std::string, std::string>& defines, DiagnosticSink& diag,
+         const std::vector<std::filesystem::path>& roots)
       : sources_(sources),
         interner_(interner),
         target_(target),
         build_(build),
         defines_(defines),
         diag_(diag),
-        entry_dir_(std::filesystem::absolute(entry).parent_path()) {}
+        entry_dir_(std::filesystem::absolute(entry).parent_path()),
+        roots_(roots) {}
 
   LoadedUnits run(const std::filesystem::path& entry) {
     LoadedUnits result;
@@ -116,9 +118,19 @@ class Loader {
         if (std::filesystem::exists(alternative, ec)) {
           candidate = alternative;
         } else {
-          report(sources_.full_span(file), "cannot resolve use '" + use + "'");
-          deps_ok = false;
-          continue;
+          // Search roots: `use a.b` maps to `<root>/a/b.mu` (S15.3.R01.6).
+          for (const std::filesystem::path& root : roots_) {
+            const std::filesystem::path rooted = root / relative;
+            if (std::filesystem::exists(rooted, ec)) {
+              candidate = rooted;
+              break;
+            }
+          }
+          if (candidate == from_dir / relative) {
+            report(sources_.full_span(file), "cannot resolve use '" + use + "'");
+            deps_ok = false;
+            continue;
+          }
         }
       }
       const auto dependency = load(candidate, false);
@@ -135,9 +147,31 @@ class Loader {
     UnitSource unit;
     unit.path = path;
     unit.used_units = std::move(used_units);
-    unit.unit_name = program.unit_name.empty()
-                         ? std::filesystem::relative(path, entry_dir_, relative_ec).string()
-                         : program.unit_name;
+    // The canonical unit name is the path below the search root it was found in; ad-hoc
+    // files fall back to their path relative to the entry directory.
+    std::filesystem::path name_path =
+        std::filesystem::relative(path, entry_dir_, relative_ec);
+    for (const std::filesystem::path& root : roots_) {
+      if (const auto below = std::filesystem::relative(path, root, relative_ec);
+          !relative_ec && !below.empty() && below.string().rfind("..", 0) != 0) {
+        name_path = below;
+        break;
+      }
+    }
+    if (program.unit_name.empty()) {
+      std::string dotted;
+      for (const auto& segment : name_path) {
+        const std::string part = segment.string();
+        if (!part.empty() && part != ".mu") {
+          if (!dotted.empty()) dotted += ".";
+          dotted += part.ends_with(".mu") ? part.substr(0, part.size() - 3) : part;
+        }
+      }
+      unit.unit_name = dotted;
+      program.unit_name = dotted;
+    } else {
+      unit.unit_name = program.unit_name;
+    }
     unit.program = std::move(program);
     const auto index = units_.size();
     units_.push_back(std::move(unit));
@@ -152,6 +186,7 @@ class Loader {
   const std::map<std::string, std::string>& defines_;
   DiagnosticSink& diag_;
   std::filesystem::path entry_dir_;
+  std::vector<std::filesystem::path> roots_;
   std::vector<UnitSource> units_;
   std::unordered_map<std::string, std::size_t> done_;
   std::unordered_set<std::string> active_;
@@ -164,8 +199,9 @@ LoadedUnits load_units(const std::filesystem::path& entry, SourceManager& source
                        StringInterner& interner, const TargetInfo& target,
                        const BuildConfig& build,
                        const std::map<std::string, std::string>& defines,
-                       DiagnosticSink& diag) {
-  return Loader(entry, sources, interner, target, build, defines, diag).run(entry);
+                       DiagnosticSink& diag,
+                       const std::vector<std::filesystem::path>& roots) {
+  return Loader(entry, sources, interner, target, build, defines, diag, roots).run(entry);
 }
 
 }  // namespace muc

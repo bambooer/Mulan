@@ -37,12 +37,14 @@ struct LoadedUnits {
   bool ok = false;
 };
 
-// Resolves `use a.b;` relative to the using file's directory and then the entry directory,
-// maps `a.b` to `a/b.mu`, detects duplicate loads by canonical path and `use` cycles, and
-// returns units in postorder (dependencies before dependents).
+// Resolves `use a.b;` relative to the using file's directory, then the entry directory,
+// then each search root (`-I`, plus the default `libs` root) where `a.b` maps to
+// `<root>/a/b.mu`; detects duplicate loads by canonical path and `use` cycles, and returns
+// units in postorder (dependencies before dependents).
 [[nodiscard]] LoadedUnits load_units(
     const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
     const TargetInfo& target, const BuildConfig& build,
-    const std::map<std::string, std::string>& defines, DiagnosticSink& diag);
+    const std::map<std::string, std::string>& defines, DiagnosticSink& diag,
+    const std::vector<std::filesystem::path>& roots = {});
 
 }  // namespace muc

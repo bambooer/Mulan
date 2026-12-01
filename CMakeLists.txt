@@ -741,6 +741,15 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STDLIB_MEM
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_mem.mu")
+  set(MUC_STDLIB_MEM_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/stdlib_mem${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_stdlib_mem
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs"
+            build "${MUC_STDLIB_MEM}" -o "${MUC_STDLIB_MEM_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_DYNAMIC_MULTIDIM
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/dynamic_multidim.mu")
   set(MUC_DYNAMIC_MULTIDIM_EXE
