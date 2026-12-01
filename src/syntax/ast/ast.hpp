@@ -90,6 +90,7 @@ enum class NodeKind : std::uint8_t {
   UnionDecl,
   VariantDecl,
   InterfaceDecl,
+  TypeAliasDecl,
 };
 
 // Nodes are owned by Program and never copied; passes use the stable addresses the arena hands
@@ -810,6 +811,21 @@ struct ExtendDecl final : Node {
   std::vector<FuncDecl*> methods;
 };
 
+struct TypeAliasDecl final : Node {
+  TypeAliasDecl(Span span, Visibility visibility, InternedString name, TypeExpr* target)
+      : Node(NodeKind::TypeAliasDecl, span),
+        visibility(visibility),
+        name(name),
+        target(target) {}
+  Visibility visibility = Visibility::None;
+  InternedString name;
+  TypeExpr* target = nullptr;
+  std::vector<InternedString> type_params;
+  std::vector<ConstraintExpr*> type_constraints;
+  // Parallel to type_params: `true` for `<N: isize>` value parameters (S10.3.R10).
+  std::vector<bool> value_params;
+};
+
 struct FuncDecl final : Node {
   FuncDecl(Span span, Visibility visibility, bool is_unsafe, bool returns_ref,
            TypeExpr* return_type, InternedString name, std::vector<Param> params,
@@ -883,6 +899,7 @@ class Program {
   std::vector<GlobalConstDecl*> global_consts;
   std::vector<GlobalVarDecl*> global_vars;
   std::vector<ExtendDecl*> extends;
+  std::vector<TypeAliasDecl*> type_aliases;
   std::vector<ExportVarDecl*> export_vars;
   std::vector<FuncDecl*> functions;
   // Fragments such as f-string interpolations are parsed by a nested Parser; their arena must

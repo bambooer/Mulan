@@ -853,6 +853,28 @@ if(MUC_BUILD_TESTS)
             build "${MUC_STDLIB_OPTION_METHODS}" -o "${MUC_STDLIB_OPTION_METHODS_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_TYPE_ALIASES
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/type_aliases.mu")
+  set(MUC_TYPE_ALIASES_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/type_aliases${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_type_aliases
+    COMMAND muc build "${MUC_TYPE_ALIASES}" -o "${MUC_TYPE_ALIASES_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_alias_recursive
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/alias_recursive.mu")
+  set_tests_properties(cli_check_alias_recursive PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_CSTD_STDINT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/cstd_stdint.mu")
+  set(MUC_CSTD_STDINT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/cstd_stdint${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_cstd_stdint
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs"
+            build "${MUC_CSTD_STDINT}" -o "${MUC_CSTD_STDINT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_IS_PATTERN
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/is_pattern.mu")
   set(MUC_IS_PATTERN_EXE

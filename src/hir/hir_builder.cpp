@@ -363,6 +363,7 @@ HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
 
 hir::HirUnit HirBuilder::build() {
   record_builtin_extensions();
+  declare_aliases();
   declare_enums();
   declare_unions();
   declare_variants();
@@ -1824,6 +1825,137 @@ FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span) {
   ctor_ids_.emplace(class_type.value(), id);
   ctor_private_.emplace(class_type.value(), false);
   return id;
+}
+
+void HirBuilder::declare_aliases() {
+  static const std::unordered_set<std::string> reserved = {
+      "Option", "Result", "Weak", "String", "Error", "Exception", "Self",
+      "IndexError", "NullReferenceError", "TypeCastError", "BorrowConflictError",
+      "WeakExpiredError", "InvalidOperationError"};
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
+    for (const ast::TypeAliasDecl* declaration : programs_[unit]->type_aliases) {
+      const std::string name(interner_.view(declaration->name));
+      const ast::Visibility visibility = effective_visibility(declaration->visibility);
+      if (reserved.contains(name)) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "'" + name + "' is a builtin type name and cannot be aliased");
+        continue;
+      }
+      std::unordered_set<InternedString> seen_params;
+      bool bad_params = false;
+      for (const InternedString param : declaration->type_params) {
+        if (!seen_params.insert(param).second) {
+          error(declaration->span, DiagId::SemaDuplicateName,
+                "duplicate type parameter '" + std::string(interner_.view(param)) +
+                    "' in alias '" + name + "'");
+          bad_params = true;
+        }
+      }
+      if (bad_params) continue;
+      bool duplicate = false;
+      if (const auto found = type_symbols_.find(declaration->name);
+          found != type_symbols_.end()) {
+        for (const TypeSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_ ||
+              (symbol.visibility != ast::Visibility::Private &&
+               visibility != ast::Visibility::Private)) {
+            duplicate = true;
+          }
+        }
+      }
+      if (const auto found = aliases_.find(name); found != aliases_.end()) {
+        for (const AliasSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_ ||
+              (symbol.visibility != ast::Visibility::Private &&
+               visibility != ast::Visibility::Private)) {
+            duplicate = true;
+          }
+        }
+      }
+      if (duplicate) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate type alias '" + name + "'");
+        continue;
+      }
+      aliases_[name].push_back({declaration, current_unit_, visibility});
+    }
+  }
+}
+
+std::optional<HirBuilder::AliasSymbol> HirBuilder::find_alias(std::string_view name,
+                                                             Span span) {
+  const auto found = aliases_.find(std::string(name));
+  if (found == aliases_.end()) return std::nullopt;
+  std::optional<AliasSymbol> result;
+  for (const AliasSymbol& symbol : found->second) {
+    if (!can_see(symbol.unit, symbol.visibility)) continue;
+    if (result.has_value()) {
+      error(span, DiagId::SemaDuplicateName,
+            "ambiguous type alias '" + std::string(name) + "'");
+      return std::nullopt;
+    }
+    result = symbol;
+  }
+  return result;
+}
+
+TypeId HirBuilder::expand_alias(const AliasSymbol& alias,
+                                const std::vector<TypeId>& arguments,
+                                const std::vector<std::int64_t>& value_arguments,
+                                Span span) {
+  const ast::TypeAliasDecl* declaration = alias.declaration;
+  std::size_t type_param_count = 0;
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    if (i >= declaration->value_params.size() || !declaration->value_params[i]) {
+      ++type_param_count;
+    }
+  }
+  if (arguments.size() != type_param_count ||
+      value_arguments.size() + type_param_count != declaration->type_params.size()) {
+    error(span, DiagId::SemaArgumentCount,
+          "type alias '" + std::string(interner_.view(declaration->name)) +
+              "' expects " + std::to_string(declaration->type_params.size()) +
+              " argument(s)");
+    return types_.error_type();
+  }
+  if (alias_depth_ >= 256) {
+    error(span, DiagId::SemaUnsupported,
+          "type alias expansion exceeds 256 levels (recursive alias?)");
+    return types_.error_type();
+  }
+  const std::uint32_t saved_unit = current_unit_;
+  const auto saved_bindings = type_bindings_;
+  const auto saved_values = value_bindings_;
+  current_unit_ = alias.unit;
+  std::vector<InternedString> param_names;
+  std::vector<ast::ConstraintExpr*> constraints;
+  std::size_t type_index = 0;
+  std::size_t value_index = 0;
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    const bool is_value =
+        i < declaration->value_params.size() && declaration->value_params[i];
+    if (is_value) {
+      value_bindings_[declaration->type_params[i]] = value_arguments[value_index++];
+      continue;
+    }
+    type_bindings_[declaration->type_params[i]] = arguments[type_index];
+    param_names.push_back(declaration->type_params[i]);
+    constraints.push_back(i < declaration->type_constraints.size()
+                              ? declaration->type_constraints[i]
+                              : nullptr);
+    ++type_index;
+  }
+  check_type_constraints(param_names, constraints, arguments, span);
+  ++alias_depth_;
+  const TypeId result =
+      declaration->target != nullptr ? lower_type(*declaration->target)
+                                     : types_.error_type();
+  --alias_depth_;
+  type_bindings_ = saved_bindings;
+  value_bindings_ = saved_values;
+  current_unit_ = saved_unit;
+  return result;
 }
 
 void HirBuilder::declare_extensions() {
@@ -4300,6 +4432,13 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
             return symbol.type;
           }
         }
+        if (const auto alias = aliases_.find(type_name); alias != aliases_.end()) {
+          for (const AliasSymbol& symbol : alias->second) {
+            if (symbol.unit != unit->second) continue;
+            if (symbol.visibility == ast::Visibility::Private) continue;
+            return expand_alias(symbol, {}, {}, type.span);
+          }
+        }
         error(type.span, DiagId::SemaUnknownName,
               "unit '" + unit_name + "' has no type '" + type_name + "'");
         return types_.error_type();
@@ -4332,6 +4471,11 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         base = types_.self_type();
       } else if (const auto builtin = types_.builtin_from(name)) {
         base = *builtin;
+      } else if (aliases_.contains(std::string(name))) {
+        const auto alias = find_alias(name, type.span);
+        if (!alias.has_value()) return types_.error_type();
+        base = expand_alias(*alias, {}, {}, type.span);
+        if (types_.is_error(base)) return base;
       } else if (const auto user = find_type(name, type.span)) {
         base = *user;
       } else {
@@ -4381,6 +4525,63 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
           return types_.error_type();
         }
         return types_.weak_to(arguments[0]);
+      } else if (aliases_.contains(std::string(name))) {
+        const auto alias = find_alias(name, type.span);
+        if (!alias.has_value()) return types_.error_type();
+        const ast::TypeAliasDecl* declaration = alias->declaration;
+        std::vector<TypeId> type_arguments;
+        std::vector<std::int64_t> value_arguments;
+        for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+          const bool is_value =
+              i < declaration->value_params.size() && declaration->value_params[i];
+          if (is_value) {
+            std::int64_t value = 0;
+            if (i < generic.value_args.size() && generic.value_args[i] != nullptr) {
+              const auto constant = eval_manifest(*generic.value_args[i]);
+              if (!constant.has_value() ||
+                  constant->kind != ManifestConstant::Kind::Integer) {
+                error(type.span, DiagId::SemaTypeMismatch,
+                      "generic value argument must be an integer constant");
+              } else {
+                value = constant->integer;
+              }
+            } else {
+              error(type.span, DiagId::SemaArgumentCount,
+                    "type alias '" + std::string(name) +
+                        "' expects a value argument for '" +
+                        std::string(interner_.view(declaration->type_params[i])) + "'");
+            }
+            value_arguments.push_back(value);
+          } else {
+            if (i < generic.args.size() && generic.args[i] != nullptr) {
+              type_arguments.push_back(lower_type(*generic.args[i]));
+            } else {
+              error(type.span, DiagId::SemaArgumentCount,
+                    "type alias '" + std::string(name) + "' expects a type argument for '" +
+                        std::string(interner_.view(declaration->type_params[i])) + "'");
+              type_arguments.push_back(types_.error_type());
+            }
+          }
+        }
+        if (generic.args.size() != declaration->type_params.size() ||
+            generic.value_args.size() != declaration->type_params.size()) {
+          error(type.span, DiagId::SemaArgumentCount,
+                "type alias '" + std::string(name) + "' expects " +
+                    std::to_string(declaration->type_params.size()) +
+                    " argument(s), got " +
+                    std::to_string(std::max(generic.args.size(),
+                                            generic.value_args.size())));
+        }
+        const TypeId base =
+            expand_alias(*alias, type_arguments, value_arguments, type.span);
+        if (!type.is_dynamic) return base;
+        if (types_.is_error(base)) return base;
+        if (!types_.is_interface(base)) {
+          error(type.span, DiagId::SemaTypeMismatch,
+                "'dynamic' applies only to interface types");
+          return types_.error_type();
+        }
+        return types_.dynamic_interface_type(base);
       } else if (const auto generic_interface =
                      generic_interfaces_.find(std::string(name));
                  generic_interface != generic_interfaces_.end()) {

@@ -441,6 +441,11 @@ void Parser::parse_top_item() {
     case TokenKind::KwInternal: visibility = ast::Visibility::Internal; advance(); break;
     default: break;
   }
+  // Contextual `type` introduces a unit-level type alias (S10.3.R06).
+  if (type_alias_ahead()) {
+    parse_type_alias(visibility);
+    return;
+  }
   // Contextual `sealed` / `open` before `interface` (S09.3.R01.2); `open` is the default.
   if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::KwInterface) {
     const std::string_view modifier = token_text(peek());
@@ -1134,6 +1139,89 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   declaration->type_constraints = std::move(type_constraints);
   declaration->value_params = std::move(value_params);
   program_.structs.push_back(declaration);
+  declared_types_.insert(std::string(interner_.view(name)));
+  return declaration;
+}
+
+bool Parser::type_alias_ahead() const {
+  if (!at(TokenKind::Identifier) || token_text(peek()) != "type") return false;
+  if (peek(1).kind != TokenKind::Identifier) return false;
+  std::size_t i = 2;
+  if (peek(i).kind == TokenKind::Less) {
+    int depth = 0;
+    bool done = false;
+    while (!done) {
+      const TokenKind kind = peek(i).kind;
+      if (kind == TokenKind::EndOfFile) return false;
+      if (kind == TokenKind::Less) {
+        ++depth;
+      } else if (kind == TokenKind::Greater) {
+        --depth;
+        if (depth == 0) done = true;
+      } else if (kind == TokenKind::ShiftRight) {
+        depth -= 2;
+        if (depth <= 0) done = true;
+      }
+      ++i;
+    }
+  }
+  return peek(i).kind == TokenKind::Equal;
+}
+
+ast::TypeAliasDecl* Parser::parse_type_alias(ast::Visibility visibility) {
+  const Span start = peek().span;
+  advance();  // 'type'
+  const InternedString name = intern(advance());
+  std::vector<InternedString> type_params;
+  std::vector<ast::ConstraintExpr*> type_constraints;
+  std::vector<bool> value_params;
+  if (match(TokenKind::Less)) {
+    do {
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a type parameter name");
+        break;
+      }
+      type_params.push_back(intern(advance()));
+      bool is_value_param = false;
+      if (match(TokenKind::Colon)) {
+        // `<N: isize>` declares a compile-time value parameter (S10.3.R10).
+        if (at(TokenKind::KwIsize) &&
+            (peek(1).kind == TokenKind::Comma || peek(1).kind == TokenKind::Greater)) {
+          advance();
+          is_value_param = true;
+          type_constraints.push_back(nullptr);
+        } else {
+          type_constraints.push_back(parse_constraint());
+        }
+      } else {
+        type_constraints.push_back(nullptr);
+      }
+      value_params.push_back(is_value_param);
+    } while (match(TokenKind::Comma));
+    if (!expect(TokenKind::Greater, "'>'")) {
+      skip_top_item();
+      return nullptr;
+    }
+  }
+  if (!expect(TokenKind::Equal, "'=' in a type alias")) {
+    skip_top_item();
+    return nullptr;
+  }
+  ast::TypeExpr* target = parse_type();
+  if (target == nullptr) {
+    skip_top_item();
+    return nullptr;
+  }
+  if (!expect(TokenKind::Semicolon, "';'")) {
+    skip_top_item();
+    return nullptr;
+  }
+  auto* declaration = program_.make<ast::TypeAliasDecl>(
+      finish(start), visibility, name, target);
+  declaration->type_params = std::move(type_params);
+  declaration->type_constraints = std::move(type_constraints);
+  declaration->value_params = std::move(value_params);
+  program_.type_aliases.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
 }

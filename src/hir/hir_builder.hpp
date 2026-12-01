@@ -415,6 +415,20 @@ class HirBuilder {
   std::vector<std::pair<TypeId, const ast::InterfaceDecl*>> all_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<const ast::TypeExpr*>> extensions_;
+  struct AliasSymbol {
+    const ast::TypeAliasDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+    ast::Visibility visibility = ast::Visibility::None;
+  };
+  std::unordered_map<std::string, std::vector<AliasSymbol>> aliases_;
+  void declare_aliases();
+  [[nodiscard]] std::optional<AliasSymbol> find_alias(std::string_view name, Span span);
+  // Transparent expansion (S10.3.R06): binds the alias parameters and lowers its target.
+  [[nodiscard]] TypeId expand_alias(const AliasSymbol& alias,
+                                    const std::vector<TypeId>& arguments,
+                                    const std::vector<std::int64_t>& value_arguments,
+                                    Span span);
+  int alias_depth_ = 0;
   // `extend T { methods }`; keyed by the resolved owner type. Methods of generic builtins
   // (`Option<T>` / `Result<T, E>`) are stored per instance in `builtin_extensions_` instead.
   struct ExtensionMethod {

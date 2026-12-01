@@ -63,6 +63,8 @@ class Parser {
   ast::VariantDecl* parse_variant_decl(ast::Visibility visibility, ast::LayoutSpec layout);
   ast::InterfaceDecl* parse_interface_decl(ast::Visibility visibility,
                                            bool is_sealed = false);
+  ast::TypeAliasDecl* parse_type_alias(ast::Visibility visibility);
+  [[nodiscard]] bool type_alias_ahead() const;
   std::vector<ast::FuncDecl*> parse_extend_methods();
   [[nodiscard]] bool at_function_start() const;
   [[nodiscard]] bool at_greater() const;

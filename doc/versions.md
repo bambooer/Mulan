@@ -2585,6 +2585,24 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 563 — 2026-12-02
+
+Implement transparent type aliases (`type Name<T, ...> = TypeExpr;`).
+
+- Unit-level `type` declarations parse with generic parameters, constraints, and
+  `<N: isize>` value parameters (S10.3.R06); `type` stays a contextual keyword.
+- Aliases expand at use sites in type positions, generic arguments, `sizeof`/`alignof`,
+  qualified names (`a.b.Alias`), and parameter/field/local types. Expansion binds the
+  alias parameters through the existing type/value binding machinery and checks the
+  stated constraints; recursion past 256 levels is a compile error.
+- Aliases are transparent: no new nominal type, layout, or constructible value; a name
+  that collides with a type, another alias, or a builtin type name is rejected.
+- New `libs/cstd/stdint.mu` fixed-width ISO C aliases (`int8_t`..`uint64_t`, `intptr_t`,
+  `uintptr_t`, `intmax_t`, `uintmax_t`); `int8_t` is `char` (the signed 8-bit primitive).
+- type_aliases and cstd_stdint fixtures plus an alias_recursive must-fail test;
+  214 CTests pass.
+- Not yet: aliases as value constructors (intentionally rejected), partial application.
+
 #### build 562 — 2026-12-01
 
 Add extension methods (`extend T { ... }`) and the stdlib Option/Result method sets.
