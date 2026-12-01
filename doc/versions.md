@@ -2585,6 +2585,33 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 546 — 2026-12-01
+
+Give variant payloads and aggregate values a real lifecycle.
+
+- `TypeTable::needs_lifecycle` is the single recursive predicate for "this value tree owns
+  managed handles" (class/interface/weak/delegate/dynamic array; struct fields; variant
+  payloads; static array elements). MIR, codegen and the MIR verifier share it.
+- MIR treats managed aggregates (variant, struct without a user destructor, static array) as
+  managed storage: entry zero-initialization, retain on assign, release of the overwritten
+  value, release at return and scope exit, and move as bitwise transfer plus source clear.
+  Whole-value retain/release operands that are `null` constants are skipped (a no-op).
+- Codegen emits one internal helper per aggregate type (`muc_rt_{retain,release}_value_<id>`):
+  variants switch on the i32 tag and touch only the active payload; structs walk managed
+  fields; static arrays loop over elements; a struct with a user destructor runs it on release
+  and keeps copies bitwise (the user's copy hooks own the deep copy). Flat handle release is a
+  single `emit_release_at`, now also used by class field drops (previously class fields of
+  dynamic-array/interface/delegate type were never released) and by dynamic array element
+  drops of aggregate element type.
+- Spill slots for non-place operands are allocated in the entry block so frames stay static
+  (an inner-block alloca turns the frame dynamic and pulls in the MSVC-style `__chkstk`
+  prologue that MinGW cannot link); interface release diamonds keep the enclosing block's
+  reachability intact (no PHI mismatch).
+- type_table unit test for the predicate; variant_rc fixture (payload init/reset/overwrite,
+  nested Option<Option<C>>, struct field, class field, static array, match value binding);
+  187 CTests pass.
+- Not yet: BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

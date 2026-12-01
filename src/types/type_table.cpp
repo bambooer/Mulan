@@ -461,6 +461,53 @@ bool TypeTable::is_float(TypeId id) const {
   return kind(id) == TypeKind::Float || kind(id) == TypeKind::Double;
 }
 
+
+bool TypeTable::needs_lifecycle(TypeId id) const {
+  std::vector<std::uint32_t> visiting;
+  return needs_lifecycle(id, visiting);
+}
+
+bool TypeTable::needs_lifecycle(TypeId id, std::vector<std::uint32_t>& visiting) const {
+  if (!valid(id)) return false;
+  if (is_class(id) || is_interface_value(id) || is_dynamic_array(id) || is_delegate(id) ||
+      is_weak(id)) {
+    return true;
+  }
+  const TypeKind k = kind(id);
+  if (k != TypeKind::Array && k != TypeKind::Struct && k != TypeKind::Union &&
+      k != TypeKind::Variant) {
+    return false;
+  }
+  // Layout rules forbid value cycles; the guard is defense in depth, not a supported case.
+  for (std::uint32_t seen : visiting) {
+    if (seen == id.value()) return false;
+  }
+  visiting.push_back(id.value());
+  bool result = false;
+  if (k == TypeKind::Array) {
+    result = needs_lifecycle(info(id).element, visiting);
+  } else if (k == TypeKind::Variant) {
+    for (const VariantAlt& alt : info(id).alternatives) {
+      for (TypeId payload : alt.payload) {
+        if (needs_lifecycle(payload, visiting)) {
+          result = true;
+          break;
+        }
+      }
+      if (result) break;
+    }
+  } else {
+    for (const StructField& field : info(id).fields) {
+      if (needs_lifecycle(field.type, visiting)) {
+        result = true;
+        break;
+      }
+    }
+  }
+  visiting.pop_back();
+  return result;
+}
+
 bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   if (from == to) return true;
   // An error type silences follow-up diagnostics instead of producing cascades.

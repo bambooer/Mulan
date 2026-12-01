@@ -429,18 +429,9 @@ class Generator {
     }
     for (std::size_t i = 0; i < types_.info(id).fields.size(); ++i) {
       const TypeId field_type = types_.info(id).fields[i].type;
-      if (types_.is_weak(field_type)) {
-        llvm::Value* field_address =
-            builder.CreateStructGEP(object_type(id), object, i + 1);
-        builder.CreateCall(weak_release_hook_,
-                           {builder.CreateLoad(type(field_type), field_address)});
-        continue;
-      }
-      if (!types_.is_class(field_type)) continue;
       llvm::Value* field_address =
           builder.CreateStructGEP(object_type(id), object, i + 1);
-      builder.CreateCall(class_drop(field_type),
-                         {builder.CreateLoad(type(field_type), field_address)});
+      emit_release_at(builder, field_type, field_address);
     }
     builder.CreateCondBr(
         builder.CreateICmpEQ(weak, llvm::ConstantInt::get(
@@ -451,6 +442,251 @@ class Generator {
     builder.CreateBr(done);
 
     builder.SetInsertPoint(done);
+    builder.CreateRetVoid();
+    return function;
+  }
+
+  // Whether a whole aggregate value (variant / struct / static array) owns managed handles
+  // and therefore needs a per-type tag-aware lifecycle helper. Handle-typed and POD values
+  // are answered by needs_lifecycle directly and never reach the helpers.
+  [[nodiscard]] bool aggregate_lifecycle(TypeId id) const {
+    if (!types_.needs_lifecycle(id)) return false;
+    const TypeKind k = types_.kind(id);
+    return k == TypeKind::Variant || k == TypeKind::Struct || k == TypeKind::Array;
+  }
+
+  llvm::Value* operand_address(llvm::IRBuilder<>& builder, const mir::Operand& value) {
+    if (const auto* place = std::get_if<mir::Place>(&value.value)) {
+      return place_address(builder, *place);
+    }
+    // The spill slot must live in the entry block: an alloca in an inner block turns the
+    // whole frame into a dynamic one (a __chkstk prologue that MinGW cannot link).
+    llvm::Function* parent = builder.GetInsertBlock()->getParent();
+    llvm::AllocaInst* slot = builder.CreateAlloca(type(value.type));
+    llvm::BasicBlock& entry_block = parent->getEntryBlock();
+    slot->removeFromParent();
+    slot->insertInto(&entry_block, entry_block.getFirstInsertionPt());
+    builder.CreateStore(operand(builder, value), slot);
+    return slot;
+  }
+
+  static llvm::Value* data_pointer_of(llvm::IRBuilder<>& builder, llvm::Value* value) {
+    return builder.CreateExtractValue(value, {0});
+  }
+
+  // Release the managed subtree stored at `addr` (pointer to a slot of `type_id`).
+  void emit_release_at(llvm::IRBuilder<>& builder, TypeId type_id, llvm::Value* addr) {
+    if (aggregate_lifecycle(type_id)) {
+      builder.CreateCall(aggregate_release_fn(type_id), {addr});
+      return;
+    }
+    if (!types_.needs_lifecycle(type_id)) return;
+    llvm::Value* value = builder.CreateLoad(type(type_id), addr);
+    if (types_.is_weak(type_id)) {
+      builder.CreateCall(weak_release_hook_, {value});
+      return;
+    }
+    if (types_.is_delegate(type_id)) {
+      builder.CreateCall(env_release_hook_,
+                         {builder.CreateExtractValue(value, {1})});
+      return;
+    }
+    if (types_.is_dynamic_array(type_id)) {
+      const TypeId element = types_.info(type_id).element;
+      llvm::Value* element_size = llvm::ConstantInt::get(
+          llvm::Type::getInt64Ty(context_), (types_.info(element).bits + 7) / 8);
+      const bool struct_dtor = types_.kind(element) == TypeKind::Struct &&
+                               unit_.destructors.contains(element.value());
+      const bool element_aggregate = !struct_dtor && aggregate_lifecycle(element);
+      const bool interface_element = types_.is_interface_value(element);
+      llvm::Function* hook =
+          struct_dtor || element_aggregate
+              ? array_release_struct_hook_
+              : interface_element ? array_release_interface_hook_
+                                  : array_release_hook_;
+      llvm::Value* element_drop =
+          struct_dtor
+              ? static_cast<llvm::Value*>(
+                    llvm_functions_.at(unit_.destructors.at(element.value()).value()))
+              : types_.is_class(element)
+                    ? static_cast<llvm::Value*>(class_drop(element))
+                    : element_aggregate
+                          ? static_cast<llvm::Value*>(aggregate_release_fn(element))
+                          : llvm::ConstantPointerNull::get(
+                                llvm::PointerType::getUnqual(context_));
+      builder.CreateCall(hook, {value, element_size, element_drop});
+      return;
+    }
+    if (types_.is_interface_value(type_id)) {
+      llvm::Function* parent = builder.GetInsertBlock()->getParent();
+      llvm::BasicBlock* release_block =
+          llvm::BasicBlock::Create(context_, "dyn.release", parent);
+      llvm::BasicBlock* done_block = llvm::BasicBlock::Create(context_, "dyn.done", parent);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(data_pointer_of(builder, value),
+                               llvm::ConstantPointerNull::get(
+                                   llvm::PointerType::getUnqual(context_))),
+          done_block, release_block);
+      builder.SetInsertPoint(release_block);
+      llvm::Value* drop_fn = builder.CreateLoad(
+          llvm::PointerType::getUnqual(context_),
+          builder.CreateGEP(llvm::PointerType::getUnqual(context_),
+                            builder.CreateExtractValue(value, {1}),
+                            llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 0)));
+      builder.CreateCall(
+          llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
+                                  {llvm::PointerType::getUnqual(context_)}, false),
+          drop_fn, {data_pointer_of(builder, value)});
+      builder.CreateBr(done_block);
+      builder.SetInsertPoint(done_block);
+      return;
+    }
+    if (types_.is_class(type_id)) {
+      builder.CreateCall(class_drop(type_id), {value});
+    }
+  }
+
+  // Retain the managed subtree stored at `addr`. A struct with a user destructor is left
+  // bitwise: its copy hooks (S07 manual lifecycle) own the deep copy, so the compiler must
+  // not invent a second one; its release side still runs the user destructor.
+  void emit_retain_at(llvm::IRBuilder<>& builder, TypeId type_id, llvm::Value* addr) {
+    if (aggregate_lifecycle(type_id)) {
+      builder.CreateCall(aggregate_retain_fn(type_id), {addr});
+      return;
+    }
+    if (!types_.needs_lifecycle(type_id)) return;
+    llvm::Value* value = builder.CreateLoad(type(type_id), addr);
+    if (types_.is_weak(type_id)) {
+      builder.CreateCall(weak_retain_hook_, {value});
+      return;
+    }
+    if (types_.is_delegate(type_id)) {
+      builder.CreateCall(array_retain_hook_,
+                         {builder.CreateExtractValue(value, {1})});
+      return;
+    }
+    if (types_.is_interface_value(type_id)) {
+      value = builder.CreateExtractValue(value, {0});
+    }
+    builder.CreateCall(retain_hook_, {value});
+  }
+
+  llvm::Function* aggregate_release_fn(TypeId id) {
+    if (const auto found = aggregate_release_fn_.find(id.value());
+        found != aggregate_release_fn_.end()) {
+      return found->second;
+    }
+    return build_aggregate_fn(id, false, aggregate_release_fn_);
+  }
+
+  llvm::Function* aggregate_retain_fn(TypeId id) {
+    if (const auto found = aggregate_retain_fn_.find(id.value());
+        found != aggregate_retain_fn_.end()) {
+      return found->second;
+    }
+    return build_aggregate_fn(id, true, aggregate_retain_fn_);
+  }
+
+  llvm::Function* build_aggregate_fn(TypeId id, bool retain,
+                                     std::unordered_map<std::uint32_t, llvm::Function*>& cache) {
+    llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
+    const char* prefix = retain ? "muc_rt_retain_value_" : "muc_rt_release_value_";
+    llvm::Function* function = llvm::Function::Create(
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context_), {ptr}, false),
+        llvm::GlobalValue::InternalLinkage,
+        std::string(prefix) + std::to_string(id.value()), *module_);
+    cache[id.value()] = function;  // register before the body: nested/shared types recur
+    llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context_, "entry", function));
+    llvm::Value* base = function->getArg(0);
+    const TypeInfo& info = types_.info(id);
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+    const auto step = [&](llvm::IRBuilder<>& b2, TypeId t, llvm::Value* a) {
+      if (retain) {
+        emit_retain_at(b2, t, a);
+      } else {
+        emit_release_at(b2, t, a);
+      }
+    };
+
+    if (types_.kind(id) == TypeKind::Struct) {
+      if (const auto dtor = unit_.destructors.find(id.value());
+          dtor != unit_.destructors.end()) {
+        if (!retain) {
+          builder.CreateCall(llvm_functions_.at(dtor->second.value()), {base});
+        }
+        builder.CreateRetVoid();
+        return function;
+      }
+      for (std::size_t i = 0; i < info.fields.size(); ++i) {
+        step(builder, info.fields[i].type, builder.CreateStructGEP(type(id), base, i));
+      }
+      builder.CreateRetVoid();
+      return function;
+    }
+
+    if (types_.kind(id) == TypeKind::Array) {
+      const TypeId element = info.element;
+      const std::uint64_t count = info.length;
+      llvm::Type* element_llvm = type(element);
+      auto* loop_entry = llvm::BasicBlock::Create(context_, "loop.entry", function);
+      auto* loop_cond = llvm::BasicBlock::Create(context_, "loop.cond", function);
+      auto* loop_body = llvm::BasicBlock::Create(context_, "loop.body", function);
+      auto* exit_block = llvm::BasicBlock::Create(context_, "loop.done", function);
+      builder.CreateBr(count == 0 ? exit_block : loop_entry);
+      builder.SetInsertPoint(loop_entry);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(loop_cond);
+      llvm::PHINode* index = builder.CreatePHI(i64, 2);
+      index->addIncoming(llvm::ConstantInt::get(i64, 0), loop_entry);
+      builder.CreateCondBr(builder.CreateICmpUGE(index, llvm::ConstantInt::get(i64, count)),
+                           exit_block, loop_body);
+      builder.SetInsertPoint(loop_body);
+      llvm::Value* element_address =
+          builder.CreateGEP(element_llvm, builder.CreateBitCast(base, ptr), index);
+      step(builder, element, element_address);
+      // step() may end in a nested block (interface null-check diamonds); the latch must
+      // attach to the real current block, not the nominal loop_body.
+      llvm::BasicBlock* latch = builder.GetInsertBlock();
+      index->addIncoming(builder.CreateAdd(index, llvm::ConstantInt::get(i64, 1)), latch);
+      builder.CreateBr(loop_cond);
+      builder.SetInsertPoint(exit_block);
+      builder.CreateRetVoid();
+      return function;
+    }
+
+    // Variant: load the i32 tag at offset 0 and branch per alternative; only the active
+    // payload's managed slots are touched.
+    llvm::Value* tag = builder.CreateLoad(i32, base);
+    auto* exit_block = llvm::BasicBlock::Create(context_, "done", function);
+    for (std::size_t alt = 0; alt < info.alternatives.size(); ++alt) {
+      bool any = false;
+      for (TypeId payload : info.alternatives[alt].payload) {
+        if (types_.needs_lifecycle(payload)) any = true;
+      }
+      if (!any) continue;
+      auto* body = llvm::BasicBlock::Create(
+          context_, "alt" + std::to_string(alt), function);
+      auto* next_test = llvm::BasicBlock::Create(
+          context_, "alttest" + std::to_string(alt + 1), function);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(tag, llvm::ConstantInt::get(i32, static_cast<std::uint32_t>(alt))),
+          body, next_test);
+      builder.SetInsertPoint(body);
+      for (std::size_t slot = 0; slot < info.alternatives[alt].payload.size(); ++slot) {
+        const TypeId payload = info.alternatives[alt].payload[slot];
+        if (!types_.needs_lifecycle(payload)) continue;
+        const std::uint64_t offset =
+            info.payload_offset + info.alternatives[alt].payload_offsets[slot];
+        step(builder, payload,
+             builder.CreateGEP(llvm::Type::getInt8Ty(context_), base,
+                               llvm::ConstantInt::get(i64, offset)));
+      }
+      builder.CreateBr(exit_block);
+      builder.SetInsertPoint(next_test);
+    }
+    builder.CreateBr(exit_block);
+    builder.SetInsertPoint(exit_block);
     builder.CreateRetVoid();
     return function;
   }
@@ -2590,86 +2826,15 @@ class Generator {
                 operand(builder, data.value),
                 extern_global(data.name, data.type));
           } else if constexpr (std::is_same_v<T, mir::RetainStmt>) {
-            llvm::Value* value = operand(builder, data.value);
-            if (types_.is_weak(data.value.type)) {
-              builder.CreateCall(weak_retain_hook_, {value});
-            } else if (types_.is_delegate(data.value.type)) {
-              value = builder.CreateExtractValue(value, {1});
-              builder.CreateCall(array_retain_hook_, {value});
-            } else {
-              if (types_.is_interface_value(data.value.type)) {
-                value = builder.CreateExtractValue(value, {0});
-              }
-              builder.CreateCall(retain_hook_, {value});
-            }
+            emit_retain_at(builder, data.value.type, operand_address(builder, data.value));
           } else if constexpr (std::is_same_v<T, mir::ReleaseStmt>) {
-            if (types_.is_weak(data.value.type)) {
-              builder.CreateCall(weak_release_hook_, {operand(builder, data.value)});
-            } else if (types_.is_delegate(data.value.type)) {
-              llvm::Value* env =
-                  builder.CreateExtractValue(operand(builder, data.value), {1});
-              builder.CreateCall(env_release_hook_, {env});
-            } else if (types_.is_dynamic_array(data.value.type)) {
-              const TypeId element = types_.info(data.value.type).element;
-              llvm::Value* element_size = llvm::ConstantInt::get(
-                  llvm::Type::getInt64Ty(context_),
-                  (types_.info(element).bits + 7) / 8);
-              const bool struct_dtor =
-                  types_.kind(element) == TypeKind::Struct &&
-                  unit_.destructors.contains(element.value());
-              const bool interface_element = types_.is_interface_value(element);
-              llvm::Function* hook =
-                  struct_dtor
-                      ? array_release_struct_hook_
-                      : interface_element ? array_release_interface_hook_
-                                          : array_release_hook_;
-              llvm::Value* element_drop =
-                  struct_dtor
-                      ? static_cast<llvm::Value*>(
-                            llvm_functions_.at(
-                                unit_.destructors.at(element.value()).value()))
-                      : types_.is_class(element)
-                            ? static_cast<llvm::Value*>(class_drop(element))
-                            : llvm::ConstantPointerNull::get(
-                                  llvm::PointerType::getUnqual(context_));
-              builder.CreateCall(hook, {operand(builder, data.value), element_size,
-                                        element_drop});
-            } else if (types_.is_interface_value(data.value.type)) {
-              llvm::Value* value = operand(builder, data.value);
-              llvm::Value* data_pointer = builder.CreateExtractValue(value, {0});
-              llvm::Value* itable = builder.CreateExtractValue(value, {1});
-              llvm::BasicBlock* release_block =
-                  llvm::BasicBlock::Create(context_, "dyn.release", current_llvm_function_);
-              llvm::BasicBlock* done_block =
-                  llvm::BasicBlock::Create(context_, "dyn.done", current_llvm_function_);
-              builder.CreateCondBr(
-                  builder.CreateICmpEQ(data_pointer,
-                                       llvm::ConstantPointerNull::get(
-                                           llvm::PointerType::getUnqual(context_))),
-                  done_block, release_block);
-              builder.SetInsertPoint(release_block);
-              llvm::Value* drop_fn = builder.CreateLoad(
-                  llvm::PointerType::getUnqual(context_),
-                  builder.CreateGEP(llvm::PointerType::getUnqual(context_), itable,
-                                    llvm::ConstantInt::get(
-                                        llvm::Type::getInt64Ty(context_), 0)));
-              builder.CreateCall(
-                  llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
-                                          {llvm::PointerType::getUnqual(context_)}, false),
-                  drop_fn, {data_pointer});
-              builder.CreateBr(done_block);
-              builder.SetInsertPoint(done_block);
-            } else {
-              builder.CreateCall(class_drop(data.value.type),
-                                 {operand(builder, data.value)});
-            }
+            emit_release_at(builder, data.value.type, operand_address(builder, data.value));
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             llvm::Value* raw = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
                           llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
                                                  data.bytes)});
-            // The object header stores the reference count; automatic retain/release is not
-            // implemented yet, so objects currently live until process exit.
+            // The object header stores the packed [strong:u32|weak:u32] reference counts.
             builder.CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
                                 raw);
             builder.CreateStore(raw, slot(data.destination));
@@ -2778,6 +2943,8 @@ class Generator {
   llvm::Function* weak_release_hook_ = nullptr;
   llvm::Function* weak_upgrade_hook_ = nullptr;
   std::unordered_map<std::uint32_t, llvm::Function*> drop_functions_;
+  std::unordered_map<std::uint32_t, llvm::Function*> aggregate_release_fn_;
+  std::unordered_map<std::uint32_t, llvm::Function*> aggregate_retain_fn_;
   std::unordered_map<std::uint64_t, llvm::GlobalVariable*> iface_tables_;
   std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
   std::unordered_map<std::string, llvm::GlobalVariable*> extern_globals_;

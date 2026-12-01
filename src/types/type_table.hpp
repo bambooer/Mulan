@@ -217,6 +217,15 @@ class TypeTable {
   [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
 
+  // Whether a value of this type transitively owns managed handles (class/interface/weak/
+  // delegate/dynamic array) inside variant payloads, struct fields, or array elements.
+  // Whole-value lifecycle (copy retain, overwrite release, scope release) must follow the
+  // active tag/element tree; POD and handle types answer without recursion (handles are
+  // managed directly). Struct dtors are invisible here: ownership of a struct's fields
+  // lives in hir::HirUnit::destructors, and the caller decides whether the dtor or the
+  // field walk owns cleanup.
+  [[nodiscard]] bool needs_lifecycle(TypeId id) const;
+
   // S02.3.R07: strict, lossless widening only; `null` converts to any pointer.
   [[nodiscard]] bool implicitly_convertible(TypeId from, TypeId to) const;
 
@@ -229,6 +238,7 @@ class TypeTable {
 
  private:
   [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info) const;
+  [[nodiscard]] bool needs_lifecycle(TypeId id, std::vector<std::uint32_t>& visiting) const;
 
   mutable std::vector<TypeInfo> types_;
   mutable std::unordered_map<std::uint64_t, TypeId> composites_;

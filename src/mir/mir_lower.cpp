@@ -93,24 +93,23 @@ TypeId mirror_place_type(const TypeTable& types, const mir::MirFunction& functio
 
 }  // namespace
 
+bool MirLowering::managed_value(TypeId type) const {
+  // A struct with a user destructor owns its fields: the destructor (emit_struct_drop) is the
+  // single release path, so the whole-value machinery must not release through it as well.
+  if (types_.is_struct(type) && hir_.destructors.contains(type.value())) return false;
+  return types_.needs_lifecycle(type);
+}
+
 void MirLowering::insert_class_rc(mir::MirUnit& unit) {
   for (mir::MirFunction& function : unit.functions) {
     if (!function.entry.valid()) continue;
     mir::BasicBlock& entry = function.blocks[function.entry.value()];
     // Zero-initialize managed locals so releases are safe on every path.
-    const auto managed_storage = [&](const auto& self, TypeId type) -> bool {
-      if (types_.is_class(type) || types_.is_interface_value(type) ||
-          types_.is_dynamic_array(type) || types_.is_delegate(type) ||
-          types_.is_weak(type)) {
-        return true;
-      }
-      if (types_.kind(type) == TypeKind::Array) return self(self, types_.info(type).element);
-      return false;
-    };
+    const auto managed_storage = [&](TypeId type) -> bool { return managed_value(type); };
     std::vector<mir::Stmt> zero_init;
     for (std::size_t i = 0; i < function.locals.size(); ++i) {
       const mir::MirLocal& local = function.locals[i];
-      if (managed_storage(managed_storage, local.type) && !local.is_param) {
+      if (managed_storage(local.type) && !local.is_param) {
         mir::AssignStmt assign;
         assign.place = mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}};
         assign.rvalue = mir::ZeroRvalue{local.type};
@@ -128,14 +127,11 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
               mirror_place_type(types_, function, assign->place);
           const bool zero_initialization =
               std::holds_alternative<mir::ZeroRvalue>(assign->rvalue);
-          if ((types_.is_class(destination) ||
-               types_.is_interface_value(destination) ||
-               types_.is_dynamic_array(destination) ||
-               types_.is_delegate(destination) ||
-               types_.is_weak(destination)) &&
-              !zero_initialization) {
+          if (managed_value(destination) && !zero_initialization) {
             if (const auto* operand = std::get_if<mir::Operand>(&assign->rvalue)) {
-              if (!assign->moves) {
+              const bool null_source =
+                  std::holds_alternative<mir::NullConstant>(operand->value);
+              if (!assign->moves && !null_source) {
                 if (types_.is_weak(destination)) {
                   rewritten.push_back(mir::Stmt{
                       stmt.span,
@@ -157,23 +153,14 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
       if (!block.terminator) continue;
       auto* ret = std::get_if<mir::ReturnTerminator>(&*block.terminator);
       if (ret == nullptr) continue;
-      if (ret->has_value &&
-          (types_.is_class(ret->value.type) ||
-           types_.is_interface_value(ret->value.type) ||
-           types_.is_dynamic_array(ret->value.type) ||
-           types_.is_delegate(ret->value.type) ||
-           types_.is_weak(ret->value.type))) {
+      if (ret->has_value && managed_value(ret->value.type) &&
+          !std::holds_alternative<mir::NullConstant>(ret->value.value)) {
         block.stmts.push_back(
             mir::Stmt{function.span, mir::RetainStmt{ret->value}});
       }
       for (std::size_t i = 0; i < function.locals.size(); ++i) {
         const mir::MirLocal& local = function.locals[i];
-        if ((!types_.is_class(local.type) &&
-             !types_.is_interface_value(local.type) &&
-             !types_.is_dynamic_array(local.type) &&
-             !types_.is_delegate(local.type) &&
-             !types_.is_weak(local.type)) ||
-            local.is_param || local.block_scoped) {
+        if (!managed_value(local.type) || local.is_param || local.block_scoped) {
           continue;
         }
         mir::Operand handle{local.type,
@@ -337,9 +324,7 @@ void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
           !top_level_locals_[it->value()]) {
         const TypeId type = function_->locals[it->value()].type;
         emit_struct_drop(*it, span);
-        if (types_.is_class(type) || types_.is_interface_value(type) ||
-            types_.is_dynamic_array(type) || types_.is_delegate(type) ||
-            types_.is_weak(type)) {
+        if (managed_value(type)) {
           mir::Place place{MirLocalId{it->value()}, {}};
           emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
           emit(mir::Stmt{span, mir::ClearStmt{place, type}});
@@ -426,12 +411,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
         } else if constexpr (std::is_same_v<T, hir::HirLocalDecl>) {
           const hir::HirExpr& init_expr = hir_.expr(data.init);
           if (const auto* move = std::get_if<hir::HirMove>(&init_expr.data);
-              move != nullptr &&
-              (types_.is_class(init_expr.type) ||
-               types_.is_interface_value(init_expr.type) ||
-               types_.is_delegate(init_expr.type) ||
-               types_.is_dynamic_array(init_expr.type) ||
-               types_.is_weak(init_expr.type))) {
+              move != nullptr && managed_value(init_expr.type)) {
             TypeId source_type = types_.error_type();
             mir::Place source = lower_place(move->place, &source_type, statement.span);
             mir::AssignStmt assign;
@@ -488,12 +468,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           if (std::holds_alternative<mir::VoidValue>(init.value)) {
             internal("local variable initialized with a void value");
           }
-          const bool managed =
-              types_.is_class(init_expr.type) ||
-              types_.is_interface_value(init_expr.type) ||
-              types_.is_delegate(init_expr.type) ||
-              types_.is_dynamic_array(init_expr.type) ||
-              types_.is_weak(init_expr.type);
+          const bool managed = managed_value(init_expr.type);
           if (managed) {
             if (const auto* place = std::get_if<mir::Place>(&init.value);
                 place != nullptr && place->projections.empty() &&
@@ -517,12 +492,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, statement.span);
           if (const auto* move = std::get_if<hir::HirMove>(&value_expr.data);
-              move != nullptr &&
-              (types_.is_class(value_expr.type) ||
-               types_.is_interface_value(value_expr.type) ||
-               types_.is_delegate(value_expr.type) ||
-               types_.is_dynamic_array(value_expr.type) ||
-               types_.is_weak(value_expr.type))) {
+              move != nullptr && managed_value(value_expr.type)) {
             TypeId source_type = types_.error_type();
             mir::Place source = lower_place(move->place, &source_type, statement.span);
             mir::AssignStmt assign;

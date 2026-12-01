@@ -223,6 +223,36 @@ MU_TEST(types, variant_layout_has_tag_and_payload_area) {
   CHECK_EQ(t.info(id).alternatives[2].payload_offsets[1], 4u);
 }
 
+
+MU_TEST(types, needs_lifecycle_follows_the_payload_tree) {
+  Types types("x86_64-pc-windows-msvc");
+  auto& t = types.table;
+  CHECK(!t.needs_lifecycle(t.int_type()));
+  const muc::TypeId cls = t.class_type("C", {{"x", t.int_type()}});
+  CHECK(t.needs_lifecycle(cls));
+  CHECK(t.needs_lifecycle(t.dynamic_array_of(t.int_type())));
+
+  muc::VariantAlt some;
+  some.name = "Some";
+  some.payload.push_back(t.int_type());
+  muc::VariantAlt none;
+  none.name = "None";
+  CHECK(!t.needs_lifecycle(t.variant_type("OptionInt", "Option<int>", {some, none})));
+
+  muc::VariantAlt some_c;
+  some_c.name = "Some";
+  some_c.payload.push_back(cls);
+  const muc::TypeId option_c =
+      t.variant_type("OptionC", "Option<C>", {some_c, none});
+  CHECK(t.needs_lifecycle(option_c));
+
+  CHECK(!t.needs_lifecycle(t.struct_type("Plain", {{"v", t.int_type()}})));
+  CHECK(t.needs_lifecycle(t.struct_type("Holder", {{"c", cls}})));
+  CHECK(t.needs_lifecycle(t.struct_type("Nested", {{"o", option_c}})));
+  CHECK(t.needs_lifecycle(t.array_of(cls, 2)));
+  CHECK(!t.needs_lifecycle(t.array_of(t.int_type(), 3)));
+}
+
 MU_TEST(types, integer_range_checks) {
   Types types("x86_64-pc-windows-msvc");
   auto& t = types.table;

@@ -741,6 +741,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_VARIANT_RC
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant_rc.mu")
+  set(MUC_VARIANT_RC_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/variant_rc${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_variant_rc
+    COMMAND muc build "${MUC_VARIANT_RC}" -o "${MUC_VARIANT_RC_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_BLOCK_SCOPE_RC
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/block_scope_rc.mu")
   set(MUC_BLOCK_SCOPE_RC_EXE

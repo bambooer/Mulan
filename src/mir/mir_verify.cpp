@@ -416,9 +416,7 @@ class Verifier {
               const auto type = place_type(function, data.place, "clear");
               if (!type) return;
               if (data.type != *type) fail("clear: type does not match the place");
-              if (!types_.is_class(*type) && !types_.is_interface_value(*type) &&
-                  !types_.is_delegate(*type) && !types_.is_dynamic_array(*type) &&
-                  !types_.is_weak(*type)) {
+              if (!types_.needs_lifecycle(*type)) {
                 fail("clear: place is not a managed handle");
               }
             } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
@@ -967,11 +965,7 @@ class Verifier {
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
-              if (!types_.is_class(data.value.type) &&
-                  !types_.is_interface_value(data.value.type) &&
-                  !types_.is_dynamic_array(data.value.type) &&
-                  !types_.is_delegate(data.value.type) &&
-                  !types_.is_weak(data.value.type)) {
+              if (!types_.needs_lifecycle(data.value.type)) {
                 fail("reference count: operand is not a managed value");
               }
             }

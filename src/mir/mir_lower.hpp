@@ -30,6 +30,9 @@ class MirLowering {
   [[nodiscard]] mir::MirFunction lower_function(const hir::HirFunction& function,
                                                 std::size_t index);
   void insert_class_rc(mir::MirUnit& unit);
+  // Whole values that transitively own managed handles (including variant payloads and
+  // struct fields); struct-with-user-destructor is excluded because its destructor owns them.
+  [[nodiscard]] bool managed_value(TypeId type) const;
   void lower_stmt(const hir::HirStmt& statement);
   void emit_struct_drop(LocalId local, Span span);
   std::vector<bool> top_level_locals_;
