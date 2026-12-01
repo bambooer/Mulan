@@ -2601,6 +2601,9 @@ Implement transparent type aliases (`type Name<T, ...> = TypeExpr;`).
   `uintptr_t`, `intmax_t`, `uintmax_t`); `int8_t` is `char` (the signed 8-bit primitive).
 - type_aliases and cstd_stdint fixtures plus an alias_recursive must-fail test;
   214 CTests pass.
+- Follow-up test (2026-12-02): type_alias_dynamic_fn covers `dynamic I` alias targets,
+  `dynamic Alias`, aliases of generic interfaces, and function-pointer/delegate aliases;
+  215 CTests pass.
 - Not yet: aliases as value constructors (intentionally rejected), partial application.
 
 #### build 562 — 2026-12-01

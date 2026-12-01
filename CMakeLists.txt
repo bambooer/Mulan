@@ -861,6 +861,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_TYPE_ALIASES}" -o "${MUC_TYPE_ALIASES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_TYPE_ALIAS_DYNAMIC_FN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/type_alias_dynamic_fn.mu")
+  set(MUC_TYPE_ALIAS_DYNAMIC_FN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/type_alias_dynamic_fn${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_type_alias_dynamic_fn
+    COMMAND muc build "${MUC_TYPE_ALIAS_DYNAMIC_FN}" -o "${MUC_TYPE_ALIAS_DYNAMIC_FN_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   add_test(NAME cli_check_alias_recursive
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/alias_recursive.mu")
