@@ -28,3 +28,6 @@ desktop.ini
 # Local AI collaboration artifacts, not published with the repository
 /AGENTS.md
 /agents/
+
+.VSCodeCounter
+
