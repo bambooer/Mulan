@@ -865,6 +865,9 @@ class Program {
   // Unit header gate (S15.3.R01.4); Internal is the default and the no-header case.
   Visibility unit_visibility = Visibility::Internal;
   std::vector<std::string> uses;
+  // Dotted prefixes seen in qualified references (`a.b.T`, `a.b.f`); the loader treats them
+  // as candidate units so qualified names work without a `use` (S15.3.R03.3).
+  std::vector<std::string> qualified_prefixes;
   std::vector<StructDecl*> structs;
   std::vector<EnumDecl*> enums;
   std::vector<UnionDecl*> unions;

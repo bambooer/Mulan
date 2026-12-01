@@ -2585,6 +2585,18 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 556 — 2026-12-01
+
+Qualified construction and qualified-name discovery.
+
+- `a.b.T(...)` builds a struct literal from the named unit (visibility and library rules
+  match other qualified references); class construction keeps using `new a.b.C(...)`.
+- The parser records dotted prefixes from type positions and expression chains; the loader
+  treats them as candidate units, so qualified references work without a `use` edge
+  (S15.3.R03.3). A prefix that names no file is not an error.
+- qualified_no_use fixture (struct construction and call with no `use`); 202 CTests pass.
+- Not yet: qualified consts/globals, payload-ref tag checks, para capture checks.
+
 #### build 555 — 2026-12-01
 
 Const generic arguments.

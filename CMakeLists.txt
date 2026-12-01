@@ -759,6 +759,14 @@ if(MUC_BUILD_TESTS)
   set_tests_properties(cli_check_internal_unit_cross_library_rejected
                        PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_QUALIFIED_NO_USE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/no_use.mu")
+  set(MUC_QUALIFIED_NO_USE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/qualified_no_use${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_qualified_no_use
+    COMMAND muc build "${MUC_QUALIFIED_NO_USE}" -o "${MUC_QUALIFIED_NO_USE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

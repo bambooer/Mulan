@@ -9037,9 +9037,48 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             const InternedString callee_name = interner_.intern(segments.back());
             const auto callee = find_qualified_function(prefix, callee_name);
             if (!callee.has_value()) {
+              // Qualified struct construction `a.b.T(...)`.
+              const auto unit_index = unit_by_name_.find(prefix);
+              const auto type_found = type_symbols_.find(callee_name);
+              if (unit_index != unit_by_name_.end() && type_found != type_symbols_.end()) {
+                for (const TypeSymbol& symbol : type_found->second) {
+                  if (symbol.unit != unit_index->second) continue;
+                  if (symbol.visibility == ast::Visibility::Private) continue;
+                  if (symbol.visibility == ast::Visibility::Internal &&
+                      unit_library(prefix) !=
+                          unit_library(programs_[current_unit_]->unit_name)) {
+                    continue;
+                  }
+                  if (!types_.is_struct(symbol.type)) continue;
+                  const TypeInfo& info = types_.info(symbol.type);
+                  if (call.args.size() > info.fields.size()) {
+                    error(expr.span, DiagId::SemaArgumentCount,
+                          "'" + std::string(info.name) + "' expects " +
+                              std::to_string(info.fields.size()) + " value(s), got " +
+                              std::to_string(call.args.size()));
+                  }
+                  std::vector<HirExprId> values;
+                  for (std::size_t i = 0; i < info.fields.size(); ++i) {
+                    if (info.fields[i].is_private &&
+                        current_method_owner_ != symbol.type) {
+                      error(expr.span, DiagId::SemaPrivateAccess,
+                            "field '" + info.fields[i].name + "' of '" + info.name +
+                                "' is private");
+                    }
+                    const TypeId field_type = info.fields[i].type;
+                    if (i < call.args.size()) {
+                      values.push_back(build_expr(*call.args[i], field_type));
+                    } else {
+                      values.push_back(zero_expr(field_type, expr.span));
+                    }
+                  }
+                  return finish(
+                      add(symbol.type, hir::HirStructLiteral{std::move(values)}));
+                }
+              }
               error(expr.span, DiagId::SemaUnknownName,
-                    "unit '" + prefix + "' has no visible function '" + segments.back() +
-                        "' (qualified type construction is not supported yet)");
+                    "unit '" + prefix + "' has no visible function or struct '" +
+                        segments.back() + "'");
               return make_error(expr.span);
             }
             const hir::HirFunction& function = unit_.function(*callee);
