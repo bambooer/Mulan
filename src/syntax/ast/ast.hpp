@@ -798,12 +798,16 @@ struct GlobalVarDecl final : Node {
 };
 
 struct ExtendDecl final : Node {
-  ExtendDecl(Span span, TypeExpr* target, std::vector<TypeExpr*> interfaces)
+  ExtendDecl(Span span, TypeExpr* target, std::vector<TypeExpr*> interfaces,
+             std::vector<FuncDecl*> methods = {})
       : Node(NodeKind::ExtendDecl, span),
         target(target),
-        interfaces(std::move(interfaces)) {}
+        interfaces(std::move(interfaces)),
+        methods(std::move(methods)) {}
   TypeExpr* target = nullptr;
   std::vector<TypeExpr*> interfaces;
+  // `extend T { ... }` methods; empty for the `extend T with I;` conformance form.
+  std::vector<FuncDecl*> methods;
 };
 
 struct FuncDecl final : Node {

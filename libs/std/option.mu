@@ -5,22 +5,44 @@ public unit;
 
 // std.option — helpers over the builtin `Option<T>` variant.
 
-public bool is_some<T>(Option<T> value) {
-    match value {
-        Some(_): { return true; }
-        None: { return false; }
+extend Option<T> {
+    bool is_some() const {
+        match this {
+            Some(_): { return true; }
+            None: { return false; }
+        }
+        return false;
     }
-    return false;
+
+    bool is_none() const {
+        return not this.is_some();
+    }
+
+    T unwrap_or(T fallback) const {
+        match this {
+            Some(item): { return item; }
+            None: { return fallback; }
+        }
+        return fallback;
+    }
+
+    T unwrap() const {
+        match this {
+            Some(item): { return item; }
+            None: { throw InvalidOperationError(); }
+        }
+        throw InvalidOperationError();
+    }
+}
+
+public bool is_some<T>(Option<T> value) {
+    return value.is_some();
 }
 
 public bool is_none<T>(Option<T> value) {
-    return not is_some(value);
+    return value.is_none();
 }
 
 public T unwrap_or<T>(Option<T> value, T fallback) {
-    match value {
-        Some(item): { return item; }
-        None: { return fallback; }
-    }
-    return fallback;
+    return value.unwrap_or(fallback);
 }

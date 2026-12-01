@@ -362,6 +362,7 @@ HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
 }
 
 hir::HirUnit HirBuilder::build() {
+  record_builtin_extensions();
   declare_enums();
   declare_unions();
   declare_variants();
@@ -1526,6 +1527,8 @@ void HirBuilder::check_conformance() {
       types_.error_interface_type()};
   class_interfaces_[types_.borrow_conflict_error_type().value()] = {
       types_.error_interface_type()};
+  class_interfaces_[types_.invalid_operation_error_type().value()] = {
+      types_.error_interface_type()};
 
   for (const auto& [concrete, interfaces] : class_interfaces_) {
     for (TypeId interface_type : interfaces) {
@@ -1752,13 +1755,101 @@ void HirBuilder::declare_structs() {
   }
 }
 
+void HirBuilder::record_builtin_extensions() {
+  for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    for (const ast::ExtendDecl* declaration : programs_[unit]->extends) {
+      if (declaration->methods.empty() || declaration->target == nullptr) continue;
+      if (declaration->target->kind != ast::NodeKind::GenericType) continue;
+      const auto& generic = static_cast<const ast::GenericType&>(*declaration->target);
+      const std::string_view base = interner_.view(generic.name);
+      const bool builtin = (base == "Option" && generic.args.size() == 1) ||
+                           (base == "Result" && generic.args.size() == 2);
+      if (!builtin) {
+        error(declaration->target->span, DiagId::SemaUnsupported,
+              "extensions of user generic types are not implemented yet");
+        continue;
+      }
+      std::vector<InternedString> params;
+      bool ok = true;
+      for (const ast::TypeExpr* argument : generic.args) {
+        if (argument == nullptr || argument->kind != ast::NodeKind::NamedType) {
+          ok = false;
+          break;
+        }
+        params.push_back(static_cast<const ast::NamedType&>(*argument).name);
+      }
+      if (!ok) {
+        error(declaration->target->span, DiagId::SemaTypeMismatch,
+              "an extension target of a builtin generic must use plain type parameter names");
+        continue;
+      }
+      auto& list = builtin_extensions_[std::string(base)];
+      for (const ast::FuncDecl* method : declaration->methods) {
+        list.push_back({method, static_cast<std::uint32_t>(unit), params});
+      }
+    }
+  }
+}
+
+std::optional<TypeId> HirBuilder::builtin_error_class(std::string_view name) const {
+  if (name == "IndexError") return types_.index_error_type();
+  if (name == "NullReferenceError") return types_.null_reference_error_type();
+  if (name == "TypeCastError") return types_.type_cast_error_type();
+  if (name == "WeakExpiredError") return types_.weak_error_type();
+  if (name == "BorrowConflictError") return types_.borrow_conflict_error_type();
+  if (name == "InvalidOperationError") return types_.invalid_operation_error_type();
+  return std::nullopt;
+}
+
+FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span) {
+  if (const auto found = ctor_lists_.find(class_type.value());
+      found != ctor_lists_.end() && !found->second.empty()) {
+    return found->second.front();
+  }
+  hir::HirFunction lowered;
+  lowered.name =
+      interner_.intern(std::string(types_.name(class_type)) + ".__ctor");
+  lowered.return_type = types_.void_type();
+  lowered.is_class_method = true;
+  const LocalId this_local{0};
+  lowered.locals.push_back(
+      {interner_.intern("this"), class_type, true, false, span, false});
+  lowered.params.push_back(this_local);
+  const FuncId id = unit_.add_function(std::move(lowered));
+  if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
+  unit_.function(id).body = unit_.add_stmt(span, hir::HirBlock{});
+  ctor_lists_[class_type.value()].push_back(id);
+  constructor_functions_.insert(id.value());
+  ctor_private_by_id_[id.value()] = false;
+  ctor_ids_.emplace(class_type.value(), id);
+  ctor_private_.emplace(class_type.value(), false);
+  return id;
+}
+
 void HirBuilder::declare_extensions() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::ExtendDecl* declaration : programs_[unit]->extends) {
       if (declaration->target == nullptr) continue;
+      if (!declaration->methods.empty() &&
+          declaration->target->kind == ast::NodeKind::GenericType) {
+        continue;  // recorded by record_builtin_extensions
+      }
       const TypeId target = lower_type(*declaration->target);
       if (types_.is_error(target)) continue;
+      if (!declaration->methods.empty()) {
+        if (!types_.is_struct(target) && !types_.is_class(target) &&
+            !types_.is_variant(target)) {
+          error(declaration->target->span, DiagId::SemaTypeMismatch,
+                "'extend' target must be a struct, class, or variant");
+          continue;
+        }
+        auto& methods = extension_methods_[target.value()];
+        for (const ast::FuncDecl* method : declaration->methods) {
+          methods.push_back({method, static_cast<std::uint32_t>(unit)});
+        }
+        continue;
+      }
       if (!types_.is_struct(target) && !types_.is_class(target)) {
         error(declaration->target->span, DiagId::SemaTypeMismatch,
               "'extend' target must be a struct or class");
@@ -1769,6 +1860,84 @@ void HirBuilder::declare_extensions() {
                         declaration->interfaces.end());
     }
   }
+}
+
+void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
+                                                   const std::vector<TypeId>& arguments,
+                                                   TypeId instance) {
+  if (!builtin_extensions_ready_.insert(instance.value()).second) return;
+  const auto found = builtin_extensions_.find(std::string(base_name));
+  if (found == builtin_extensions_.end()) return;
+  const std::uint32_t saved_unit = current_unit_;
+  const auto saved_bindings = type_bindings_;
+  const std::string display(types_.name(instance));
+  for (const BuiltinExtension& extension : found->second) {
+    const ast::FuncDecl* method = extension.declaration;
+    current_unit_ = extension.unit;
+    for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
+      type_bindings_[extension.type_params[i]] = arguments[i];
+    }
+    const std::uint64_t key = method_key(instance, method->name);
+    if (method_ids_.contains(key)) {
+      error(method->span, DiagId::SemaDuplicateName,
+            "duplicate method '" + display + "." +
+                std::string(interner_.view(method->name)) + "'");
+      continue;
+    }
+    hir::HirFunction lowered;
+    lowered.name =
+        interner_.intern(display + "." + std::string(interner_.view(method->name)));
+    lowered.return_type =
+        method->return_type ? lower_type(*method->return_type) : types_.error_type();
+    lowered.returns_ref = method->returns_ref;
+    lowered.returns_const_ref = method->returns_const_ref;
+    lowered.is_noexcept = method->is_noexcept;
+    lowered.is_const_method = method->is_const_method;
+    const LocalId this_local{0};
+    lowered.locals.push_back({interner_.intern("this"), types_.pointer_to(instance), true,
+                              false, method->span, false});
+    lowered.params.push_back(this_local);
+    std::unordered_map<InternedString, bool> seen_params;
+    for (const ast::Param& param : method->params) {
+      TypeId type = param.type ? lower_type(*param.type) : types_.error_type();
+      if (types_.is_void(type)) {
+        error(param.span, DiagId::SemaVoidValue, "parameter cannot have type 'void'");
+        type = types_.error_type();
+      }
+      if (!param.name.valid()) continue;
+      if (!seen_params.emplace(param.name, true).second) {
+        error(param.span, DiagId::SemaDuplicateName,
+              "duplicate parameter '" + std::string(interner_.view(param.name)) + "'");
+        continue;
+      }
+      const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+      const bool by_ref = param.mode == ast::ParamMode::Ref ||
+                          param.mode == ast::ParamMode::ConstRef ||
+                          param.mode == ast::ParamMode::MoveRef;
+      const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
+      lowered.locals.push_back({param.name, local_type, true,
+                                param.mode == ast::ParamMode::ConstRef, param.span,
+                                by_ref,
+                                by_ref ? param_mode(param.mode) : hir::ParamMode::Value});
+      lowered.params.push_back(local);
+    }
+    if (lowered.is_const_method && lowered.returns_ref && !lowered.returns_const_ref) {
+      error(method->span, DiagId::SemaConstAssignment,
+            "a const method must return a const ref, not a mutable ref");
+    }
+    const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
+    if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
+    method_ids_.emplace(key, id);
+    method_private_.emplace(key, false);
+    std::vector<std::pair<InternedString, TypeId>> bindings;
+    for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
+      bindings.emplace_back(extension.type_params[i], arguments[i]);
+    }
+    bodies_.push_back({id, method, nullptr, instance, this_local, method->is_const_method,
+                       extension.unit, std::move(bindings)});
+  }
+  type_bindings_ = saved_bindings;
+  current_unit_ = saved_unit;
 }
 
 void HirBuilder::validate_manual_lifecycle() {
@@ -2250,22 +2419,41 @@ void HirBuilder::declare_functions() {
     }
     }
 
-    // Methods become ordinary unit functions whose first parameter is `this: T*`.
+    // Methods become ordinary unit functions whose first parameter is `this: T*` (or the
+    // class handle). Declared methods and `extend T { ... }` methods share this one path.
+    struct MethodEntry {
+      TypeId owner;
+      const ast::FuncDecl* method;
+      std::uint32_t unit;
+    };
+    std::vector<MethodEntry> method_entries;
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
-    std::optional<TypeId> owner;
-    if (const auto found = type_symbols_.find(declaration->name);
-        found != type_symbols_.end()) {
-      for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_) owner = symbol.type;
+      std::optional<TypeId> owner;
+      if (const auto found = type_symbols_.find(declaration->name);
+          found != type_symbols_.end()) {
+        for (const TypeSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_) owner = symbol.type;
+        }
+      }
+      if (!owner.has_value()) continue;
+      for (const ast::FuncDecl* method : declaration->methods) {
+        method_entries.push_back({*owner, method, current_unit_});
       }
     }
-    if (!owner.has_value()) continue;
-    const TypeId owner_type = *owner;
-    const TypeId this_type =
-        types_.is_class(owner_type) ? owner_type : types_.pointer_to(owner_type);
+    for (const auto& [owner_value, methods] : extension_methods_) {
+      for (const ExtensionMethod& method : methods) {
+        if (method.unit != static_cast<std::uint32_t>(unit)) continue;
+        method_entries.push_back({TypeId{owner_value}, method.declaration, method.unit});
+      }
+    }
 
-    for (const ast::FuncDecl* method : declaration->methods) {
-      const std::string owner_name(interner_.view(declaration->name));
+    for (const MethodEntry& entry : method_entries) {
+      current_unit_ = entry.unit;
+      const TypeId owner_type = entry.owner;
+      const ast::FuncDecl* method = entry.method;
+      const std::string owner_name(types_.name(owner_type));
+      const TypeId this_type =
+          types_.is_class(owner_type) ? owner_type : types_.pointer_to(owner_type);
       const bool copy_ctor = method->is_copy_constructor;
       const bool move_ctor = method->is_move_constructor;
       const bool copy_assign = method->is_copy_assignment;
@@ -2571,7 +2759,7 @@ void HirBuilder::declare_functions() {
       }
 
       lowered.is_noexcept = method->is_noexcept || method->is_destructor;
-      lowered.is_class_method = declaration->is_class;
+      lowered.is_class_method = types_.is_class(owner_type);
       if (lowered.is_const_method && lowered.returns_ref &&
           !lowered.returns_const_ref) {
         error(method->span, DiagId::SemaConstAssignment,
@@ -2612,7 +2800,6 @@ void HirBuilder::declare_functions() {
             {id, method, nullptr, owner_type, this_local, method->is_const_method,
              current_unit_, {}});
       }
-    }
     }
   }
 }
@@ -4128,6 +4315,8 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         base = types_.weak_error_type();
       } else if (name == "BorrowConflictError") {
         base = types_.borrow_conflict_error_type();
+      } else if (name == "InvalidOperationError") {
+        base = types_.invalid_operation_error_type();
       } else if (name == "Error") {
         base = types_.error_interface_type();
       } else if (name == "Exception") {
@@ -4261,7 +4450,12 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
               "only Option<T>, Result<T, E>, and generic structs are implemented yet");
         return types_.error_type();
       }
-      return types_.variant_type(std::move(key), std::move(display), alternatives);
+      const TypeId instance =
+          types_.variant_type(std::move(key), std::move(display), alternatives);
+      if (name == "Option" || name == "Result") {
+        declare_builtin_extension_methods(name, arguments, instance);
+      }
+      return instance;
     }
     case ast::NodeKind::FunctionType: {
       const auto& function = static_cast<const ast::FunctionType&>(type);
@@ -6927,7 +7121,17 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
 }
 
 HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
-  const HirExprId scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
+  HirExprId scrutinee;
+  if (match_stmt.scrutinee->kind == ast::NodeKind::This && current_this_.valid()) {
+    // `this` is a pointer for value-type methods; `match this` reads the pointed-to value
+    // through the same implicit dereference as member access.
+    const auto place = resolve_place(*match_stmt.scrutinee);
+    if (!place.has_value()) return HirStmtId{};
+    scrutinee = unit_.add_expr(place_type(*place), match_stmt.scrutinee->span,
+                               hir::HirPlaceRead{*place});
+  } else {
+    scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
+  }
   const TypeId type = unit_.expr(scrutinee).type;
   const bool variant_match = types_.is_variant(type);
   // Sealed-family coverage for class/interface scrutinees (S05.3, S09.3.R01.6).
@@ -9858,9 +10062,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                 "String has no method '" + std::string(method) + "'");
           return make_error(expr.span);
         }
-        if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type)) {
+        if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type) &&
+            !types_.is_variant(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,
-                "method call on a value that is not a struct or class");
+                "method call on a value that is not a struct, class, or variant");
           return make_error(expr.span);
         }
         const auto found = method_ids_.find(method_key(receiver_type, member.field));
@@ -9952,17 +10157,23 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         return make_error(expr.span);
       }
       const auto& callee_name = static_cast<const ast::IdentifierExpr&>(*call.callee).name;
-      if (const auto named = peek_type(interner_.view(callee_name));
-          named.has_value() &&
+      std::optional<TypeId> named = peek_type(interner_.view(callee_name));
+      if (!named.has_value()) named = builtin_error_class(interner_.view(callee_name));
+      if (named.has_value() &&
           (types_.is_struct(*named) || types_.is_class(*named))) {
         const TypeId struct_type = *named;
         const TypeInfo& info = types_.info(struct_type);
-        const bool has_ctor = ctor_lists_.contains(struct_type.value());
+        bool has_ctor = ctor_lists_.contains(struct_type.value());
         if (!has_ctor && types_.is_class(struct_type)) {
-          error(expr.span, DiagId::SemaUnsupported,
-                "class '" + std::string(info.name) +
-                    "' must declare a constructor before construction");
-          return make_error(expr.span);
+          if (builtin_error_class(interner_.view(callee_name)).has_value()) {
+            (void)ensure_default_constructor(struct_type, expr.span);
+            has_ctor = true;
+          } else {
+            error(expr.span, DiagId::SemaUnsupported,
+                  "class '" + std::string(info.name) +
+                      "' must declare a constructor before construction");
+            return make_error(expr.span);
+          }
         }
         bool any_named = false;
         bool any_positional = false;

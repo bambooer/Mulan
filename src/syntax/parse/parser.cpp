@@ -535,8 +535,16 @@ void Parser::parse_top_item() {
       skip_top_item();
       return;
     }
+    if (at(TokenKind::LBrace)) {
+      std::vector<ast::FuncDecl*> methods = parse_extend_methods();
+      program_.extends.push_back(program_.make<ast::ExtendDecl>(
+          finish(peek().span), target, std::vector<ast::TypeExpr*>{},
+          std::move(methods)));
+      return;
+    }
     if (!(at(TokenKind::Identifier) && token_text(peek()) == "with")) {
-      error(peek(), DiagId::ParseExpectedToken, "expected 'with' after the extended type");
+      error(peek(), DiagId::ParseExpectedToken,
+            "expected '{' (extension methods) or 'with' after the extended type");
       skip_top_item();
       return;
     }
@@ -1128,6 +1136,79 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   program_.structs.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
+}
+
+std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
+  std::vector<ast::FuncDecl*> methods;
+  if (!expect(TokenKind::LBrace, "'{'")) return methods;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    const Span member_start = peek().span;
+    bool returns_ref = false;
+    bool returns_const_ref = false;
+    if (match(TokenKind::KwRef)) {
+      returns_ref = true;
+    } else if (at(TokenKind::KwConst) && peek(1).kind == TokenKind::KwRef) {
+      advance();  // 'const'
+      advance();  // 'ref'
+      returns_ref = true;
+      returns_const_ref = true;
+    }
+    ast::TypeExpr* type = parse_type();
+    if (type == nullptr) {
+      skip_statement();
+      continue;
+    }
+    if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
+      error(peek(), DiagId::SemaUnsupported,
+            "operators cannot be declared in an extension");
+      skip_statement();
+      continue;
+    }
+    if (!at(TokenKind::Identifier)) {
+      error(peek(), DiagId::ParseExpectedToken, "expected an extension method name");
+      skip_statement();
+      continue;
+    }
+    if (peek(1).kind != TokenKind::LParen) {
+      if (peek(1).kind == TokenKind::Less) {
+        error(peek(), DiagId::SemaUnsupported,
+              "extension methods cannot declare their own type parameters yet");
+      } else {
+        error(peek(), DiagId::ParseExpectedToken, "expected '(' after the method name");
+      }
+      skip_statement();
+      continue;
+    }
+    const InternedString method_name = intern(advance());
+    advance();  // '('
+    std::vector<ast::Param> params = parse_params();
+    if (!expect(TokenKind::RParen, "')'")) {
+      skip_statement();
+      continue;
+    }
+    const bool is_const_method = match(TokenKind::KwConst);
+    const bool method_noexcept = match(TokenKind::KwNoexcept);
+    if (!at(TokenKind::LBrace)) {
+      error_expected("'{' for an extension method body");
+      skip_statement();
+      continue;
+    }
+    ast::BlockStmt* body = parse_block();
+    if (body == nullptr) continue;
+    ast::FuncDecl* method = program_.make<ast::FuncDecl>(
+        finish(member_start), ast::Visibility::None, false, false, type, method_name,
+        std::move(params), body);
+    method->is_const_method = is_const_method;
+    method->returns_ref = returns_ref;
+    method->returns_const_ref = returns_const_ref;
+    method->is_noexcept = method_noexcept;
+    methods.push_back(method);
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) {
+    skip_top_item();
+  }
+  match(TokenKind::Semicolon);
+  return methods;
 }
 
 ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,

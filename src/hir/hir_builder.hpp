@@ -245,6 +245,10 @@ class HirBuilder {
                                                  Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
+  // Language-provided error classes (`IndexError`, `InvalidOperationError`, ...).
+  [[nodiscard]] std::optional<TypeId> builtin_error_class(std::string_view name) const;
+  // Synthesizes a zero-argument constructor for a fieldless builtin error class.
+  [[nodiscard]] FuncId ensure_default_constructor(TypeId class_type, Span span);
   [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;
   // True when some bit patterns of the type are not valid values (S03.4.R02).
   bool validate_layout(const std::vector<StructFieldSpec>& fields, ast::LayoutSpec layout,
@@ -411,6 +415,24 @@ class HirBuilder {
   std::vector<std::pair<TypeId, const ast::InterfaceDecl*>> all_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<TypeId>> class_interfaces_;
   std::unordered_map<std::uint32_t, std::vector<const ast::TypeExpr*>> extensions_;
+  // `extend T { methods }`; keyed by the resolved owner type. Methods of generic builtins
+  // (`Option<T>` / `Result<T, E>`) are stored per instance in `builtin_extensions_` instead.
+  struct ExtensionMethod {
+    const ast::FuncDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+  };
+  std::unordered_map<std::uint32_t, std::vector<ExtensionMethod>> extension_methods_;
+  struct BuiltinExtension {
+    const ast::FuncDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+    std::vector<InternedString> type_params;  // parallel to the instantiation arguments
+  };
+  std::unordered_map<std::string, std::vector<BuiltinExtension>> builtin_extensions_;
+  std::unordered_set<std::uint32_t> builtin_extensions_ready_;
+  void record_builtin_extensions();
+  void declare_builtin_extension_methods(std::string_view base_name,
+                                         const std::vector<TypeId>& arguments,
+                                         TypeId instance);
   struct GenericDecl {
     const ast::StructDecl* declaration = nullptr;
     std::uint32_t unit = 0;

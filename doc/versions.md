@@ -2585,6 +2585,25 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 562 — 2026-12-01
+
+Add extension methods (`extend T { ... }`) and the stdlib Option/Result method sets.
+
+- `extend T { ... }` attaches methods to a struct, class, user variant, or the builtin
+  `Option<T>` / `Result<T, E>`; the conformance form `extend T with I;` is unchanged.
+- Extension methods lower to ordinary functions whose first parameter is `this` (the class
+  handle for classes, `T*` for value types); `match this` reads the pointed-to value through
+  the same implicit dereference as member access. `const` follows member-method rules.
+- Builtin generic extensions are monomorphized per concrete instantiation; user generic
+  extension targets are rejected for now. Extension methods never become members.
+- New builtin error class `InvalidOperationError` (an `Error`), constructible with no
+  arguments for library-level failure paths (`Option.unwrap` / `Result.unwrap`).
+- libs/std/option.mu and libs/std/result.mu expose is_some/is_none/unwrap_or/unwrap and
+  is_ok/is_err/unwrap_or/unwrap as methods; the free functions delegate to them.
+- extend_methods and stdlib_option_methods fixtures; 211 CTests pass.
+- Not yet: extension methods with their own type parameters, user generic targets,
+  extension overloads.
+
 #### build 561 — 2026-12-01
 
 Restore `is` patterns and unit-scoped generic functions.

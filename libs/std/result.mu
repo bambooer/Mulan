@@ -5,22 +5,44 @@ public unit;
 
 // std.result — helpers over the builtin `Result<T, E>` variant.
 
-public bool is_ok<T, E>(Result<T, E> value) {
-    match value {
-        Ok(_): { return true; }
-        Err(_): { return false; }
+extend Result<T, E> {
+    bool is_ok() const {
+        match this {
+            Ok(_): { return true; }
+            Err(_): { return false; }
+        }
+        return false;
     }
-    return false;
+
+    bool is_err() const {
+        return not this.is_ok();
+    }
+
+    T unwrap_or(T fallback) const {
+        match this {
+            Ok(item): { return item; }
+            Err(_): { return fallback; }
+        }
+        return fallback;
+    }
+
+    T unwrap() const {
+        match this {
+            Ok(item): { return item; }
+            Err(_): { throw InvalidOperationError(); }
+        }
+        throw InvalidOperationError();
+    }
+}
+
+public bool is_ok<T, E>(Result<T, E> value) {
+    return value.is_ok();
 }
 
 public bool is_err<T, E>(Result<T, E> value) {
-    return not is_ok(value);
+    return value.is_err();
 }
 
 public T unwrap_or<T, E>(Result<T, E> value, T fallback) {
-    match value {
-        Ok(item): { return item; }
-        Err(_): { return fallback; }
-    }
-    return fallback;
+    return value.unwrap_or(fallback);
 }

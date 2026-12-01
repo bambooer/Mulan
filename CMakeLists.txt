@@ -836,6 +836,23 @@ if(MUC_BUILD_TESTS)
             build "${MUC_STDLIB_OPTION_RESULT}" -o "${MUC_STDLIB_OPTION_RESULT_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_EXTEND_METHODS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_methods.mu")
+  set(MUC_EXTEND_METHODS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_methods${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_methods
+    COMMAND muc build "${MUC_EXTEND_METHODS}" -o "${MUC_EXTEND_METHODS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_STDLIB_OPTION_METHODS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_option_methods.mu")
+  set(MUC_STDLIB_OPTION_METHODS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/stdlib_option_methods${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_stdlib_option_methods
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs"
+            build "${MUC_STDLIB_OPTION_METHODS}" -o "${MUC_STDLIB_OPTION_METHODS_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_IS_PATTERN
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/is_pattern.mu")
   set(MUC_IS_PATTERN_EXE
