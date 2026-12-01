@@ -2585,6 +2585,21 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 561 — 2026-12-01
+
+Restore `is` patterns and unit-scoped generic functions.
+
+- `if v is Some` tests a variant's active alternative; `if v is Some(x) { ... }` also binds
+  the payload inside the then-branch; `if o is C c { ... }` tests and binds a class/interface
+  view. Bindings are if-condition-only (S05.2).
+- Generic functions are unit-scoped: same-name helpers in different units coexist
+  (`std.option.unwrap_or` and `std.result.unwrap_or`); calls pick the candidate whose
+  variant-shaped first parameter matches the argument (Option vs Result), and generic
+  inference binds type parameters inside `Option<T>` / `Result<T, E>` parameters.
+- libs/std/option.mu and libs/std/result.mu provide is_some/is_none/unwrap_or and
+  is_ok/is_err/unwrap_or; stdlib_option_result and is_pattern fixtures; 209 CTests pass.
+- Not yet: `is` bindings in while conditions, `match`-integrated `is` binding.
+
 #### build 560 — 2026-12-01
 
 Import cstd: ISO C raw bindings.

@@ -382,6 +382,8 @@ struct IsExpr final : Expr {
       : Expr(NodeKind::Is, span), value(value), type(type) {}
   Expr* value = nullptr;
   TypeExpr* type = nullptr;
+  // `is Some(x)` / `is C c` bindings (S05.2); only valid in an if condition.
+  std::vector<InternedString> bindings;
 };
 
 struct QuestionExpr final : Expr {

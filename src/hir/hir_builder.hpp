@@ -289,6 +289,9 @@ class HirBuilder {
   // Validates the captures collected while building the current `para` section and resets
   // the tracking state (sendable + copyable, `this` rejected).
   void check_para_captures(Span span);
+  // `if v is Some(x) { ... }` / `if o is C c { ... }` (S05.2): tests the tag or dynamic
+  // type and binds the payload / narrowed view inside the then-branch only.
+  HirStmtId build_is_pattern_if(const ast::IfStmt& statement);
   // C ABI compatibility (S17.1.R03/S17.2.R01): scalars, pointers, enums, POD structs and
   // unions (no managed fields, no manual lifecycle hooks), and fixed arrays of those.
   [[nodiscard]] bool c_abi_compatible(TypeId type) const;
@@ -416,8 +419,18 @@ class HirBuilder {
   struct GenericFuncDecl {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;
+    ast::Visibility visibility = ast::Visibility::Internal;
   };
-  std::unordered_map<std::string, GenericFuncDecl> generic_funcs_;
+  // Same-name generic functions in different units coexist; resolution prefers the current
+  // unit and otherwise the first visible declaration (mirrors `function_symbols_`).
+  std::unordered_map<std::string, std::vector<GenericFuncDecl>> generic_funcs_;
+  [[nodiscard]] std::vector<const GenericFuncDecl*> find_generic_functions(
+      const std::string& name) const;
+  // Picks the candidate whose variant-shaped parameter matches the call's first
+  // argument (`Option<T>` vs `Result<T, E>` same-name helpers across units).
+  [[nodiscard]] const GenericFuncDecl* pick_generic_function(
+      const std::vector<const GenericFuncDecl*>& candidates,
+      const ast::CallExpr& call) const;
   std::unordered_map<std::string, FuncId> generic_func_instances_;
   struct GenericMethodDecl {
     const ast::FuncDecl* declaration = nullptr;

@@ -2424,7 +2424,21 @@ ast::Expr* Parser::parse_comparison() {
     if (match(TokenKind::KwIs)) {
       ast::TypeExpr* type = parse_type();
       if (type == nullptr) return lhs;
-      lhs = program_.make<ast::IsExpr>(finish(start), lhs, type);
+      auto* is_expr = program_.make<ast::IsExpr>(finish(start), lhs, type);
+      // Binding forms: `v is Some(x)` / `v is Some(x, y)` and `o is C c` (S05.2).
+      if (match(TokenKind::LParen)) {
+        do {
+          if (!at(TokenKind::Identifier)) {
+            error(peek(), DiagId::ParseExpectedToken, "expected a binding name");
+            break;
+          }
+          is_expr->bindings.push_back(intern(advance()));
+        } while (match(TokenKind::Comma));
+        if (!expect(TokenKind::RParen, "')'")) return lhs;
+      } else if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::LBrace) {
+        is_expr->bindings.push_back(intern(advance()));
+      }
+      lhs = is_expr;
       continue;
     }
     const auto op = comparison_op(peek().kind);
