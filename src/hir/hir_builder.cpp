@@ -351,6 +351,11 @@ HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
       types_(types),
       diag_(diag) {
   uses_.resize(programs_.size());
+  for (std::size_t i = 0; i < programs_.size(); ++i) {
+    if (!programs_[i]->unit_name.empty()) {
+      unit_by_name_.emplace(programs_[i]->unit_name, static_cast<std::uint32_t>(i));
+    }
+  }
 }
 
 hir::HirUnit HirBuilder::build() {
@@ -2807,6 +2812,32 @@ std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
   return found->second;
 }
 
+std::optional<FuncId> HirBuilder::find_qualified_function(const std::string& unit_name,
+                                                         InternedString name) {
+  const auto unit = unit_by_name_.find(unit_name);
+  if (unit == unit_by_name_.end()) return std::nullopt;
+  const ast::Program* target = programs_[unit->second];
+  if (target->unit_visibility == ast::Visibility::Private) return std::nullopt;
+  const auto found = function_symbols_.find(name);
+  if (found == function_symbols_.end()) return std::nullopt;
+  const auto library_of = [](const std::string& full_name) {
+    const std::size_t dot = full_name.find('.');
+    return full_name.substr(0, dot);
+  };
+  const std::string current_library = library_of(programs_[current_unit_]->unit_name);
+  const std::string target_library = library_of(unit_name);
+  for (const FunctionSymbol& symbol : found->second) {
+    if (symbol.unit != unit->second) continue;
+    if (symbol.visibility == ast::Visibility::Private) continue;
+    if (symbol.visibility == ast::Visibility::Internal &&
+        current_library != target_library) {
+      continue;
+    }
+    return symbol.id;
+  }
+  return std::nullopt;
+}
+
 std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) {
   const auto found = function_symbols_.find(name);
   if (found == function_symbols_.end()) return std::nullopt;
@@ -3782,6 +3813,34 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       if (const auto binding = type_bindings_.find(named.name);
           binding != type_bindings_.end()) {
         return binding->second;
+      }
+      if (name.find('.') != std::string_view::npos) {
+        // Qualified type `a.b.T` (S15.3.R03): the dotted prefix names a loaded unit.
+        const std::size_t dot = name.rfind('.');
+        const std::string unit_name(name.substr(0, dot));
+        const std::string type_name(name.substr(dot + 1));
+        const auto unit = unit_by_name_.find(unit_name);
+        if (unit == unit_by_name_.end()) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unknown unit '" + unit_name + "'");
+          return types_.error_type();
+        }
+        if (programs_[unit->second]->unit_visibility == ast::Visibility::Private) {
+          error(type.span, DiagId::SemaUnknownName,
+                "private unit '" + unit_name + "' is not accessible");
+          return types_.error_type();
+        }
+        const auto found = type_symbols_.find(interner_.intern(type_name));
+        if (found != type_symbols_.end()) {
+          for (const TypeSymbol& symbol : found->second) {
+            if (symbol.unit != unit->second) continue;
+            if (symbol.visibility == ast::Visibility::Private) continue;
+            return symbol.type;
+          }
+        }
+        error(type.span, DiagId::SemaUnknownName,
+              "unit '" + unit_name + "' has no type '" + type_name + "'");
+        return types_.error_type();
       }
       TypeId base = types_.error_type();
       if (name == "IndexError") {
@@ -8801,6 +8860,81 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (!construction) {
           error(expr.span, DiagId::SemaArgumentCount,
                 "named arguments are only allowed in struct/class construction");
+        }
+      }
+      if (call.callee != nullptr && call.callee->kind == ast::NodeKind::Field) {
+        std::vector<std::string> segments;
+        const ast::Expr* cursor = call.callee;
+        bool flat = true;
+        while (cursor != nullptr && cursor->kind == ast::NodeKind::Field) {
+          const auto& field = static_cast<const ast::FieldExpr&>(*cursor);
+          if (field.arrow) {
+            flat = false;
+            break;
+          }
+          segments.insert(segments.begin(), std::string(interner_.view(field.field)));
+          cursor = field.base;
+        }
+        if (flat && cursor != nullptr && cursor->kind == ast::NodeKind::Identifier) {
+          segments.insert(segments.begin(),
+                          std::string(interner_.view(
+                              static_cast<const ast::IdentifierExpr&>(*cursor).name)));
+        } else {
+          flat = false;
+        }
+        if (flat && segments.size() >= 2) {
+          std::string prefix;
+          for (std::size_t i = 0; i + 1 < segments.size(); ++i) {
+            if (!prefix.empty()) prefix += ".";
+            prefix += segments[i];
+          }
+          if (unit_by_name_.contains(prefix)) {
+            const InternedString callee_name = interner_.intern(segments.back());
+            const auto callee = find_qualified_function(prefix, callee_name);
+            if (!callee.has_value()) {
+              error(expr.span, DiagId::SemaUnknownName,
+                    "unit '" + prefix + "' has no visible function '" + segments.back() +
+                        "' (qualified type construction is not supported yet)");
+              return make_error(expr.span);
+            }
+            const hir::HirFunction& function = unit_.function(*callee);
+            if (function.is_extern && unsafe_depth_ == 0) {
+              error(expr.span, DiagId::SemaUnsafeRequired,
+                    "calling an extern function requires an 'unsafe' block");
+            }
+            if ((!function.is_variadic && call.args.size() > function.params.size()) ||
+                (function.is_variadic && call.args.size() < function.params.size())) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "function '" + segments.back() + "' expects " +
+                        std::to_string(function.params.size()) + " argument(s), got " +
+                        std::to_string(call.args.size()));
+            }
+            std::vector<TypeId> param_types;
+            std::vector<hir::ParamMode> param_modes;
+            for (LocalId param : function.params) {
+              param_types.push_back(function.locals[param.value()].type);
+              param_modes.push_back(function.locals[param.value()].mode);
+            }
+            std::vector<HirExprId> args;
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+              const TypeId expected_arg =
+                  i < param_types.size() ? param_types[i] : types_.error_type();
+              const hir::ParamMode mode =
+                  i < param_modes.size() ? param_modes[i] : hir::ParamMode::Value;
+              const hir::HirLocal parameter{InternedString{}, expected_arg, true, false,
+                                            expr.span, false, mode};
+              args.push_back(materialize_copy(
+                  build_argument(*call.args[i], parameter, expr.span), expr.span));
+            }
+            const TypeId call_result = function.return_type;
+            const bool call_returns_ref = function.returns_ref;
+            if (!function.is_variadic) fill_default_arguments(*callee, args, expr.span);
+            note_call_arguments(*callee, 0, args, expr.span);
+            HirExprId call_expr =
+                add(call_result, hir::HirCall{*callee, std::move(args)});
+            if (call_returns_ref) call_expr = read_ref_result(call_expr, expr.span);
+            return finish(call_expr);
+          }
         }
       }
       if (call.callee->kind == ast::NodeKind::Identifier && types_.valid(expected) &&

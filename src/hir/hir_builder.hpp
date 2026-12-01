@@ -270,6 +270,13 @@ class HirBuilder {
   std::vector<std::vector<std::size_t>> uses_;
   std::uint32_t current_unit_ = 0;
   std::unordered_map<InternedString, std::vector<FunctionSymbol>> function_symbols_;
+  // Full unit names (`a.b`) to their program index, for qualified names.
+  std::unordered_map<std::string, std::uint32_t> unit_by_name_;
+  // Resolves `a.b.f` / `a.b.T` to a symbol in the target unit (S15.3.R03): public symbols
+  // are visible everywhere, internal ones only within the same library; private units and
+  // private symbols are never reachable.
+  std::optional<FuncId> find_qualified_function(const std::string& unit_name,
+                                                InternedString name);
   std::unordered_map<InternedString, std::vector<TypeSymbol>> type_symbols_;
   const SourceManager& sources_;
   StringInterner& interner_;

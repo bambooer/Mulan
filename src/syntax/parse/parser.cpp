@@ -1637,8 +1637,19 @@ ast::TypeExpr* Parser::parse_type_core() {
   }
   if (at(TokenKind::Identifier)) {
     const Token& token = peek();
-    const InternedString name = intern(token);
+    std::string dotted(token_text(token));
+    InternedString name = intern(token);
     advance();
+    // Unit-qualified type name (`a.b.T`, S15.3.R03): dots are part of the logical name.
+    while (at(TokenKind::Dot) && peek(1).kind == TokenKind::Identifier) {
+      advance();
+      dotted += ".";
+      dotted += std::string(token_text(peek()));
+      advance();
+    }
+    if (dotted.find('.') != std::string::npos) {
+      name = interner_.intern(dotted);
+    }
     if (match(TokenKind::Less)) {
       std::vector<ast::TypeExpr*> args;
       if (!at_greater()) {
@@ -1736,6 +1747,15 @@ bool Parser::at_decl_statement() const {
   }
   // A known user type starts a declaration, including pointer/array declarators (`P* q`).
   if (declared_types_.contains(std::string(token_text(peek())))) return true;
+  // A unit-qualified type starts a declaration: `a.b.T x`, `a.b.T* q`.
+  if (peek(1).kind == TokenKind::Dot) {
+    std::size_t look = 1;
+    while (look < 9 && peek(look).kind == TokenKind::Dot &&
+           peek(look + 1).kind == TokenKind::Identifier) {
+      look += 2;
+    }
+    return look > 1 && peek(look).kind == TokenKind::Identifier;
+  }
   if (peek(1).kind == TokenKind::Less &&
       (token_text(peek()) == "Option" || token_text(peek()) == "Result" ||
        token_text(peek()) == "Weak" ||

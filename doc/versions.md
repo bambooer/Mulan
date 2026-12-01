@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 551 — 2026-12-01
+
+Unit-qualified names.
+
+- Type positions accept dotted type names (`a.b.T`), and the declaration heuristic recognizes
+  `a.b.T x`; the type resolves to a symbol in the named unit (public anywhere, internal only
+  within the same library, private units/symbols never) — S15.3.R03.
+- Calls resolve `a.b.f(args)` to a visible function in the named unit without a `use`
+  re-export; argument building, defaults and returns-ref handling match plain calls.
+- Unit full names are always the path below the search root; a header name is only validated
+  against the file stem.
+- qualified_names fixture (qualified struct type + function calls across units); 192 CTests
+  pass.
+- Not yet: qualified construction (`a.b.T(...)`), qualified consts/globals, loading units
+  referenced only by qualified names (the loader still walks `use` edges), unit gates.
+
 #### build 550 — 2026-12-01
 
 Library search roots and the first stdlib unit.

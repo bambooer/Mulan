@@ -741,6 +741,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_QUALIFIED_NAMES
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/units/main.mu")
+  set(MUC_QUALIFIED_NAMES_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/qualified_names${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_qualified_names
+    COMMAND muc build "${MUC_QUALIFIED_NAMES}" -o "${MUC_QUALIFIED_NAMES_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_STDLIB_MEM
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_mem.mu")
   set(MUC_STDLIB_MEM_EXE

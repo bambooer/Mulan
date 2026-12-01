@@ -158,19 +158,27 @@ class Loader {
         break;
       }
     }
-    if (program.unit_name.empty()) {
+    // The canonical full name always comes from the path below the search root; an explicit
+    // header name only has to match the file stem (S15.3.R01.3).
+    {
       std::string dotted;
+      std::string stem;
       for (const auto& segment : name_path) {
         const std::string part = segment.string();
-        if (!part.empty() && part != ".mu") {
-          if (!dotted.empty()) dotted += ".";
-          dotted += part.ends_with(".mu") ? part.substr(0, part.size() - 3) : part;
-        }
+        if (part.empty()) continue;
+        if (!dotted.empty()) dotted += ".";
+        const std::string without_ext =
+            part.ends_with(".mu") ? part.substr(0, part.size() - 3) : part;
+        dotted += without_ext;
+        stem = without_ext;
+      }
+      if (!program.unit_name.empty() && program.unit_name != stem) {
+        diag_.report(make_diagnostic(
+            DiagId::DirectiveError,
+            "unit name '" + program.unit_name + "' does not match file stem '" + stem + "'"));
       }
       unit.unit_name = dotted;
       program.unit_name = dotted;
-    } else {
-      unit.unit_name = program.unit_name;
     }
     unit.program = std::move(program);
     const auto index = units_.size();
