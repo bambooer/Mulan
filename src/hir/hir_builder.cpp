@@ -2677,7 +2677,8 @@ bool HirBuilder::always_returns(HirStmtId id) const {
   return std::visit(
       [&](const auto& data) -> bool {
         using T = std::decay_t<decltype(data)>;
-        if constexpr (std::is_same_v<T, hir::HirBlock>) {
+        if constexpr (std::is_same_v<T, hir::HirBlock> ||
+                      std::is_same_v<T, hir::HirStmtGroup>) {
           for (HirStmtId child : data.stmts) {
             if (always_returns(child)) return true;
           }
@@ -4452,10 +4453,12 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
   auto local = std::move(pending_stmts_);
   pending_stmts_ = std::move(saved);
   if (local.empty()) return id;
-  hir::HirBlock block;
-  block.stmts = std::move(local);
-  if (id.valid()) block.stmts.push_back(id);
-  return unit_.add_stmt(statement.span, std::move(block));
+  // Pending materialization plus the statement is sequencing, not a scope: as a group its
+  // temporaries belong to the enclosing scope and drop at the enclosing scope's end.
+  hir::HirStmtGroup group;
+  group.stmts = std::move(local);
+  if (id.valid()) group.stmts.push_back(id);
+  return unit_.add_stmt(statement.span, std::move(group));
 }
 
 HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
@@ -4497,7 +4500,7 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
       const HirExprId call = unit_.add_expr(types_.void_type(), span,
                                             hir::HirCall{*hook, {slot, argument}});
       note_call_arguments(*hook, 0, {slot, argument}, span);
-      hir::HirBlock init_block;
+      hir::HirStmtGroup init_block;
       init_block.stmts.push_back(unit_.add_stmt(
           span, hir::HirLocalDecl{local, zero_expr(type, span)}));
       init_block.stmts.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
@@ -5809,7 +5812,7 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   const HirExprId zero = integer(0, isize);
   const HirStmtId index_init = unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, zero});
-  hir::HirBlock init_block;
+  hir::HirStmtGroup init_block;
   init_block.stmts.push_back(length_init);
   init_block.stmts.push_back(index_init);
   const HirStmtId init = unit_.add_stmt(span, std::move(init_block));
@@ -5922,7 +5925,7 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
         hir::HirAssign{hir::HirPlace{counter_local, {}},
                        unit_.add_expr(types_.isize_type(), span,
                                       hir::HirIntLiteral{0})});
-    init = unit_.add_stmt(span, hir::HirBlock{{init, counter_init}});
+    init = unit_.add_stmt(span, hir::HirStmtGroup{{init, counter_init}});
   }
   const HirExprId condition = unit_.add_expr(
       types_.bool_type(), span,
@@ -5943,7 +5946,7 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
                                       hir::HirIntLiteral{1})});
     const HirStmtId counter_step = unit_.add_stmt(
         span, hir::HirAssign{hir::HirPlace{counter_local, {}}, counter_next});
-    step = unit_.add_stmt(span, hir::HirBlock{{step, counter_step}});
+    step = unit_.add_stmt(span, hir::HirStmtGroup{{step, counter_step}});
   }
   hir::HirBlock outer;
   outer.stmts.push_back(unit_.add_stmt(
@@ -6121,7 +6124,7 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
       span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, integer(0, isize)});
   HirStmtId init = index_init;
   if (dynamic) {
-    hir::HirBlock init_block;
+    hir::HirStmtGroup init_block;
     init_block.stmts.push_back(length_init);
     init_block.stmts.push_back(index_init);
     init = unit_.add_stmt(span, std::move(init_block));
@@ -6447,7 +6450,7 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
       }
       tail = unit_.add_stmt(arm->span, hir::HirIf{condition, body, tail});
     }
-    return unit_.add_stmt(match_stmt.span, hir::HirBlock{{range_init, tail}});
+    return unit_.add_stmt(match_stmt.span, hir::HirStmtGroup{{range_init, tail}});
   }
   if (nullable_match) {
     const LocalId nullable_temp = add_local(
@@ -7224,7 +7227,8 @@ std::optional<TypeId> HirBuilder::statement_return_type(HirStmtId statement) {
         if constexpr (std::is_same_v<T, hir::HirReturn>) {
           if (!data.value.valid()) return types_.void_type();
           return unit_.expr(data.value).type;
-        } else if constexpr (std::is_same_v<T, hir::HirBlock>) {
+        } else if constexpr (std::is_same_v<T, hir::HirBlock> ||
+                             std::is_same_v<T, hir::HirStmtGroup>) {
           for (HirStmtId inner : data.stmts) {
             if (auto found = statement_return_type(inner); found.has_value()) return found;
           }

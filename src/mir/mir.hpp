@@ -25,6 +25,7 @@ struct MirLocal {
   TypeId type;
   bool is_param = false;
   bool is_temp = false;
+  bool block_scoped = false;
 };
 
 // Index is the only projection today; field/deref join with aggregates and pointers.

@@ -173,7 +173,7 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
              !types_.is_dynamic_array(local.type) &&
              !types_.is_delegate(local.type) &&
              !types_.is_weak(local.type)) ||
-            local.is_param) {
+            local.is_param || local.block_scoped) {
           continue;
         }
         mir::Operand handle{local.type,
@@ -196,11 +196,12 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
                                                     ? Span{}
                                                     : function.locals.front().span;
   for (const hir::HirLocal& local : function.locals) {
-    lowered.locals.push_back({local.name, local.type, local.is_param, false});
+    lowered.locals.push_back({local.name, local.type, local.is_param, false, false});
   }
   for (LocalId param : function.params) lowered.params.push_back(MirLocalId{param.value()});
 
   function_ = &lowered;
+  block_scopes_.clear();
   current_block_ = BlockId{};
   function_unwind_ = BlockId{};
   exception_targets_.clear();
@@ -327,12 +328,22 @@ void MirLowering::emit_struct_drop(LocalId local, Span span) {
 
 void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
                                    bool include_top_level) {
+  if (!current_block_.valid()) return;
   for (std::size_t depth = block_scopes_.size(); depth > stop_depth; --depth) {
     for (auto it = block_scopes_[depth - 1].rbegin();
          it != block_scopes_[depth - 1].rend(); ++it) {
+      if (!it->valid() || it->value() >= function_->locals.size()) continue;
       if (include_top_level || it->value() >= top_level_locals_.size() ||
           !top_level_locals_[it->value()]) {
+        const TypeId type = function_->locals[it->value()].type;
         emit_struct_drop(*it, span);
+        if (types_.is_class(type) || types_.is_interface_value(type) ||
+            types_.is_dynamic_array(type) || types_.is_delegate(type) ||
+            types_.is_weak(type)) {
+          mir::Place place{MirLocalId{it->value()}, {}};
+          emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
+          emit(mir::Stmt{span, mir::ClearStmt{place, type}});
+        }
       }
     }
   }
@@ -360,6 +371,12 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
                 }
               }
             }
+          }
+          for (LocalId scoped : declared) {
+            if (!scoped.valid() || scoped.value() >= function_->locals.size()) continue;
+            const bool top = scoped.value() < top_level_locals_.size() &&
+                             top_level_locals_[scoped.value()];
+            if (!top) function_->locals[scoped.value()].block_scoped = true;
           }
           block_scopes_.push_back(std::move(declared));
           for (HirStmtId child : data.stmts) {
@@ -1478,7 +1495,7 @@ BlockId MirLowering::new_block() {
 
 MirLocalId MirLowering::new_temp(TypeId type) {
   const MirLocalId id{static_cast<std::uint32_t>(function_->locals.size())};
-  function_->locals.push_back({InternedString{}, type, false, true});
+  function_->locals.push_back({InternedString{}, type, false, true, false});
   return id;
 }
 

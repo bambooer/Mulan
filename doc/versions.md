@@ -2568,6 +2568,23 @@ Move fresh temporaries into managed locals.
 - Not yet: `nocopy`/`nomove` modifiers, sendable/shareable derivation, multi-dimensional arrays,
   alias-based moved reads, formal borrow pass.
 
+#### build 545 — 2026-12-01
+
+Release managed locals at scope end.
+
+- Sequential statement wrappers (pending materialization, hook-initialized declarations, for-in
+  counter init/step, range-pattern init) are now statement groups instead of blocks, so the
+  temporaries they declare belong to the enclosing scope's lifetime.
+- MIR tracks per-function block scopes: class / interface / dynamic-array / delegate / weak
+  locals declared in a nested block are released and cleared when that block exits through any
+  path (fallthrough, break, continue, return, unwind) and are skipped by the return-time pass.
+- Scope-drop emission guards terminated blocks and stale ids; block-scoped struct destructors
+  now run at block end instead of leaking to return.
+- block_scope_rc fixture added (nested blocks, loop re-entry, break, interface alias, null
+  assignment); 186 CTests pass.
+- Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
+  BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
+
 #### build 436 — 2026-11-30
 
 Iterate dynamic arrays with `for-in`.

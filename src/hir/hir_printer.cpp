@@ -138,6 +138,10 @@ class Printer {
       for (HirStmtId child : block->stmts) print_stmt(function, child, indent + 1);
       return;
     }
+    if (const auto* group = std::get_if<hir::HirStmtGroup>(&statement.data)) {
+      for (HirStmtId child : group->stmts) print_stmt(function, child, indent);
+      return;
+    }
     if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
       if (ret->value.valid()) {
         line(indent, "return " + expr(ret->value));
