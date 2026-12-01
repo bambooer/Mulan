@@ -283,7 +283,7 @@ class Generator {
             llvm::PointerType::getUnqual(context_), address);
         llvm::Value* data = builder.CreateGEP(
             llvm::Type::getInt8Ty(context_), handle,
-            llvm::ConstantInt::get(index_type, 16));
+            llvm::ConstantInt::get(index_type, 24));
         llvm::Value* index = builder.CreateLoad(index_type, slot(projection.index));
         const std::uint64_t element_bytes =
             (types_.info(types_.info(current).element).bits + 7) / 8;
@@ -472,6 +472,16 @@ class Generator {
 
   static llvm::Value* data_pointer_of(llvm::IRBuilder<>& builder, llvm::Value* value) {
     return builder.CreateExtractValue(value, {0});
+  }
+
+  // Address of the active-borrow word: class objects carry it after their fields,
+  // dynamic arrays at [rc, len, borrow, data].
+  llvm::Value* borrow_word_address(llvm::IRBuilder<>& builder, TypeId type_id,
+                                   llvm::Value* handle) {
+    const std::uint64_t offset =
+        types_.is_class(type_id) ? types_.info(type_id).borrow_offset : 16;
+    return builder.CreateGEP(llvm::Type::getInt8Ty(context_), handle,
+                             llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), offset));
   }
 
   // Release the managed subtree stored at `addr` (pointer to a slot of `type_id`).
@@ -697,6 +707,7 @@ class Generator {
     fields.reserve(info.fields.size() + 1);
     fields.push_back(llvm::Type::getInt64Ty(context_));  // refcount
     for (const StructField& field : info.fields) fields.push_back(type(field.type));
+    fields.push_back(llvm::Type::getInt64Ty(context_));  // active borrows
     llvm::StructType* struct_type = llvm::StructType::get(context_, fields);
     const std::uint64_t want = (info.object_bits + 7) / 8;
     const std::uint64_t have = module_->getDataLayout().getTypeAllocSize(struct_type);
@@ -1391,7 +1402,7 @@ class Generator {
       llvm::Value* element_address = builder.CreateGEP(
           llvm::Type::getInt8Ty(context_), array_release_hook_->getArg(0),
           builder.CreateAdd(
-              llvm::ConstantInt::get(i64, 16),
+              llvm::ConstantInt::get(i64, 24),
               builder.CreateMul(index, array_release_hook_->getArg(1))));
       llvm::Value* element =
           builder.CreateLoad(llvm::PointerType::getUnqual(context_), element_address);
@@ -1466,7 +1477,7 @@ class Generator {
       llvm::Value* element_address = builder.CreateGEP(
           llvm::Type::getInt8Ty(context_), array_release_interface_hook_->getArg(0),
           builder.CreateAdd(
-              llvm::ConstantInt::get(i64, 16),
+              llvm::ConstantInt::get(i64, 24),
               builder.CreateMul(index, array_release_interface_hook_->getArg(1))));
       llvm::Value* data = builder.CreateLoad(
           llvm::PointerType::getUnqual(context_), element_address);
@@ -1547,7 +1558,7 @@ class Generator {
       llvm::Value* element_address = builder.CreateGEP(
           llvm::Type::getInt8Ty(context_), array_release_struct_hook_->getArg(0),
           builder.CreateAdd(
-              llvm::ConstantInt::get(i64, 16),
+              llvm::ConstantInt::get(i64, 24),
               builder.CreateMul(index, array_release_struct_hook_->getArg(1))));
       builder.CreateCall(
           llvm::FunctionType::get(llvm::Type::getVoidTy(context_),
@@ -2049,6 +2060,69 @@ class Generator {
             llvm::Value* failed = builder.CreateICmpEQ(
                 pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
             branch_on_failure(builder, failed, data.fail);
+          } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
+            llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
+            llvm::Value* address = operand_address(builder, data.value);
+            llvm::Value* handle = builder.CreateLoad(type(data.value.type), address);
+            llvm::BasicBlock* acquired =
+                llvm::BasicBlock::Create(context_, "borrow.acq", current_llvm_function_);
+            llvm::BasicBlock* done =
+                llvm::BasicBlock::Create(context_, "borrow.done", current_llvm_function_);
+            builder.CreateCondBr(
+                builder.CreateICmpEQ(handle, llvm::ConstantPointerNull::get(ptr_ty)),
+                done, acquired);
+            builder.SetInsertPoint(acquired);
+            emit_retain_at(builder, data.value.type, address);
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value* word =
+                builder.CreateLoad(i64, borrow_word_address(builder, data.value.type, handle));
+            builder.CreateStore(
+                builder.CreateAdd(word, llvm::ConstantInt::get(i64, 1)),
+                borrow_word_address(builder, data.value.type, handle));
+            builder.CreateBr(done);
+            builder.SetInsertPoint(done);
+            builder.CreateStore(handle, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt>) {
+            llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
+            llvm::Value* address = operand_address(builder, data.value);
+            llvm::Value* handle = builder.CreateLoad(type(data.value.type), address);
+            llvm::BasicBlock* release =
+                llvm::BasicBlock::Create(context_, "borrow.rel", current_llvm_function_);
+            llvm::BasicBlock* done =
+                llvm::BasicBlock::Create(context_, "borrow.done", current_llvm_function_);
+            builder.CreateCondBr(
+                builder.CreateICmpEQ(handle, llvm::ConstantPointerNull::get(ptr_ty)),
+                done, release);
+            builder.SetInsertPoint(release);
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value* word =
+                builder.CreateLoad(i64, borrow_word_address(builder, data.value.type, handle));
+            builder.CreateStore(
+                builder.CreateSub(word, llvm::ConstantInt::get(i64, 1)),
+                borrow_word_address(builder, data.value.type, handle));
+            emit_release_at(builder, data.value.type, address);
+            builder.CreateBr(done);
+            builder.SetInsertPoint(done);
+          } else if constexpr (std::is_same_v<T, mir::BorrowCheckStmt>) {
+            llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
+            llvm::Value* address = operand_address(builder, data.value);
+            llvm::Value* handle = builder.CreateLoad(type(data.value.type), address);
+            llvm::BasicBlock* test =
+                llvm::BasicBlock::Create(context_, "borrow.test", current_llvm_function_);
+            llvm::BasicBlock* done =
+                llvm::BasicBlock::Create(context_, "borrow.done", current_llvm_function_);
+            builder.CreateCondBr(
+                builder.CreateICmpEQ(handle, llvm::ConstantPointerNull::get(ptr_ty)),
+                done, test);
+            builder.SetInsertPoint(test);
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Value* word =
+                builder.CreateLoad(i64, borrow_word_address(builder, data.value.type, handle));
+            branch_on_failure(
+                builder, builder.CreateICmpNE(word, llvm::ConstantInt::get(i64, 0)),
+                data.fail);
+            builder.CreateBr(done);
+            builder.SetInsertPoint(done);
           } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
             llvm::Value* weak = operand(builder, data.weak);
             llvm::Value* upgraded = builder.CreateCall(weak_upgrade_hook_, {weak});
@@ -2426,7 +2500,7 @@ class Generator {
             const std::uint64_t element_bytes =
                 (types_.info(data.element).bits + 7) / 8;
             llvm::Value* bytes = builder.CreateAdd(
-                llvm::ConstantInt::get(i64, 16),
+                llvm::ConstantInt::get(i64, 24),
                 builder.CreateMul(
                     length, llvm::ConstantInt::get(i64, element_bytes)));
             llvm::Value* block = builder.CreateCall(

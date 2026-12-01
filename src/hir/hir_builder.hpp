@@ -100,6 +100,11 @@ class HirBuilder {
   [[nodiscard]] HirStmtId build_for_in_cursor(const ast::ForInStmt& for_in,
                                               const hir::HirPlace& iterable,
                                               TypeId owner);
+  // Guarded iteration (S05.2.R04.11): `for ref`/`for const ref` over reference-storage
+  // (class or dynamic array) acquires one borrow guard for the loop's scope; value and
+  // struct/static-array iteration needs none.
+  HirStmtId borrow_guard(TypeId owner, const hir::HirPlace& source, bool by_reference,
+                         Span span);
   // Conservative "all paths return": returns, or an `if/else` whose branches both do.
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected,

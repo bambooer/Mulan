@@ -490,6 +490,35 @@ class Verifier {
                   (!data.fail.valid() || data.fail.value() >= function.blocks.size())) {
                 fail("weak upgrade: fail block out of range");
               }
+            } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size()) {
+                fail("borrow acquire: destination out of range");
+                return;
+              }
+              if (!check_operand(function, data.value, "borrow acquire")) return;
+              if (function.locals[data.destination.value()].type != data.value.type) {
+                fail("borrow acquire: destination type mismatch");
+              }
+              if (!types_.is_class(data.value.type) &&
+                  !types_.is_dynamic_array(data.value.type)) {
+                fail("borrow acquire: operand is not reference storage");
+              }
+            } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt>) {
+              if (!check_operand(function, data.value, "borrow release")) return;
+              if (!types_.is_class(data.value.type) &&
+                  !types_.is_dynamic_array(data.value.type)) {
+                fail("borrow release: operand is not reference storage");
+              }
+            } else if constexpr (std::is_same_v<T, mir::BorrowCheckStmt>) {
+              if (!check_operand(function, data.value, "borrow check")) return;
+              if (!types_.is_class(data.value.type) &&
+                  !types_.is_dynamic_array(data.value.type)) {
+                fail("borrow check: operand is not reference storage");
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("borrow check: fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
               if (!check_operand(function, data.pointer, "null check")) return;
               if (!types_.is_pointer(data.pointer.type) &&
@@ -1043,6 +1072,12 @@ class Verifier {
             predecessors[cast->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
+        } else if (const auto* borrow =
+                       std::get_if<mir::BorrowCheckStmt>(&statement.data)) {
+          if (borrow->fail.valid() && borrow->fail.value() < blocks) {
+            predecessors[borrow->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
         } else if (const auto* null_check =
                        std::get_if<mir::CheckNullStmt>(&statement.data)) {
           if (null_check->fail.valid() && null_check->fail.value() < blocks) {
@@ -1086,7 +1121,9 @@ class Verifier {
         std::vector<bool> in(locals, false);
         if (function.entry.value() == b) {
           for (std::size_t i = 0; i < locals; ++i) in[i] = is_param[i];
-        } else if (!predecessors[b].empty()) {
+        } else {
+          // Dead blocks (no predecessors) start from the universal set: they cannot run, and
+          // an all-false seed would poison must-analysis joins downstream of them.
           in.assign(locals, true);
           for (BlockId pred : predecessors[b]) {
             for (std::size_t i = 0; i < locals; ++i) {
@@ -1122,6 +1159,10 @@ class Verifier {
                     out[data.destination.value()] = true;
                   }
                 } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
+                  if (data.destination.valid()) {
+                    out[data.destination.value()] = true;
+                  }
+                } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
                   if (data.destination.valid()) {
                     out[data.destination.value()] = true;
                   }
@@ -1171,6 +1212,14 @@ class Verifier {
                 if (data.place.local.valid()) initialized[data.place.local.value()] = true;
               } else if constexpr (std::is_same_v<T, mir::CheckBoundsStmt>) {
                 check_operand_initialized(function, function_index, b, data.index, initialized);
+              } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
+                check_operand_initialized(function, function_index, b, data.value, initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
+                }
+              } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt> ||
+                                   std::is_same_v<T, mir::BorrowCheckStmt>) {
+                check_operand_initialized(function, function_index, b, data.value, initialized);
               } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
                 check_operand_initialized(function, function_index, b, data.pointer, initialized);
               } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {

@@ -133,6 +133,15 @@ class Verifier {
       }
       return;
     }
+    if (const auto* acquire = std::get_if<hir::HirBorrowAcquire>(&statement.data)) {
+      if (!acquire->destination.valid() ||
+          acquire->destination.value() >= function.locals.size()) {
+        fail("borrow acquire: destination local out of range");
+        return;
+      }
+      if (!verify_place(function, acquire->source, "borrow acquire").has_value()) return;
+      return;
+    }
     if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
       const bool returns_void = types_.is_void(function.return_type);
       if (returns_void) {

@@ -195,7 +195,7 @@ MU_TEST(types, class_layout_uses_a_pointer_handle_and_heap_object) {
   CHECK(t.is_class(id));
   CHECK_EQ(t.info(id).bits, 64u);   // handle
   CHECK_EQ(t.info(id).align, 8u);
-  CHECK_EQ(t.info(id).object_bits, 128u);  // i64 refcount + two ints, padded
+  CHECK_EQ(t.info(id).object_bits, 192u);  // refcount + two ints + borrow word
   CHECK_EQ(t.info(id).object_align, 8u);
   CHECK_EQ(t.info(id).fields[0].offset, 8u);
   CHECK_EQ(t.info(id).fields[1].offset, 12u);

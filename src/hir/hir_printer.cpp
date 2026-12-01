@@ -142,6 +142,12 @@ class Printer {
       for (HirStmtId child : group->stmts) print_stmt(function, child, indent);
       return;
     }
+    if (const auto* acquire = std::get_if<hir::HirBorrowAcquire>(&statement.data)) {
+      const hir::HirLocal& local = function.locals[acquire->destination.value()];
+      line(indent, "borrow " + name(local.name) + " <- " +
+                       place(function, acquire->source));
+      return;
+    }
     if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
       if (ret->value.valid()) {
         line(indent, "return " + expr(ret->value));

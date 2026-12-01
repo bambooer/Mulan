@@ -1482,6 +1482,8 @@ void HirBuilder::check_conformance() {
       types_.error_interface_type()};
   class_interfaces_[types_.weak_error_type().value()] = {
       types_.error_interface_type()};
+  class_interfaces_[types_.borrow_conflict_error_type().value()] = {
+      types_.error_interface_type()};
 
   for (const auto& [concrete, interfaces] : class_interfaces_) {
     for (TypeId interface_type : interfaces) {
@@ -3790,6 +3792,8 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         base = types_.type_cast_error_type();
       } else if (name == "WeakExpiredError") {
         base = types_.weak_error_type();
+      } else if (name == "BorrowConflictError") {
+        base = types_.borrow_conflict_error_type();
       } else if (name == "Error") {
         base = types_.error_interface_type();
       } else if (name == "Exception") {
@@ -5464,6 +5468,21 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
 
 
 
+HirStmtId HirBuilder::borrow_guard(TypeId owner, const hir::HirPlace& source,
+                                   bool by_reference, Span span) {
+  if (!by_reference) return {};
+  if (!types_.is_class(owner) && !types_.is_dynamic_array(owner)) return {};
+  const LocalId guard = add_local(
+      interner_.intern("$borrow" + std::to_string(match_counter_++)), owner, false,
+      false, span, false);
+  // The declaration puts the guard in the loop's block scope so every exit path releases
+  // it; the acquire statement itself performs the retain + count increment.
+  const HirStmtId declare =
+      unit_.add_stmt(span, hir::HirLocalDecl{guard, zero_expr(owner, span)});
+  const HirStmtId acquire = unit_.add_stmt(span, hir::HirBorrowAcquire{guard, source});
+  return unit_.add_stmt(span, hir::HirStmtGroup{{declare, acquire}});
+}
+
 HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
                                           const hir::HirPlace& iterable,
                                           TypeId owner) {
@@ -5614,16 +5633,20 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
   note_call_arguments(next->second, 0, next_args, span);
   const HirExprId condition = unit_.add_expr(
       types_.bool_type(), span, hir::HirCall{next->second, std::move(next_args)});
-  if (!cursor_init.valid()) {
-    return unit_.add_stmt(span,
-                          hir::HirFor{HirStmtId{}, condition, HirStmtId{}, body});
-  }
   hir::HirBlock outer;
+  if (const HirStmtId guard = borrow_guard(owner, iterable, for_in.by_reference, span);
+      guard.valid()) {
+    outer.stmts.push_back(guard);
+  }
   if (hooked_move.has_value()) {
     outer.stmts.push_back(unit_.add_stmt(
         span, hir::HirLocalDecl{value_local, zero_expr(element, span)}));
   }
-  outer.stmts.push_back(cursor_init);
+  if (cursor_init.valid()) outer.stmts.push_back(cursor_init);
+  if (outer.stmts.empty()) {
+    return unit_.add_stmt(span,
+                          hir::HirFor{HirStmtId{}, condition, HirStmtId{}, body});
+  }
   outer.stmts.push_back(unit_.add_stmt(
       span, hir::HirFor{HirStmtId{}, condition, HirStmtId{}, body}));
   return unit_.add_stmt(span, std::move(outer));
@@ -5826,6 +5849,10 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   const HirStmtId step = unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, next_index});
   hir::HirBlock outer;
+  if (const HirStmtId guard = borrow_guard(owner, iterable, for_in.by_reference, span);
+      guard.valid()) {
+    outer.stmts.push_back(guard);
+  }
   if (hooked_move.has_value()) {
     outer.stmts.push_back(unit_.add_stmt(
         span, hir::HirLocalDecl{value_local, zero_expr(element, span)}));
@@ -6140,6 +6167,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
       span, hir::HirAssign{hir::HirPlace{hidden_index, {}}, sum});
 
   hir::HirBlock outer;
+  if (const HirStmtId guard =
+          borrow_guard(array_type, *iterable, dynamic && for_in.by_reference, span);
+      guard.valid()) {
+    outer.stmts.push_back(guard);
+  }
   if (hooked_move.has_value()) {
     outer.stmts.push_back(unit_.add_stmt(
         span, hir::HirLocalDecl{value_local, zero_expr(element_type, span)}));

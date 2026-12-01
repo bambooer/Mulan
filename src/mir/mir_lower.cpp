@@ -183,7 +183,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
                                                     ? Span{}
                                                     : function.locals.front().span;
   for (const hir::HirLocal& local : function.locals) {
-    lowered.locals.push_back({local.name, local.type, local.is_param, false, false});
+    lowered.locals.push_back({local.name, local.type, local.is_param, false, false, false});
   }
   for (LocalId param : function.params) lowered.params.push_back(MirLocalId{param.value()});
 
@@ -218,6 +218,40 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
           }
         }
       }
+    }
+    // S05.2.R04.12: structural-mutation entries reject active borrows. `const` methods and
+    // the borrow-only surface (subscript, cursor protocol, construction/destruction) are
+    // read-only or structure-neutral and stay silent.
+    const auto borrow_check = [&](TypeId type, mir::Place place) {
+      mir::BorrowCheckStmt check;
+      check.value = mir::Operand{type, std::move(place)};
+      check.fail = emit_raise(types_.borrow_conflict_error_type(), lowered.span);
+      emit(mir::Stmt{lowered.span, std::move(check)});
+    };
+    if (function.is_class_method && !function.is_const_method && !function.params.empty()) {
+      const std::string_view full = interner_.view(function.name);
+      const std::size_t dot = full.rfind('.');
+      const std::string_view method = dot == std::string_view::npos ? full : full.substr(dot + 1);
+      // `__op_index_<n>` is the mangled `operator[]`: the borrow-only subscript role
+      // (S05.2.R04.16); cursor protocol and construction/destruction are structure-neutral.
+      const bool borrow_only =
+          method.starts_with("__op_index") || method == "next" || method == "current" ||
+          method == "iterator" || method == "__ctor" || method == "__dtor";
+      if (!borrow_only) {
+        const LocalId self = function.params.front();
+        borrow_check(lowered.locals[self.value()].type,
+                     mir::Place{MirLocalId{self.value()}, {}});
+      }
+    }
+    for (LocalId param : function.params) {
+      const hir::HirLocal& local = function.locals[param.value()];
+      if (!local.is_ref || local.is_const) continue;
+      const TypeId owner = types_.info(lowered.locals[param.value()].type).element;
+      if (!types_.is_class(owner) && !types_.is_dynamic_array(owner)) continue;
+      mir::Place place{MirLocalId{param.value()}, {}};
+      place.projections.push_back(
+          mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0});
+      borrow_check(owner, std::move(place));
     }
     // Zero struct locals that own a destructor so every return path can drop safely.
     for (std::size_t i = 0; i < lowered.locals.size(); ++i) {
@@ -326,7 +360,11 @@ void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
         emit_struct_drop(*it, span);
         if (managed_value(type)) {
           mir::Place place{MirLocalId{it->value()}, {}};
-          emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
+          if (function_->locals[it->value()].is_borrow_guard) {
+            emit(mir::Stmt{span, mir::BorrowReleaseStmt{mir::Operand{type, place}}});
+          } else {
+            emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
+          }
           emit(mir::Stmt{span, mir::ClearStmt{place, type}});
         }
       }
@@ -369,6 +407,14 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           }
           emit_scope_drops(block_scopes_.size() - 1, statement.span);
           block_scopes_.pop_back();
+        } else if constexpr (std::is_same_v<T, hir::HirBorrowAcquire>) {
+          function_->locals[data.destination.value()].is_borrow_guard = true;
+          TypeId source_type = types_.error_type();
+          mir::Place source = lower_place(data.source, &source_type, statement.span);
+          mir::BorrowAcquireStmt acquire;
+          acquire.destination = MirLocalId{data.destination.value()};
+          acquire.value = mir::Operand{source_type, std::move(source)};
+          emit(mir::Stmt{statement.span, std::move(acquire)});
         } else if constexpr (std::is_same_v<T, hir::HirStmtGroup>) {
           for (HirStmtId child : data.stmts) {
             lower_stmt(hir_.stmt(child));
@@ -1465,7 +1511,7 @@ BlockId MirLowering::new_block() {
 
 MirLocalId MirLowering::new_temp(TypeId type) {
   const MirLocalId id{static_cast<std::uint32_t>(function_->locals.size())};
-  function_->locals.push_back({InternedString{}, type, false, true, false});
+  function_->locals.push_back({InternedString{}, type, false, true, false, false});
   return id;
 }
 

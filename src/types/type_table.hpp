@@ -95,6 +95,7 @@ struct TypeInfo {
   std::uint32_t payload_offset = 0;      // Variant only
   std::uint32_t object_bits = 0;         // Class only: heap object size
   std::uint32_t object_align = 1;        // Class only: heap object alignment
+  std::uint32_t borrow_offset = 0;       // Class only: active-borrow word offset (bytes)
   bool is_unsafe = false;                // FunctionPointer only
   bool is_noexcept = false;              // FunctionPointer only
 };
@@ -107,6 +108,7 @@ class TypeTable {
   [[nodiscard]] TypeId index_error_type() const { return index_error_; }
   [[nodiscard]] TypeId null_reference_error_type() const { return null_error_; }
   [[nodiscard]] TypeId type_cast_error_type() const { return type_cast_error_; }
+  [[nodiscard]] TypeId borrow_conflict_error_type() const { return borrow_conflict_error_; }
   [[nodiscard]] TypeId weak_error_type() const { return weak_error_; }
   [[nodiscard]] TypeId string_type() const { return string_type_; }
   [[nodiscard]] TypeId self_type() const { return self_type_; }
@@ -250,6 +252,7 @@ class TypeTable {
   TypeId index_error_{};
   TypeId null_error_{};
   TypeId type_cast_error_{};
+  TypeId borrow_conflict_error_{};
   TypeId weak_error_{};
   TypeId string_type_{};
   TypeId self_type_{};

@@ -211,6 +211,14 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             line(3, "check_null " + operand(function, data.pointer) + " else bb" +
                         std::to_string(data.fail.value()));
+          } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) + " = borrow " +
+                        operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt>) {
+            line(3, "borrow_release " + operand(function, data.value));
+          } else if constexpr (std::is_same_v<T, mir::BorrowCheckStmt>) {
+            line(3, "check_borrow " + operand(function, data.value) + " else bb" +
+                        std::to_string(data.fail.value()));
           } else if constexpr (std::is_same_v<T, mir::WeakUpgradeStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = weak_upgrade " +
                         operand(function, data.weak) + " else bb" +

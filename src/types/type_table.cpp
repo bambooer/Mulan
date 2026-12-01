@@ -51,6 +51,7 @@ TypeTable::TypeTable(const TargetInfo& target)
   index_error_ = class_type("IndexError", {});
   null_error_ = class_type("NullReferenceError", {});
   type_cast_error_ = class_type("TypeCastError", {});
+  borrow_conflict_error_ = class_type("BorrowConflictError", {});
   weak_error_ = class_type("WeakExpiredError", {});
   string_type_ = class_type("String", {{"len", isize_type(), true},
                                        {"data", pointer_to(byte_type()), true}});
@@ -351,7 +352,8 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
   TypeInfo info;
   info.kind = TypeKind::Class;
   info.name = display_name;
-  // Heap object: { refcount: i64, fields... }; the TypeId itself is the pointer handle.
+  // Heap object: { refcount: i64, fields..., active borrows: i64 }; the TypeId itself is the
+  // pointer handle.
   std::uint64_t offset = 8;
   std::uint32_t object_align = pointer_align_;
   for (const StructFieldSpec& spec : fields) {
@@ -363,6 +365,11 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
     offset += (field.bits + 7) / 8;
     object_align = std::max(object_align, field_align);
   }
+  offset = (offset + object_align - 1) / object_align * object_align;
+  // The active-borrow word sits at the end of the object so field indices (and the
+  // String len/data pairs in codegen) keep their layout; the struct is padded after it.
+  info.borrow_offset = static_cast<std::uint32_t>(offset);
+  offset += 8;
   offset = (offset + object_align - 1) / object_align * object_align;
   info.object_bits = static_cast<std::uint32_t>(offset * 8);
   info.object_align = object_align;

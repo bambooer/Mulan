@@ -2585,6 +2585,28 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 547 — 2026-12-01
+
+Count-based borrow guards for ref iteration.
+
+- Class objects and dynamic arrays gain an active-borrow word (class objects carry it after
+  the fields; the dynamic array header is now [rc, len, borrow, data@24]). The new
+  `BorrowConflictError` is a builtin raisable and catchable error class.
+- `for ref` / `for const ref` over a class or dynamic-array value acquires one guard for the
+  loop's scope (retain + count increment) and releases it through the ordinary scope-exit
+  paths, so fallthrough, `break`, `continue`, `return` and exception unwinding all balance
+  the count. Static arrays, ranges and struct containers need no guard.
+- Non-const class methods — except the borrow-only surface (`operator[]`, the
+  `iterator`/`next`/`current` cursor protocol) and construction/destruction — and `ref` /
+  `move ref` free-function parameters of reference storage check the count on entry and raise
+  `BorrowConflictError` before mutating.
+- MIR gains BorrowAcquire/BorrowRelease/BorrowCheck statements (codegen, printer, verifier);
+  the must-initialization analysis seeds dead blocks with the universal set so unreachable
+  step blocks cannot poison joins.
+- borrow_guard and borrow_guard_array fixtures; 189 CTests pass.
+- Not yet: cursor chains carrying stdlib BorrowGuards, shared-container gates,
+  multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
+
 #### build 546 — 2026-12-01
 
 Give variant payloads and aggregate values a real lifecycle.

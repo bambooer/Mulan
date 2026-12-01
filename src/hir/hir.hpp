@@ -426,11 +426,18 @@ struct HirPara {
   std::vector<HirStmtId> sections;
 };
 
+// Acquire a borrow guard over a reference-storage value (class handle or dynamic array):
+// the owner is retained and its active-borrow count is incremented for the guard's scope.
+struct HirBorrowAcquire {
+  LocalId destination;
+  HirPlace source;
+};
+
 using HirStmtData =
     std::variant<HirBlock, HirReturn, HirExprStmt, HirLocalDecl, HirAssign, HirWeakBind,
                  HirIf, HirWhile,
                  HirFor, HirBreak, HirContinue, HirUnsafeBlock, HirUnreachable, HirThrow,
-                 HirTry, HirExternStore, HirPara, HirStmtGroup>;
+                 HirTry, HirExternStore, HirPara, HirStmtGroup, HirBorrowAcquire>;
 
 struct HirStmt {
   HirId id;

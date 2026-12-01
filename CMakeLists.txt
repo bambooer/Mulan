@@ -741,6 +741,22 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STRING_PREFIXES}" -o "${MUC_STRING_PREFIXES_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_BORROW_GUARD
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/borrow_guard.mu")
+  set(MUC_BORROW_GUARD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/borrow_guard${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_borrow_guard
+    COMMAND muc build "${MUC_BORROW_GUARD}" -o "${MUC_BORROW_GUARD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_BORROW_GUARD_ARRAY
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/borrow_guard_array.mu")
+  set(MUC_BORROW_GUARD_ARRAY_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/borrow_guard_array${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_borrow_guard_array
+    COMMAND muc build "${MUC_BORROW_GUARD_ARRAY}" -o "${MUC_BORROW_GUARD_ARRAY_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_VARIANT_RC
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant_rc.mu")
   set(MUC_VARIANT_RC_EXE

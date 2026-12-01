@@ -26,6 +26,7 @@ struct MirLocal {
   bool is_param = false;
   bool is_temp = false;
   bool block_scoped = false;
+  bool is_borrow_guard = false;
 };
 
 // Index is the only projection today; field/deref join with aggregates and pointers.
@@ -267,6 +268,24 @@ struct RaiseExceptionStmt {
   TypeId tag;
 };
 
+// Acquire a borrow guard: retain the owner handle, increment its active-borrow word, and
+// store the owned handle in `destination` (a managed guard local released at scope end).
+struct BorrowAcquireStmt {
+  MirLocalId destination;
+  Operand value;
+};
+
+// Release a borrow guard: decrement the active-borrow word, then drop the owned handle.
+struct BorrowReleaseStmt {
+  Operand value;
+};
+
+// Structural mutation entry check: active borrows reject the mutation (BorrowConflictError).
+struct BorrowCheckStmt {
+  Operand value;  // owner handle; null is skipped
+  BlockId fail;
+};
+
 // Allocates a class object: refcount header is initialized to one; the handle is stored in
 // `destination`.
 struct AllocateStmt {
@@ -353,7 +372,8 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
-                              WeakUpgradeStmt,
+                              WeakUpgradeStmt, BorrowAcquireStmt, BorrowReleaseStmt,
+                              BorrowCheckStmt,
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
