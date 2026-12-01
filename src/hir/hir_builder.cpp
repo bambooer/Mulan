@@ -1571,27 +1571,7 @@ void HirBuilder::check_conformance() {
 }
 
 void HirBuilder::declare_extern_vars() {
-  const auto c_compatible = [&](TypeId type) {
-    switch (types_.kind(type)) {
-      case TypeKind::Bool:
-      case TypeKind::Byte:
-      case TypeKind::Char:
-      case TypeKind::Short:
-      case TypeKind::UShort:
-      case TypeKind::Int:
-      case TypeKind::UInt:
-      case TypeKind::Long:
-      case TypeKind::ULong:
-      case TypeKind::Float:
-      case TypeKind::Double:
-      case TypeKind::USize:
-      case TypeKind::ISize:
-      case TypeKind::Pointer:
-      case TypeKind::FunctionPointer:
-      case TypeKind::Enum: return true;
-      default: return false;
-    }
-  };
+  
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::ExternVarDecl* declaration : programs_[unit]->extern_vars) {
@@ -1615,7 +1595,7 @@ void HirBuilder::declare_extern_vars() {
       }
       const TypeId type = declaration->type != nullptr ? lower_type(*declaration->type)
                                                        : types_.error_type();
-      if (!types_.is_error(type) && !c_compatible(type)) {
+      if (!types_.is_error(type) && !c_abi_compatible(type)) {
         error(declaration->span, DiagId::SemaTypeMismatch,
               "extern variable type is not C-compatible");
       }
@@ -1625,27 +1605,7 @@ void HirBuilder::declare_extern_vars() {
 }
 
 void HirBuilder::declare_export_vars() {
-  const auto c_compatible = [&](TypeId type) {
-    switch (types_.kind(type)) {
-      case TypeKind::Bool:
-      case TypeKind::Byte:
-      case TypeKind::Char:
-      case TypeKind::Short:
-      case TypeKind::UShort:
-      case TypeKind::Int:
-      case TypeKind::UInt:
-      case TypeKind::Long:
-      case TypeKind::ULong:
-      case TypeKind::Float:
-      case TypeKind::Double:
-      case TypeKind::USize:
-      case TypeKind::ISize:
-      case TypeKind::Pointer:
-      case TypeKind::FunctionPointer:
-      case TypeKind::Enum: return true;
-      default: return false;
-    }
-  };
+  
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::ExportVarDecl* declaration : programs_[unit]->export_vars) {
@@ -1669,7 +1629,7 @@ void HirBuilder::declare_export_vars() {
       }
       const TypeId type = declaration->type != nullptr ? lower_type(*declaration->type)
                                                        : types_.error_type();
-      if (!types_.is_error(type) && !c_compatible(type)) {
+      if (!types_.is_error(type) && !c_abi_compatible(type)) {
         error(declaration->span, DiagId::SemaTypeMismatch,
               "export variable type is not C-compatible");
       }
@@ -2217,6 +2177,7 @@ void HirBuilder::declare_functions() {
     lowered.returns_ref = function->returns_ref;
     lowered.returns_const_ref = function->returns_const_ref;
     lowered.is_extern = function->is_extern;
+    lowered.is_export = function->is_export;
     lowered.is_unsafe = function->is_unsafe;
     lowered.is_noexcept = function->is_noexcept;
     lowered.is_variadic = function->is_variadic;
@@ -2247,33 +2208,13 @@ void HirBuilder::declare_functions() {
     }
 
     if (function->is_extern || function->is_export) {
-      const auto c_compatible = [&](TypeId type) {
-        switch (types_.kind(type)) {
-          case TypeKind::Void:
-          case TypeKind::Bool:
-          case TypeKind::Byte:
-          case TypeKind::Char:
-          case TypeKind::Short:
-          case TypeKind::UShort:
-          case TypeKind::Int:
-          case TypeKind::UInt:
-          case TypeKind::Long:
-          case TypeKind::ULong:
-          case TypeKind::Float:
-          case TypeKind::Double:
-          case TypeKind::USize:
-          case TypeKind::ISize:
-          case TypeKind::Pointer:
-          case TypeKind::Enum: return true;
-          default: return false;
-        }
-      };
-      if (!c_compatible(lowered.return_type)) {
+      
+      if (!c_abi_compatible(lowered.return_type)) {
         error(function->span, DiagId::SemaTypeMismatch,
               "extern return type is not C-compatible");
       }
       for (LocalId param : lowered.params) {
-        if (!c_compatible(lowered.locals[param.value()].type)) {
+        if (!c_abi_compatible(lowered.locals[param.value()].type)) {
           error(function->span, DiagId::SemaTypeMismatch,
                 "extern parameter type is not C-compatible");
         }
@@ -3467,6 +3408,52 @@ void HirBuilder::check_para_captures(Span span) {
   }
   active_captures_ = nullptr;
   captured_this_ = false;
+}
+
+bool HirBuilder::c_abi_compatible(TypeId type) const {
+  switch (types_.kind(type)) {
+    case TypeKind::Bool:
+    case TypeKind::Byte:
+    case TypeKind::Char:
+    case TypeKind::Short:
+    case TypeKind::UShort:
+    case TypeKind::Int:
+    case TypeKind::UInt:
+    case TypeKind::Long:
+    case TypeKind::ULong:
+    case TypeKind::Float:
+    case TypeKind::Double:
+    case TypeKind::USize:
+    case TypeKind::ISize:
+    case TypeKind::Pointer:
+    case TypeKind::FunctionPointer:
+    case TypeKind::Enum: return true;
+    // `void` returns are C-compatible; void parameters are rejected by the parameter checks.
+    case TypeKind::Void: return true;
+    case TypeKind::Array: return c_abi_compatible(types_.info(type).element);
+    case TypeKind::Struct: {
+      // C ABI structs are POD: no managed fields, no manual lifecycle hooks
+      // (S17.2.R01.1); constructors/methods do not change the layout.
+      if (unit_.destructors.contains(type.value())) return false;
+      if (hook_for(type, false, false).has_value() ||
+          hook_for(type, true, false).has_value() ||
+          hook_for(type, false, true).has_value() ||
+          hook_for(type, true, true).has_value()) {
+        return false;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!c_abi_compatible(field.type)) return false;
+      }
+      return true;
+    }
+    case TypeKind::Union: {
+      for (const StructField& field : types_.info(type).fields) {
+        if (!c_abi_compatible(field.type)) return false;
+      }
+      return true;
+    }
+    default: return false;
+  }
 }
 
 bool HirBuilder::type_sendable(TypeId type,

@@ -87,6 +87,9 @@ class Generator {
     llvm::raw_string_ostream verify_stream(verify_error);
     if (llvm::verifyModule(*module_, &verify_stream)) {
       verify_stream.flush();
+      if (std::getenv("MUC_DUMP_IR_ON_FAIL") != nullptr) {
+        module_->print(llvm::errs(), nullptr);
+      }
       return fail("generated module failed verification:\n" + verify_error);
     }
     return true;
@@ -202,11 +205,28 @@ class Generator {
   [[nodiscard]] bool is_signed(TypeId id) const { return types_.is_signed_integer(id); }
 
   void build_function_declaration(const mir::MirFunction& function) {
-    llvm::Type* return_type = type(function.return_type);
+    const bool c_abi = function.is_extern || function.is_export;
+    const CAggregate return_coercion =
+        c_abi ? c_aggregate(function.return_type) : CAggregate::None;
+    llvm::Type* return_type =
+        return_coercion == CAggregate::None
+            ? type(function.return_type)
+            : return_coercion == CAggregate::Int
+                  ? coerce_int_type(function.return_type)
+                  : llvm::Type::getVoidTy(context_);
     std::vector<llvm::Type*> params;
-    params.reserve(function.params.size());
+    params.reserve(function.params.size() + 1);
+    if (return_coercion == CAggregate::ByRef) {
+      params.push_back(llvm::PointerType::getUnqual(context_));
+    }
     for (MirLocalId param : function.params) {
-      params.push_back(type(function.locals[param.value()].type));
+      const TypeId param_type = function.locals[param.value()].type;
+      const CAggregate coercion = c_abi ? c_aggregate(param_type) : CAggregate::None;
+      params.push_back(coercion == CAggregate::None
+                           ? type(param_type)
+                           : coercion == CAggregate::Int
+                                 ? coerce_int_type(param_type)
+                                 : llvm::PointerType::getUnqual(context_));
     }
     auto* function_type =
         llvm::FunctionType::get(return_type, params, function.is_variadic);
@@ -225,6 +245,23 @@ class Generator {
     // Keep unwind tables and frame pointers available for debuggers and future EH work.
     llvm_function->addFnAttr(llvm::Attribute::UWTable);
     llvm_function->addFnAttr("frame-pointer", "all");
+    if (c_abi) {
+      unsigned index = 0;
+      if (return_coercion == CAggregate::ByRef) {
+        llvm_function->addParamAttr(
+            0, llvm::Attribute::getWithStructRetType(context_,
+                                                     type(function.return_type)));
+        ++index;
+      }
+      for (MirLocalId param : function.params) {
+        const TypeId param_type = function.locals[param.value()].type;
+        if (c_aggregate(param_type) == CAggregate::ByRef) {
+          llvm_function->addParamAttr(
+              index, llvm::Attribute::getWithByValType(context_, type(param_type)));
+        }
+        ++index;
+      }
+    }
     llvm_functions_.push_back(llvm_function);
   }
 
@@ -250,10 +287,32 @@ class Generator {
       slots[i]->setAlignment(llvm::Align(align == 0 ? 1 : align));
     }
 
+    const bool c_abi = function.is_extern || function.is_export;
+    const CAggregate return_coercion =
+        c_abi ? c_aggregate(function.return_type) : CAggregate::None;
+    current_sret_ = nullptr;
     unsigned argument_index = 0;
+    if (return_coercion == CAggregate::ByRef) {
+      current_sret_ = llvm_function->getArg(argument_index++);
+    }
     for (MirLocalId param : function.params) {
       llvm::Argument* argument = llvm_function->getArg(argument_index++);
-      builder.CreateStore(argument, slots.at(param.value()));
+      const TypeId param_type = function.locals[param.value()].type;
+      const CAggregate coercion = c_abi ? c_aggregate(param_type) : CAggregate::None;
+      if (coercion == CAggregate::Int) {
+        builder.CreateStore(argument,
+                            builder.CreateBitCast(
+                                slots.at(param.value()),
+                                llvm::PointerType::getUnqual(argument->getType())));
+      } else if (coercion == CAggregate::ByRef) {
+        const std::uint64_t bytes = (types_.info(param_type).bits + 7) / 8;
+        const llvm::Align align(types_.info(param_type).align == 0
+                                    ? 1
+                                    : types_.info(param_type).align);
+        builder.CreateMemCpy(slots.at(param.value()), align, argument, align, bytes);
+      } else {
+        builder.CreateStore(argument, slots.at(param.value()));
+      }
     }
 
     current_function_ = &function;
@@ -1874,6 +1933,14 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::ZeroRvalue>) {
             return llvm::Constant::getNullValue(type(data.type));
           } else {
+            // Static arrays decay to a pointer of their storage (S17.1.R03.1): the cast
+            // yields the array address instead of a loaded aggregate value.
+            if (types_.kind(data.operand.type) == TypeKind::Array &&
+                types_.is_pointer(data.to)) {
+              if (const auto* place = std::get_if<mir::Place>(&data.operand.value)) {
+                return place_address(builder, *place);
+              }
+            }
             llvm::Value* inner = operand(builder, data.operand);
             if (inner == nullptr) return nullptr;
             return lower_cast(builder, inner, data.operand.type, data.to);
@@ -2958,18 +3025,54 @@ class Generator {
             builder.CreateStore(raw, slot(data.destination));
           } else {
             const mir::MirFunction& callee = unit_.functions.at(data.callee.value());
+            const bool c_abi = callee.is_extern || callee.is_export;
+            const CAggregate return_coercion =
+                c_abi ? c_aggregate(callee.return_type) : CAggregate::None;
+            llvm::Value* sret_slot = nullptr;
             std::vector<llvm::Value*> args;
-            args.reserve(data.args.size());
+            args.reserve(data.args.size() + 1);
+            if (return_coercion == CAggregate::ByRef) {
+              sret_slot = entry_alloca(builder, type(callee.return_type));
+              args.push_back(sret_slot);
+            }
             for (std::size_t i = 0; i < data.args.size(); ++i) {
               const mir::Operand& arg = data.args[i];
               llvm::Value* value = operand(builder, arg);
               if (callee.is_variadic && i >= callee.params.size()) {
                 value = promote_vararg(builder, value, arg.type);
               }
+              const CAggregate coercion =
+                  c_abi && i < callee.params.size() ? c_aggregate(arg.type)
+                                                    : CAggregate::None;
+              if (coercion == CAggregate::Int) {
+                llvm::Value* temp = entry_alloca(builder, value->getType());
+                builder.CreateStore(value, temp);
+                value = builder.CreateLoad(
+                    coerce_int_type(arg.type),
+                    builder.CreateBitCast(
+                        temp, llvm::PointerType::getUnqual(coerce_int_type(arg.type))));
+              } else if (coercion == CAggregate::ByRef) {
+                llvm::Value* temp = entry_alloca(builder, value->getType());
+                builder.CreateStore(value, temp);
+                value = temp;
+              }
               args.push_back(value);
             }
             llvm::Value* call = builder.CreateCall(llvm_functions_.at(data.callee.value()), args);
-            if (data.has_destination) builder.CreateStore(call, slot(data.destination.local));
+            if (data.has_destination) {
+              if (return_coercion == CAggregate::Int) {
+                builder.CreateStore(
+                    call, builder.CreateBitCast(
+                              slot(data.destination.local),
+                              llvm::PointerType::getUnqual(call->getType())));
+              } else if (return_coercion == CAggregate::ByRef) {
+                builder.CreateStore(
+                    builder.CreateLoad(type(callee.return_type), sret_slot),
+                    slot(data.destination.local));
+              } else {
+                builder.CreateStore(call, slot(data.destination.local));
+              }
+            }
           }
         },
         statement.data);
@@ -2989,7 +3092,24 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::ReturnTerminator>) {
             if (data.has_value) {
               llvm::Value* value = operand(builder, data.value);
-              builder.CreateRet(value);
+              const mir::MirFunction& fn = *current_function_;
+              const CAggregate coercion =
+                  (fn.is_extern || fn.is_export) ? c_aggregate(fn.return_type)
+                                                 : CAggregate::None;
+              if (coercion == CAggregate::Int) {
+                llvm::Value* temp = entry_alloca(builder, value->getType());
+                builder.CreateStore(value, temp);
+                llvm::Value* bits = builder.CreateLoad(
+                    coerce_int_type(fn.return_type),
+                    builder.CreateBitCast(
+                        temp, llvm::PointerType::getUnqual(coerce_int_type(fn.return_type))));
+                builder.CreateRet(bits);
+              } else if (coercion == CAggregate::ByRef) {
+                builder.CreateStore(value, current_sret_);
+                builder.CreateRetVoid();
+              } else {
+                builder.CreateRet(value);
+              }
             } else {
               builder.CreateRetVoid();
             }
@@ -2998,6 +3118,40 @@ class Generator {
           }
         },
         terminator);
+  }
+
+  // Win64 C ABI coercion for by-value aggregates (S17.1.R03/S17.2.R01): clang performs this
+  // in its frontend because LLVM's backend lowers raw aggregate IR element-wise (an 8-byte
+  // struct would go into two i32 registers instead of one). Sizes up to 8 bytes pass as an
+  // integer of the same size; larger values pass by reference (byval / sret).
+  enum class CAggregate : std::uint8_t { None, Int, ByRef };
+
+  [[nodiscard]] bool c_abi_windows() const {
+    return target_.os == Os::Windows && target_.arch == Arch::X86_64;
+  }
+
+  [[nodiscard]] CAggregate c_aggregate(TypeId type_id) const {
+    if (!c_abi_windows()) return CAggregate::None;
+    const TypeKind kind = types_.kind(type_id);
+    if (kind != TypeKind::Struct && kind != TypeKind::Union &&
+        kind != TypeKind::Array) {
+      return CAggregate::None;
+    }
+    const std::uint64_t bytes = (types_.info(type_id).bits + 7) / 8;
+    return bytes <= 8 ? CAggregate::Int : CAggregate::ByRef;
+  }
+
+  [[nodiscard]] llvm::Type* coerce_int_type(TypeId type_id) {
+    return llvm::Type::getIntNTy(
+        context_, static_cast<unsigned>(((types_.info(type_id).bits + 7) / 8) * 8));
+  }
+
+  llvm::AllocaInst* entry_alloca(llvm::IRBuilder<>& builder, llvm::Type* ty) {
+    llvm::AllocaInst* slot = builder.CreateAlloca(ty);
+    llvm::BasicBlock& entry_block = builder.GetInsertBlock()->getParent()->getEntryBlock();
+    slot->removeFromParent();
+    slot->insertInto(&entry_block, entry_block.getFirstInsertionPt());
+    return slot;
   }
 
   llvm::Value* promote_vararg(llvm::IRBuilder<>& builder, llvm::Value* value, TypeId type_id) {
@@ -3089,6 +3243,7 @@ class Generator {
   llvm::Function* null_hook_ = nullptr;
   llvm::Function* current_llvm_function_ = nullptr;
   const std::vector<llvm::AllocaInst*>* current_slots_ = nullptr;
+  llvm::Value* current_sret_ = nullptr;
   const std::vector<llvm::BasicBlock*>* current_blocks_ = nullptr;
 };
 

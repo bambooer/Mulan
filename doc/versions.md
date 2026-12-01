@@ -2585,6 +2585,25 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 559 — 2026-12-01
+
+Fix the Win64 C ABI for by-value aggregates.
+
+- LLVM's backend lowers raw aggregate IR element-wise (an 8-byte struct goes into two i32
+  registers, a 16-byte struct into four), diverging from the MS ABI that MinGW gcc
+  implements. The codegen now coerces like clang's frontend: aggregates up to 8 bytes pass
+  as an integer of the same size, larger ones by reference (byval parameters, sret returns),
+  for `extern`/`export` functions and their call sites.
+- C-compatible types now include POD structs, unions, and fixed arrays (S17.1.R03): the
+  predicate is one recursive definition (no managed fields, no manual lifecycle hooks);
+  `void` returns are accepted for extern declarations.
+- `T[N] as T*` array-to-pointer decay is supported for explicit casts (S17.1.R03.1).
+- cli_abi_c_structs builds a Mulan object and links it against a C helper to check scalars,
+  struct/enum/union by value (both coercion paths), varargs, a C callback through a Mulan
+  function pointer, and `export` functions/variables; 206 CTests pass.
+- Not yet: aggregate coercion for indirect C function-pointer calls and variadic aggregate
+  arguments.
+
 #### build 558 — 2026-12-01
 
 Compile-time `para` capture checks.

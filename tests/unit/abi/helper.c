@@ -1,0 +1,35 @@
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct { int x; int y; } P;
+typedef enum { Red = 1, Green = 2, Blue = 3 } Color;
+typedef union { int i; float f; } U;
+typedef struct { int a; int b; int c; int d; } Big;
+
+extern int mulan_add(int, int);
+extern int mulan_counter;
+
+int c_add(int a, int b) { return a + b; }
+long long c_labs(long long v) { return v < 0 ? -v : v; }
+double c_half(double v) { return v / 2.0; }
+unsigned long long c_len(char* s) { unsigned long long n = 0; while (s[n]) n++; return n; }
+#include <stdio.h>
+#include <stdio.h>
+int c_p_sum(P p) { printf("c_p_sum got x=%d y=%d size=%d\n", p.x, p.y, (int)sizeof(P)); return p.x + p.y; }
+Color c_next(Color c) { return c == Red ? Green : Blue; }
+U c_make_u(int i) { U u; u.i = i; return u; }
+int c_read_export(void) { return mulan_counter; }
+
+void c_sort(int* data, unsigned long long n, int (*cmp)(void*, void*)) {
+    for (unsigned long long i = 0; i + 1 < n; ++i)
+        for (unsigned long long j = 0; j + 1 < n - i; ++j)
+            if (cmp(&data[j], &data[j + 1]) > 0) {
+                int t = data[j];
+                data[j] = data[j + 1];
+                data[j + 1] = t;
+            }
+}
+
+int c_call_mulan_add(void) { return mulan_add(20, 22); }
+int c_big_sum(Big b) { return b.a + b.b + b.c + b.d; }
+Big c_make_big(int seed) { Big b; b.a = seed; b.b = seed + 1; b.c = seed + 2; b.d = seed + 3; return b; }

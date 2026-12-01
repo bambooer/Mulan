@@ -457,6 +457,8 @@ struct MirFunction {
   bool returns_ref = false;
   bool is_noexcept = false;
   bool is_variadic = false;
+  bool is_extern = false;
+  bool is_export = false;
   std::vector<MirLocalId> params;
   std::vector<MirLocal> locals;
   std::vector<BasicBlock> blocks;

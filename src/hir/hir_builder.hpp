@@ -289,6 +289,9 @@ class HirBuilder {
   // Validates the captures collected while building the current `para` section and resets
   // the tracking state (sendable + copyable, `this` rejected).
   void check_para_captures(Span span);
+  // C ABI compatibility (S17.1.R03/S17.2.R01): scalars, pointers, enums, POD structs and
+  // unions (no managed fields, no manual lifecycle hooks), and fixed arrays of those.
+  [[nodiscard]] bool c_abi_compatible(TypeId type) const;
   // Full unit names (`a.b`) to their program index, for qualified names.
   std::unordered_map<std::string, std::uint32_t> unit_by_name_;
   // Resolves `a.b.f` / `a.b.T` to a symbol in the target unit (S15.3.R03): public symbols

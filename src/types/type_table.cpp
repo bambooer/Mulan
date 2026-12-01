@@ -555,6 +555,13 @@ bool TypeTable::explicitly_convertible(TypeId from, TypeId to) const {
   if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to) || is_enum(to);
   if (is_float(from)) return is_float(to) || is_integer(to);
   if (is_enum(from)) return is_integer(to);  // `E.V as int`; int→enum is checked at runtime
+  // Static arrays decay explicitly to a pointer of their base element (S17.1.R03.1);
+  // multi-dimensional arrays decay to the innermost element.
+  if (kind(from) == TypeKind::Array) {
+    TypeId base = from;
+    while (kind(base) == TypeKind::Array) base = info(base).element;
+    return is_pointer(to) && info(to).element == base;
+  }
   return false;  // bool and aggregates have no `as` conversions in 0.1
 }
 

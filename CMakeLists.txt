@@ -769,6 +769,14 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/para_capture_this.mu")
   set_tests_properties(cli_check_para_capture_this PROPERTIES WILL_FAIL TRUE)
 
+  add_test(NAME cli_abi_c_structs
+    COMMAND ${CMAKE_COMMAND}
+            -DMUC=$<TARGET_FILE:muc>
+            -DCC=${CMAKE_C_COMPILER}
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi
+            -DBIN_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi/run_abi_test.cmake)
+
   set(MUC_VARIANT_TAGCHECK
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/variant_payload_tagcheck.mu")
   set(MUC_VARIANT_TAGCHECK_EXE
