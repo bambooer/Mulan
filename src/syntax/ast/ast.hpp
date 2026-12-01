@@ -712,6 +712,9 @@ struct InterfaceDecl final : Node {
         type_params(std::move(type_params)) {}
   Visibility visibility = Visibility::None;
   InternedString name;
+  // `sealed interface` (S09.3.R01.6): implementers and direct sub-interfaces must live in
+  // the same library; the family feeds match exhaustiveness.
+  bool is_sealed = false;
   std::vector<InterfaceMethodDecl> methods;
   std::vector<TypeExpr*> supers;
   std::vector<InternedString> type_params;

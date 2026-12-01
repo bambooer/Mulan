@@ -441,6 +441,16 @@ void Parser::parse_top_item() {
     case TokenKind::KwInternal: visibility = ast::Visibility::Internal; advance(); break;
     default: break;
   }
+  // Contextual `sealed` / `open` before `interface` (S09.3.R01.2); `open` is the default.
+  if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::KwInterface) {
+    const std::string_view modifier = token_text(peek());
+    if (modifier == "sealed" || modifier == "open") {
+      const bool is_sealed = modifier == "sealed";
+      advance();
+      parse_interface_decl(visibility, is_sealed);
+      return;
+    }
+  }
   if (at(TokenKind::KwUnit) || at(TokenKind::KwUse)) {
     const bool is_use = at(TokenKind::KwUse);
     advance();
@@ -1104,7 +1114,8 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
   return declaration;
 }
 
-ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
+ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
+                                                    bool is_sealed) {
   const Span start = peek().span;
   advance();  // 'interface'
   if (!at(TokenKind::Identifier)) {
@@ -1241,6 +1252,7 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility) {
   auto* declaration = program_.make<ast::InterfaceDecl>(
       finish(start), visibility, name, std::move(methods), std::move(supers),
       std::move(type_params));
+  declaration->is_sealed = is_sealed;
   program_.interfaces.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;

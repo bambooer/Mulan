@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 554 — 2026-12-01
+
+Sealed interfaces.
+
+- `sealed interface` / `open interface` parse (contextual modifiers, `open` is the
+  default); a sealed interface's direct sub-interfaces must be sealed and its implementers
+  must live in the same library (S09.3.R01.6, S15.3.R07).
+- Match exhaustiveness over a sealed interface value enumerates the visible class
+  implementers (struct implementers have no dynamic values) plus an explicit `null` arm;
+  a `_` arm is still required when the family has non-public implementers. Open interfaces
+  keep requiring a `_` arm (S05.3).
+- sealed_interface fixture plus must-fail tests for a missing implementer, a missing null
+  arm, a non-sealed sub-interface, and a cross-library implementer; 200 CTests pass.
+- Not yet: const generic arguments, qualified construction/consts, payload-ref tag checks,
+  para capture checks.
+
 #### build 553 — 2026-12-01
 
 Add std.string.

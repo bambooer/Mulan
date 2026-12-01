@@ -61,7 +61,8 @@ class Parser {
   ast::EnumDecl* parse_enum_decl(ast::Visibility visibility);
   ast::UnionDecl* parse_union_decl(ast::Visibility visibility, ast::LayoutSpec layout);
   ast::VariantDecl* parse_variant_decl(ast::Visibility visibility, ast::LayoutSpec layout);
-  ast::InterfaceDecl* parse_interface_decl(ast::Visibility visibility);
+  ast::InterfaceDecl* parse_interface_decl(ast::Visibility visibility,
+                                           bool is_sealed = false);
   [[nodiscard]] bool at_function_start() const;
   [[nodiscard]] bool at_greater() const;
   [[nodiscard]] bool generic_call_ahead() const;

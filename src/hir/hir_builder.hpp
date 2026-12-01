@@ -270,6 +270,8 @@ class HirBuilder {
   std::vector<std::vector<std::size_t>> uses_;
   std::uint32_t current_unit_ = 0;
   std::unordered_map<InternedString, std::vector<FunctionSymbol>> function_symbols_;
+  // Interfaces declared `sealed` (S09.3.R01.6), keyed by TypeId value.
+  std::unordered_set<std::uint32_t> sealed_interfaces_;
   // Full unit names (`a.b`) to their program index, for qualified names.
   std::unordered_map<std::string, std::uint32_t> unit_by_name_;
   // Resolves `a.b.f` / `a.b.T` to a symbol in the target unit (S15.3.R03): public symbols

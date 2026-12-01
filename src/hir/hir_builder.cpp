@@ -1005,6 +1005,7 @@ void HirBuilder::declare_interfaces() {
     interface_decls_.emplace(name, std::pair<const ast::InterfaceDecl*, std::uint32_t>{
                                        declaration, current_unit_});
     all_interfaces_.emplace_back(type, declaration);
+    if (declaration->is_sealed) sealed_interfaces_.insert(type.value());
     }
   }
 
@@ -1026,6 +1027,13 @@ void HirBuilder::declare_interfaces() {
         continue;
       }
       supers.push_back(lowered);
+    }
+    // A sealed interface's direct sub-interfaces must be sealed (S09.3.R01.6).
+    for (TypeId super : supers) {
+      if (sealed_interfaces_.contains(super.value()) && !declaration->is_sealed) {
+        error(declaration->span, DiagId::SemaUnsupported,
+              "a sub-interface of a sealed interface must be sealed");
+      }
     }
     interface_supers_[interface_type.value()] = std::move(supers);
     current_unit_ = saved_unit;
@@ -1477,6 +1485,23 @@ void HirBuilder::check_conformance() {
         }
       }
       if (!conformed.empty()) {
+        // Sealed interfaces require implementers in the same library (S09.3.R01.6).
+        for (TypeId iface : conformed) {
+          if (!sealed_interfaces_.contains(iface.value())) continue;
+          const auto owner =
+              interface_decls_.find(std::string(types_.name(iface)));
+          if (owner == interface_decls_.end()) continue;
+          const std::string interface_library =
+              unit_library(programs_[owner->second.second]->unit_name);
+          const std::string implementer_library =
+              unit_library(programs_[current_unit_]->unit_name);
+          if (interface_library != implementer_library) {
+            error(declaration->span, DiagId::SemaUnsupported,
+                  "implementers of the sealed interface '" +
+                      std::string(types_.name(iface)) +
+                      "' must be in the same library");
+          }
+        }
         if (const auto symbols = type_symbols_.find(declaration->name);
             symbols != type_symbols_.end()) {
           for (const TypeSymbol& symbol : symbols->second) {
@@ -6503,6 +6528,10 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
   const HirExprId scrutinee = build_expr(*match_stmt.scrutinee, TypeId{});
   const TypeId type = unit_.expr(scrutinee).type;
   const bool variant_match = types_.is_variant(type);
+  // Sealed-family coverage for class/interface scrutinees (S05.3, S09.3.R01.6).
+  std::vector<TypeId> covered_classes;
+  bool family_covered = false;
+  bool saw_unguarded_null = false;
   bool has_range_pattern = false;
   bool has_guard = false;
   for (const ast::MatchArmAst& arm : match_stmt.arms) {
@@ -6629,7 +6658,6 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
           hir::HirAssign{hir::HirPlace{done_local, {}}, false_value}));
     }
     bool saw_else = false;
-    bool saw_unguarded_null = false;
     for (const ast::MatchArmAst& arm : match_stmt.arms) {
       if (arm.pattern == nullptr) {
         if (saw_else) {
@@ -6687,6 +6715,20 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
         error(type_pattern.type->span, DiagId::SemaTypeMismatch,
               "a type pattern must name a class or interface");
         continue;
+      }
+      if (arm.guard == nullptr) {
+        if (types_.is_class(target)) {
+          covered_classes.push_back(target);
+        } else {
+          // An unguarded interface pattern covers the whole implementer family when the
+          // scrutinee interface conforms to it.
+          std::vector<TypeId> supers;
+          collect_supers(source_interface, supers);
+          if (target == source_interface ||
+              std::find(supers.begin(), supers.end(), target) != supers.end()) {
+            family_covered = true;
+          }
+        }
       }
       HirExprId type_condition;
       if (types_.is_class(type)) {
@@ -6767,6 +6809,65 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
           arm.span, hir::HirIf{condition,
                                unit_.add_stmt(arm.span, std::move(wrapped)),
                                HirStmtId{}}));
+    }
+    // Sealed-family exhaustiveness (S05.3, S09.3.R01.6): every visible class implementer
+    // plus an explicit `null` arm (or a `_` arm) must be covered. Struct implementers have
+    // no dynamic values and stay out of the runtime family.
+    if (types_.is_interface_value(type) && !saw_else) {
+      const TypeId iface =
+          types_.is_dynamic_interface(type) ? types_.info(type).element : type;
+      if (!sealed_interfaces_.contains(iface.value())) {
+        error(match_stmt.span, DiagId::SemaNonExhaustive,
+              "'match' requires a '_' arm unless the scrutinee is an enum, variant, or "
+              "sealed interface");
+      } else {
+        bool family_open = false;
+        std::vector<TypeId> family;
+        for (const auto& [class_value, conformed] : class_interfaces_) {
+          const TypeId cls{class_value};
+          if (!types_.is_class(cls)) continue;
+          if (std::find(conformed.begin(), conformed.end(), iface) ==
+              conformed.end()) {
+            continue;
+          }
+          bool visible = false;
+          for (const auto& [symbol_name, symbols] : type_symbols_) {
+            for (const TypeSymbol& symbol : symbols) {
+              if (symbol.type == cls && can_see(symbol.unit, symbol.visibility)) {
+                visible = true;
+              }
+            }
+          }
+          if (!visible) {
+            family_open = true;
+            continue;
+          }
+          family.push_back(cls);
+        }
+        std::string missing;
+        if (!family_covered) {
+          for (TypeId cls : family) {
+            if (std::find(covered_classes.begin(), covered_classes.end(), cls) ==
+                covered_classes.end()) {
+              if (!missing.empty()) missing += ", ";
+              missing += std::string(types_.name(cls));
+            }
+          }
+        }
+        if (family_open) {
+          error(match_stmt.span, DiagId::SemaNonExhaustive,
+                "the sealed family of '" + std::string(types_.name(iface)) +
+                    "' has non-public implementers; add a '_' arm");
+        } else if (!missing.empty()) {
+          error(match_stmt.span, DiagId::SemaNonExhaustive,
+                "match on sealed '" + std::string(types_.name(iface)) +
+                    "' is missing: " + missing);
+        } else if (!saw_unguarded_null) {
+          error(match_stmt.span, DiagId::SemaNonExhaustive,
+                "match on sealed '" + std::string(types_.name(iface)) +
+                    "' is missing 'null'");
+        }
+      }
     }
     hir::HirBlock nullable_block;
     nullable_block.stmts = std::move(nullable_stmts);

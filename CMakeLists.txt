@@ -759,6 +759,32 @@ if(MUC_BUILD_TESTS)
   set_tests_properties(cli_check_internal_unit_cross_library_rejected
                        PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_SEALED_INTERFACE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/sealed_interface.mu")
+  set(MUC_SEALED_INTERFACE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/sealed_interface${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_sealed_interface
+    COMMAND muc build "${MUC_SEALED_INTERFACE}" -o "${MUC_SEALED_INTERFACE_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_sealed_missing_implementer
+    COMMAND muc --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/sealed_missing.mu")
+  set_tests_properties(cli_check_sealed_missing_implementer PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_sealed_missing_null
+    COMMAND muc --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/sealed_missing_null.mu")
+  set_tests_properties(cli_check_sealed_missing_null PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_sealed_sub_not_sealed
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/sealed_sub_not_sealed.mu")
+  set_tests_properties(cli_check_sealed_sub_not_sealed PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_sealed_cross_library_rejected
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/gates/use_sealed_cross_library.mu")
+  set_tests_properties(cli_check_sealed_cross_library_rejected PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_STDLIB_STRING
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/stdlib_string.mu")
   set(MUC_STDLIB_STRING_EXE
