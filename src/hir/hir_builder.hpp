@@ -504,6 +504,9 @@ class HirBuilder {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;
     TypeId owner;
+    bool is_extension = false;
+    // Target-type bindings for generic builtin extensions (`extend Option<T>` → T=int).
+    std::vector<std::pair<InternedString, TypeId>> owner_bindings;
   };
   std::unordered_map<std::uint64_t, GenericMethodDecl> generic_methods_;
   std::unordered_map<std::string, FuncId> generic_method_instances_;

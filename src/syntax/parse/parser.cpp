@@ -1257,17 +1257,32 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
       skip_statement();
       continue;
     }
-    if (peek(1).kind != TokenKind::LParen) {
-      if (peek(1).kind == TokenKind::Less) {
-        error(peek(), DiagId::SemaUnsupported,
-              "extension methods cannot declare their own type parameters yet");
-      } else {
-        error(peek(), DiagId::ParseExpectedToken, "expected '(' after the method name");
-      }
+    if (peek(1).kind != TokenKind::LParen && peek(1).kind != TokenKind::Less) {
+      error(peek(), DiagId::ParseExpectedToken,
+            "expected '(' or '<' after the method name");
       skip_statement();
       continue;
     }
     const InternedString method_name = intern(advance());
+    std::vector<InternedString> method_type_params;
+    std::vector<ast::ConstraintExpr*> method_type_constraints;
+    if (match(TokenKind::Less)) {
+      do {
+        if (!at(TokenKind::Identifier)) {
+          error(peek(), DiagId::ParseExpectedToken,
+                "expected a method type parameter name");
+          break;
+        }
+        method_type_params.push_back(intern(advance()));
+        method_type_constraints.push_back(
+            match(TokenKind::Colon) ? parse_constraint() : nullptr);
+      } while (match(TokenKind::Comma));
+      if (!consume_greater()) {
+        error_expected("'>'");
+        skip_statement();
+        continue;
+      }
+    }
     advance();  // '('
     std::vector<ast::Param> params = parse_params();
     if (!expect(TokenKind::RParen, "')'")) {
@@ -1286,6 +1301,8 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
     ast::FuncDecl* method = program_.make<ast::FuncDecl>(
         finish(member_start), ast::Visibility::None, false, false, type, method_name,
         std::move(params), body);
+    method->type_params = std::move(method_type_params);
+    method->type_constraints = std::move(method_type_constraints);
     method->is_const_method = is_const_method;
     method->returns_ref = returns_ref;
     method->returns_const_ref = returns_const_ref;

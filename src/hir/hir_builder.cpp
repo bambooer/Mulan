@@ -2079,6 +2079,24 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
                 std::string(interner_.view(method->name)) + "'");
       continue;
     }
+    if (!method->type_params.empty()) {
+      if (generic_methods_.contains(key)) {
+        error(method->span, DiagId::SemaDuplicateName,
+              "duplicate method '" + display + "." +
+                  std::string(interner_.view(method->name)) + "'");
+        continue;
+      }
+      GenericMethodDecl generic;
+      generic.declaration = method;
+      generic.unit = extension.unit;
+      generic.owner = instance;
+      generic.is_extension = true;
+      for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
+        generic.owner_bindings.emplace_back(extension.type_params[i], arguments[i]);
+      }
+      generic_methods_.emplace(key, std::move(generic));
+      continue;
+    }
     hir::HirFunction lowered;
     lowered.name =
         interner_.intern(display + "." + std::string(interner_.view(method->name)));
@@ -2778,7 +2796,9 @@ void HirBuilder::declare_functions() {
                 "duplicate generic method '" + display + "'");
           continue;
         }
-        generic_methods_.emplace(key, GenericMethodDecl{method, current_unit_, owner_type});
+        generic_methods_.emplace(
+            key, GenericMethodDecl{method, current_unit_, owner_type,
+                                   entry.is_extension});
         continue;
       }
 
@@ -3380,6 +3400,9 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
               std::to_string(call.args.size()));
   }
   const auto saved_bindings = type_bindings_;
+  for (const auto& [parameter, argument] : generic.owner_bindings) {
+    type_bindings_[parameter] = argument;
+  }
   args.clear();
   const auto is_type_param = [&](const ast::TypeExpr* type) -> std::optional<InternedString> {
     if (type == nullptr || type->kind != ast::NodeKind::NamedType) return std::nullopt;
@@ -3390,7 +3413,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
     }
     return std::nullopt;
   };
-  // Whether a parameter type mentions a type parameter anywhere (e.g. `Option<T>`).
+  // Whether a parameter type mentions a type parameter anywhere (e.g. `Option<T>`,
+  // `(T) => U`).
   const auto mentions_type_param = [&](const auto& self,
                                        const ast::TypeExpr* type) -> bool {
     if (type == nullptr) return false;
@@ -3400,16 +3424,54 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
            static_cast<const ast::GenericType&>(*type).args) {
         if (self(self, argument)) return true;
       }
+      return false;
+    }
+    if (type->kind == ast::NodeKind::PointerType) {
+      return self(self, static_cast<const ast::PointerType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::ArrayType) {
+      return self(self, static_cast<const ast::ArrayType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::FunctionType) {
+      const auto& function = static_cast<const ast::FunctionType&>(*type);
+      for (const ast::TypeExpr* param : function.params) {
+        if (self(self, param)) return true;
+      }
+      return self(self, function.return_type);
     }
     return false;
   };
-  // Structural inference: binds type parameters inside `Option<T>` / `Result<T, E>` from
-  // the argument's type.
+  // Structural inference: binds type parameters inside `Option<T>` / `Result<T, E>`,
+  // pointers, arrays, and function/delegate types from the argument's type.
   const auto infer_bindings = [&](const auto& self, const ast::TypeExpr* pattern,
                                   TypeId actual) -> void {
     if (pattern == nullptr || types_.is_error(actual)) return;
     if (const auto param = is_type_param(pattern); param.has_value()) {
       if (!type_bindings_.contains(*param)) type_bindings_[*param] = actual;
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::FunctionType) {
+      if (!types_.is_function_pointer(actual) && !types_.is_delegate(actual)) return;
+      const auto& function = static_cast<const ast::FunctionType&>(*pattern);
+      const TypeInfo& info = types_.info(actual);
+      for (std::size_t i = 0; i < function.params.size() && i < info.fields.size(); ++i) {
+        self(self, function.params[i], info.fields[i].type);
+      }
+      self(self, function.return_type, info.element);
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::PointerType) {
+      if (types_.is_pointer(actual)) {
+        self(self, static_cast<const ast::PointerType&>(*pattern).element,
+             types_.info(actual).element);
+      }
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::ArrayType) {
+      if (types_.kind(actual) == TypeKind::Array || types_.is_dynamic_array(actual)) {
+        self(self, static_cast<const ast::ArrayType&>(*pattern).element,
+             types_.info(actual).element);
+      }
       return;
     }
     if (pattern->kind != ast::NodeKind::GenericType || !types_.is_variant(actual)) {
@@ -3494,7 +3556,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
       declaration->return_type != nullptr ? lower_type(*declaration->return_type)
                                           : types_.void_type();
   std::string instance_key = std::string(interner_.view(member.field)) + "$";
-  std::vector<std::pair<InternedString, TypeId>> bindings;
+  std::vector<std::pair<InternedString, TypeId>> bindings = generic.owner_bindings;
   std::vector<TypeId> actual_arguments;
   for (InternedString parameter : declaration->type_params) {
     const auto bound = type_bindings_.find(parameter);
@@ -3581,7 +3643,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     }
     return std::nullopt;
   };
-  // Whether a parameter type mentions a type parameter anywhere (e.g. `Option<T>`).
+  // Whether a parameter type mentions a type parameter anywhere (e.g. `Option<T>`,
+  // `(T) => U`).
   const auto mentions_type_param = [&](const auto& self,
                                        const ast::TypeExpr* type) -> bool {
     if (type == nullptr) return false;
@@ -3591,16 +3654,54 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
            static_cast<const ast::GenericType&>(*type).args) {
         if (self(self, argument)) return true;
       }
+      return false;
+    }
+    if (type->kind == ast::NodeKind::PointerType) {
+      return self(self, static_cast<const ast::PointerType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::ArrayType) {
+      return self(self, static_cast<const ast::ArrayType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::FunctionType) {
+      const auto& function = static_cast<const ast::FunctionType&>(*type);
+      for (const ast::TypeExpr* param : function.params) {
+        if (self(self, param)) return true;
+      }
+      return self(self, function.return_type);
     }
     return false;
   };
-  // Structural inference: binds type parameters inside `Option<T>` / `Result<T, E>` from
-  // the argument's type.
+  // Structural inference: binds type parameters inside `Option<T>` / `Result<T, E>`,
+  // pointers, arrays, and function/delegate types from the argument's type.
   const auto infer_bindings = [&](const auto& self, const ast::TypeExpr* pattern,
                                   TypeId actual) -> void {
     if (pattern == nullptr || types_.is_error(actual)) return;
     if (const auto param = is_type_param(pattern); param.has_value()) {
       if (!type_bindings_.contains(*param)) type_bindings_[*param] = actual;
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::FunctionType) {
+      if (!types_.is_function_pointer(actual) && !types_.is_delegate(actual)) return;
+      const auto& function = static_cast<const ast::FunctionType&>(*pattern);
+      const TypeInfo& info = types_.info(actual);
+      for (std::size_t i = 0; i < function.params.size() && i < info.fields.size(); ++i) {
+        self(self, function.params[i], info.fields[i].type);
+      }
+      self(self, function.return_type, info.element);
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::PointerType) {
+      if (types_.is_pointer(actual)) {
+        self(self, static_cast<const ast::PointerType&>(*pattern).element,
+             types_.info(actual).element);
+      }
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::ArrayType) {
+      if (types_.kind(actual) == TypeKind::Array || types_.is_dynamic_array(actual)) {
+        self(self, static_cast<const ast::ArrayType&>(*pattern).element,
+             types_.info(actual).element);
+      }
       return;
     }
     if (pattern->kind != ast::NodeKind::GenericType || !types_.is_variant(actual)) {
@@ -10547,6 +10648,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           if (const auto generic =
                   generic_methods_.find(method_key(receiver_type, member.field));
               generic != generic_methods_.end()) {
+            if (generic->second.is_extension &&
+                !can_see(generic->second.unit, ast::Visibility::Internal)) {
+              error(expr.span, DiagId::SemaUnknownName,
+                    "extension method '" + std::string(interner_.view(member.field)) +
+                        "' is not visible; add 'use " +
+                        std::string(programs_[generic->second.unit]->unit_name) + ";'");
+              return make_error(expr.span);
+            }
             std::vector<HirExprId> generic_args;
             if (auto instance = resolve_generic_method(
                     receiver_type, generic->second, member, *receiver, via_pointer, call,

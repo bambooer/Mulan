@@ -1,6 +1,10 @@
 use std.option;
 use std.result;
 
+int double_it(int x) {
+    return x * 2;
+}
+
 int main() {
     Option<int> some = Some(5);
     Option<int> none = None;
@@ -30,5 +34,27 @@ int main() {
 
     if not is_some(some) { return 13; }
     if unwrap_or(none, 9) != 9 { return 14; }
+
+    Option<int> mapped_some = some.map(double_it);
+    match mapped_some {
+        Some(mapped_value): { if (mapped_value != 10) { return 15; } }
+        None: { return 16; }
+    }
+    Option<int> mapped_none = none.map(double_it);
+    match mapped_none {
+        Some(_): { return 17; }
+        None: { }
+    }
+
+    Result<int, int> ok_mapped = ok.map(double_it);
+    match ok_mapped {
+        Ok(mapped_ok): { if (mapped_ok != 6) { return 18; } }
+        Err(_): { return 19; }
+    }
+    Result<int, int> err_mapped = err.map(double_it);
+    match err_mapped {
+        Ok(_): { return 20; }
+        Err(mapped_err): { if (mapped_err != 4) { return 21; } }
+    }
     return 0;
 }

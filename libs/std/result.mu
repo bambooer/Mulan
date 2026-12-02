@@ -33,6 +33,14 @@ extend Result<T, E> {
         }
         throw InvalidOperationError();
     }
+
+    Result<U, E> map<U>((T) => U f) const {
+        match this {
+            Ok(item): { return Ok(f(item)); }
+            Err(error): { return Err(error); }
+        }
+        throw InvalidOperationError();
+    }
 }
 
 public bool is_ok<T, E>(Result<T, E> value) {

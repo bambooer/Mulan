@@ -851,6 +851,19 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_method_not_conformance.mu")
   set_tests_properties(cli_check_extend_method_not_conformance PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_EXTEND_GENERIC_METHODS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_generic_methods.mu")
+  set(MUC_EXTEND_GENERIC_METHODS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_generic_methods${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_generic_methods
+    COMMAND muc build "${MUC_EXTEND_GENERIC_METHODS}"
+            -o "${MUC_EXTEND_GENERIC_METHODS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_extend_generic_method_not_visible
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ext_units/not_used_generic.mu")
+  set_tests_properties(cli_check_extend_generic_method_not_visible PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

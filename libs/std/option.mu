@@ -33,6 +33,14 @@ extend Option<T> {
         }
         throw InvalidOperationError();
     }
+
+    Option<U> map<U>((T) => U f) const {
+        match this {
+            Some(item): { return Some(f(item)); }
+            None: { return None; }
+        }
+        throw InvalidOperationError();
+    }
 }
 
 public bool is_some<T>(Option<T> value) {

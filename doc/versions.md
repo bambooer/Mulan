@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 567 — 2026-12-02
+
+Allow extension methods to declare their own type parameters.
+
+- `extend T { U map<U>((T) => U f) const { ... } }` parses (type parameters and
+  constraints, same syntax as member methods) and resolves through the generic-method
+  machinery; the target type's parameters and the method's parameters are both bound.
+- Generic inference now descends into function/delegate, pointer, and array types, so
+  `Option<U> map<U>((T) => U f)` infers `U` from the function argument.
+- Builtin generic extensions register their per-instance parameter bindings; extension
+  visibility applies to generic extension methods as well.
+- std.option/std.result gain `map` (built on the new inference); extend_methods fixtures
+  cover user struct/variant/option cases and invisible generic extensions.
+- 227 CTests pass.
+- Not yet: user-defined generic extension targets and extension overloads.
+
 #### build 566 — 2026-12-02
 
 Gate extension methods behind their declaring unit's `use` edge and keep them out of
