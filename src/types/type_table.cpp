@@ -54,6 +54,9 @@ TypeTable::TypeTable(const TargetInfo& target)
   borrow_conflict_error_ = class_type("BorrowConflictError", {});
   weak_error_ = class_type("WeakExpiredError", {});
   invalid_operation_error_ = class_type("InvalidOperationError", {});
+  arithmetic_error_ = class_type("ArithmeticError", {});
+  out_of_memory_error_ = class_type("OutOfMemoryError", {});
+  thread_start_error_ = class_type("ThreadStartError", {});
   string_type_ = class_type("String", {{"len", isize_type(), true},
                                        {"data", pointer_to(byte_type()), true}});
 }

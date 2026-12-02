@@ -996,6 +996,14 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/value_param_runtime.mu")
   set_tests_properties(cli_check_value_param_runtime PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_BUILTIN_ERRORS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/builtin_errors.mu")
+  set(MUC_BUILTIN_ERRORS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/builtin_errors${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_builtin_errors
+    COMMAND muc build "${MUC_BUILTIN_ERRORS}" -o "${MUC_BUILTIN_ERRORS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

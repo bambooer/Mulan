@@ -1531,6 +1531,12 @@ void HirBuilder::check_conformance() {
       types_.error_interface_type()};
   class_interfaces_[types_.invalid_operation_error_type().value()] = {
       types_.error_interface_type()};
+  class_interfaces_[types_.arithmetic_error_type().value()] = {
+      types_.error_interface_type()};
+  class_interfaces_[types_.out_of_memory_error_type().value()] = {
+      types_.error_interface_type()};
+  class_interfaces_[types_.thread_start_error_type().value()] = {
+      types_.error_interface_type()};
 
   for (const auto& [concrete, interfaces] : class_interfaces_) {
     for (TypeId interface_type : interfaces) {
@@ -1955,6 +1961,9 @@ std::optional<TypeId> HirBuilder::builtin_error_class(std::string_view name) con
   if (name == "WeakExpiredError") return types_.weak_error_type();
   if (name == "BorrowConflictError") return types_.borrow_conflict_error_type();
   if (name == "InvalidOperationError") return types_.invalid_operation_error_type();
+  if (name == "ArithmeticError") return types_.arithmetic_error_type();
+  if (name == "OutOfMemoryError") return types_.out_of_memory_error_type();
+  if (name == "ThreadStartError") return types_.thread_start_error_type();
   return std::nullopt;
 }
 
@@ -1987,7 +1996,8 @@ void HirBuilder::declare_aliases() {
   static const std::unordered_set<std::string> reserved = {
       "Option", "Result", "Weak", "String", "Error", "Exception", "Self",
       "IndexError", "NullReferenceError", "TypeCastError", "BorrowConflictError",
-      "WeakExpiredError", "InvalidOperationError"};
+      "WeakExpiredError", "InvalidOperationError", "ArithmeticError",
+      "OutOfMemoryError", "ThreadStartError"};
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::TypeAliasDecl* declaration : programs_[unit]->type_aliases) {
@@ -5127,6 +5137,12 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         base = types_.borrow_conflict_error_type();
       } else if (name == "InvalidOperationError") {
         base = types_.invalid_operation_error_type();
+      } else if (name == "ArithmeticError") {
+        base = types_.arithmetic_error_type();
+      } else if (name == "OutOfMemoryError") {
+        base = types_.out_of_memory_error_type();
+      } else if (name == "ThreadStartError") {
+        base = types_.thread_start_error_type();
       } else if (name == "Error") {
         base = types_.error_interface_type();
       } else if (name == "Exception") {

@@ -111,6 +111,9 @@ class TypeTable {
   [[nodiscard]] TypeId borrow_conflict_error_type() const { return borrow_conflict_error_; }
   [[nodiscard]] TypeId weak_error_type() const { return weak_error_; }
   [[nodiscard]] TypeId invalid_operation_error_type() const { return invalid_operation_error_; }
+  [[nodiscard]] TypeId arithmetic_error_type() const { return arithmetic_error_; }
+  [[nodiscard]] TypeId out_of_memory_error_type() const { return out_of_memory_error_; }
+  [[nodiscard]] TypeId thread_start_error_type() const { return thread_start_error_; }
   [[nodiscard]] TypeId string_type() const { return string_type_; }
   [[nodiscard]] TypeId self_type() const { return self_type_; }
   [[nodiscard]] TypeId error_interface_type() const { return error_interface_; }
@@ -257,6 +260,9 @@ class TypeTable {
   TypeId borrow_conflict_error_{};
   TypeId weak_error_{};
   TypeId invalid_operation_error_{};
+  TypeId arithmetic_error_{};
+  TypeId out_of_memory_error_{};
+  TypeId thread_start_error_{};
   TypeId string_type_{};
   TypeId self_type_{};
   TypeId error_interface_{};

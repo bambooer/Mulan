@@ -2585,6 +2585,18 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 573 — 2026-12-02
+
+Provide the remaining standard error classes and settle the bounds-error name.
+
+- New builtin classes `ArithmeticError`, `OutOfMemoryError`, and `ThreadStartError`
+  (each conforms to `Error`, constructible for library failure paths, catchable by name);
+  `builtin_errors` fixture exercises construction and catch-by-name for all of them plus
+  the bounds `IndexError`.
+- Spec: the standard error class is `IndexError` (the compiler's existing raise name);
+  every `BoundsError` reference in lang_spec/lib_spec/design_spec now reads `IndexError`.
+- 248 CTests pass.
+
 #### build 572 — 2026-12-02
 
 Support `<N: isize>` value parameters on free functions and methods.
