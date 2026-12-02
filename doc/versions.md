@@ -3195,3 +3195,18 @@ Allow generic interfaces to inherit from generic interfaces.
   signatures into the child; conformance and dynamic dispatch see both method sets.
 - 1 new unit test (323 total) and a generic_interface_inherit fixture (99 CLI tests).
 - Not yet: interface arrays/slices and `Self`-typed interface members.
+
+#### build 582 — 2026-12-03
+
+Add static methods.
+
+- `static` is a hard keyword; `struct`/`class` methods can be declared
+  `[public|private] static ret name(params) ...` with no implicit `this`.
+- Calls use `Type.method(...)`; generic types use `Type<Args>.method(...)`.
+  Static methods are static-dispatch only and are not interface or extension members.
+- Reject static fields, static constructors/destructors/operators, `const` static
+  methods, static interface/extension members, and same-name static/instance methods.
+- Static methods can use the owning generic type's parameters; method-level type
+  parameters on static methods are deferred.
+- New `static_method.mu` fixture (struct/class/generic/private/default args) and nine
+  must-fail checks; full CTest 274/274.

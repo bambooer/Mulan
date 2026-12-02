@@ -40,6 +40,7 @@ enum class NodeKind : std::uint8_t {
   BoolLiteral,
   NullLiteral,
   Identifier,
+  TypeName,
   BindingRefExpr,
   RangePatternExpr,
   TypePatternExpr,
@@ -329,6 +330,12 @@ struct NewExpr final : Expr {
   // `new T[m]` / `new T[m,n]` / `new T[m,n,k]`: dimension lengths, outermost first; empty
   // for a class construction.
   std::vector<Expr*> array_lengths;
+};
+
+struct TypeNameExpr final : Expr {
+  TypeNameExpr(Span span, TypeExpr* type)
+      : Expr(NodeKind::TypeName, span), type(type) {}
+  TypeExpr* type = nullptr;
 };
 
 struct FieldExpr final : Expr {
@@ -855,6 +862,7 @@ struct FuncDecl final : Node {
   bool is_noexcept = false;
   bool is_variadic = false;
   bool is_const_method = false;
+  bool is_static_method = false;
   bool is_private = false;
   bool returns_ref = false;
   bool returns_const_ref = false;

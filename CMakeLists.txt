@@ -231,6 +231,13 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_build_run_method
     COMMAND muc build "${MUC_METHOD}" -o "${MUC_METHOD_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STATIC_METHOD "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method.mu")
+  set(MUC_STATIC_METHOD_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_method${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_method
+    COMMAND muc build "${MUC_STATIC_METHOD}" -o "${MUC_STATIC_METHOD_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CTOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ctor.mu")
   set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ctor
@@ -757,6 +764,51 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_check_private_unit_rejected
     COMMAND muc --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/gates/use_priv.mu")
   set_tests_properties(cli_check_private_unit_rejected PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_this
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_this.mu")
+  set_tests_properties(cli_check_static_method_this PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_const
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_const.mu")
+  set_tests_properties(cli_check_static_method_const PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_field
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_field.mu")
+  set_tests_properties(cli_check_static_method_field PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_duplicate
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_duplicate.mu")
+  set_tests_properties(cli_check_static_method_duplicate PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_interface
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_interface.mu")
+  set_tests_properties(cli_check_static_method_interface PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_extension
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_extension.mu")
+  set_tests_properties(cli_check_static_method_extension PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_ctor
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_ctor.mu")
+  set_tests_properties(cli_check_static_method_ctor PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_operator
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_operator.mu")
+  set_tests_properties(cli_check_static_method_operator PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_method_type_param
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_type_param.mu")
+  set_tests_properties(cli_check_static_method_type_param PROPERTIES WILL_FAIL TRUE)
 
   add_test(NAME cli_check_internal_unit_cross_library_rejected
     COMMAND muc --check

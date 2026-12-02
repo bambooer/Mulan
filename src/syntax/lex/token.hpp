@@ -75,6 +75,7 @@ enum class TokenKind : std::uint16_t {
   KwReturn,
   KwSelf,
   KwShort,
+  KwStatic,
   KwStruct,
   KwThrow,
   KwThis,

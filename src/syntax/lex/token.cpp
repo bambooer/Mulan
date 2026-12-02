@@ -20,7 +20,7 @@ struct KeywordEntry {
 };
 
 // Keep in sync with the keyword table in spec/lang_spec/zh/01-lexical.md §3 (S01.3.R01).
-constexpr std::array<KeywordEntry, 65> kKeywords{{
+constexpr std::array<KeywordEntry, 66> kKeywords{{
     {"and", TokenKind::KwAnd},
     {"as", TokenKind::KwAs},
     {"auto", TokenKind::KwAuto},
@@ -68,6 +68,7 @@ constexpr std::array<KeywordEntry, 65> kKeywords{{
     {"return", TokenKind::KwReturn},
     {"Self", TokenKind::KwSelf},
     {"short", TokenKind::KwShort},
+    {"static", TokenKind::KwStatic},
     {"struct", TokenKind::KwStruct},
     {"throw", TokenKind::KwThrow},
     {"this", TokenKind::KwThis},
@@ -158,6 +159,7 @@ std::string_view token_kind_name(TokenKind kind) noexcept {
     case TokenKind::KwReturn: return "'return'";
     case TokenKind::KwSelf: return "'Self'";
     case TokenKind::KwShort: return "'short'";
+    case TokenKind::KwStatic: return "'static'";
     case TokenKind::KwStruct: return "'struct'";
     case TokenKind::KwThrow: return "'throw'";
     case TokenKind::KwThis: return "'this'";

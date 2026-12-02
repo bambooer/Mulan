@@ -52,6 +52,7 @@ class HirBuilder {
     std::uint32_t unit = 0;
     std::vector<std::pair<InternedString, TypeId>> bindings;
     std::vector<std::pair<InternedString, std::int64_t>> value_bindings;
+    bool is_static_method = false;
   };
 
   struct FunctionSymbol {
@@ -365,6 +366,7 @@ class HirBuilder {
   TypeId current_method_owner_;
   LocalId current_this_;
   bool current_method_is_const_ = false;
+  bool current_method_is_static_ = false;
   // Constructors write into the object under construction, not into caller storage.
   std::unordered_set<std::uint32_t> constructor_functions_;
   int loop_depth_ = 0;
@@ -372,10 +374,12 @@ class HirBuilder {
   int catch_depth_ = 0;
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
+  std::unordered_map<std::uint64_t, FuncId> static_method_ids_;
   std::unordered_map<std::uint64_t, std::vector<FuncId>> operator_ids_;
   std::unordered_set<std::uint32_t> operator_types_;
   std::unordered_map<std::uint64_t, std::uint32_t> operator_counts_;
   std::unordered_map<std::uint64_t, bool> method_private_;
+  std::unordered_map<std::uint64_t, bool> static_method_private_;
   std::unordered_map<std::uint32_t, FuncId> ctor_ids_;
   std::unordered_map<std::uint32_t, std::vector<FuncId>> ctor_lists_;
   std::unordered_map<std::uint32_t, bool> ctor_private_by_id_;
@@ -510,6 +514,9 @@ class HirBuilder {
   [[nodiscard]] MethodResolution resolve_method(TypeId owner, InternedString name);
   [[nodiscard]] std::optional<FuncId> find_method(TypeId owner,
                                                   InternedString name);
+  [[nodiscard]] std::optional<FuncId> find_static_method(TypeId owner,
+                                                         InternedString name);
+  [[nodiscard]] std::optional<TypeId> static_call_owner(const ast::Expr& base);
   void record_builtin_extensions();
   void declare_builtin_extension_methods(std::string_view base_name,
                                          const std::vector<TypeId>& arguments,

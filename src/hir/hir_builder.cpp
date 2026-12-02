@@ -1791,6 +1791,31 @@ std::optional<FuncId> HirBuilder::find_method(TypeId owner, InternedString name)
   return std::nullopt;
 }
 
+std::optional<FuncId> HirBuilder::find_static_method(TypeId owner, InternedString name) {
+  const auto found = static_method_ids_.find(method_key(owner, name));
+  if (found == static_method_ids_.end()) return std::nullopt;
+  return found->second;
+}
+
+std::optional<TypeId> HirBuilder::static_call_owner(const ast::Expr& base) {
+  if (base.kind == ast::NodeKind::Identifier) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(base);
+    const auto type = peek_type(interner_.view(identifier.name));
+    if (type.has_value() &&
+        (types_.is_struct(*type) || types_.is_class(*type))) {
+      return type;
+    }
+    return std::nullopt;
+  }
+  if (base.kind == ast::NodeKind::TypeName) {
+    const auto& type_name = static_cast<const ast::TypeNameExpr&>(base);
+    if (type_name.type == nullptr) return std::nullopt;
+    const TypeId type = lower_type(*type_name.type);
+    if (types_.is_struct(type) || types_.is_class(type)) return type;
+  }
+  return std::nullopt;
+}
+
 HirBuilder::GenericMethodResolution HirBuilder::resolve_generic_method_decl(
     TypeId owner, InternedString name) {
   const std::uint64_t key = method_key(owner, name);
@@ -2938,6 +2963,13 @@ void HirBuilder::declare_functions() {
       const bool move_assign = method->is_move_assignment;
       const bool lifecycle_hook = copy_ctor || move_ctor || copy_assign || move_assign;
       const bool is_operator = method->is_operator;
+      const bool is_static = method->is_static_method;
+      if (is_static &&
+          (lifecycle_hook || is_operator || method->is_constructor || method->is_destructor)) {
+        error(method->span, DiagId::SemaUnsupported,
+              "constructors, destructors, lifecycle hooks, and operators cannot be static");
+        continue;
+      }
       const std::string op_symbol =
           is_operator ? std::string(interner_.view(method->operator_symbol)) : std::string();
       const std::uint64_t key =
@@ -2964,6 +2996,11 @@ void HirBuilder::declare_functions() {
       }
 
       if (!method->type_params.empty()) {
+        if (is_static) {
+          error(method->span, DiagId::SemaUnsupported,
+                "generic static methods are not implemented yet");
+          continue;
+        }
         if (lifecycle_hook || is_operator) {
           error(method->span, DiagId::SemaUnsupported,
                 "lifecycle hooks and operators cannot be generic");
@@ -3015,9 +3052,15 @@ void HirBuilder::declare_functions() {
         lowered.is_operator = true;
         lowered.operator_symbol = method->operator_symbol;
       } else {
-        if (method_ids_.contains(key) &&
-            (!entry.is_extension || !is_extension_method(key) ||
-             extension_method_units_.at(key) == entry.unit)) {
+        if (is_static) {
+          if (method_ids_.contains(key) || static_method_ids_.contains(key)) {
+            error(method->span, DiagId::SemaDuplicateName,
+                  "duplicate method '" + display + "'");
+            continue;
+          }
+        } else if ((method_ids_.contains(key) || static_method_ids_.contains(key)) &&
+                   (!entry.is_extension || !is_extension_method(key) ||
+                    extension_method_units_.at(key) == entry.unit)) {
           error(method->span, DiagId::SemaDuplicateName, "duplicate method '" + display + "'");
           continue;
         }
@@ -3027,12 +3070,15 @@ void HirBuilder::declare_functions() {
         lowered.returns_const_ref = method->returns_const_ref;
         lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
+        lowered.is_static_method = is_static;
       }
 
-      const LocalId this_local{0};
-      lowered.locals.push_back(
-          {interner_.intern("this"), this_type, true, false, method->span, false});
-      lowered.params.push_back(this_local);
+      const LocalId this_local = is_static ? LocalId{} : LocalId{0};
+      if (!is_static) {
+        lowered.locals.push_back(
+            {interner_.intern("this"), this_type, true, false, method->span, false});
+        lowered.params.push_back(this_local);
+      }
 
       std::unordered_map<InternedString, bool> seen_params;
       for (const ast::Param& param : method->params) {
@@ -3248,7 +3294,7 @@ void HirBuilder::declare_functions() {
       }
 
       lowered.is_noexcept = method->is_noexcept || method->is_destructor;
-      lowered.is_class_method = types_.is_class(owner_type);
+      lowered.is_class_method = !is_static && types_.is_class(owner_type);
       if (lowered.is_const_method && lowered.returns_ref &&
           !lowered.returns_const_ref) {
         error(method->span, DiagId::SemaConstAssignment,
@@ -3261,7 +3307,7 @@ void HirBuilder::declare_functions() {
           method->params, defaults_allowed, method->span);
       const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
       if (defaults_ok && defaults_allowed) {
-        store_default_arguments(id, method->params, 1);
+        store_default_arguments(id, method->params, is_static ? 0 : 1);
       }
       if (method->is_destructor) {
         dtor_ids_.emplace(owner_type.value(), id);
@@ -3281,7 +3327,10 @@ void HirBuilder::declare_functions() {
         ctor_ids_.emplace(owner_type.value(), id);
         ctor_private_.emplace(owner_type.value(), method->is_private);
       } else {
-        if (method_ids_.contains(key)) {
+        if (is_static) {
+          static_method_ids_.emplace(key, id);
+          static_method_private_.emplace(key, method->is_private);
+        } else if (method_ids_.contains(key)) {
           extra_extension_methods_[key].push_back({id, entry.unit});
         } else {
           method_ids_.emplace(key, id);
@@ -3292,7 +3341,7 @@ void HirBuilder::declare_functions() {
       if (method->body != nullptr) {
         bodies_.push_back(
             {id, method, nullptr, owner_type, this_local, method->is_const_method,
-             current_unit_, {}});
+             current_unit_, {}, {}, is_static});
       }
     }
   }
@@ -3318,6 +3367,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_owner_ = entry_owner;
   current_this_ = entry_this;
   current_method_is_const_ = entry_const;
+  current_method_is_static_ = entry.is_static_method;
   // Local ids are per function, so origins must not survive into the next body.
   origins_.clear();
   moved_places_.clear();
@@ -3356,6 +3406,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_owner_ = TypeId{};
   current_this_ = LocalId{};
   current_method_is_const_ = false;
+  current_method_is_static_ = false;
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
 }
@@ -5050,9 +5101,16 @@ TypeId HirBuilder::instantiate_generic_class(
   }
   generic_instances_[instance_key] = instance;
   for (const ast::FuncDecl* method : declaration->methods) {
+    const bool is_static = method->is_static_method;
     if (!method->type_params.empty()) {
       error(method->span, DiagId::SemaUnsupported,
             "methods of a generic type cannot declare their own type parameters yet");
+      continue;
+    }
+    if (is_static && (method->is_constructor || method->is_destructor ||
+                      method->is_operator)) {
+      error(method->span, DiagId::SemaUnsupported,
+            "constructors, destructors, and operators cannot be static");
       continue;
     }
     if (!declaration->is_class && (method->is_constructor || method->is_destructor)) {
@@ -5072,6 +5130,7 @@ TypeId HirBuilder::instantiate_generic_class(
     lowered.name = interner_.intern(method_display);
     lowered.is_noexcept = method->is_noexcept;
     lowered.is_const_method = method->is_const_method;
+    lowered.is_static_method = is_static;
     if (method->is_constructor || method->is_destructor) {
       lowered.return_type = types_.void_type();
     } else {
@@ -5081,12 +5140,14 @@ TypeId HirBuilder::instantiate_generic_class(
       lowered.returns_ref = method->returns_ref;
         lowered.returns_const_ref = method->returns_const_ref;
     }
-    const LocalId this_local{0};
+    const LocalId this_local = is_static ? LocalId{} : LocalId{0};
     const TypeId this_type =
         declaration->is_class ? instance : types_.pointer_to(instance);
-    lowered.locals.push_back(
-        {interner_.intern("this"), this_type, true, false, method->span, false});
-    lowered.params.push_back(this_local);
+    if (!is_static) {
+      lowered.locals.push_back(
+          {interner_.intern("this"), this_type, true, false, method->span, false});
+      lowered.params.push_back(this_local);
+    }
     for (const ast::Param& param : method->params) {
       TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
       if (!param.name.valid()) continue;
@@ -5113,11 +5174,25 @@ TypeId HirBuilder::instantiate_generic_class(
       dtor_ids_.emplace(instance.value(), id);
     } else {
       const std::uint64_t key = method_key(instance, method->name);
-      method_ids_.emplace(key, id);
-      method_private_.emplace(key, method->is_private);
+      if (is_static) {
+        if (method_ids_.contains(key) || static_method_ids_.contains(key)) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate method '" + method_display + "'");
+          continue;
+        }
+        static_method_ids_.emplace(key, id);
+        static_method_private_.emplace(key, method->is_private);
+      } else if (static_method_ids_.contains(key)) {
+        error(method->span, DiagId::SemaDuplicateName,
+              "duplicate method '" + method_display + "'");
+        continue;
+      } else {
+        method_ids_.emplace(key, id);
+        method_private_.emplace(key, method->is_private);
+      }
     }
     bodies_.push_back({id, method, nullptr, instance, this_local,
-                       method->is_const_method, generic.unit, bindings});
+                       method->is_const_method, generic.unit, bindings, {}, is_static});
   }
   declare_builtin_extension_methods(interner_.view(declaration->name), arguments,
                                     instance);
@@ -5991,6 +6066,12 @@ std::optional<FuncId> HirBuilder::direct_callee(const ast::CallExpr& call) {
   if (call.callee->kind == ast::NodeKind::Field) {
     const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
     if (member.arrow) return std::nullopt;
+    if (const auto owner = static_call_owner(*member.base); owner.has_value()) {
+      if (const auto method = find_static_method(*owner, member.field);
+          method.has_value()) {
+        return *method;
+      }
+    }
     const auto receiver = guess_expr_type(*member.base);
     if (!receiver.has_value()) return std::nullopt;
     if (const auto method = find_method(*receiver, member.field);
@@ -6851,7 +6932,9 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
   }
   if (target.kind == ast::NodeKind::This) {
     if (!current_this_.valid()) {
-      error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+      error(target.span, DiagId::SemaUnsupported,
+            current_method_is_static_ ? "'this' is not available in a static method"
+                                      : "'this' is only valid in methods");
       return std::nullopt;
     }
     if (active_captures_ != nullptr) captured_this_ = true;
@@ -6953,7 +7036,9 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       TypeId pointer_type = types_.error_type();
       if (field.base->kind == ast::NodeKind::This) {
         if (!current_this_.valid()) {
-          error(target.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+          error(target.span, DiagId::SemaUnsupported,
+                current_method_is_static_ ? "'this' is not available in a static method"
+                                          : "'this' is only valid in methods");
           return std::nullopt;
         }
         pointer_place = hir::HirPlace{current_this_, {}};
@@ -10362,7 +10447,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::This:
       if (!current_this_.valid()) {
-        error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+        error(expr.span, DiagId::SemaUnsupported,
+              current_method_is_static_ ? "'this' is not available in a static method"
+                                        : "'this' is only valid in methods");
         return make_error(expr.span);
       }
       return finish(add(current_->locals[current_this_.value()].type,
@@ -11041,6 +11128,64 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
         }
         const bool via_pointer = member.arrow;
+        if (!via_pointer) {
+          if (const auto owner = static_call_owner(*member.base); owner.has_value()) {
+            const std::uint64_t key = method_key(*owner, member.field);
+            const auto static_id = find_static_method(*owner, member.field);
+            if (!static_id.has_value()) {
+              error(expr.span, DiagId::SemaUnknownName,
+                    "type '" + std::string(types_.name(*owner)) +
+                        "' has no static method '" +
+                        std::string(interner_.view(member.field)) + "'");
+              return make_error(expr.span);
+            }
+            if (!call.type_args.empty() || !call.value_args.empty()) {
+              error(expr.span, DiagId::SemaTypeMismatch,
+                    "static method '" + std::string(interner_.view(member.field)) +
+                        "' is not generic");
+            }
+            const hir::HirFunction& function = unit_.function(*static_id);
+            if (static_method_private_.contains(key) && static_method_private_.at(key) &&
+                current_method_owner_ != *owner) {
+              error(expr.span, DiagId::SemaPrivateAccess,
+                    "static method '" + std::string(interner_.view(member.field)) +
+                        "' of '" + std::string(types_.name(*owner)) + "' is private");
+            }
+            if (call.args.size() > function.params.size()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "static method '" + std::string(interner_.view(member.field)) +
+                        "' expects " + std::to_string(function.params.size()) +
+                        " argument(s), got " + std::to_string(call.args.size()));
+            }
+            std::vector<TypeId> param_types;
+            std::vector<hir::ParamMode> param_modes;
+            for (LocalId param : function.params) {
+              param_types.push_back(function.locals[param.value()].type);
+              param_modes.push_back(function.locals[param.value()].mode);
+            }
+            const TypeId result_type = function.return_type;
+            const bool result_returns_ref = function.returns_ref;
+            std::vector<HirExprId> args;
+            args.reserve(call.args.size());
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+              const TypeId expected_arg =
+                  i < param_types.size() ? param_types[i] : types_.error_type();
+              const hir::ParamMode mode =
+                  i < param_modes.size() ? param_modes[i] : hir::ParamMode::Value;
+              const hir::HirLocal parameter{InternedString{}, expected_arg, true, false,
+                                            expr.span, false, mode};
+              args.push_back(materialize_copy(
+                  build_argument(*call.args[i], parameter, expr.span), expr.span));
+            }
+            fill_default_arguments(*static_id, args, expr.span);
+            note_call_arguments(*static_id, 0, args, expr.span);
+            HirExprId call_expr = add(result_type, hir::HirCall{*static_id, std::move(args)});
+            if (result_returns_ref && !want_ref_pointer) {
+              call_expr = read_ref_result(call_expr, expr.span);
+            }
+            return finish(call_expr);
+          }
+        }
         std::optional<hir::HirPlace> receiver;
         TypeId receiver_type = types_.error_type();
         if (via_pointer) {
@@ -11048,7 +11193,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           TypeId pointer_type = types_.error_type();
           if (member.base->kind == ast::NodeKind::This) {
             if (!current_this_.valid()) {
-              error(expr.span, DiagId::SemaUnsupported, "'this' is only valid in methods");
+              error(expr.span, DiagId::SemaUnsupported,
+              current_method_is_static_ ? "'this' is not available in a static method"
+                                        : "'this' is only valid in methods");
               return make_error(expr.span);
             }
             pointer_place = hir::HirPlace{current_this_, {}};

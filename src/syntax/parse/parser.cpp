@@ -413,6 +413,27 @@ bool Parser::generic_call_ahead() const {
   return false;
 }
 
+bool Parser::generic_type_access_ahead() const {
+  if (!at(TokenKind::Less)) return false;
+  int depth = 0;
+  for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
+    const TokenKind kind = tokens_.tokens[i].kind;
+    if (kind == TokenKind::Less) {
+      ++depth;
+    } else if (kind == TokenKind::Greater) {
+      --depth;
+    } else if (kind == TokenKind::ShiftRight) {
+      depth -= 2;
+    }
+    if (depth <= 0) {
+      return i + 2 < tokens_.tokens.size() &&
+             tokens_.tokens[i + 1].kind == TokenKind::Dot &&
+             tokens_.tokens[i + 2].kind == TokenKind::Identifier;
+    }
+  }
+  return false;
+}
+
 bool Parser::consume_greater() {
   if (pending_greater_ > 0) {
     --pending_greater_;
@@ -922,6 +943,25 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       advance();
       continue;
     }
+    bool member_is_static = false;
+    Span member_static_start;
+    if (match(TokenKind::KwStatic)) {
+      member_is_static = true;
+      member_static_start = tokens_.tokens[pos_ - 1].span;
+      if (at(TokenKind::Tilde)) {
+        error(peek(), DiagId::SemaUnsupported,
+              "a destructor cannot be static");
+        skip_statement();
+        continue;
+      }
+      if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::LParen &&
+          token_text(peek()) == interner_.view(name)) {
+        error(peek(), DiagId::SemaUnsupported,
+              "a constructor cannot be static");
+        skip_statement();
+        continue;
+      }
+    }
     if (at(TokenKind::KwStruct)) break;
     if (at(TokenKind::Tilde)) {
       const Span dtor_start = peek().span;
@@ -1002,7 +1042,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       continue;
     }
 
-    const Span member_start = peek().span;
+    const Span member_start = member_is_static ? member_static_start : peek().span;
     bool member_returns_ref = false;
     bool member_returns_const_ref = false;
     if (match(TokenKind::KwRef)) {
@@ -1018,7 +1058,19 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       skip_statement();
       continue;
     }
+    if (member_is_static && at(TokenKind::Identifier) &&
+        token_text(peek()) != "operator" && peek(1).kind != TokenKind::Less &&
+        peek(1).kind != TokenKind::LParen) {
+      error(peek(), DiagId::SemaUnsupported, "static fields are not supported");
+      skip_statement();
+      continue;
+    }
     if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
+      if (member_is_static) {
+        error(peek(), DiagId::SemaUnsupported, "an operator cannot be static");
+        skip_statement();
+        continue;
+      }
       std::string symbol;
       std::size_t symbol_tokens = 0;
       if (peek(1).kind == TokenKind::LBracket && peek(2).kind == TokenKind::RBracket) {
@@ -1130,6 +1182,10 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       }
       ast::BlockStmt* body = parse_block();
       if (body == nullptr) continue;
+      if (member_is_static && is_const_method) {
+        error(peek(), DiagId::SemaUnsupported, "a static method cannot be const");
+        continue;
+      }
       ast::FuncDecl* method = program_.make<ast::FuncDecl>(
           finish(member_start), ast::Visibility::None, false, false, type, method_name,
           std::move(params), body);
@@ -1137,11 +1193,18 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       method->type_constraints = std::move(method_type_constraints);
       method->value_params = std::move(method_value_params);
       method->is_const_method = is_const_method;
+      method->is_static_method = member_is_static;
       method->returns_ref = member_returns_ref;
       method->returns_const_ref = member_returns_const_ref;
       method->is_noexcept = method_noexcept;
       method->is_private = section_private;
       methods.push_back(method);
+      continue;
+    }
+
+    if (member_is_static) {
+      error(peek(), DiagId::SemaUnsupported, "static fields are not supported");
+      skip_statement();
       continue;
     }
 
@@ -1261,6 +1324,12 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
   std::vector<ast::FuncDecl*> methods;
   if (!expect(TokenKind::LBrace, "'{'")) return methods;
   while (!at(TokenKind::RBrace) && !at_end()) {
+    if (at(TokenKind::KwStatic)) {
+      error(peek(), DiagId::SemaUnsupported,
+            "an extension cannot declare a static method");
+      skip_statement();
+      continue;
+    }
     const Span member_start = peek().span;
     bool returns_ref = false;
     bool returns_const_ref = false;
@@ -1404,6 +1473,12 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
 
   std::vector<ast::InterfaceMethodDecl> methods;
   while (!at(TokenKind::RBrace) && !at_end()) {
+    if (at(TokenKind::KwStatic)) {
+      error(peek(), DiagId::SemaUnsupported,
+            "an interface cannot declare a static method");
+      skip_statement();
+      continue;
+    }
     bool modifier_virtual = false;
     bool modifier_override = false;
     bool modifier_final = false;
@@ -2805,11 +2880,24 @@ ast::Expr* Parser::parse_unary() {
 
 ast::Expr* Parser::parse_postfix() {
   const Span start = peek().span;
+  const std::size_t expr_start = pos_;
   ast::Expr* expr = parse_primary();
   if (expr == nullptr) return nullptr;
   std::vector<ast::TypeExpr*> pending_type_args;
   std::vector<ast::Expr*> pending_value_args;
   while (!at_end()) {
+    if ((expr->kind == ast::NodeKind::Identifier ||
+         expr->kind == ast::NodeKind::Field) &&
+        generic_type_access_ahead()) {
+      // `Type<Args>.method(...)`: reparse the base as a type, then let the normal
+      // postfix loop attach the member access and call.
+      pos_ = expr_start;
+      pending_greater_ = 0;
+      ast::TypeExpr* type = parse_type();
+      if (type == nullptr) return nullptr;
+      expr = program_.make<ast::TypeNameExpr>(finish(start), type);
+      continue;
+    }
     if ((expr->kind == ast::NodeKind::Identifier ||
          expr->kind == ast::NodeKind::Field) &&
         generic_call_ahead()) {

@@ -69,6 +69,7 @@ class Parser {
   [[nodiscard]] bool at_function_start() const;
   [[nodiscard]] bool at_greater() const;
   [[nodiscard]] bool generic_call_ahead() const;
+  [[nodiscard]] bool generic_type_access_ahead() const;
   bool consume_greater();
   void skip_top_item();
   void skip_statement();
