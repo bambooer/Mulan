@@ -259,6 +259,16 @@ struct CheckNullStmt {
   BlockId fail;  // raised as NullReferenceError when the pointer is null
 };
 
+// Traps signed overflow, division by zero, and invalid shift counts (S04.5.R01).
+// `op` is Add/Sub/Mul/Divide/Remainder/ShiftLeft/ShiftRight; unsigned Add/Sub/Mul are
+// never checked. Unary negation is expressed as Sub with a zero lhs.
+struct CheckArithmeticStmt {
+  BinaryOp op = BinaryOp::Add;
+  Operand lhs;
+  Operand rhs;
+  BlockId fail;  // raised as ArithmeticError when the check fails
+};
+
 // Upgrade a weak class handle; a dead target branches to `fail` (WeakExpiredError).
 struct WeakUpgradeStmt {
   MirLocalId destination;
@@ -384,6 +394,7 @@ struct ReleaseStmt {
 };
 
 using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
+                              CheckArithmeticStmt,
                               WeakUpgradeStmt, BorrowAcquireStmt, BorrowReleaseStmt,
                               BorrowCheckStmt, TagCheckStmt,
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,

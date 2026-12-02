@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 574 — 2026-12-02
+
+Raise `ArithmeticError` for the spec'd safe-code arithmetic traps.
+
+- New MIR `CheckArithmeticStmt` (operands + fail block) emitted before integer binary
+  operations and unary negation; codegen checks:
+  - division/remainder by zero, and signed `MIN / -1`;
+  - signed add/sub/mul overflow (LLVM `*.with.overflow` intrinsics);
+  - shift counts below zero or at/above the width, and signed left-shift overflow;
+  - unary negation overflow. Unsigned add/sub/mul still wrap (C semantics).
+- Checked operands feed the existing exception machinery, so `catch (ArithmeticError)` and
+  `catch (Error)` observe the trap; MIR printer/verifier/predecessor tracking updated.
+- arithmetic_checks fixture covers div-zero, add/mul overflow, `MIN / -1`, negation,
+  invalid shifts, and unsigned wraparound; 249 CTests pass.
+- Not yet: float→int NaN/range checks and OOM/thread traps (runtime-owned).
+
 #### build 573 — 2026-12-02
 
 Provide the remaining standard error classes and settle the bounds-error name.

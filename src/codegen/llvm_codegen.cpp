@@ -9,6 +9,7 @@
 #include "codegen/llvm_codegen.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,6 +23,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -2150,6 +2152,73 @@ class Generator {
             llvm::Value* failed = builder.CreateICmpEQ(
                 pointer, llvm::ConstantPointerNull::get(llvm::PointerType::getUnqual(context_)));
             branch_on_failure(builder, failed, data.fail);
+          } else if constexpr (std::is_same_v<T, mir::CheckArithmeticStmt>) {
+            llvm::Value* lhs = operand(builder, data.lhs);
+            llvm::Value* rhs = operand(builder, data.rhs);
+            llvm::IntegerType* ty =
+                llvm::cast<llvm::IntegerType>(type(data.lhs.type));
+            const std::uint64_t bits = types_.info(data.lhs.type).bits;
+            const bool is_signed = types_.is_signed_integer(data.lhs.type);
+            llvm::Value* failed = nullptr;
+            const auto add_failure = [&](llvm::Value* condition) {
+              failed = failed ? builder.CreateOr(failed, condition) : condition;
+            };
+            if (data.op == BinaryOp::Divide || data.op == BinaryOp::Remainder) {
+              add_failure(builder.CreateICmpEQ(rhs, llvm::ConstantInt::get(ty, 0)));
+              if (is_signed) {
+                const std::int64_t minimum =
+                    bits == 64 ? std::numeric_limits<std::int64_t>::min()
+                               : -(std::int64_t{1} << (bits - 1));
+                llvm::Value* overflow = builder.CreateAnd(
+                    builder.CreateICmpEQ(lhs, llvm::ConstantInt::getSigned(ty, minimum)),
+                    builder.CreateICmpEQ(rhs, llvm::ConstantInt::getSigned(ty, -1)));
+                add_failure(overflow);
+              }
+            } else if (data.op == BinaryOp::ShiftLeft ||
+                       data.op == BinaryOp::ShiftRight) {
+              // Counts below zero or at/above the width are invalid; compare in i64 so a
+              // negative signed count reads as a huge unsigned value.
+              llvm::IntegerType* count_ty =
+                  llvm::cast<llvm::IntegerType>(type(data.rhs.type));
+              llvm::Value* count = rhs;
+              llvm::Type* i64_type = builder.getInt64Ty();
+              if (count_ty->getBitWidth() < 64) {
+                count = types_.is_signed_integer(data.rhs.type)
+                            ? builder.CreateSExt(count, i64_type)
+                            : builder.CreateZExt(count, i64_type);
+              }
+              llvm::Value* invalid = builder.CreateICmpUGE(
+                  count, llvm::ConstantInt::get(i64_type, bits));
+              add_failure(invalid);
+              if (is_signed && data.op == BinaryOp::ShiftLeft) {
+                llvm::Value* count_as_ty =
+                    count_ty->getBitWidth() < bits
+                        ? builder.CreateZExt(rhs, ty)
+                        : (count_ty->getBitWidth() > bits
+                               ? builder.CreateTrunc(rhs, ty)
+                               : rhs);
+                llvm::Value* safe_count = builder.CreateSelect(
+                    invalid, llvm::ConstantInt::get(ty, 0), count_as_ty);
+                llvm::Value* shifted = builder.CreateShl(lhs, safe_count);
+                llvm::Value* restored = builder.CreateAShr(shifted, safe_count);
+                add_failure(builder.CreateICmpNE(restored, lhs));
+              }
+            } else if (is_signed && (data.op == BinaryOp::Add ||
+                                     data.op == BinaryOp::Subtract ||
+                                     data.op == BinaryOp::Multiply)) {
+              const llvm::Intrinsic::ID intrinsic_id =
+                  data.op == BinaryOp::Add
+                      ? llvm::Intrinsic::sadd_with_overflow
+                      : (data.op == BinaryOp::Subtract
+                             ? llvm::Intrinsic::ssub_with_overflow
+                             : llvm::Intrinsic::smul_with_overflow);
+              llvm::Function* intrinsic =
+                  llvm::Intrinsic::getOrInsertDeclaration(module_.get(), intrinsic_id,
+                                                          {ty});
+              llvm::Value* pair = builder.CreateCall(intrinsic, {lhs, rhs});
+              add_failure(builder.CreateExtractValue(pair, 1));
+            }
+            if (failed != nullptr) branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
             llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
             llvm::Value* address = operand_address(builder, data.value);

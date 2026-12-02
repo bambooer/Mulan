@@ -215,6 +215,11 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CheckNullStmt>) {
             line(3, "check_null " + operand(function, data.pointer) + " else bb" +
                         std::to_string(data.fail.value()));
+          } else if constexpr (std::is_same_v<T, mir::CheckArithmeticStmt>) {
+            line(3, "check_arith " + std::string(binary_op_name(data.op)) + " " +
+                        operand(function, data.lhs) + ", " +
+                        operand(function, data.rhs) + " else bb" +
+                        std::to_string(data.fail.value()));
           } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = borrow " +
                         operand(function, data.value));

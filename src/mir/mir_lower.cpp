@@ -971,6 +971,16 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return mir::Operand{expr.type, std::move(place)};
         } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
           mir::Operand operand = lower_expr(data.operand);
+          if (data.op == UnaryOp::Negate && types_.is_integer(expr.type) &&
+              types_.is_signed_integer(expr.type)) {
+            // Negation overflow is `0 - x` overflow (S04.5.R01).
+            mir::CheckArithmeticStmt check;
+            check.op = BinaryOp::Subtract;
+            check.lhs = mir::Operand{expr.type, mir::IntConstant{0}};
+            check.rhs = operand;
+            check.fail = emit_raise(types_.arithmetic_error_type(), expr.span);
+            emit(mir::Stmt{expr.span, std::move(check)});
+          }
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
           assign.place = mir::Place{destination, {}};
@@ -1011,6 +1021,23 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
 
           mir::Operand lhs = lower_expr(data.lhs);
           mir::Operand rhs = lower_expr(data.rhs);
+          if (types_.is_integer(expr.type)) {
+            const bool signed_type = types_.is_signed_integer(expr.type);
+            const bool checked =
+                data.op == BinaryOp::Divide || data.op == BinaryOp::Remainder ||
+                data.op == BinaryOp::ShiftLeft || data.op == BinaryOp::ShiftRight ||
+                (signed_type && (data.op == BinaryOp::Add ||
+                                 data.op == BinaryOp::Subtract ||
+                                 data.op == BinaryOp::Multiply));
+            if (checked) {
+              mir::CheckArithmeticStmt check;
+              check.op = data.op;
+              check.lhs = lhs;
+              check.rhs = rhs;
+              check.fail = emit_raise(types_.arithmetic_error_type(), expr.span);
+              emit(mir::Stmt{expr.span, std::move(check)});
+            }
+          }
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
           assign.place = mir::Place{destination, {}};

@@ -551,6 +551,20 @@ class Verifier {
                 fail("null check: fail block out of range");
               }
 
+            } else if constexpr (std::is_same_v<T, mir::CheckArithmeticStmt>) {
+              if (!check_operand(function, data.lhs, "arithmetic check") ||
+                  !check_operand(function, data.rhs, "arithmetic check")) {
+                return;
+              }
+              if (!types_.is_integer(data.lhs.type) ||
+                  !types_.is_integer(data.rhs.type)) {
+                fail("arithmetic check: operands are not integers");
+                return;
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("arithmetic check: fail block out of range");
+              }
+
             } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size()) {
@@ -1120,6 +1134,13 @@ class Verifier {
             predecessors[null_check->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
+        } else if (const auto* arithmetic_check =
+                       std::get_if<mir::CheckArithmeticStmt>(&statement.data)) {
+          if (arithmetic_check->fail.valid() &&
+              arithmetic_check->fail.value() < blocks) {
+            predecessors[arithmetic_check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
         } else if (const auto* weak_upgrade =
                        std::get_if<mir::WeakUpgradeStmt>(&statement.data)) {
           if (weak_upgrade->throwing && weak_upgrade->fail.valid() &&
@@ -1447,6 +1468,11 @@ class Verifier {
               } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                    std::is_same_v<T, mir::ReleaseStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
+              } else if constexpr (std::is_same_v<T, mir::CheckArithmeticStmt>) {
+                check_operand_initialized(function, function_index, b, data.lhs,
+                                          initialized);
+                check_operand_initialized(function, function_index, b, data.rhs,
                                           initialized);
               } else {
                 for (const mir::Operand& arg : data.args) {

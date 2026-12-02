@@ -1004,6 +1004,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_BUILTIN_ERRORS}" -o "${MUC_BUILTIN_ERRORS_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_ARITHMETIC_CHECKS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/arithmetic_checks.mu")
+  set(MUC_ARITHMETIC_CHECKS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/arithmetic_checks${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_arithmetic_checks
+    COMMAND muc build "${MUC_ARITHMETIC_CHECKS}" -o "${MUC_ARITHMETIC_CHECKS_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE
