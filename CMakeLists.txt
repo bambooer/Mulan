@@ -956,6 +956,19 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/opt_both.mu")
   set_tests_properties(cli_check_extend_same_name_builtin_ambiguous PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_GENERIC_TYPE_NAMES
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_units/main.mu")
+  set(MUC_GENERIC_TYPE_NAMES_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/generic_type_names${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_generic_type_names
+    COMMAND muc build "${MUC_GENERIC_TYPE_NAMES}" -o "${MUC_GENERIC_TYPE_NAMES_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_generic_type_requires_use
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_units/no_use.mu")
+  set_tests_properties(cli_check_generic_type_requires_use PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

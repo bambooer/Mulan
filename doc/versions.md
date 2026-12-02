@@ -2585,6 +2585,21 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 570 — 2026-12-02
+
+Support generic type names from other units and qualified generic instances.
+
+- Local declarations of imported generic types parse (`Holder<int> h = ...`): the
+  statement heuristic recognizes `<...>` followed by a declarator.
+- `a.b.G<int>` resolves through the named unit (which must be directly used) and
+  `a.b.G<T>` works as a generic extension target; generic type visibility now follows
+  the `use` edge instead of leaking through indirect loads.
+- Recursive type aliases are diagnosed at the first revisit instead of exhausting the
+  stack on the way to the 256-level limit.
+- New generic_units fixtures (imported/qualified names, qualified extension target,
+  requires-use must-fail); 243 CTests pass.
+- Not yet: explicit method type arguments, value parameters on functions/methods.
+
 #### build 569 — 2026-12-02
 
 Resolve same-named extension methods by `use` visibility instead of rejecting at

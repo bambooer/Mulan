@@ -1964,6 +1964,37 @@ ast::BlockStmt* Parser::parse_block() {
   return block;
 }
 
+bool Parser::generic_decl_ahead(std::size_t less_pos) const {
+  // `G<...> name` at statement start, where G may be a generic type from another unit.
+  int depth = 0;
+  std::size_t i = less_pos;
+  while (true) {
+    const TokenKind kind = peek(i).kind;
+    if (kind == TokenKind::EndOfFile) return false;
+    if (kind == TokenKind::Less) {
+      ++depth;
+    } else if (kind == TokenKind::Greater) {
+      --depth;
+      if (depth == 0) {
+        ++i;
+        break;
+      }
+    } else if (kind == TokenKind::ShiftRight) {
+      depth -= 2;
+      if (depth <= 0) {
+        ++i;
+        break;
+      }
+    }
+    ++i;
+  }
+  if (peek(i).kind != TokenKind::Identifier) return false;
+  const TokenKind after = peek(i + 1).kind;
+  return after == TokenKind::Equal || after == TokenKind::Semicolon ||
+         after == TokenKind::Comma || after == TokenKind::LBracket ||
+         after == TokenKind::Star;
+}
+
 bool Parser::at_decl_statement() const {
   const TokenKind kind = peek().kind;
   if (kind == TokenKind::KwConst || kind == TokenKind::KwAuto ||
@@ -1977,21 +2008,20 @@ bool Parser::at_decl_statement() const {
   }
   // A known user type starts a declaration, including pointer/array declarators (`P* q`).
   if (declared_types_.contains(std::string(token_text(peek())))) return true;
-  // A unit-qualified type starts a declaration: `a.b.T x`, `a.b.T* q`.
+  // A unit-qualified type starts a declaration: `a.b.T x`, `a.b.T* q`, `a.b.G<int> x`.
   if (peek(1).kind == TokenKind::Dot) {
     std::size_t look = 1;
-    while (look < 9 && peek(look).kind == TokenKind::Dot &&
+    while (look < 64 && peek(look).kind == TokenKind::Dot &&
            peek(look + 1).kind == TokenKind::Identifier) {
       look += 2;
     }
+    if (look > 1 && peek(look).kind == TokenKind::Less) {
+      return generic_decl_ahead(look);
+    }
     return look > 1 && peek(look).kind == TokenKind::Identifier;
   }
-  if (peek(1).kind == TokenKind::Less &&
-      (token_text(peek()) == "Option" || token_text(peek()) == "Result" ||
-       token_text(peek()) == "Weak" ||
-       declared_types_.contains(std::string(token_text(peek()))))) {
-    return true;
-  }
+  // Generic type names (local or imported) start a declaration: `G<int> value = ...`.
+  if (peek(1).kind == TokenKind::Less && generic_decl_ahead(1)) return true;
   return peek(1).kind == TokenKind::Identifier;
 }
 

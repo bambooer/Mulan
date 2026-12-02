@@ -99,6 +99,7 @@ class Parser {
   ast::Stmt* parse_match_statement();
   [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
   [[nodiscard]] bool at_decl_statement() const;
+  [[nodiscard]] bool generic_decl_ahead(std::size_t less_pos) const;
   std::vector<ast::Param> parse_params(bool* variadic = nullptr);
   ast::ConstraintExpr* parse_constraint();
   ast::ConstraintExpr* parse_constraint_term();

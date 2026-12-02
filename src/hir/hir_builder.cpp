@@ -1892,10 +1892,39 @@ void HirBuilder::declare_structs() {
 
 void HirBuilder::record_builtin_extensions() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
+    current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::ExtendDecl* declaration : programs_[unit]->extends) {
       if (declaration->methods.empty() || declaration->target == nullptr) continue;
       if (declaration->target->kind != ast::NodeKind::GenericType) continue;
       const auto& generic = static_cast<const ast::GenericType&>(*declaration->target);
+      std::string target_name(interner_.view(generic.name));
+      bool has_target_unit = false;
+      std::uint32_t target_unit = 0;
+      if (target_name.find('.') != std::string::npos) {
+        const std::size_t dot = target_name.rfind('.');
+        const std::string unit_name = target_name.substr(0, dot);
+        const std::string plain = target_name.substr(dot + 1);
+        const auto named = unit_by_name_.find(unit_name);
+        if (named == unit_by_name_.end()) {
+          error(declaration->target->span, DiagId::SemaUnknownName,
+                "unknown unit '" + unit_name + "'");
+          continue;
+        }
+        if (programs_[named->second]->unit_visibility == ast::Visibility::Private) {
+          error(declaration->target->span, DiagId::SemaUnknownName,
+                "private unit '" + unit_name + "' is not accessible");
+          continue;
+        }
+        if (!unit_imported(named->second)) {
+          error(declaration->target->span, DiagId::SemaUnknownName,
+                "unit '" + unit_name + "' is not imported; add 'use " + unit_name +
+                    ";'");
+          continue;
+        }
+        target_name = plain;
+        has_target_unit = true;
+        target_unit = named->second;
+      }
       std::vector<InternedString> params;
       bool ok = true;
       for (const ast::TypeExpr* argument : generic.args) {
@@ -1910,10 +1939,10 @@ void HirBuilder::record_builtin_extensions() {
               "a generic extension target must use plain type parameter names");
         continue;
       }
-      auto& list = builtin_extensions_[std::string(interner_.view(generic.name))];
+      auto& list = builtin_extensions_[target_name];
       for (const ast::FuncDecl* method : declaration->methods) {
         list.push_back({method, static_cast<std::uint32_t>(unit), params,
-                        declaration->target->span});
+                        declaration->target->span, has_target_unit, target_unit});
       }
     }
   }
@@ -2051,6 +2080,12 @@ TypeId HirBuilder::expand_alias(const AliasSymbol& alias,
           "type alias expansion exceeds 256 levels (recursive alias?)");
     return types_.error_type();
   }
+  if (!alias_visiting_.insert(declaration).second) {
+    error(span, DiagId::SemaUnsupported,
+          "recursive type alias '" +
+              std::string(interner_.view(declaration->name)) + "'");
+    return types_.error_type();
+  }
   const std::uint32_t saved_unit = current_unit_;
   const auto saved_bindings = type_bindings_;
   const auto saved_values = value_bindings_;
@@ -2079,6 +2114,7 @@ TypeId HirBuilder::expand_alias(const AliasSymbol& alias,
       declaration->target != nullptr ? lower_type(*declaration->target)
                                      : types_.error_type();
   --alias_depth_;
+  alias_visiting_.erase(declaration);
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
   current_unit_ = saved_unit;
@@ -2122,25 +2158,48 @@ void HirBuilder::declare_extensions() {
   // Generic extension targets must name a generic struct/class with matching arity
   // (S12.4.R06).
   for (const auto& [name, extensions] : builtin_extensions_) {
-    if (name == "Option" || name == "Result") continue;
+    const bool builtin = name == "Option" || name == "Result";
     const auto generic = generic_decls_.find(name);
-    if (generic == generic_decls_.end()) {
-      error(extensions.front().span, DiagId::SemaTypeMismatch,
-            "generic extension target '" + name +
-                "' is not a generic struct or class");
-      continue;
-    }
-    const ast::StructDecl* declaration = generic->second.declaration;
-    std::size_t type_param_count = 0;
-    bool has_value_params = false;
-    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
-      if (i < declaration->value_params.size() && declaration->value_params[i]) {
-        has_value_params = true;
-      } else {
-        ++type_param_count;
-      }
-    }
     for (const BuiltinExtension& extension : extensions) {
+      if (builtin) {
+        if (extension.has_target_unit) {
+          error(extension.span, DiagId::SemaTypeMismatch,
+                "generic extension target '" + name +
+                    "' is not a generic struct or class");
+        } else {
+          const std::size_t expected = name == "Option" ? 1u : 2u;
+          if (extension.type_params.size() != expected) {
+            error(extension.span, DiagId::SemaArgumentCount,
+                  "generic extension target '" + name + "' expects " +
+                      std::to_string(expected) + " argument(s)");
+          }
+        }
+        continue;
+      }
+      if (generic == generic_decls_.end()) {
+        error(extension.span, DiagId::SemaTypeMismatch,
+              "generic extension target '" + name +
+                  "' is not a generic struct or class");
+        continue;
+      }
+      if (extension.has_target_unit &&
+          generic->second.unit != extension.target_unit) {
+        error(extension.span, DiagId::SemaUnknownName,
+              "unit '" +
+                  std::string(programs_[extension.target_unit]->unit_name) +
+                  "' has no generic type '" + name + "'");
+        continue;
+      }
+      const ast::StructDecl* declaration = generic->second.declaration;
+      std::size_t type_param_count = 0;
+      bool has_value_params = false;
+      for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+        if (i < declaration->value_params.size() && declaration->value_params[i]) {
+          has_value_params = true;
+        } else {
+          ++type_param_count;
+        }
+      }
       if (has_value_params) {
         error(extension.span, DiagId::SemaUnsupported,
               "generic extension targets with value parameters are not implemented yet");
@@ -4875,7 +4934,34 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
     }
     case ast::NodeKind::GenericType: {
       const auto& generic = static_cast<const ast::GenericType&>(type);
-      const std::string_view name = interner_.view(generic.name);
+      std::string_view name = interner_.view(generic.name);
+      // Unit-qualified generic instance (`a.b.G<int>`); the unit must be imported.
+      std::optional<std::uint32_t> qualified_unit;
+      std::string qualified_unit_name;
+      if (name.find('.') != std::string_view::npos) {
+        const std::size_t dot = name.rfind('.');
+        qualified_unit_name = std::string(name.substr(0, dot));
+        const std::string plain(name.substr(dot + 1));
+        const auto unit = unit_by_name_.find(qualified_unit_name);
+        if (unit == unit_by_name_.end()) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unknown unit '" + qualified_unit_name + "'");
+          return types_.error_type();
+        }
+        if (programs_[unit->second]->unit_visibility == ast::Visibility::Private) {
+          error(type.span, DiagId::SemaUnknownName,
+                "private unit '" + qualified_unit_name + "' is not accessible");
+          return types_.error_type();
+        }
+        if (!unit_imported(unit->second)) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unit '" + qualified_unit_name + "' is not imported; add 'use " +
+                    qualified_unit_name + ";'");
+          return types_.error_type();
+        }
+        qualified_unit = unit->second;
+        name = interner_.view(interner_.intern(plain));
+      }
       std::vector<TypeId> arguments;
       for (const ast::TypeExpr* argument : generic.args) {
         if (argument == nullptr) continue;  // a value-argument position (`Buf<3>`)
@@ -4890,19 +4976,19 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       std::vector<VariantAlt> alternatives;
       std::string key;
       std::string display;
-      if (name == "Option" && arguments.size() == 1) {
+      if (!qualified_unit.has_value() && name == "Option" && arguments.size() == 1) {
         alternatives.push_back({"Some", {arguments[0]}, {}});
         alternatives.push_back({"None", {}, {}});
         key = "Option<" + std::to_string(arguments[0].value()) + ">";
         display = "Option<" + type_name(arguments[0]) + ">";
-      } else if (name == "Result" && arguments.size() == 2) {
+      } else if (!qualified_unit.has_value() && name == "Result" && arguments.size() == 2) {
         alternatives.push_back({"Ok", {arguments[0]}, {}});
         alternatives.push_back({"Err", {arguments[1]}, {}});
         key = "Result<" + std::to_string(arguments[0].value()) + "," +
               std::to_string(arguments[1].value()) + ">";
         display = "Result<" + type_name(arguments[0]) + ", " +
                   type_name(arguments[1]) + ">";
-      } else if (name == "Weak" && arguments.size() == 1) {
+      } else if (!qualified_unit.has_value() && name == "Weak" && arguments.size() == 1) {
         if (!types_.is_class(arguments[0])) {
           error(type.span, DiagId::SemaTypeMismatch,
                 "Weak<T> requires a class type argument");
@@ -4912,6 +4998,12 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       } else if (aliases_.contains(std::string(name))) {
         const auto alias = find_alias(name, type.span);
         if (!alias.has_value()) return types_.error_type();
+        if (qualified_unit.has_value() && alias->unit != *qualified_unit) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unit '" + qualified_unit_name + "' has no generic type '" +
+                    std::string(name) + "'");
+          return types_.error_type();
+        }
         const ast::TypeAliasDecl* declaration = alias->declaration;
         std::vector<TypeId> type_arguments;
         std::vector<std::int64_t> value_arguments;
@@ -4969,6 +5061,25 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       } else if (const auto generic_interface =
                      generic_interfaces_.find(std::string(name));
                  generic_interface != generic_interfaces_.end()) {
+        if (qualified_unit.has_value() &&
+            generic_interface->second.second != *qualified_unit) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unit '" + qualified_unit_name + "' has no generic type '" +
+                    std::string(name) + "'");
+          return types_.error_type();
+        }
+        {
+          const ast::InterfaceDecl* declaration = generic_interface->second.first;
+          if (!can_see(generic_interface->second.second,
+                       effective_visibility(declaration->visibility))) {
+            error(type.span, DiagId::SemaUnknownName,
+                  "generic type '" + std::string(name) +
+                      "' is not visible; add 'use " +
+                      std::string(programs_[generic_interface->second.second]->unit_name) +
+                      ";'");
+            return types_.error_type();
+          }
+        }
         const TypeId base = instantiate_interface(generic_interface->second.first,
                                                   generic_interface->second.second,
                                                   arguments, type.span);
@@ -4982,6 +5093,23 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         return types_.dynamic_interface_type(base);
       } else if (const auto generic_decl = generic_decls_.find(std::string(name));
                  generic_decl != generic_decls_.end()) {
+        if (qualified_unit.has_value() && generic_decl->second.unit != *qualified_unit) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unit '" + qualified_unit_name + "' has no generic type '" +
+                    std::string(name) + "'");
+          return types_.error_type();
+        }
+        {
+          const ast::StructDecl* declaration = generic_decl->second.declaration;
+          if (!can_see(generic_decl->second.unit,
+                       effective_visibility(declaration->visibility))) {
+            error(type.span, DiagId::SemaUnknownName,
+                  "generic type '" + std::string(name) +
+                      "' is not visible; add 'use " +
+                      std::string(programs_[generic_decl->second.unit]->unit_name) + ";'");
+            return types_.error_type();
+          }
+        }
         // Map arguments to the declared kinds (type vs `<N: isize>` value, S10.3.R10).
         const ast::StructDecl* declaration = generic_decl->second.declaration;
         std::vector<TypeId> type_arguments;
@@ -5031,8 +5159,14 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         return instantiate_generic_class(generic_decl->second, type_arguments,
                                          value_arguments, type.span);
       } else {
-        error(type.span, DiagId::SemaUnsupported,
-              "only Option<T>, Result<T, E>, and generic structs are implemented yet");
+        if (qualified_unit.has_value()) {
+          error(type.span, DiagId::SemaUnknownName,
+                "unit '" + qualified_unit_name + "' has no generic type '" +
+                    std::string(name) + "'");
+        } else {
+          error(type.span, DiagId::SemaUnsupported,
+                "only Option<T>, Result<T, E>, and generic structs are implemented yet");
+        }
         return types_.error_type();
       }
       const TypeId instance =

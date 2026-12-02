@@ -452,6 +452,8 @@ class HirBuilder {
                                     const std::vector<std::int64_t>& value_arguments,
                                     Span span);
   int alias_depth_ = 0;
+  // Aliases currently being expanded; a repeat is a recursive alias (S10.3.R06.6).
+  std::unordered_set<const ast::TypeAliasDecl*> alias_visiting_;
   // `extend T { methods }`; keyed by the resolved owner type. Methods of generic builtins
   // (`Option<T>` / `Result<T, E>`, or a user generic struct/class) are stored per instance
   // and registered when the instance is created.
@@ -465,6 +467,9 @@ class HirBuilder {
     std::uint32_t unit = 0;
     std::vector<InternedString> type_params;  // parallel to the instantiation arguments
     Span span;
+    // Set for a unit-qualified target (`extend a.b.G<T>`): the named unit must own G.
+    bool has_target_unit = false;
+    std::uint32_t target_unit = 0;
   };
   std::unordered_map<std::string, std::vector<BuiltinExtension>> builtin_extensions_;
   std::unordered_set<std::uint32_t> builtin_extensions_ready_;
