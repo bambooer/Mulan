@@ -30,6 +30,9 @@ extern int c_read_export();
 extern int c_big_sum(Big b);
 extern Big c_make_big(int seed);
 extern int c_call_mulan_add();
+extern unsafe (P, int) => int c_get_cb();
+extern unsafe (int) => Big c_get_make();
+extern int c_vararg_struct_sum(int n, ...);
 
 export int mulan_add(int a, int b) noexcept { return a + b; }
 
@@ -68,6 +71,13 @@ int main() {
         if made.a != 10 { return 13; }
         if made.d != 13 { return 14; }
         if c_call_mulan_add() != 42 { return 15; }
+        auto cb = c_get_cb();
+        if cb(p, 10) != 17 { return 16; }
+        auto make = c_get_make();
+        Big made2 = make(20);
+        if made2.a != 20 || made2.d != 23 { return 17; }
+        P q = P(5, 6);
+        if c_vararg_struct_sum(2, p, q) != 18 { return 18; }
     }
     return 0;
 }

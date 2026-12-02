@@ -10260,8 +10260,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
               params.push_back(lowered.locals[param.value()].type);
             }
             return finish(add(
-                types_.function_pointer_type(params, lowered.return_type,
-                                             lowered.is_unsafe, lowered.is_noexcept),
+                types_.function_pointer_type(
+                    params, lowered.return_type,
+                    lowered.is_unsafe || lowered.is_extern || lowered.is_export,
+                    lowered.is_noexcept),
                 hir::HirFunctionValue{*function}));
           }
         }

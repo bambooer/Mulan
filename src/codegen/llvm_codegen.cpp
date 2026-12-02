@@ -3077,22 +3077,73 @@ class Generator {
           } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
             llvm::Value* callee = operand(builder, data.callee);
             const TypeInfo& signature = types_.info(data.callee.type);
+            const bool is_delegate = types_.is_delegate(data.callee.type);
+            // Unsafe (non-delegate) function pointers are C ABI (S17.3.R01); their
+            // aggregate arguments/returns use the same Win64 coercion as direct calls.
+            const bool c_abi = !is_delegate && signature.is_unsafe;
+            const CAggregate return_coercion =
+                c_abi ? c_aggregate(signature.element) : CAggregate::None;
             std::vector<llvm::Type*> params;
             std::vector<llvm::Value*> args;
-            if (types_.is_delegate(data.callee.type)) {
+            if (is_delegate) {
               llvm::Value* env = builder.CreateExtractValue(callee, {1});
               callee = builder.CreateExtractValue(callee, {0});
               params.push_back(llvm::PointerType::getUnqual(context_));
               args.push_back(env);
             }
-            for (std::size_t i = 0; i < data.args.size(); ++i) {
-              params.push_back(type(signature.fields[i].type));
-              args.push_back(operand(builder, data.args[i]));
+            llvm::Value* sret_slot = nullptr;
+            if (return_coercion == CAggregate::ByRef) {
+              sret_slot = entry_alloca(builder, type(signature.element));
+              args.push_back(sret_slot);
+              params.push_back(llvm::PointerType::getUnqual(context_));
             }
-            llvm::Type* return_type = type(signature.element);
+            for (std::size_t i = 0; i < data.args.size(); ++i) {
+              const TypeId arg_type =
+                  i < signature.fields.size() ? signature.fields[i].type
+                                              : data.args[i].type;
+              llvm::Value* value = operand(builder, data.args[i]);
+              const CAggregate coercion =
+                  c_abi ? c_aggregate(arg_type) : CAggregate::None;
+              llvm::Type* param_type = type(arg_type);
+              if (coercion == CAggregate::Int) {
+                llvm::Value* temp = entry_alloca(builder, value->getType());
+                builder.CreateStore(value, temp);
+                param_type = coerce_int_type(arg_type);
+                value = builder.CreateLoad(
+                    param_type,
+                    builder.CreateBitCast(
+                        temp, llvm::PointerType::getUnqual(param_type)));
+              } else if (coercion == CAggregate::ByRef) {
+                llvm::Value* temp = entry_alloca(builder, value->getType());
+                builder.CreateStore(value, temp);
+                param_type = llvm::PointerType::getUnqual(context_);
+                value = temp;
+              }
+              params.push_back(param_type);
+              args.push_back(value);
+            }
+            llvm::Type* return_type =
+                return_coercion == CAggregate::Int
+                    ? coerce_int_type(signature.element)
+                    : (return_coercion == CAggregate::ByRef
+                           ? llvm::Type::getVoidTy(context_)
+                           : type(signature.element));
             llvm::Value* result = builder.CreateCall(
                 llvm::FunctionType::get(return_type, params, false), callee, args);
-            if (data.has_destination) builder.CreateStore(result, slot(data.destination));
+            if (data.has_destination) {
+              if (return_coercion == CAggregate::Int) {
+                builder.CreateStore(
+                    result, builder.CreateBitCast(
+                                slot(data.destination),
+                                llvm::PointerType::getUnqual(result->getType())));
+              } else if (return_coercion == CAggregate::ByRef) {
+                builder.CreateStore(
+                    builder.CreateLoad(type(signature.element), sret_slot),
+                    slot(data.destination));
+              } else {
+                builder.CreateStore(result, slot(data.destination));
+              }
+            }
           } else if constexpr (std::is_same_v<T, mir::ExternStoreStmt>) {
             builder.CreateStore(
                 operand(builder, data.value),
@@ -3125,12 +3176,14 @@ class Generator {
             for (std::size_t i = 0; i < data.args.size(); ++i) {
               const mir::Operand& arg = data.args[i];
               llvm::Value* value = operand(builder, arg);
-              if (callee.is_variadic && i >= callee.params.size()) {
+              // C ABI coercion applies to fixed and variadic aggregate arguments alike
+              // (S17.2.R01); scalar varargs still get default promotions.
+              const CAggregate coercion = c_abi ? c_aggregate(arg.type)
+                                                : CAggregate::None;
+              if (coercion == CAggregate::None && callee.is_variadic &&
+                  i >= callee.params.size()) {
                 value = promote_vararg(builder, value, arg.type);
               }
-              const CAggregate coercion =
-                  c_abi && i < callee.params.size() ? c_aggregate(arg.type)
-                                                    : CAggregate::None;
               if (coercion == CAggregate::Int) {
                 llvm::Value* temp = entry_alloca(builder, value->getType());
                 builder.CreateStore(value, temp);

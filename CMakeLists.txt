@@ -1020,6 +1020,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FLOAT_TO_INT_CHECKS}"
             -o "${MUC_FLOAT_TO_INT_CHECKS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_EXPORT_FN_POINTER
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/export_fn_pointer.mu")
+  set(MUC_EXPORT_FN_POINTER_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/export_fn_pointer${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_export_fn_pointer
+    COMMAND muc build "${MUC_EXPORT_FN_POINTER}" -o "${MUC_EXPORT_FN_POINTER_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

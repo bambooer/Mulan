@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 576 — 2026-12-02
+
+Complete the remaining C ABI coercion gaps for indirect and variadic calls.
+
+- Aggregate coercion (≤8 bytes as an integer, larger by reference/sret) now also applies
+  to variadic aggregate arguments of extern calls and to indirect calls through C ABI
+  function pointers; scalar varargs still get default promotions.
+- Function pointer values of `extern`/`export` functions are typed as unsafe (C ABI)
+  function pointers, so indirect calls require `unsafe` and use the C ABI; safe
+  Mulan-declared function pointers keep the Mulan ABI.
+- The C ABI test helper now exercises an indirect callback taking an 8-byte struct,
+  an indirect producer returning a 16-byte struct, and a variadic function reading struct
+  arguments; export_fn_pointer covers a Mulan-side call through an export function pointer.
+- 251 CTests pass.
+- Not yet: variadic calls through C function pointers (types do not carry `...`).
+
 #### build 575 — 2026-12-02
 
 Trap NaN and out-of-range float-to-integer casts with `ArithmeticError` (S02.5).

@@ -33,3 +33,25 @@ void c_sort(int* data, unsigned long long n, int (*cmp)(void*, void*)) {
 int c_call_mulan_add(void) { return mulan_add(20, 22); }
 int c_big_sum(Big b) { return b.a + b.b + b.c + b.d; }
 Big c_make_big(int seed) { Big b; b.a = seed; b.b = seed + 1; b.c = seed + 2; b.d = seed + 3; return b; }
+
+#include <stdarg.h>
+
+int c_cb_sum(P p, int k) { return p.x + p.y + k; }
+typedef int (*sum_cb_t)(P, int);
+sum_cb_t c_get_cb(void) { return c_cb_sum; }
+
+Big c_cb_big(int seed) { return c_make_big(seed); }
+typedef Big (*make_cb_t)(int);
+make_cb_t c_get_make(void) { return c_cb_big; }
+
+int c_vararg_struct_sum(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    int total = 0;
+    for (int i = 0; i < n; ++i) {
+        P p = va_arg(ap, P);
+        total += p.x + p.y;
+    }
+    va_end(ap);
+    return total;
+}
