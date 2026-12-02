@@ -5676,6 +5676,21 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
     error(span, DiagId::SemaConstAssignment,
           "a mutable ref argument cannot bind a const value");
   }
+  if (parameter.mode == hir::ParamMode::MoveRef) {
+    // `move ref` transfers ownership at the call site, including exceptional exits
+    // (S07.4.R02.7).
+    const LocalId base = place->local;
+    const auto depth = local_control_depth_.find(base.value());
+    const std::uint32_t declared_depth = depth == local_control_depth_.end()
+                                             ? 0
+                                             : depth->second;
+    if (move_barrier_depth_ > 0 && control_depth_ > declared_depth) {
+      error(span, DiagId::SemaUnsupported,
+            "cannot move a variable declared outside a branch or loop");
+    } else {
+      mark_place_moved(place_key(*place));
+    }
+  }
   return unit_.add_expr(parameter.type, span, hir::HirAddressOf{*place});
 }
 

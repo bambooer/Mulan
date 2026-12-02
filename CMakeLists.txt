@@ -1059,6 +1059,19 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_partial_path.mu")
   set_tests_properties(cli_check_move_partial_path PROPERTIES WILL_FAIL TRUE)
 
+  add_test(NAME cli_check_move_ref_moved
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_ref_moved.mu")
+  set_tests_properties(cli_check_move_ref_moved PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_MOVE_REF_REINIT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_ref_reinit.mu")
+  set(MUC_MOVE_REF_REINIT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/move_ref_reinit${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_move_ref_reinit
+    COMMAND muc build "${MUC_MOVE_REF_REINIT}" -o "${MUC_MOVE_REF_REINIT_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

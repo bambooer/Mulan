@@ -1785,6 +1785,18 @@ MU_TEST(hir, tracks_moved_from_values) {
       "void f(ref S b) { S x = move b; b = S(x.v + 1); }\n"
       "int main() { S a = S(1); f(a); return a.v; }\n");
   CHECK(!ref_move_reinit.diag.has_errors());
+
+  Lowered move_ref_call_moved(
+      "struct S { int v; }\n"
+      "void f(move ref S b) { S x = move b; x.v = x.v; }\n"
+      "int main() { S a = S(1); f(a); return a.v; }\n");
+  CHECK(move_ref_call_moved.diag.has_errors());
+
+  Lowered move_ref_call_reinit(
+      "struct S { int v; }\n"
+      "void f(move ref S b) { S x = move b; x.v = x.v; }\n"
+      "int main() { S a = S(1); f(a); a = S(2); return a.v; }\n");
+  CHECK(!move_ref_call_reinit.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_field_writes_through_ref_returns) {

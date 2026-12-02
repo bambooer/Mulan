@@ -2585,6 +2585,20 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 578 — 2026-12-02
+
+Mark `move ref` arguments moved at the call site.
+
+- Building a `move ref` argument marks the argument place moved (following the same
+  "cannot move a variable declared outside a branch or loop" barrier), so using the
+  argument afterwards is an error until it is reinitialized (S07.4.R02.7).
+- Covers named functions, generic functions, methods, and interface dispatch because
+  every by-reference argument goes through the shared argument builder.
+- New fixtures move_ref_moved (must-fail) and move_ref_reinit (run); unit coverage
+  added to hir.tracks_moved_from_values; 258 CTests pass.
+- Not yet: lexical borrow sets forbidding moves while a borrow is live, and
+  interprocedural effect summaries.
+
 #### build 577 — 2026-12-02
 
 Start strict (Rust-like) moved-from tracking.
