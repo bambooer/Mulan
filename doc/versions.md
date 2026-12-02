@@ -2585,6 +2585,25 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 569 — 2026-12-02
+
+Resolve same-named extension methods by `use` visibility instead of rejecting at
+registration.
+
+- Two units may each extend the same target with the same method name (member and
+  generic variants alike, including builtin Option/Result instances). Registration
+  keeps the first as the primary entry and stores the rest as candidates.
+- Call resolution considers only visible candidates: exactly one visible is used, two
+  or more is an ambiguous-extension error, none visible reports which unit to import.
+  Same-unit duplicate declarations remain compile errors.
+- Constructor and operator overload resolution are unchanged.
+- Generic method instances include the declaring unit in their cache/mangling key so
+  same-named generic extensions never share an instance.
+- Build: compile hir_builder.cpp with `-Wa,-mbig-obj` on MinGW; the TU now exceeds
+  COFF relocation limits.
+- New coex_units fixtures (plain, generic, builtin Option; success and ambiguous cases);
+  241 CTests pass.
+
 #### build 568 — 2026-12-02
 
 Allow extension methods on user-defined generic structs and classes.

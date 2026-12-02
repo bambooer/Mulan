@@ -469,14 +469,29 @@ class HirBuilder {
   std::unordered_map<std::string, std::vector<BuiltinExtension>> builtin_extensions_;
   std::unordered_set<std::uint32_t> builtin_extensions_ready_;
   // Declaring unit of each extension method; extension methods are visible only when that
-  // unit is directly used (S15.3.R02) and never satisfy members/conformance.
+  // unit is directly used (S15.3.R02) and never satisfy members/conformance. A key holds one
+  // primary method here; same-named extensions from other units live in the extra tables.
   std::unordered_map<std::uint64_t, std::uint32_t> extension_method_units_;
+  struct ExtensionMethodInstance {
+    FuncId id;
+    std::uint32_t unit = 0;
+  };
+  std::unordered_map<std::uint64_t, std::vector<ExtensionMethodInstance>>
+      extra_extension_methods_;
   [[nodiscard]] bool is_extension_method(std::uint64_t key) const {
     return extension_method_units_.contains(key);
   }
   [[nodiscard]] bool method_visible(std::uint64_t key) const;
+  struct MethodResolution {
+    FuncId id;
+    bool found = false;
+    bool ambiguous = false;
+    bool has_invisible = false;
+    std::uint32_t invisible_unit = 0;
+  };
+  [[nodiscard]] MethodResolution resolve_method(TypeId owner, InternedString name);
   [[nodiscard]] std::optional<FuncId> find_method(TypeId owner,
-                                                  InternedString name) const;
+                                                  InternedString name);
   void record_builtin_extensions();
   void declare_builtin_extension_methods(std::string_view base_name,
                                          const std::vector<TypeId>& arguments,
@@ -511,6 +526,16 @@ class HirBuilder {
     std::vector<std::pair<InternedString, TypeId>> owner_bindings;
   };
   std::unordered_map<std::uint64_t, GenericMethodDecl> generic_methods_;
+  std::unordered_map<std::uint64_t, std::vector<GenericMethodDecl>>
+      extra_generic_extension_methods_;
+  struct GenericMethodResolution {
+    std::optional<GenericMethodDecl> declaration;
+    bool ambiguous = false;
+    bool has_invisible = false;
+    std::uint32_t invisible_unit = 0;
+  };
+  [[nodiscard]] GenericMethodResolution resolve_generic_method_decl(
+      TypeId owner, InternedString name);
   std::unordered_map<std::string, FuncId> generic_method_instances_;
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;

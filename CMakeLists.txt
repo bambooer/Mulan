@@ -87,6 +87,11 @@ target_compile_definitions(muc_core PUBLIC
   MUC_VERSION="${MUC_VERSION}"
   MUC_BUILD=${MUC_BUILD}
 )
+if(MINGW)
+  # hir_builder.cpp is large enough to overflow COFF section/relocation limits.
+  set_source_files_properties(src/hir/hir_builder.cpp
+    PROPERTIES COMPILE_OPTIONS "-Wa,-mbig-obj")
+endif()
 separate_arguments(LLVM_DEFS_LIST NATIVE_COMMAND "${LLVM_DEFINITIONS}")
 target_include_directories(muc_core SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
 target_compile_definitions(muc_core PRIVATE ${LLVM_DEFS_LIST})
@@ -899,6 +904,57 @@ if(MUC_BUILD_TESTS)
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_generic_target_value_param.mu")
   set_tests_properties(cli_check_extend_generic_target_value_param PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_EXTEND_SAME_NAME_USE_A
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/use_a.mu")
+  set(MUC_EXTEND_SAME_NAME_USE_A_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_same_name_use_a${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_same_name_use_a
+    COMMAND muc build "${MUC_EXTEND_SAME_NAME_USE_A}"
+            -o "${MUC_EXTEND_SAME_NAME_USE_A_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_EXTEND_SAME_NAME_USE_B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/use_b.mu")
+  set(MUC_EXTEND_SAME_NAME_USE_B_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_same_name_use_b${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_same_name_use_b
+    COMMAND muc build "${MUC_EXTEND_SAME_NAME_USE_B}"
+            -o "${MUC_EXTEND_SAME_NAME_USE_B_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_extend_same_name_ambiguous
+    COMMAND muc --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/both.mu")
+  set_tests_properties(cli_check_extend_same_name_ambiguous PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_extend_same_name_same_unit
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/same_unit.mu")
+  set_tests_properties(cli_check_extend_same_name_same_unit PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_EXTEND_SAME_NAME_GENERIC
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/use_generic.mu")
+  set(MUC_EXTEND_SAME_NAME_GENERIC_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_same_name_generic${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_same_name_generic
+    COMMAND muc build "${MUC_EXTEND_SAME_NAME_GENERIC}"
+            -o "${MUC_EXTEND_SAME_NAME_GENERIC_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_extend_same_name_generic_ambiguous
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/both_generic.mu")
+  set_tests_properties(cli_check_extend_same_name_generic_ambiguous PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_EXTEND_SAME_NAME_BUILTIN
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/opt_use.mu")
+  set(MUC_EXTEND_SAME_NAME_BUILTIN_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_same_name_builtin${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_same_name_builtin
+    COMMAND muc build "${MUC_EXTEND_SAME_NAME_BUILTIN}"
+            -o "${MUC_EXTEND_SAME_NAME_BUILTIN_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_extend_same_name_builtin_ambiguous
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/coex_units/opt_both.mu")
+  set_tests_properties(cli_check_extend_same_name_builtin_ambiguous PROPERTIES WILL_FAIL TRUE)
 
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")

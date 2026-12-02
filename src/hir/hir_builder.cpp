@@ -1739,12 +1739,83 @@ bool HirBuilder::method_visible(std::uint64_t key) const {
   return can_see(found->second, ast::Visibility::Internal);
 }
 
-std::optional<FuncId> HirBuilder::find_method(TypeId owner, InternedString name) const {
+HirBuilder::MethodResolution HirBuilder::resolve_method(TypeId owner, InternedString name) {
   const std::uint64_t key = method_key(owner, name);
-  const auto found = method_ids_.find(key);
-  if (found == method_ids_.end()) return std::nullopt;
-  if (!method_visible(key)) return std::nullopt;
-  return found->second;
+  MethodResolution resolution;
+  const auto primary = method_ids_.find(key);
+  if (primary != method_ids_.end() && !is_extension_method(key)) {
+    // Declared member methods are unique and always visible with their type.
+    resolution.id = primary->second;
+    resolution.found = true;
+    return resolution;
+  }
+  std::vector<FuncId> visible;
+  if (primary != method_ids_.end()) {
+    const std::uint32_t unit = extension_method_units_.at(key);
+    if (can_see(unit, ast::Visibility::Internal)) {
+      visible.push_back(primary->second);
+    } else {
+      resolution.has_invisible = true;
+      resolution.invisible_unit = unit;
+    }
+  }
+  if (const auto extras = extra_extension_methods_.find(key);
+      extras != extra_extension_methods_.end()) {
+    for (const ExtensionMethodInstance& candidate : extras->second) {
+      if (can_see(candidate.unit, ast::Visibility::Internal)) {
+        visible.push_back(candidate.id);
+      } else if (!resolution.has_invisible) {
+        resolution.has_invisible = true;
+        resolution.invisible_unit = candidate.unit;
+      }
+    }
+  }
+  if (visible.size() == 1) {
+    resolution.id = visible.front();
+    resolution.found = true;
+  } else if (visible.size() > 1) {
+    resolution.ambiguous = true;
+  }
+  return resolution;
+}
+
+std::optional<FuncId> HirBuilder::find_method(TypeId owner, InternedString name) {
+  const MethodResolution resolution = resolve_method(owner, name);
+  if (resolution.found) return resolution.id;
+  return std::nullopt;
+}
+
+HirBuilder::GenericMethodResolution HirBuilder::resolve_generic_method_decl(
+    TypeId owner, InternedString name) {
+  const std::uint64_t key = method_key(owner, name);
+  GenericMethodResolution resolution;
+  std::vector<const GenericMethodDecl*> visible;
+  const auto consider = [&](const GenericMethodDecl& candidate) {
+    if (can_see(candidate.unit, ast::Visibility::Internal)) {
+      visible.push_back(&candidate);
+    } else if (!resolution.has_invisible) {
+      resolution.has_invisible = true;
+      resolution.invisible_unit = candidate.unit;
+    }
+  };
+  if (const auto primary = generic_methods_.find(key);
+      primary != generic_methods_.end()) {
+    if (!primary->second.is_extension) {
+      resolution.declaration = primary->second;
+      return resolution;
+    }
+    consider(primary->second);
+  }
+  if (const auto extras = extra_generic_extension_methods_.find(key);
+      extras != extra_generic_extension_methods_.end()) {
+    for (const GenericMethodDecl& candidate : extras->second) consider(candidate);
+  }
+  if (visible.size() == 1) {
+    resolution.declaration = *visible.front();
+  } else if (visible.size() > 1) {
+    resolution.ambiguous = true;
+  }
+  return resolution;
 }
 
 void HirBuilder::declare_structs() {
@@ -2100,18 +2171,16 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     }
     const std::uint64_t key = method_key(instance, method->name);
     if (method_ids_.contains(key)) {
-      error(method->span, DiagId::SemaDuplicateName,
-            "duplicate method '" + display + "." +
-                std::string(interner_.view(method->name)) + "'");
-      continue;
-    }
-    if (!method->type_params.empty()) {
-      if (generic_methods_.contains(key)) {
+      if (!is_extension_method(key) ||
+          extension_method_units_.at(key) == extension.unit) {
         error(method->span, DiagId::SemaDuplicateName,
               "duplicate method '" + display + "." +
                   std::string(interner_.view(method->name)) + "'");
         continue;
       }
+      // A same-named extension from another unit coexists; resolution picks by use.
+    }
+    if (!method->type_params.empty()) {
       GenericMethodDecl generic;
       generic.declaration = method;
       generic.unit = extension.unit;
@@ -2119,6 +2188,18 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
       generic.is_extension = true;
       for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
         generic.owner_bindings.emplace_back(extension.type_params[i], arguments[i]);
+      }
+      if (const auto existing = generic_methods_.find(key);
+          existing != generic_methods_.end()) {
+        if (!existing->second.is_extension ||
+            existing->second.unit == extension.unit) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate method '" + display + "." +
+                    std::string(interner_.view(method->name)) + "'");
+          continue;
+        }
+        extra_generic_extension_methods_[key].push_back(std::move(generic));
+        continue;
       }
       generic_methods_.emplace(key, std::move(generic));
       continue;
@@ -2169,9 +2250,13 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     }
     const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
     if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
-    method_ids_.emplace(key, id);
-    method_private_.emplace(key, false);
-    extension_method_units_.emplace(key, extension.unit);
+    if (method_ids_.contains(key)) {
+      extra_extension_methods_[key].push_back({id, extension.unit});
+    } else {
+      method_ids_.emplace(key, id);
+      method_private_.emplace(key, false);
+      extension_method_units_.emplace(key, extension.unit);
+    }
     std::vector<std::pair<InternedString, TypeId>> bindings;
     for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
       bindings.emplace_back(extension.type_params[i], arguments[i]);
@@ -2820,9 +2905,16 @@ void HirBuilder::declare_functions() {
                 "constructors and destructors cannot be generic");
           continue;
         }
-        if (generic_methods_.contains(key)) {
-          error(method->span, DiagId::SemaDuplicateName,
-                "duplicate generic method '" + display + "'");
+        if (const auto existing = generic_methods_.find(key);
+            existing != generic_methods_.end()) {
+          if (!entry.is_extension || !existing->second.is_extension ||
+              existing->second.unit == entry.unit) {
+            error(method->span, DiagId::SemaDuplicateName,
+                  "duplicate generic method '" + display + "'");
+            continue;
+          }
+          extra_generic_extension_methods_[key].push_back(
+              GenericMethodDecl{method, entry.unit, owner_type, true, {}});
           continue;
         }
         generic_methods_.emplace(
@@ -2854,7 +2946,9 @@ void HirBuilder::declare_functions() {
         lowered.is_operator = true;
         lowered.operator_symbol = method->operator_symbol;
       } else {
-        if (method_ids_.contains(key)) {
+        if (method_ids_.contains(key) &&
+            (!entry.is_extension || !is_extension_method(key) ||
+             extension_method_units_.at(key) == entry.unit)) {
           error(method->span, DiagId::SemaDuplicateName, "duplicate method '" + display + "'");
           continue;
         }
@@ -3118,9 +3212,13 @@ void HirBuilder::declare_functions() {
         ctor_ids_.emplace(owner_type.value(), id);
         ctor_private_.emplace(owner_type.value(), method->is_private);
       } else {
-        method_ids_.emplace(key, id);
-        method_private_.emplace(key, method->is_private);
-        if (entry.is_extension) extension_method_units_.emplace(key, entry.unit);
+        if (method_ids_.contains(key)) {
+          extra_extension_methods_[key].push_back({id, entry.unit});
+        } else {
+          method_ids_.emplace(key, id);
+          method_private_.emplace(key, method->is_private);
+          if (entry.is_extension) extension_method_units_.emplace(key, entry.unit);
+        }
       }
       if (method->body != nullptr) {
         bodies_.push_back(
@@ -3597,7 +3695,10 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   }
   check_type_constraints(declaration->type_params, declaration->type_constraints,
                          actual_arguments, span);
-  instance_key = std::string(types_.name(owner)) + "." + instance_key;
+  // Include the declaring unit so same-named generic extensions from different units
+  // never share an instance.
+  instance_key = std::string(types_.name(owner)) + "." +
+                 std::to_string(generic.unit) + "." + instance_key;
   if (const auto cached = generic_method_instances_.find(instance_key);
       cached != generic_method_instances_.end()) {
     type_bindings_ = saved_bindings;
@@ -7170,15 +7271,12 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   }
   if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
     if (types_.is_struct(array_type) || types_.is_class(array_type)) {
-      const bool has_next = method_ids_.contains(
-          method_key(array_type, interner_.intern("next"))) &&
-          method_visible(method_key(array_type, interner_.intern("next")));
-      const bool has_current = method_ids_.contains(
-          method_key(array_type, interner_.intern("current"))) &&
-          method_visible(method_key(array_type, interner_.intern("current")));
-      const bool has_iterator = method_ids_.contains(
-          method_key(array_type, interner_.intern("iterator"))) &&
-          method_visible(method_key(array_type, interner_.intern("iterator")));
+      const bool has_next =
+          find_method(array_type, interner_.intern("next")).has_value();
+      const bool has_current =
+          find_method(array_type, interner_.intern("current")).has_value();
+      const bool has_iterator =
+          find_method(array_type, interner_.intern("iterator")).has_value();
       if (has_iterator || (has_next && has_current)) {
         return build_for_in_cursor(for_in, *iterable, array_type);
       }
@@ -10665,32 +10763,29 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                 "method call on a value that is not a struct, class, or variant");
           return make_error(expr.span);
         }
-        const std::uint64_t member_key = method_key(receiver_type, member.field);
-        const auto found = method_ids_.find(member_key);
-        if (found != method_ids_.end() && !method_visible(member_key)) {
-          const std::string declaring =
-              std::string(programs_[extension_method_units_.at(member_key)]->unit_name);
-          error(expr.span, DiagId::SemaUnknownName,
-                "extension method '" + std::string(interner_.view(member.field)) +
-                    "' is not visible; add 'use " + declaring + ";'");
+        const MethodResolution resolved = resolve_method(receiver_type, member.field);
+        if (resolved.ambiguous) {
+          error(expr.span, DiagId::SemaDuplicateName,
+                "ambiguous extension method '" +
+                    std::string(interner_.view(member.field)) + "' for '" +
+                    std::string(types_.name(receiver_type)) + "'");
           return make_error(expr.span);
         }
-        if (found == method_ids_.end()) {
-          if (const auto generic =
-                  generic_methods_.find(method_key(receiver_type, member.field));
-              generic != generic_methods_.end()) {
-            if (generic->second.is_extension &&
-                !can_see(generic->second.unit, ast::Visibility::Internal)) {
-              error(expr.span, DiagId::SemaUnknownName,
-                    "extension method '" + std::string(interner_.view(member.field)) +
-                        "' is not visible; add 'use " +
-                        std::string(programs_[generic->second.unit]->unit_name) + ";'");
-              return make_error(expr.span);
-            }
+        if (!resolved.found) {
+          const GenericMethodResolution generic =
+              resolve_generic_method_decl(receiver_type, member.field);
+          if (generic.ambiguous) {
+            error(expr.span, DiagId::SemaDuplicateName,
+                  "ambiguous extension method '" +
+                      std::string(interner_.view(member.field)) + "' for '" +
+                      std::string(types_.name(receiver_type)) + "'");
+            return make_error(expr.span);
+          }
+          if (generic.declaration.has_value()) {
             std::vector<HirExprId> generic_args;
             if (auto instance = resolve_generic_method(
-                    receiver_type, generic->second, member, *receiver, via_pointer, call,
-                    expr.span, generic_args)) {
+                    receiver_type, *generic.declaration, member, *receiver, via_pointer,
+                    call, expr.span, generic_args)) {
               const TypeId result = unit_.function(*instance).return_type;
               note_call_arguments(*instance, 0, generic_args, expr.span);
               HirExprId call =
@@ -10702,12 +10797,22 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             }
             return make_error(expr.span);
           }
+          if (resolved.has_invisible || generic.has_invisible) {
+            const std::uint32_t unit = resolved.has_invisible
+                                           ? resolved.invisible_unit
+                                           : generic.invisible_unit;
+            error(expr.span, DiagId::SemaUnknownName,
+                  "extension method '" + std::string(interner_.view(member.field)) +
+                      "' is not visible; add 'use " +
+                      std::string(programs_[unit]->unit_name) + ";'");
+            return make_error(expr.span);
+          }
           error(expr.span, DiagId::SemaUnknownName,
                 "struct '" + std::string(types_.name(receiver_type)) + "' has no method '" +
                     std::string(interner_.view(member.field)) + "'");
           return make_error(expr.span);
         }
-        const FuncId callee = found->second;
+        const FuncId callee = resolved.id;
         const hir::HirFunction& function = unit_.function(callee);
         if (method_private_[method_key(receiver_type, member.field)] &&
             current_method_owner_ != receiver_type) {
@@ -11028,19 +11133,24 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       }
       if (!callee && current_this_.valid()) {
         // Unqualified `method(...)` inside a method calls the method on `this`.
-        const std::uint64_t this_method_key =
-            method_key(current_method_owner_, callee_name);
-        const auto found = method_ids_.find(this_method_key);
-        if (found != method_ids_.end() && !method_visible(this_method_key)) {
-          const std::string declaring = std::string(
-              programs_[extension_method_units_.at(this_method_key)]->unit_name);
-          error(expr.span, DiagId::SemaUnknownName,
-                "extension method '" + std::string(interner_.view(callee_name)) +
-                    "' is not visible; add 'use " + declaring + ";'");
+        const MethodResolution this_method =
+            resolve_method(current_method_owner_, callee_name);
+        if (this_method.ambiguous) {
+          error(expr.span, DiagId::SemaDuplicateName,
+                "ambiguous extension method '" +
+                    std::string(interner_.view(callee_name)) + "' for '" +
+                    std::string(types_.name(current_method_owner_)) + "'");
           return make_error(expr.span);
         }
-        if (found != method_ids_.end()) {
-          const FuncId method = found->second;
+        if (!this_method.found && this_method.has_invisible) {
+          error(expr.span, DiagId::SemaUnknownName,
+                "extension method '" + std::string(interner_.view(callee_name)) +
+                    "' is not visible; add 'use " +
+                    std::string(programs_[this_method.invisible_unit]->unit_name) + ";'");
+          return make_error(expr.span);
+        }
+        if (this_method.found) {
+          const FuncId method = this_method.id;
           const hir::HirFunction& function = unit_.function(method);
           if (current_method_is_const_ && !function.is_const_method) {
             error(expr.span, DiagId::SemaConstMethod,
