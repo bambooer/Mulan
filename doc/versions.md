@@ -2585,6 +2585,21 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 580 — 2026-12-02
+
+Reject potentially throwing operations while a `ref` parameter is moved out.
+
+- A non-`noexcept` call (including constructors and interface/indirect calls) or an
+  allocation (`new T[n]`, dynamic-array literals, decoded string buffers) while an ordinary
+  `ref` parameter is moved-out would unwind with the caller's object left moved; it is now
+  a compile error. `noexcept` calls and `unsafe` blocks are exempt (S07.4.R02.7).
+- Constructors are always treated as potentially throwing because allocating the object can
+  fail even for a noexcept constructor.
+- New fixtures move_ref_throws (must-fail) and move_ref_reinit_order (run); unit coverage
+  for throwing/non-throwing/reinit ordering (build 580, 261 CTests).
+- Approximation: any throw inside a try is treated as escaping for this check (stricter
+  than necessary); f-string/string intrinsic allocations remain unchecked.
+
 #### build 579 — 2026-12-02
 
 Branch-local move state for `?:` expressions.

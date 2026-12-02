@@ -1080,6 +1080,19 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_CONDITIONAL_MOVE}" -o "${MUC_CONDITIONAL_MOVE_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  add_test(NAME cli_check_move_ref_throws
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_ref_throws.mu")
+  set_tests_properties(cli_check_move_ref_throws PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_MOVE_REF_REINIT_ORDER
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_ref_reinit_order.mu")
+  set(MUC_MOVE_REF_REINIT_ORDER_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/move_ref_reinit_order${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_move_ref_reinit_order
+    COMMAND muc build "${MUC_MOVE_REF_REINIT_ORDER}"
+            -o "${MUC_MOVE_REF_REINIT_ORDER_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

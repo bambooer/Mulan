@@ -3524,6 +3524,29 @@ void HirBuilder::check_ref_params_reinitialized(Span span) {
   }
 }
 
+bool HirBuilder::function_may_throw(FuncId callee) const {
+  // Constructors allocate the object, which can fail with OutOfMemoryError even when the
+  // constructor itself is noexcept.
+  if (constructor_functions_.contains(callee.value())) return true;
+  const hir::HirFunction& function = unit_.function(callee);
+  return !(function.is_noexcept || function.is_extern || function.is_export);
+}
+
+void HirBuilder::check_ref_params_before_throw(Span span, bool may_throw) {
+  if (!may_throw || unsafe_depth_ > 0 || current_ == nullptr) return;
+  for (LocalId param : current_->params) {
+    const hir::HirLocal& local = current_->locals[param.value()];
+    if (!local.is_ref || local.mode != hir::ParamMode::Ref) continue;
+    const std::string key = std::to_string(param.value());
+    if (!place_is_moved(key)) continue;
+    error(span, DiagId::SemaUnsupported,
+          "potentially throwing operation while 'ref' parameter '" +
+              std::string(interner_.view(local.name)) +
+              "' is moved; reinitialize it first or use 'unsafe'");
+    return;
+  }
+}
+
 std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
   const auto found = scope_.find(name);
   if (found == scope_.end()) return std::nullopt;
@@ -9330,6 +9353,7 @@ bool HirBuilder::aliases_caller_storage(const hir::HirPlace& place) const {
 void HirBuilder::note_call_arguments(FuncId callee, std::size_t first_param,
                                      const std::vector<HirExprId>& args, Span span) {
   if (!callee.valid()) return;
+  check_ref_params_before_throw(span, function_may_throw(callee));
   for (std::size_t i = 0; i < args.size(); ++i) {
     const EscapeOrigins origins = expr_origins(args[i]);
     if (origins.empty()) continue;
@@ -9345,6 +9369,7 @@ void HirBuilder::note_call_arguments(FuncId callee, std::size_t first_param,
 }
 
 void HirBuilder::note_unknown_call_arguments(const std::vector<HirExprId>& args, Span span) {
+  check_ref_params_before_throw(span, true);
   for (HirExprId arg : args) {
     const EscapeOrigins origins = expr_origins(arg);
     if (origins.frame) {
@@ -9939,6 +9964,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         for (const ast::Expr* length_expr : new_expr.array_lengths) {
           lengths.push_back(build_expr(*length_expr, types_.isize_type()));
         }
+        check_ref_params_before_throw(expr.span, true);
         return finish(
             add(array_type, hir::HirNewArray{class_type, std::move(lengths)}));
       }
@@ -10200,6 +10226,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         const HirExprId length = unit_.add_expr(
             isize, expr.span,
             hir::HirIntLiteral{static_cast<std::uint64_t>(decoded.size())});
+        check_ref_params_before_throw(expr.span, true);
         const HirExprId allocation = unit_.add_expr(
             byte_array, expr.span,
             hir::HirNewArray{types_.byte_type(), {length}});
@@ -11891,6 +11918,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           error(expr.span, DiagId::SemaUnsupported,
                 "multi-dimensional dynamic arrays need 'new T[m,n]'; literals are rank-1");
         }
+        check_ref_params_before_throw(expr.span, true);
         const HirExprId allocation = unit_.add_expr(
             expected, expr.span, hir::HirNewArray{element, {length}});
         pending_stmts_.push_back(unit_.add_stmt(

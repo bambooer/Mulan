@@ -1804,6 +1804,28 @@ MU_TEST(hir, tracks_moved_from_values) {
       "int pick(S a, int c) { return v_of(move a) if c > 0 else a.v; }\n"
       "int main() { S s = S(1); return pick(s, 1) - 1; }\n");
   CHECK(!conditional_arms.diag.has_errors());
+
+  Lowered throw_while_moved(
+      "struct S { int v; }\n"
+      "int may_throw() { return 0; }\n"
+      "void f(ref S b) { S x = move b; int y = may_throw(); b = S(x.v + y); }\n"
+      "int main() { S s = S(1); f(s); return s.v; }\n");
+  CHECK(throw_while_moved.diag.has_errors());
+
+  Lowered reinit_before_throw(
+      "struct S { int v; }\n"
+      "int may_throw() { return 0; }\n"
+      "void f(ref S b) { S x = move b; b = S(x.v); int y = may_throw(); "
+      "b = S(x.v + y); }\n"
+      "int main() { S s = S(1); f(s); return s.v; }\n");
+  CHECK(!reinit_before_throw.diag.has_errors());
+
+  Lowered noexcept_while_moved(
+      "struct S { int v; }\n"
+      "void quiet() noexcept {}\n"
+      "void f(ref S b) { S x = move b; quiet(); b = S(x.v); }\n"
+      "int main() { S s = S(1); f(s); return s.v; }\n");
+  CHECK(!noexcept_while_moved.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_field_writes_through_ref_returns) {

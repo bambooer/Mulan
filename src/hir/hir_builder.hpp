@@ -353,6 +353,10 @@ class HirBuilder {
   void check_moved_place(const hir::HirPlace& place, Span span);
   // `ref` (non-move) parameters must be reinitialized before every return/throw (S07.4.R02.7).
   void check_ref_params_reinitialized(Span span);
+  // A potentially throwing operation while a `ref` parameter is moved-out would unwind with
+  // the caller's object left moved; require reinitialization or `unsafe` (S07.4.R02.7).
+  void check_ref_params_before_throw(Span span, bool may_throw);
+  [[nodiscard]] bool function_may_throw(FuncId callee) const;
   hir::HirFunction* current_ = nullptr;
   FuncId current_func_id_;
   TypeId current_method_owner_;
