@@ -3577,7 +3577,7 @@ std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) 
 std::optional<FuncId> HirBuilder::resolve_generic_method(
     TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
     const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
-    std::vector<HirExprId>& args) {
+    std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types) {
   const ast::FuncDecl* declaration = generic.declaration;
   if (call.args.size() != declaration->params.size()) {
     error(span, DiagId::SemaArgumentCount,
@@ -3588,6 +3588,19 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   const auto saved_bindings = type_bindings_;
   for (const auto& [parameter, argument] : generic.owner_bindings) {
     type_bindings_[parameter] = argument;
+  }
+  if (explicit_types != nullptr) {
+    if (explicit_types->size() > declaration->type_params.size()) {
+      error(span, DiagId::SemaArgumentCount,
+            "method '" + std::string(interner_.view(member.field)) +
+                "' expects at most " +
+                std::to_string(declaration->type_params.size()) +
+                " type argument(s), got " + std::to_string(explicit_types->size()));
+    } else {
+      for (std::size_t i = 0; i < explicit_types->size(); ++i) {
+        type_bindings_[declaration->type_params[i]] = (*explicit_types)[i];
+      }
+    }
   }
   args.clear();
   const auto is_type_param = [&](const ast::TypeExpr* type) -> std::optional<InternedString> {
@@ -10916,10 +10929,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             return make_error(expr.span);
           }
           if (generic.declaration.has_value()) {
+            std::vector<TypeId> explicit_types;
+            explicit_types.reserve(call.type_args.size());
+            for (const ast::TypeExpr* argument : call.type_args) {
+              explicit_types.push_back(argument != nullptr ? lower_type(*argument)
+                                                           : types_.error_type());
+            }
             std::vector<HirExprId> generic_args;
             if (auto instance = resolve_generic_method(
                     receiver_type, *generic.declaration, member, *receiver, via_pointer,
-                    call, expr.span, generic_args)) {
+                    call, expr.span, generic_args,
+                    call.type_args.empty() ? nullptr : &explicit_types)) {
               const TypeId result = unit_.function(*instance).return_type;
               note_call_arguments(*instance, 0, generic_args, expr.span);
               HirExprId call =
@@ -10947,6 +10967,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           return make_error(expr.span);
         }
         const FuncId callee = resolved.id;
+        if (!call.type_args.empty()) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "method '" + std::string(interner_.view(member.field)) +
+                    "' is not generic");
+        }
         const hir::HirFunction& function = unit_.function(callee);
         if (method_private_[method_key(receiver_type, member.field)] &&
             current_method_owner_ != receiver_type) {

@@ -2585,6 +2585,20 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 571 — 2026-12-02
+
+Support explicit method type arguments (`x.m<T>(...)`).
+
+- The postfix parser accepts `<...>` between a field/method name and its call, attaching
+  the lowered types to the call (S10.4.R05.1).
+- `resolve_generic_method` binds prefix explicit type arguments before inference;
+  remaining parameters are still inferred. A non-generic method called with type
+  arguments is a compile error.
+- Works for declared generic methods, extension generic methods, and monomorphized
+  builtin extensions (`o.map<int>(f)`).
+- explicit_method_type_args fixture plus a non-generic must-fail probe; 245 CTests pass.
+- Not yet: value parameters on functions/methods.
+
 #### build 570 — 2026-12-02
 
 Support generic type names from other units and qualified generic instances.

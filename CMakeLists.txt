@@ -969,6 +969,20 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_units/no_use.mu")
   set_tests_properties(cli_check_generic_type_requires_use PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_EXPLICIT_METHOD_TYPE_ARGS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/explicit_method_type_args.mu")
+  set(MUC_EXPLICIT_METHOD_TYPE_ARGS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/explicit_method_type_args${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_explicit_method_type_args
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs"
+            build "${MUC_EXPLICIT_METHOD_TYPE_ARGS}"
+            -o "${MUC_EXPLICIT_METHOD_TYPE_ARGS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_explicit_method_type_args_not_generic
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/explicit_method_type_args_not_generic.mu")
+  set_tests_properties(cli_check_explicit_method_type_args_not_generic PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

@@ -2763,7 +2763,9 @@ ast::Expr* Parser::parse_postfix() {
   if (expr == nullptr) return nullptr;
   std::vector<ast::TypeExpr*> pending_type_args;
   while (!at_end()) {
-    if (expr->kind == ast::NodeKind::Identifier && generic_call_ahead()) {
+    if ((expr->kind == ast::NodeKind::Identifier ||
+         expr->kind == ast::NodeKind::Field) &&
+        generic_call_ahead()) {
       advance();  // '<'
       do {
         ast::TypeExpr* argument = parse_type();

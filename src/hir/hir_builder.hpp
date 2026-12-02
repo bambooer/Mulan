@@ -212,7 +212,8 @@ class HirBuilder {
   [[nodiscard]] std::optional<FuncId> resolve_generic_method(
       TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
       const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
-      std::vector<HirExprId>& args);
+      std::vector<HirExprId>& args,
+      const std::vector<TypeId>* explicit_types = nullptr);
   [[nodiscard]] std::optional<FuncId> resolve_generic_call(
       const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
       std::vector<HirExprId>& args,
