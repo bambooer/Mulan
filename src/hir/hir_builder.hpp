@@ -343,6 +343,9 @@ class HirBuilder {
   std::unordered_map<std::uint32_t, std::uint32_t> local_control_depth_;
   std::uint32_t control_depth_ = 0;
   int move_barrier_depth_ = 0;
+  // >0 while building a try body whose catches cover both Error and Exception, so
+  // exceptions cannot escape the region (S07.4.R02.7 guard relaxation).
+  int exhaustive_try_depth_ = 0;
   bool allow_moved_place_ = false;
   [[nodiscard]] std::string place_key(const hir::HirPlace& place) const;
   [[nodiscard]] bool place_has_dynamic_projection(const hir::HirPlace& place) const;

@@ -2585,6 +2585,20 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 581 — 2026-12-02
+
+Relax the moved-ref throwing guard for fully handled try blocks and merge catch exits.
+
+- A try whose catches cover both `Error` and `Exception` roots cannot let exceptions escape
+  the function, so potentially throwing operations are allowed while a `ref` parameter is
+  moved; catch bodies still have to reinitialize it (checked at return/throw/fall-through).
+- All catch arms now start from the try body's exit move state; after the try the union of
+  the body and catch states applies (strict).
+- catch_move_ref fixture (run), catch_move_ref_partial (must-fail), move_receiver
+  (must-fail) added; 264 CTests pass.
+- Not yet: exact per-exception-path state (catches start from the body's final state, a
+  conservative approximation).
+
 #### build 580 — 2026-12-02
 
 Reject potentially throwing operations while a `ref` parameter is moved out.

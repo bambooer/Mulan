@@ -3534,6 +3534,9 @@ bool HirBuilder::function_may_throw(FuncId callee) const {
 
 void HirBuilder::check_ref_params_before_throw(Span span, bool may_throw) {
   if (!may_throw || unsafe_depth_ > 0 || current_ == nullptr) return;
+  // Exceptions raised inside a try whose catches cover Error and Exception cannot escape
+  // this function through that call.
+  if (exhaustive_try_depth_ > 0) return;
   for (LocalId param : current_->params) {
     const hir::HirLocal& local = current_->locals[param.value()];
     if (!local.is_ref || local.mode != hir::ParamMode::Ref) continue;
@@ -6313,55 +6316,161 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       return unit_.add_stmt(statement.span, std::move(lowered));
     }
     case ast::NodeKind::TryStmt: {
+
       const auto& try_stmt = static_cast<const ast::TryStmt&>(statement);
+
       hir::HirTry lowered;
+
       std::vector<TypeId> caught_types;
-      ++control_depth_;
-      ++move_barrier_depth_;
-      lowered.body = try_stmt.body != nullptr ? build_block(*try_stmt.body) : HirStmtId{};
-      --move_barrier_depth_;
-      --control_depth_;
+
+      // Lower catch types first: exhaustiveness decides whether exceptions can leave the
+
+      // try, which the moved-ref guard needs before building the body.
+
       for (const ast::CatchClause& clause : try_stmt.catches) {
+
         const TypeId type =
+
             clause.type != nullptr ? lower_type(*clause.type) : types_.error_type();
+
         if (!types_.is_class(type) && !types_.is_interface(type) &&
+
             !types_.is_error(type)) {
+
           error(clause.span, DiagId::SemaTypeMismatch,
+
                 "catch requires a class or interface type");
+
         } else if (types_.is_class(type) && !is_throwable(type)) {
+
           error(clause.span, DiagId::SemaTypeMismatch,
+
                 "catch class must implement Error or Exception");
+
         }
+
         for (TypeId previous : caught_types) {
+
           if (previous == type) {
+
             error(clause.span, DiagId::SemaDuplicateName,
+
                   "duplicate catch type");
+
           } else if (types_.is_class(type) && types_.is_interface(previous) &&
+
                      class_conforms(type, previous)) {
+
             error(clause.span, DiagId::SemaUnsupported,
+
                   "catch is unreachable: the class conforms to an earlier interface catch");
+
           }
+
         }
+
         caught_types.push_back(type);
-        const bool dynamic_binding = types_.is_interface(type);
-        const TypeId binding_type =
-            dynamic_binding ? types_.dynamic_interface_type(type) : type;
-        const LocalId binding =
-            add_local(clause.name, binding_type, false, false, clause.span);
-        const auto saved_scope = scope_;
-        scope_[clause.name] = binding;
-        ++catch_depth_;
-        ++control_depth_;
-        ++move_barrier_depth_;
-        const HirStmtId body =
-            clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
-        --move_barrier_depth_;
-        --control_depth_;
-        --catch_depth_;
-        scope_ = saved_scope;
-        lowered.catches.push_back({type, binding, body, dynamic_binding});
+
       }
+
+      bool exhaustive = false;
+
+      {
+
+        bool has_error = false;
+
+        bool has_exception = false;
+
+        for (TypeId type : caught_types) {
+
+          if (type == types_.error_interface_type()) has_error = true;
+
+          if (type == types_.exception_interface_type()) has_exception = true;
+
+        }
+
+        exhaustive = has_error && has_exception;
+
+      }
+
+      ++control_depth_;
+
+      ++move_barrier_depth_;
+
+      if (exhaustive) ++exhaustive_try_depth_;
+
+      lowered.body = try_stmt.body != nullptr ? build_block(*try_stmt.body) : HirStmtId{};
+
+      if (exhaustive) --exhaustive_try_depth_;
+
+      --move_barrier_depth_;
+
+      --control_depth_;
+
+      const auto body_moved = moved_places_;
+
+      std::vector<std::unordered_set<std::string>> catch_moved;
+
+      for (std::size_t i = 0; i < try_stmt.catches.size(); ++i) {
+
+        const ast::CatchClause& clause = try_stmt.catches[i];
+
+        const TypeId type = i < caught_types.size() ? caught_types[i]
+
+                                                    : types_.error_type();
+
+        const bool dynamic_binding = types_.is_interface(type);
+
+        const TypeId binding_type =
+
+            dynamic_binding ? types_.dynamic_interface_type(type) : type;
+
+        const LocalId binding =
+
+            add_local(clause.name, binding_type, false, false, clause.span);
+
+        const auto saved_scope = scope_;
+
+        scope_[clause.name] = binding;
+
+        moved_places_ = body_moved;
+
+        ++catch_depth_;
+
+        ++control_depth_;
+
+        ++move_barrier_depth_;
+
+        const HirStmtId body =
+
+            clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
+
+        --move_barrier_depth_;
+
+        --control_depth_;
+
+        --catch_depth_;
+
+        scope_ = saved_scope;
+
+        catch_moved.push_back(std::move(moved_places_));
+
+        lowered.catches.push_back({type, binding, body, dynamic_binding});
+
+      }
+
+      // Strict: both the normal body exit and every catch exit may leave values moved.
+
+      moved_places_ = body_moved;
+
+      for (const auto& state : catch_moved) {
+
+        moved_places_.insert(state.begin(), state.end());
+
+      }
+
       return unit_.add_stmt(try_stmt.span, std::move(lowered));
+
     }
     case ast::NodeKind::UnsafeStmt: {
       const auto& unsafe_statement = static_cast<const ast::UnsafeStmt&>(statement);

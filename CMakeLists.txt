@@ -1093,6 +1093,24 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MOVE_REF_REINIT_ORDER}"
             -o "${MUC_MOVE_REF_REINIT_ORDER_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 
+  add_test(NAME cli_check_move_receiver
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_receiver.mu")
+  set_tests_properties(cli_check_move_receiver PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_CATCH_MOVE_REF
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/catch_move_ref.mu")
+  set(MUC_CATCH_MOVE_REF_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/catch_move_ref${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_catch_move_ref
+    COMMAND muc build "${MUC_CATCH_MOVE_REF}" -o "${MUC_CATCH_MOVE_REF_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_catch_move_ref_partial
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/catch_move_ref_partial.mu")
+  set_tests_properties(cli_check_catch_move_ref_partial PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE
