@@ -10677,8 +10677,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (!types_.is_bool(unit_.expr(condition).type) && !types_.is_error(unit_.expr(condition).type)) {
         error(expr.span, DiagId::SemaTypeMismatch, "'?:' condition must be bool");
       }
+      // Branch-local move state: each arm may consume a value independently; after the
+      // conditional the union (possibly moved) applies (strict merge).
+      const auto initial_moved = moved_places_;
       HirExprId then_expr = build_expr(*conditional.then_expr, TypeId{});
+      auto then_moved = std::move(moved_places_);
+      moved_places_ = initial_moved;
       HirExprId else_expr = build_expr(*conditional.else_expr, TypeId{});
+      auto else_moved = std::move(moved_places_);
+      moved_places_ = std::move(then_moved);
+      moved_places_.insert(else_moved.begin(), else_moved.end());
       TypeId then_type = unit_.expr(then_expr).type;
       TypeId else_type = unit_.expr(else_expr).type;
       TypeId type = types_.error_type();

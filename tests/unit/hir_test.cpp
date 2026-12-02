@@ -1797,6 +1797,13 @@ MU_TEST(hir, tracks_moved_from_values) {
       "void f(move ref S b) { S x = move b; x.v = x.v; }\n"
       "int main() { S a = S(1); f(a); a = S(2); return a.v; }\n");
   CHECK(!move_ref_call_reinit.diag.has_errors());
+
+  Lowered conditional_arms(
+      "struct S { int v; }\n"
+      "int v_of(S s) { return s.v; }\n"
+      "int pick(S a, int c) { return v_of(move a) if c > 0 else a.v; }\n"
+      "int main() { S s = S(1); return pick(s, 1) - 1; }\n");
+  CHECK(!conditional_arms.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_field_writes_through_ref_returns) {

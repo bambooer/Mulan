@@ -2585,6 +2585,16 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 579 — 2026-12-02
+
+Branch-local move state for `?:` expressions.
+
+- Each conditional arm now starts from the condition's move state; after the expression the
+  arms merge with the strict union. This removes false positives such as
+  `f(move a) if c else a.v` while keeping the moved-on-any-path rule.
+- conditional_move fixture plus unit coverage (build 579, 259 CTests).
+- Not yet: interprocedural effect summaries and implicit-exception paths (see the L9 note).
+
 #### build 578 — 2026-12-02
 
 Mark `move ref` arguments moved at the call site.

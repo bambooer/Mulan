@@ -1072,6 +1072,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_MOVE_REF_REINIT}" -o "${MUC_MOVE_REF_REINIT_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_CONDITIONAL_MOVE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/conditional_move.mu")
+  set(MUC_CONDITIONAL_MOVE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/conditional_move${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_conditional_move
+    COMMAND muc build "${MUC_CONDITIONAL_MOVE}" -o "${MUC_CONDITIONAL_MOVE_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE
