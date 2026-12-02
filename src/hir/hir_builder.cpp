@@ -1825,14 +1825,6 @@ void HirBuilder::record_builtin_extensions() {
       if (declaration->methods.empty() || declaration->target == nullptr) continue;
       if (declaration->target->kind != ast::NodeKind::GenericType) continue;
       const auto& generic = static_cast<const ast::GenericType&>(*declaration->target);
-      const std::string_view base = interner_.view(generic.name);
-      const bool builtin = (base == "Option" && generic.args.size() == 1) ||
-                           (base == "Result" && generic.args.size() == 2);
-      if (!builtin) {
-        error(declaration->target->span, DiagId::SemaUnsupported,
-              "extensions of user generic types are not implemented yet");
-        continue;
-      }
       std::vector<InternedString> params;
       bool ok = true;
       for (const ast::TypeExpr* argument : generic.args) {
@@ -1844,12 +1836,13 @@ void HirBuilder::record_builtin_extensions() {
       }
       if (!ok) {
         error(declaration->target->span, DiagId::SemaTypeMismatch,
-              "an extension target of a builtin generic must use plain type parameter names");
+              "a generic extension target must use plain type parameter names");
         continue;
       }
-      auto& list = builtin_extensions_[std::string(base)];
+      auto& list = builtin_extensions_[std::string(interner_.view(generic.name))];
       for (const ast::FuncDecl* method : declaration->methods) {
-        list.push_back({method, static_cast<std::uint32_t>(unit), params});
+        list.push_back({method, static_cast<std::uint32_t>(unit), params,
+                        declaration->target->span});
       }
     }
   }
@@ -2055,6 +2048,38 @@ void HirBuilder::declare_extensions() {
                         declaration->interfaces.end());
     }
   }
+  // Generic extension targets must name a generic struct/class with matching arity
+  // (S12.4.R06).
+  for (const auto& [name, extensions] : builtin_extensions_) {
+    if (name == "Option" || name == "Result") continue;
+    const auto generic = generic_decls_.find(name);
+    if (generic == generic_decls_.end()) {
+      error(extensions.front().span, DiagId::SemaTypeMismatch,
+            "generic extension target '" + name +
+                "' is not a generic struct or class");
+      continue;
+    }
+    const ast::StructDecl* declaration = generic->second.declaration;
+    std::size_t type_param_count = 0;
+    bool has_value_params = false;
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      if (i < declaration->value_params.size() && declaration->value_params[i]) {
+        has_value_params = true;
+      } else {
+        ++type_param_count;
+      }
+    }
+    for (const BuiltinExtension& extension : extensions) {
+      if (has_value_params) {
+        error(extension.span, DiagId::SemaUnsupported,
+              "generic extension targets with value parameters are not implemented yet");
+      } else if (extension.type_params.size() != type_param_count) {
+        error(extension.span, DiagId::SemaArgumentCount,
+              "generic extension target '" + name + "' expects " +
+                  std::to_string(type_param_count) + " argument(s)");
+      }
+    }
+  }
 }
 
 void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
@@ -2068,6 +2093,7 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
   const std::string display(types_.name(instance));
   for (const BuiltinExtension& extension : found->second) {
     const ast::FuncDecl* method = extension.declaration;
+    if (extension.type_params.size() != arguments.size()) continue;  // arity diagnosed above
     current_unit_ = extension.unit;
     for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
       type_bindings_[extension.type_params[i]] = arguments[i];
@@ -2106,8 +2132,11 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     lowered.returns_const_ref = method->returns_const_ref;
     lowered.is_noexcept = method->is_noexcept;
     lowered.is_const_method = method->is_const_method;
+    lowered.is_class_method = types_.is_class(instance);
     const LocalId this_local{0};
-    lowered.locals.push_back({interner_.intern("this"), types_.pointer_to(instance), true,
+    const TypeId this_type =
+        types_.is_class(instance) ? instance : types_.pointer_to(instance);
+    lowered.locals.push_back({interner_.intern("this"), this_type, true,
                               false, method->span, false});
     lowered.params.push_back(this_local);
     std::unordered_map<InternedString, bool> seen_params;
@@ -4626,6 +4655,8 @@ TypeId HirBuilder::instantiate_generic_class(
     bodies_.push_back({id, method, nullptr, instance, this_local,
                        method->is_const_method, generic.unit, bindings});
   }
+  declare_builtin_extension_methods(interner_.view(declaration->name), arguments,
+                                    instance);
   generic_in_progress_.erase(instance_key);
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;

@@ -2585,6 +2585,24 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 568 — 2026-12-02
+
+Allow extension methods on user-defined generic structs and classes.
+
+- `extend Holder<T> { ... }` records a generic target; each concrete instance
+  (`Holder<int>`) monomorphizes the extension methods with the target's type arguments,
+  including methods that declare their own type parameters.
+- Target validation: the name must be a generic struct/class, the parameter count must
+  match, and target parameters must be plain type names; generic targets with value
+  parameters or qualified generic names are rejected in 0.1.
+- Extension methods registered on generic instances follow the declaring unit's use edge
+  and never satisfy members/conformance, as before; class targets receive the handle as
+  `this`.
+- New fixtures: extend_generic_targets, uge_units (visible + requires-use), and three
+  must-fail target-validation probes; 233 CTests pass.
+- Not yet: generic targets with value parameters, qualified generic targets, extension
+  overloads.
+
 #### build 567 — 2026-12-02
 
 Allow extension methods to declare their own type parameters.

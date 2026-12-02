@@ -453,7 +453,8 @@ class HirBuilder {
                                     Span span);
   int alias_depth_ = 0;
   // `extend T { methods }`; keyed by the resolved owner type. Methods of generic builtins
-  // (`Option<T>` / `Result<T, E>`) are stored per instance in `builtin_extensions_` instead.
+  // (`Option<T>` / `Result<T, E>`, or a user generic struct/class) are stored per instance
+  // and registered when the instance is created.
   struct ExtensionMethod {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;
@@ -463,6 +464,7 @@ class HirBuilder {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;
     std::vector<InternedString> type_params;  // parallel to the instantiation arguments
+    Span span;
   };
   std::unordered_map<std::string, std::vector<BuiltinExtension>> builtin_extensions_;
   std::unordered_set<std::uint32_t> builtin_extensions_ready_;

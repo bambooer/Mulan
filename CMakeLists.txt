@@ -864,6 +864,42 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ext_units/not_used_generic.mu")
   set_tests_properties(cli_check_extend_generic_method_not_visible PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_EXTEND_GENERIC_TARGETS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_generic_targets.mu")
+  set(MUC_EXTEND_GENERIC_TARGETS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_generic_targets${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_generic_targets
+    COMMAND muc build "${MUC_EXTEND_GENERIC_TARGETS}"
+            -o "${MUC_EXTEND_GENERIC_TARGETS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_EXTEND_GENERIC_TARGET_USE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/uge_units/main.mu")
+  set(MUC_EXTEND_GENERIC_TARGET_USE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/extend_generic_target_use${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_extend_generic_target_use
+    COMMAND muc build "${MUC_EXTEND_GENERIC_TARGET_USE}"
+            -o "${MUC_EXTEND_GENERIC_TARGET_USE_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_extend_generic_target_requires_use
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/uge_units/not_used.mu")
+  set_tests_properties(cli_check_extend_generic_target_requires_use PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_extend_generic_target_bad
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_generic_target_bad.mu")
+  set_tests_properties(cli_check_extend_generic_target_bad PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_extend_generic_target_arity
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_generic_target_arity.mu")
+  set_tests_properties(cli_check_extend_generic_target_arity PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_extend_generic_target_value_param
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/extend_generic_target_value_param.mu")
+  set_tests_properties(cli_check_extend_generic_target_value_param PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE
