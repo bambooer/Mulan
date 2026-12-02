@@ -2585,6 +2585,21 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 572 — 2026-12-02
+
+Support `<N: isize>` value parameters on free functions and methods.
+
+- `FuncDecl` gains `value_params`; function, struct/class method, and extension method
+  headers parse `N: isize` like type declarations do.
+- Calls may pass explicit value arguments (`sum<3>(a)`, `b.width<4>()`); value arguments
+  are integer constants evaluated through the manifest machinery. `T[N]` parameter
+  patterns bind N from the argument's static array length when not explicit.
+- Generic instance keys and body bindings include value arguments; bodies see value
+  bindings for array lengths/`sizeof`. Using a value parameter as a runtime value remains
+  an error (unknown name at instantiation).
+- value_params fixture plus a runtime-use must-fail probe; 247 CTests pass.
+- Not yet: value parameters on interface methods and generic class declared methods.
+
 #### build 571 — 2026-12-02
 
 Support explicit method type arguments (`x.m<T>(...)`).

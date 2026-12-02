@@ -776,6 +776,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
 
   std::vector<InternedString> type_params;
   std::vector<ast::ConstraintExpr*> type_constraints;
+  std::vector<bool> value_params;
   if (match(TokenKind::Less)) {
     do {
       if (!at(TokenKind::Identifier)) {
@@ -783,7 +784,21 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
         break;
       }
       type_params.push_back(intern(advance()));
-      type_constraints.push_back(match(TokenKind::Colon) ? parse_constraint() : nullptr);
+      bool is_value_param = false;
+      if (match(TokenKind::Colon)) {
+        // `<N: isize>` declares a compile-time value parameter (S10.3.R10).
+        if (at(TokenKind::KwIsize) &&
+            (peek(1).kind == TokenKind::Comma || peek(1).kind == TokenKind::Greater)) {
+          advance();
+          is_value_param = true;
+          type_constraints.push_back(nullptr);
+        } else {
+          type_constraints.push_back(parse_constraint());
+        }
+      } else {
+        type_constraints.push_back(nullptr);
+      }
+      value_params.push_back(is_value_param);
     } while (match(TokenKind::Comma));
     if (!consume_greater()) {
       error_expected("'>'");
@@ -833,6 +848,7 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
   }
   function->type_params = std::move(type_params);
   function->type_constraints = std::move(type_constraints);
+  function->value_params = std::move(value_params);
   program_.functions.push_back(function);
 }
 
@@ -1065,6 +1081,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       const InternedString method_name = intern(advance());
       std::vector<InternedString> method_type_params;
       std::vector<ast::ConstraintExpr*> method_type_constraints;
+      std::vector<bool> method_value_params;
       if (match(TokenKind::Less)) {
         do {
           if (!at(TokenKind::Identifier)) {
@@ -1073,8 +1090,21 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
             break;
           }
           method_type_params.push_back(intern(advance()));
-          method_type_constraints.push_back(
-              match(TokenKind::Colon) ? parse_constraint() : nullptr);
+          bool is_value_param = false;
+          if (match(TokenKind::Colon)) {
+            if (at(TokenKind::KwIsize) &&
+                (peek(1).kind == TokenKind::Comma ||
+                 peek(1).kind == TokenKind::Greater)) {
+              advance();
+              is_value_param = true;
+              method_type_constraints.push_back(nullptr);
+            } else {
+              method_type_constraints.push_back(parse_constraint());
+            }
+          } else {
+            method_type_constraints.push_back(nullptr);
+          }
+          method_value_params.push_back(is_value_param);
         } while (match(TokenKind::Comma));
         if (!consume_greater()) {
           error_expected("'>'");
@@ -1105,6 +1135,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           std::move(params), body);
       method->type_params = std::move(method_type_params);
       method->type_constraints = std::move(method_type_constraints);
+      method->value_params = std::move(method_value_params);
       method->is_const_method = is_const_method;
       method->returns_ref = member_returns_ref;
       method->returns_const_ref = member_returns_const_ref;
@@ -1266,6 +1297,7 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
     const InternedString method_name = intern(advance());
     std::vector<InternedString> method_type_params;
     std::vector<ast::ConstraintExpr*> method_type_constraints;
+    std::vector<bool> method_value_params;
     if (match(TokenKind::Less)) {
       do {
         if (!at(TokenKind::Identifier)) {
@@ -1274,8 +1306,21 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
           break;
         }
         method_type_params.push_back(intern(advance()));
-        method_type_constraints.push_back(
-            match(TokenKind::Colon) ? parse_constraint() : nullptr);
+        bool is_value_param = false;
+        if (match(TokenKind::Colon)) {
+          if (at(TokenKind::KwIsize) &&
+              (peek(1).kind == TokenKind::Comma ||
+               peek(1).kind == TokenKind::Greater)) {
+            advance();
+            is_value_param = true;
+            method_type_constraints.push_back(nullptr);
+          } else {
+            method_type_constraints.push_back(parse_constraint());
+          }
+        } else {
+          method_type_constraints.push_back(nullptr);
+        }
+        method_value_params.push_back(is_value_param);
       } while (match(TokenKind::Comma));
       if (!consume_greater()) {
         error_expected("'>'");
@@ -1303,6 +1348,7 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
         std::move(params), body);
     method->type_params = std::move(method_type_params);
     method->type_constraints = std::move(method_type_constraints);
+    method->value_params = std::move(method_value_params);
     method->is_const_method = is_const_method;
     method->returns_ref = returns_ref;
     method->returns_const_ref = returns_const_ref;
@@ -2762,15 +2808,25 @@ ast::Expr* Parser::parse_postfix() {
   ast::Expr* expr = parse_primary();
   if (expr == nullptr) return nullptr;
   std::vector<ast::TypeExpr*> pending_type_args;
+  std::vector<ast::Expr*> pending_value_args;
   while (!at_end()) {
     if ((expr->kind == ast::NodeKind::Identifier ||
          expr->kind == ast::NodeKind::Field) &&
         generic_call_ahead()) {
       advance();  // '<'
       do {
+        if (at(TokenKind::IntegerLiteral) ||
+            (at(TokenKind::Minus) && peek(1).kind == TokenKind::IntegerLiteral)) {
+          ast::Expr* value = parse_unary();
+          if (value == nullptr) break;
+          pending_type_args.push_back(nullptr);
+          pending_value_args.push_back(value);
+          continue;
+        }
         ast::TypeExpr* argument = parse_type();
         if (argument == nullptr) break;
         pending_type_args.push_back(argument);
+        pending_value_args.push_back(nullptr);
       } while (match(TokenKind::Comma));
       if (!consume_greater()) {
         error_expected("'>'");
@@ -2799,6 +2855,8 @@ ast::Expr* Parser::parse_postfix() {
       call->arg_names = std::move(arg_names);
       call->type_args = std::move(pending_type_args);
       pending_type_args.clear();
+      call->value_args = std::move(pending_value_args);
+      pending_value_args.clear();
       expr = call;
       continue;
     }

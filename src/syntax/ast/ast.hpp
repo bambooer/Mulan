@@ -312,6 +312,8 @@ struct CallExpr final : Expr {
   std::vector<Expr*> args;
   std::vector<InternedString> arg_names;  // invalid entries are positional arguments
   std::vector<TypeExpr*> type_args;  // explicit generic arguments `f<T>(...)`
+  // Parallel to type_args: `f<3>` / `x.m<N>(...)` value arguments (S10.4.R05).
+  std::vector<Expr*> value_args;
 };
 
 struct NewExpr final : Expr {
@@ -861,6 +863,8 @@ struct FuncDecl final : Node {
   std::vector<Param> params;
   std::vector<InternedString> type_params;
   std::vector<ConstraintExpr*> type_constraints;
+  // Parallel to type_params: `true` for `<N: isize>` value parameters (S10.3.R10).
+  std::vector<bool> value_params;
   BlockStmt* body = nullptr;  // nullptr for a declaration (`;`)
 };
 

@@ -983,6 +983,19 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/explicit_method_type_args_not_generic.mu")
   set_tests_properties(cli_check_explicit_method_type_args_not_generic PROPERTIES WILL_FAIL TRUE)
 
+  set(MUC_VALUE_PARAMS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/value_params.mu")
+  set(MUC_VALUE_PARAMS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/value_params${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_value_params
+    COMMAND muc build "${MUC_VALUE_PARAMS}" -o "${MUC_VALUE_PARAMS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_value_param_runtime
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/value_param_runtime.mu")
+  set_tests_properties(cli_check_value_param_runtime PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

@@ -3300,6 +3300,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   const LocalId entry_this = entry.this_local;
   const bool entry_const = entry.is_const_method;
   const auto entry_bindings = entry.bindings;
+  const auto entry_value_bindings = entry.value_bindings;
 
   current_func_id_ = entry_id;
   current_ = &unit_.function(entry_id);
@@ -3314,8 +3315,12 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   control_depth_ = 0;
   move_barrier_depth_ = 0;
   const auto saved_bindings = type_bindings_;
+  const auto saved_values = value_bindings_;
   for (const auto& [param, argument] : entry_bindings) {
     type_bindings_[param] = argument;
+  }
+  for (const auto& [param, value] : entry_value_bindings) {
+    value_bindings_[param] = value;
   }
   scope_.clear();
   for (LocalId local_id : current_->params) {
@@ -3338,6 +3343,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_this_ = LocalId{};
   current_method_is_const_ = false;
   type_bindings_ = saved_bindings;
+  value_bindings_ = saved_values;
 }
 
 bool HirBuilder::always_returns(HirStmtId id) const {
@@ -3586,6 +3592,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
               std::to_string(call.args.size()));
   }
   const auto saved_bindings = type_bindings_;
+  const auto saved_values = value_bindings_;
   for (const auto& [parameter, argument] : generic.owner_bindings) {
     type_bindings_[parameter] = argument;
   }
@@ -3598,6 +3605,25 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
                 " type argument(s), got " + std::to_string(explicit_types->size()));
     } else {
       for (std::size_t i = 0; i < explicit_types->size(); ++i) {
+        const bool is_value =
+            i < declaration->value_params.size() && declaration->value_params[i];
+        if (is_value) {
+          if (i < call.value_args.size() && call.value_args[i] != nullptr) {
+            const auto constant = eval_manifest(*call.value_args[i]);
+            if (!constant.has_value() ||
+                constant->kind != ManifestConstant::Kind::Integer) {
+              error(span, DiagId::SemaTypeMismatch,
+                    "generic value argument must be an integer constant");
+            } else {
+              value_bindings_[declaration->type_params[i]] = constant->integer;
+            }
+          } else {
+            error(span, DiagId::SemaArgumentCount,
+                  "method expects a value argument for '" +
+                      std::string(interner_.view(declaration->type_params[i])) + "'");
+          }
+          continue;
+        }
         type_bindings_[declaration->type_params[i]] = (*explicit_types)[i];
       }
     }
@@ -3701,6 +3727,69 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
       }
     }
   };
+  const auto value_param_at = [&](InternedString candidate) -> bool {
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      if (declaration->type_params[i] == candidate &&
+          i < declaration->value_params.size() && declaration->value_params[i]) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const auto mentions_value_param = [&](const auto& self,
+                                        const ast::TypeExpr* type) -> bool {
+    if (type == nullptr) return false;
+    if (type->kind == ast::NodeKind::NamedType &&
+        value_param_at(static_cast<const ast::NamedType&>(*type).name)) {
+      return true;
+    }
+    if (type->kind == ast::NodeKind::GenericType) {
+      for (const ast::TypeExpr* argument :
+           static_cast<const ast::GenericType&>(*type).args) {
+        if (self(self, argument)) return true;
+      }
+      return false;
+    }
+    if (type->kind == ast::NodeKind::PointerType) {
+      return self(self, static_cast<const ast::PointerType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::ArrayType) {
+      const auto& array = static_cast<const ast::ArrayType&>(*type);
+      if (array.length != nullptr &&
+          array.length->kind == ast::NodeKind::Identifier &&
+          value_param_at(
+              static_cast<const ast::IdentifierExpr&>(*array.length).name)) {
+        return true;
+      }
+      return self(self, array.element);
+    }
+    return false;
+  };
+  // Binds `T[N]` value parameters from the argument's static array length (S10.4.R03.4).
+  const auto bind_array_values = [&](const auto& self, const ast::TypeExpr* pattern,
+                                     TypeId actual) -> void {
+    if (pattern == nullptr || types_.is_error(actual)) return;
+    if (pattern->kind == ast::NodeKind::ArrayType) {
+      const auto& array = static_cast<const ast::ArrayType&>(*pattern);
+      if (array.length != nullptr && array.length->kind == ast::NodeKind::Identifier) {
+        const InternedString length_name =
+            static_cast<const ast::IdentifierExpr&>(*array.length).name;
+        if (value_param_at(length_name) && !value_bindings_.contains(length_name) &&
+            types_.kind(actual) == TypeKind::Array) {
+          value_bindings_[length_name] =
+              static_cast<std::int64_t>(types_.info(actual).length);
+        }
+      }
+      if (types_.kind(actual) == TypeKind::Array || types_.is_dynamic_array(actual)) {
+        self(self, array.element, types_.info(actual).element);
+      }
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::PointerType && types_.is_pointer(actual)) {
+      self(self, static_cast<const ast::PointerType&>(*pattern).element,
+           types_.info(actual).element);
+    }
+  };
   for (std::size_t i = 0; i < call.args.size(); ++i) {
     const ast::Param& param = declaration->params[i];
     const std::optional<InternedString> parameter = is_type_param(param.type);
@@ -3722,11 +3811,14 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
       args.push_back(argument);
       continue;
     }
-    if (mentions_type_param(mentions_type_param, param.type)) {
-      // Build untyped first, then bind the type parameters from the argument's type
-      // (`Option<T>` / `Result<T, E>` parameters, S10).
+    if (mentions_type_param(mentions_type_param, param.type) ||
+        mentions_value_param(mentions_value_param, param.type)) {
+      // Build untyped first, then bind the type/value parameters from the argument's type
+      // (`Option<T>` / `Result<T, E>` / `T[N]`, S10).
       const HirExprId argument = build_expr(*call.args[i], TypeId{});
-      infer_bindings(infer_bindings, param.type, unit_.expr(argument).type);
+      const TypeId actual = unit_.expr(argument).type;
+      infer_bindings(infer_bindings, param.type, actual);
+      bind_array_values(bind_array_values, param.type, actual);
       args.push_back(argument);
       continue;
     }
@@ -3756,17 +3848,33 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
                                           : types_.void_type();
   std::string instance_key = std::string(interner_.view(member.field)) + "$";
   std::vector<std::pair<InternedString, TypeId>> bindings = generic.owner_bindings;
+  std::vector<std::pair<InternedString, std::int64_t>> body_values;
+  std::vector<InternedString> check_params;
+  std::vector<ast::ConstraintExpr*> check_constraints;
   std::vector<TypeId> actual_arguments;
-  for (InternedString parameter : declaration->type_params) {
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    const InternedString parameter = declaration->type_params[i];
+    const bool is_value =
+        i < declaration->value_params.size() && declaration->value_params[i];
+    if (is_value) {
+      const auto bound = value_bindings_.find(parameter);
+      const std::int64_t value = bound != value_bindings_.end() ? bound->second : 0;
+      body_values.emplace_back(parameter, value);
+      instance_key += "v" + std::to_string(value) + "_";
+      continue;
+    }
     const auto bound = type_bindings_.find(parameter);
     const TypeId argument = bound != type_bindings_.end() ? bound->second
             : types_.error_type();
     bindings.emplace_back(parameter, argument);
+    check_params.push_back(parameter);
+    check_constraints.push_back(i < declaration->type_constraints.size()
+                                    ? declaration->type_constraints[i]
+                                    : nullptr);
     actual_arguments.push_back(argument);
     instance_key += std::to_string(argument.value()) + "_";
   }
-  check_type_constraints(declaration->type_params, declaration->type_constraints,
-                         actual_arguments, span);
+  check_type_constraints(check_params, check_constraints, actual_arguments, span);
   // Include the declaring unit so same-named generic extensions from different units
   // never share an instance.
   instance_key = std::string(types_.name(owner)) + "." +
@@ -3774,6 +3882,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   if (const auto cached = generic_method_instances_.find(instance_key);
       cached != generic_method_instances_.end()) {
     type_bindings_ = saved_bindings;
+    value_bindings_ = saved_values;
     args = std::move(call_args);
     return cached->second;
   }
@@ -3806,8 +3915,10 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_method_instances_.emplace(instance_key, id);
   bodies_.push_back({id, declaration, nullptr, owner, this_local,
-                     declaration->is_const_method, generic.unit, std::move(bindings)});
+                     declaration->is_const_method, generic.unit, std::move(bindings),
+                     std::move(body_values)});
   type_bindings_ = saved_bindings;
+  value_bindings_ = saved_values;
   args = std::move(call_args);
   return id;
 }
@@ -3823,6 +3934,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
               std::to_string(call.args.size()));
   }
   const auto saved_bindings = type_bindings_;
+  const auto saved_values = value_bindings_;
   args.clear();
   if (explicit_types != nullptr) {
     if (explicit_types->size() != declaration->type_params.size()) {
@@ -3832,6 +3944,25 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                 " type argument(s), got " + std::to_string(explicit_types->size()));
     } else {
       for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+        const bool is_value =
+            i < declaration->value_params.size() && declaration->value_params[i];
+        if (is_value) {
+          if (i < call.value_args.size() && call.value_args[i] != nullptr) {
+            const auto constant = eval_manifest(*call.value_args[i]);
+            if (!constant.has_value() ||
+                constant->kind != ManifestConstant::Kind::Integer) {
+              error(span, DiagId::SemaTypeMismatch,
+                    "generic value argument must be an integer constant");
+            } else {
+              value_bindings_[declaration->type_params[i]] = constant->integer;
+            }
+          } else {
+            error(span, DiagId::SemaArgumentCount,
+                  "generic function expects a value argument for '" +
+                      std::string(interner_.view(declaration->type_params[i])) + "'");
+          }
+          continue;
+        }
         type_bindings_[declaration->type_params[i]] = (*explicit_types)[i];
       }
     }
@@ -3934,6 +4065,69 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
       }
     }
   };
+  const auto value_param_at = [&](InternedString candidate) -> bool {
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      if (declaration->type_params[i] == candidate &&
+          i < declaration->value_params.size() && declaration->value_params[i]) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const auto mentions_value_param = [&](const auto& self,
+                                        const ast::TypeExpr* type) -> bool {
+    if (type == nullptr) return false;
+    if (type->kind == ast::NodeKind::NamedType &&
+        value_param_at(static_cast<const ast::NamedType&>(*type).name)) {
+      return true;
+    }
+    if (type->kind == ast::NodeKind::GenericType) {
+      for (const ast::TypeExpr* argument :
+           static_cast<const ast::GenericType&>(*type).args) {
+        if (self(self, argument)) return true;
+      }
+      return false;
+    }
+    if (type->kind == ast::NodeKind::PointerType) {
+      return self(self, static_cast<const ast::PointerType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::ArrayType) {
+      const auto& array = static_cast<const ast::ArrayType&>(*type);
+      if (array.length != nullptr &&
+          array.length->kind == ast::NodeKind::Identifier &&
+          value_param_at(
+              static_cast<const ast::IdentifierExpr&>(*array.length).name)) {
+        return true;
+      }
+      return self(self, array.element);
+    }
+    return false;
+  };
+  // Binds `T[N]` value parameters from the argument's static array length (S10.4.R03.4).
+  const auto bind_array_values = [&](const auto& self, const ast::TypeExpr* pattern,
+                                     TypeId actual) -> void {
+    if (pattern == nullptr || types_.is_error(actual)) return;
+    if (pattern->kind == ast::NodeKind::ArrayType) {
+      const auto& array = static_cast<const ast::ArrayType&>(*pattern);
+      if (array.length != nullptr && array.length->kind == ast::NodeKind::Identifier) {
+        const InternedString length_name =
+            static_cast<const ast::IdentifierExpr&>(*array.length).name;
+        if (value_param_at(length_name) && !value_bindings_.contains(length_name) &&
+            types_.kind(actual) == TypeKind::Array) {
+          value_bindings_[length_name] =
+              static_cast<std::int64_t>(types_.info(actual).length);
+        }
+      }
+      if (types_.kind(actual) == TypeKind::Array || types_.is_dynamic_array(actual)) {
+        self(self, array.element, types_.info(actual).element);
+      }
+      return;
+    }
+    if (pattern->kind == ast::NodeKind::PointerType && types_.is_pointer(actual)) {
+      self(self, static_cast<const ast::PointerType&>(*pattern).element,
+           types_.info(actual).element);
+    }
+  };
   for (std::size_t i = 0; i < call.args.size(); ++i) {
     const ast::Param& param = declaration->params[i];
     const std::optional<InternedString> parameter = is_type_param(param.type);
@@ -3955,11 +4149,14 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
       args.push_back(argument);
       continue;
     }
-    if (mentions_type_param(mentions_type_param, param.type)) {
-      // Build untyped first, then bind the type parameters from the argument's type
-      // (`Option<T>` / `Result<T, E>` parameters, S10).
+    if (mentions_type_param(mentions_type_param, param.type) ||
+        mentions_value_param(mentions_value_param, param.type)) {
+      // Build untyped first, then bind the type/value parameters from the argument's type
+      // (`Option<T>` / `Result<T, E>` / `T[N]`, S10).
       const HirExprId argument = build_expr(*call.args[i], TypeId{});
-      infer_bindings(infer_bindings, param.type, unit_.expr(argument).type);
+      const TypeId actual = unit_.expr(argument).type;
+      infer_bindings(infer_bindings, param.type, actual);
+      bind_array_values(bind_array_values, param.type, actual);
       args.push_back(argument);
       continue;
     }
@@ -3973,20 +4170,37 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                                           : types_.void_type();
   std::string instance_key = std::string(interner_.view(name)) + "$";
   std::vector<std::pair<InternedString, TypeId>> bindings;
+  std::vector<std::pair<InternedString, std::int64_t>> body_values;
+  std::vector<InternedString> check_params;
+  std::vector<ast::ConstraintExpr*> check_constraints;
   std::vector<TypeId> actual_arguments;
-  for (InternedString parameter : declaration->type_params) {
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    const InternedString parameter = declaration->type_params[i];
+    const bool is_value =
+        i < declaration->value_params.size() && declaration->value_params[i];
+    if (is_value) {
+      const auto bound = value_bindings_.find(parameter);
+      const std::int64_t value = bound != value_bindings_.end() ? bound->second : 0;
+      body_values.emplace_back(parameter, value);
+      instance_key += "v" + std::to_string(value) + "_";
+      continue;
+    }
     const auto bound = type_bindings_.find(parameter);
     const TypeId argument = bound != type_bindings_.end() ? bound->second
             : types_.error_type();
     bindings.emplace_back(parameter, argument);
+    check_params.push_back(parameter);
+    check_constraints.push_back(i < declaration->type_constraints.size()
+                                    ? declaration->type_constraints[i]
+                                    : nullptr);
     actual_arguments.push_back(argument);
     instance_key += std::to_string(argument.value()) + "_";
   }
-  check_type_constraints(declaration->type_params, declaration->type_constraints,
-                         actual_arguments, span);
+  check_type_constraints(check_params, check_constraints, actual_arguments, span);
   if (const auto cached = generic_func_instances_.find(instance_key);
       cached != generic_func_instances_.end()) {
     type_bindings_ = saved_bindings;
+    value_bindings_ = saved_values;
     return cached->second;
   }
 
@@ -4012,8 +4226,9 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_func_instances_.emplace(instance_key, id);
   bodies_.push_back({id, declaration, nullptr, TypeId{}, LocalId{}, false,
-                     generic.unit, std::move(bindings)});
+                     generic.unit, std::move(bindings), std::move(body_values)});
   type_bindings_ = saved_bindings;
+  value_bindings_ = saved_values;
   return id;
 }
 

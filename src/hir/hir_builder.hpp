@@ -51,6 +51,7 @@ class HirBuilder {
     bool is_const_method = false;
     std::uint32_t unit = 0;
     std::vector<std::pair<InternedString, TypeId>> bindings;
+    std::vector<std::pair<InternedString, std::int64_t>> value_bindings;
   };
 
   struct FunctionSymbol {
