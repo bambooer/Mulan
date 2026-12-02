@@ -565,6 +565,20 @@ class Verifier {
                 fail("arithmetic check: fail block out of range");
               }
 
+            } else if constexpr (std::is_same_v<T, mir::CheckFloatToIntStmt>) {
+              if (!check_operand(function, data.value, "float-to-int check")) return;
+              if (!types_.is_float(data.value.type)) {
+                fail("float-to-int check: operand is not a float");
+                return;
+              }
+              if (!types_.is_integer(data.to)) {
+                fail("float-to-int check: destination is not an integer");
+                return;
+              }
+              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+                fail("float-to-int check: fail block out of range");
+              }
+
             } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size()) {
@@ -1141,6 +1155,12 @@ class Verifier {
             predecessors[arithmetic_check->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
+        } else if (const auto* float_check =
+                       std::get_if<mir::CheckFloatToIntStmt>(&statement.data)) {
+          if (float_check->fail.valid() && float_check->fail.value() < blocks) {
+            predecessors[float_check->fail.value()].push_back(
+                BlockId{static_cast<std::uint32_t>(b)});
+          }
         } else if (const auto* weak_upgrade =
                        std::get_if<mir::WeakUpgradeStmt>(&statement.data)) {
           if (weak_upgrade->throwing && weak_upgrade->fail.valid() &&
@@ -1473,6 +1493,9 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.lhs,
                                           initialized);
                 check_operand_initialized(function, function_index, b, data.rhs,
+                                          initialized);
+              } else if constexpr (std::is_same_v<T, mir::CheckFloatToIntStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
               } else {
                 for (const mir::Operand& arg : data.args) {

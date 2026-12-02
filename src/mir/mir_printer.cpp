@@ -220,6 +220,10 @@ class Printer {
                         operand(function, data.lhs) + ", " +
                         operand(function, data.rhs) + " else bb" +
                         std::to_string(data.fail.value()));
+          } else if constexpr (std::is_same_v<T, mir::CheckFloatToIntStmt>) {
+            line(3, "check_float_to_int " + operand(function, data.value) + " -> " +
+                        std::string(types_.name(data.to)) + " else bb" +
+                        std::to_string(data.fail.value()));
           } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = borrow " +
                         operand(function, data.value));

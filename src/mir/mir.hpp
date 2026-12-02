@@ -269,6 +269,13 @@ struct CheckArithmeticStmt {
   BlockId fail;  // raised as ArithmeticError when the check fails
 };
 
+// Traps NaN and out-of-range float → integer casts (S02.5).
+struct CheckFloatToIntStmt {
+  Operand value;  // float operand
+  TypeId to;      // integer destination type
+  BlockId fail;   // raised as ArithmeticError when the check fails
+};
+
 // Upgrade a weak class handle; a dead target branches to `fail` (WeakExpiredError).
 struct WeakUpgradeStmt {
   MirLocalId destination;
@@ -395,6 +402,7 @@ struct ReleaseStmt {
 
 using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, CheckNullStmt,
                               CheckArithmeticStmt,
+                              CheckFloatToIntStmt,
                               WeakUpgradeStmt, BorrowAcquireStmt, BorrowReleaseStmt,
                               BorrowCheckStmt, TagCheckStmt,
                               AllocateStmt, MakeDynamicStmt, MakeStringStmt,

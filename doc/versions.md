@@ -2585,6 +2585,20 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 575 — 2026-12-02
+
+Trap NaN and out-of-range float-to-integer casts with `ArithmeticError` (S02.5).
+
+- New MIR `CheckFloatToIntStmt` emitted before a float → integer cast; codegen compares
+  against NaN, the signed/unsigned lower bound, and the exclusive upper bound
+  (`2^(bits-1)` / `2^bits`), so `catch (ArithmeticError)` observes the failure.
+- Covers int/uint at all widths and float32/float64 sources; valid boundary values
+  (e.g. `2147483647.0 as int`) still convert.
+- MIR printer, verifier, and predecessor tracking updated.
+- float_to_int_checks fixture; 250 CTests pass.
+- Not yet: the same trap for constant-folded expressions (they are rejected as non-constant
+  in const contexts) and OOM/thread-start traps (runtime-owned).
+
 #### build 574 — 2026-12-02
 
 Raise `ArithmeticError` for the spec'd safe-code arithmetic traps.

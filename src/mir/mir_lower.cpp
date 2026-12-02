@@ -1444,6 +1444,14 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirCast>) {
           mir::Operand operand = lower_expr(data.value);
+          if (types_.is_float(hir_.expr(data.value).type) &&
+              types_.is_integer(expr.type)) {
+            mir::CheckFloatToIntStmt check;
+            check.value = operand;
+            check.to = expr.type;
+            check.fail = emit_raise(types_.arithmetic_error_type(), expr.span);
+            emit(mir::Stmt{expr.span, std::move(check)});
+          }
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
           assign.place = mir::Place{destination, {}};

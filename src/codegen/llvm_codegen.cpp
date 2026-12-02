@@ -9,6 +9,7 @@
 #include "codegen/llvm_codegen.hpp"
 
 #include <cstdint>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -2219,6 +2220,23 @@ class Generator {
               add_failure(builder.CreateExtractValue(pair, 1));
             }
             if (failed != nullptr) branch_on_failure(builder, failed, data.fail);
+          } else if constexpr (std::is_same_v<T, mir::CheckFloatToIntStmt>) {
+            llvm::Value* value = operand(builder, data.value);
+            llvm::Type* float_ty = type(data.value.type);
+            const std::uint64_t bits = types_.info(data.to).bits;
+            const bool is_signed = types_.is_signed_integer(data.to);
+            const double upper =
+                std::ldexp(1.0, static_cast<int>(is_signed ? bits - 1 : bits));
+            const double lower = is_signed ? -upper : 0.0;
+            llvm::Value* invalid =
+                builder.CreateFCmpUNO(value, value);
+            llvm::Value* too_low = builder.CreateFCmpOLT(
+                value, llvm::ConstantFP::get(float_ty, lower));
+            llvm::Value* too_high = builder.CreateFCmpOGE(
+                value, llvm::ConstantFP::get(float_ty, upper));
+            llvm::Value* failed = builder.CreateOr(
+                invalid, builder.CreateOr(too_low, too_high));
+            branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
             llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
             llvm::Value* address = operand_address(builder, data.value);
