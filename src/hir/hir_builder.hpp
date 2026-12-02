@@ -345,10 +345,14 @@ class HirBuilder {
   int move_barrier_depth_ = 0;
   bool allow_moved_place_ = false;
   [[nodiscard]] std::string place_key(const hir::HirPlace& place) const;
+  [[nodiscard]] bool place_has_dynamic_projection(const hir::HirPlace& place) const;
+  [[nodiscard]] bool constant_index_value(HirExprId id, std::uint64_t& out) const;
   [[nodiscard]] bool place_is_moved(const std::string& key) const;
   void mark_place_moved(const std::string& key);
   void clear_moved_place(const std::string& key);
   void check_moved_place(const hir::HirPlace& place, Span span);
+  // `ref` (non-move) parameters must be reinitialized before every return/throw (S07.4.R02.7).
+  void check_ref_params_reinitialized(Span span);
   hir::HirFunction* current_ = nullptr;
   FuncId current_func_id_;
   TypeId current_method_owner_;

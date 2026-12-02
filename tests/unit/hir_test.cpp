@@ -1723,7 +1723,8 @@ MU_TEST(hir, tracks_moved_from_values) {
   Lowered branch_move(
       "struct S { int v; }\n"
       "int main() { S a = S(1); if a.v > 0 { S b = move a; } return a.v; }\n");
-  CHECK(!branch_move.diag.has_errors());  // one path moves: treated as not moved
+  // Strict (Rust-like): a value moved on any path is possibly moved afterwards.
+  CHECK(branch_move.diag.has_errors());
   Lowered all_paths_move(
       "struct S { int v; }\n"
       "int main() { S a = S(1); int c = 1; S b = S(0); "
@@ -1752,7 +1753,38 @@ MU_TEST(hir, tracks_moved_from_values) {
       "struct S { int v; }\n"
       "int main() { S a = S(1); int c = 0; S b = S(0); "
       "match c { 0: { b = move a; } _: { b = S(2); } } return a.v; }\n");
-  CHECK(!match_one_move.diag.has_errors());
+  // Strict: one arm moves, so the value is possibly moved after the match.
+  CHECK(match_one_move.diag.has_errors());
+
+  Lowered branch_reinit(
+      "struct S { int v; }\n"
+      "int main() { S a = S(1); int c = 1; "
+      "if c > 0 { S b = move a; a = S(2); } else { a = S(3); } return a.v; }\n");
+  CHECK(!branch_reinit.diag.has_errors());
+
+  Lowered dynamic_index_safe(
+      "struct S { int v; }\n"
+      "int main() { S[3] a = {S(1), S(2), S(3)}; int i = 0; S x = move a[i]; return x.v; }\n");
+  CHECK(dynamic_index_safe.diag.has_errors());
+
+  Lowered dynamic_index_unsafe(
+      "struct S { int v; }\n"
+      "int main() { S[3] a = {S(1), S(2), S(3)}; int i = 0; int j = 1; "
+      "// SAFETY: test assumes i and j address different elements\n"
+      "unsafe { S x = move a[i]; if x.v != 1 { return 1; } return a[j].v; } }\n");
+  CHECK(!dynamic_index_unsafe.diag.has_errors());
+
+  Lowered ref_move_out(
+      "struct S { int v; }\n"
+      "void f(ref S b) { S x = move b; x.v = x.v; }\n"
+      "int main() { S a = S(1); f(a); return a.v; }\n");
+  CHECK(ref_move_out.diag.has_errors());
+
+  Lowered ref_move_reinit(
+      "struct S { int v; }\n"
+      "void f(ref S b) { S x = move b; b = S(x.v + 1); }\n"
+      "int main() { S a = S(1); f(a); return a.v; }\n");
+  CHECK(!ref_move_reinit.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_field_writes_through_ref_returns) {

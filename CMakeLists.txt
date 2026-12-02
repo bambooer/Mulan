@@ -1028,6 +1028,37 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_EXPORT_FN_POINTER}" -o "${MUC_EXPORT_FN_POINTER_EXE}"
             --run --cc "${CMAKE_C_COMPILER}")
 
+  add_test(NAME cli_check_move_dynamic_safe
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_dynamic_safe.mu")
+  set_tests_properties(cli_check_move_dynamic_safe PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_MOVE_DYNAMIC_UNSAFE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_dynamic_unsafe.mu")
+  set(MUC_MOVE_DYNAMIC_UNSAFE_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/move_dynamic_unsafe${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_move_dynamic_unsafe
+    COMMAND muc build "${MUC_MOVE_DYNAMIC_UNSAFE}" -o "${MUC_MOVE_DYNAMIC_UNSAFE_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_ref_move_noreinit
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ref_move_noreinit.mu")
+  set_tests_properties(cli_check_ref_move_noreinit PROPERTIES WILL_FAIL TRUE)
+
+  set(MUC_REF_MOVE_REINIT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ref_move_reinit.mu")
+  set(MUC_REF_MOVE_REINIT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/ref_move_reinit${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_ref_move_reinit
+    COMMAND muc build "${MUC_REF_MOVE_REINIT}" -o "${MUC_REF_MOVE_REINIT_EXE}"
+            --run --cc "${CMAKE_C_COMPILER}")
+
+  add_test(NAME cli_check_move_partial_path
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/move_partial_path.mu")
+  set_tests_properties(cli_check_move_partial_path PROPERTIES WILL_FAIL TRUE)
+
   set(MUC_CONST_GENERICS
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/const_generics.mu")
   set(MUC_CONST_GENERICS_EXE

@@ -3342,6 +3342,10 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   // Generic instantiation may have appended functions and reallocated the vector.
   current_ = &unit_.function(entry_id);
   current_->body = body;
+  if (body.valid() && !always_returns(body)) {
+    // The fall-through path also has to satisfy the `ref` reinitialization contract.
+    check_ref_params_reinitialized(unit_.stmt(body).span);
+  }
   if (!types_.is_void(current_->return_type) && !types_.is_error(current_->return_type) &&
       !always_returns(current_->body)) {
     error(unit_.stmt(current_->body).span, DiagId::SemaReturnType,
@@ -3401,23 +3405,46 @@ LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, b
   return id;
 }
 
+bool HirBuilder::constant_index_value(HirExprId id, std::uint64_t& out) const {
+  const hir::HirExpr& expr = unit_.expr(id);
+  if (const auto* literal = std::get_if<hir::HirIntLiteral>(&expr.data)) {
+    out = literal->value;
+    return true;
+  }
+  if (const auto* cast = std::get_if<hir::HirCast>(&expr.data)) {
+    return constant_index_value(cast->value, out);
+  }
+  if (const auto* convert = std::get_if<hir::HirConvert>(&expr.data)) {
+    return constant_index_value(convert->value, out);
+  }
+  return false;
+}
+
+bool HirBuilder::place_has_dynamic_projection(const hir::HirPlace& place) const {
+  // A `ref` parameter's leading Deref is fixed to the caller's object (S07.4.R02.7);
+  // moving out of it is checked by the reinitialization rule instead.
+  std::size_t begin = 0;
+  if (current_ != nullptr && place.local.value() < current_->locals.size() &&
+      current_->locals[place.local.value()].is_ref && !place.projections.empty() &&
+      place.projections.front().kind == hir::HirProjection::Kind::Deref) {
+    begin = 1;
+  }
+  for (std::size_t i = begin; i < place.projections.size(); ++i) {
+    const hir::HirProjection& projection = place.projections[i];
+    if (projection.kind == hir::HirProjection::Kind::Field) continue;
+    if (projection.kind == hir::HirProjection::Kind::Index ||
+        projection.kind == hir::HirProjection::Kind::PtrIndex) {
+      std::uint64_t index = 0;
+      if (!constant_index_value(projection.index, index)) return true;
+      continue;
+    }
+    return true;  // Deref / variant projections are never statically addressable.
+  }
+  return false;
+}
+
 std::string HirBuilder::place_key(const hir::HirPlace& place) const {
   std::string key = std::to_string(place.local.value());
-  const auto constant_index = [&](const auto& self, HirExprId id,
-                                  std::uint64_t& out) -> bool {
-    const hir::HirExpr& expr = unit_.expr(id);
-    if (const auto* literal = std::get_if<hir::HirIntLiteral>(&expr.data)) {
-      out = literal->value;
-      return true;
-    }
-    if (const auto* cast = std::get_if<hir::HirCast>(&expr.data)) {
-      return self(self, cast->value, out);
-    }
-    if (const auto* convert = std::get_if<hir::HirConvert>(&expr.data)) {
-      return self(self, convert->value, out);
-    }
-    return false;
-  };
   for (const hir::HirProjection& projection : place.projections) {
     if (projection.kind == hir::HirProjection::Kind::Field) {
       key += "." + std::to_string(projection.field);
@@ -3426,7 +3453,7 @@ std::string HirBuilder::place_key(const hir::HirPlace& place) const {
     if (projection.kind == hir::HirProjection::Kind::Index ||
         projection.kind == hir::HirProjection::Kind::PtrIndex) {
       std::uint64_t index = 0;
-      if (!constant_index(constant_index, projection.index, index)) {
+      if (!constant_index_value(projection.index, index)) {
         return std::to_string(place.local.value());
       }
       key += ".i" + std::to_string(index);
@@ -3482,6 +3509,19 @@ void HirBuilder::check_moved_place(const hir::HirPlace& place, Span span) {
   const hir::HirLocal& local = current_->locals[place.local.value()];
   error(span, DiagId::SemaUnsupported,
         "use of moved value '" + std::string(interner_.view(local.name)) + "'");
+}
+
+void HirBuilder::check_ref_params_reinitialized(Span span) {
+  if (current_ == nullptr) return;
+  for (LocalId param : current_->params) {
+    const hir::HirLocal& local = current_->locals[param.value()];
+    if (!local.is_ref || local.mode != hir::ParamMode::Ref) continue;
+    const std::string key = std::to_string(param.value());
+    if (!place_is_moved(key)) continue;
+    error(span, DiagId::SemaUnsupported,
+          "'ref' parameter '" + std::string(interner_.view(local.name)) +
+              "' must be reinitialized before returning");
+  }
 }
 
 std::optional<LocalId> HirBuilder::find_local(InternedString name) const {
@@ -6125,10 +6165,9 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         --control_depth_;
         else_moved = std::move(moved_places_);
       }
-      moved_places_.clear();
-      for (const std::string& local : then_moved) {
-        if (else_moved.contains(local)) moved_places_.insert(local);
-      }
+      // Strict (Rust-like): a value moved on any path counts as moved (S07.4.R02.4).
+      moved_places_ = std::move(then_moved);
+      moved_places_.insert(else_moved.begin(), else_moved.end());
       return unit_.add_stmt(if_statement.span, hir::HirIf{condition, then_branch, else_branch});
     }
     case ast::NodeKind::WhileStmt: {
@@ -8798,18 +8837,10 @@ HirStmtId HirBuilder::build_match(const ast::MatchStmt& match_stmt) {
       --control_depth_;
   }
 
+  // Strict: a value moved in any arm is possibly moved after the match.
   moved_places_ = initial_moved;
-  if (!arm_moved.empty()) {
-    moved_places_ = arm_moved.front();
-    for (std::size_t arm = 1; arm < arm_moved.size(); ++arm) {
-      for (auto it = moved_places_.begin(); it != moved_places_.end();) {
-        if (!arm_moved[arm].contains(*it)) {
-          it = moved_places_.erase(it);
-        } else {
-          ++it;
-        }
-      }
-    }
+  for (const auto& arm : arm_moved) {
+    moved_places_.insert(arm.begin(), arm.end());
   }
 
   if (wildcard.has_value() && *wildcard + 1 != match_stmt.arms.size()) {
@@ -10344,7 +10375,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           error(expr.span, DiagId::SemaUnsupported,
                 "cannot move a value of a nomove type");
         }
-        if (!outer_move) mark_place_moved(place_key(*place));
+        // Dynamic indices are not tracked; safe code cannot prove which element moved.
+        const bool dynamic_place = place_has_dynamic_projection(*place);
+        if (dynamic_place && unsafe_depth_ == 0) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "moving through a dynamic index requires an 'unsafe' block");
+        }
+        if (!outer_move && !dynamic_place) mark_place_moved(place_key(*place));
         const bool handle_move = types_.is_class(moved_type) ||
                                  types_.is_interface_value(moved_type) ||
                                  types_.is_delegate(moved_type) ||

@@ -2585,6 +2585,22 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
+#### build 577 — 2026-12-02
+
+Start strict (Rust-like) moved-from tracking.
+
+- `if`/`match` move-state merges now use the union of paths: a value moved on any path is
+  possibly moved afterwards, so a later read is an error until it is reinitialized.
+- Moving through a dynamic index (`move a[i]`, non-constant) is rejected in safe code and
+  requires an `unsafe` block; in `unsafe` the move is allowed and not statically tracked
+  (the author owns uniqueness).
+- Ordinary `ref` parameters moved out inside a callee must be reinitialized before every
+  explicit return/throw and the implicit fall-through, or the call is rejected.
+- Unit test updated for strict branch/match semantics; new fixtures cover dynamic-index
+  moves, ref reinitialization, and partial-path moves (256 CTests).
+- Not yet: lexical borrow sets forbidding moves during borrows, `move ref` call-site
+  marking, interprocedural effect summaries (see the L9 design note).
+
 #### build 576 — 2026-12-02
 
 Complete the remaining C ABI coercion gaps for indirect and variadic calls.
