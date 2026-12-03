@@ -3265,3 +3265,15 @@ Complete static interface operator overloads.
 - Add multi-signature operator fixtures (direct and through generic interface inheritance)
   and a missing-overload must-fail; full CTest 293/293.
 - Not yet: static interface default method bodies.
+
+#### build 587 — 2026-12-03
+
+Port the phase 0 regression corpus to the current spec and fix two literal/promotion defects.
+
+- Add `tests/regression/`: a runner plus the first 19 adapted phase-0 cases (expressions,
+  literals, floats, chars/unicode, unsigned shifts, enums, pointers, `main` args), wired into
+  CTest as `regression`.
+- `f`-suffixed floating literals are rounded to f32 in both the HIR builder and the constant
+  evaluator, so `const double K = 0.1f` matches runtime widening.
+- Variadic calls apply the C default promotion `bool -> int`; `printf("%d", true)` now prints 1.
+- Full CTest 294/294.

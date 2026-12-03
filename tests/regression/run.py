@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Run the current-spec regression corpus.
+
+Cases live in ``tests/regression/cases`` and their expected stdout in
+``tests/regression/expected``. Each case is compiled and run through ``muc``;
+the runner strips the compiler's own status lines before comparing.
+
+Expected files support two marker lines (stripped before comparison):
+
+    @exit <code>   require the program to exit with <code> (default 0)
+    @ <args>        extra arguments appended to ``muc build`` (for example
+                    ``@ --bounds=off``)
+
+Usage:
+    python tests/regression/run.py [--filter SUBSTR] [--muc PATH] [-v]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+CASES = HERE / "cases"
+EXPECTED = HERE / "expected"
+BUILD = ROOT / "build" / "regression"
+
+# The compiler writes progress/status lines to stdout; they are not program output.
+COMPILER_PREFIXES = ("+ ", "ok: ")
+RUN_TIMEOUT = 120
+
+
+def default_muc() -> Path:
+    name = "muc.exe" if os.name == "nt" else "muc"
+    return ROOT / "build" / name
+
+
+def parse_expected(path: Path) -> tuple[str, int, list[str]]:
+    text = path.read_text(encoding="utf-8")
+    body: list[str] = []
+    exit_code = 0
+    extra: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("@exit "):
+            exit_code = int(line[len("@exit ") :].strip())
+        elif line.startswith("@ "):
+            extra.extend(line[2:].split())
+        else:
+            body.append(line)
+    stdout = "\n".join(body)
+    if body:
+        stdout += "\n"
+    return stdout, exit_code, extra
+
+
+def program_stdout(raw: str) -> str:
+    lines = [line for line in raw.splitlines() if not line.startswith(COMPILER_PREFIXES)]
+    out = "\n".join(lines)
+    if lines:
+        out += "\n"
+    return out
+
+
+def run_case(muc: Path, libs: Path, case: Path, expected: Path, verbose: bool) -> bool:
+    want, want_exit, extra = parse_expected(expected)
+    BUILD.mkdir(parents=True, exist_ok=True)
+    exe = BUILD / (case.stem + (".exe" if os.name == "nt" else ""))
+    cmd = [str(muc), "-I", str(libs), "build", str(case), "-o", str(exe), "--run", *extra]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        print(f"FAIL {case.stem}: timed out after {RUN_TIMEOUT}s")
+        return False
+
+    stdout = proc.stdout.decode("utf-8", errors="replace")
+    stderr = proc.stderr.decode("utf-8", errors="replace")
+    got = program_stdout(stdout)
+    ok = got == want and proc.returncode == want_exit
+    if ok:
+        print(f"PASS {case.stem}")
+        return True
+
+    print(f"FAIL {case.stem} (exit {proc.returncode}, want {want_exit})")
+    if verbose or got != want:
+        print("--- expected ---")
+        print(want, end="")
+        print("--- actual ---")
+        print(got, end="")
+        if stderr.strip():
+            print("--- stderr ---")
+            print(stderr, end="")
+    return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--filter", default="", help="only run cases whose stem contains this")
+    parser.add_argument("--muc", type=Path, default=default_muc())
+    parser.add_argument("--libs", type=Path, default=ROOT / "libs")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+
+    if not args.muc.is_file():
+        print(f"compiler not found: {args.muc}", file=sys.stderr)
+        return 2
+
+    cases = sorted(CASES.glob("*.mu"))
+    cases = [c for c in cases if args.filter in c.stem]
+    if not cases:
+        print("no cases matched", file=sys.stderr)
+        return 2
+
+    passed = 0
+    for case in cases:
+        expected = EXPECTED / (case.stem + ".txt")
+        if not expected.is_file():
+            print(f"FAIL {case.stem}: missing {expected}")
+            continue
+        if run_case(args.muc, args.libs, case, expected, args.verbose):
+            passed += 1
+
+    total = len(cases)
+    print(f"\n{passed}/{total} passed")
+    return 0 if passed == total else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

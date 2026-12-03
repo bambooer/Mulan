@@ -172,8 +172,12 @@ std::optional<ConstValue> eval_const_expression(
                       0.0};
   }
   if (expr.kind == ast::NodeKind::FloatLiteral) {
-    return ConstValue{ConstValue::Kind::Float, 0,
-                      static_cast<const ast::FloatLiteral&>(expr).value};
+    const auto& literal = static_cast<const ast::FloatLiteral&>(expr);
+    double value = literal.value;
+    if (literal.is_float32) {
+      value = static_cast<double>(static_cast<float>(value));
+    }
+    return ConstValue{ConstValue::Kind::Float, 0, value};
   }
   if (expr.kind == ast::NodeKind::BoolLiteral) {
     return ConstValue{ConstValue::Kind::Bool,
@@ -10470,7 +10474,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       } else if (expected == types_.float_type() || expected == types_.double_type()) {
         type = expected;
       }
-      return finish(add(type, hir::HirFloatLiteral{literal.value}));
+      // An f32 literal is rounded once to f32, so constants and runtime agree.
+      double value = literal.value;
+      if (type == types_.float_type()) {
+        value = static_cast<double>(static_cast<float>(value));
+      }
+      return finish(add(type, hir::HirFloatLiteral{value}));
     }
     case ast::NodeKind::CharLiteral:
       return finish(add(types_.char_type(),

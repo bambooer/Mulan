@@ -136,6 +136,14 @@ if(MUC_BUILD_TESTS)
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
 
   add_test(NAME unit COMMAND muc_unit_tests)
+
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME regression
+      COMMAND Python3::Interpreter
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression/run.py"
+              --muc "$<TARGET_FILE:muc>")
+  endif()
   add_test(NAME cli_version COMMAND muc --version)
   add_test(NAME cli_list_targets COMMAND muc --list-targets)
   add_test(NAME cli_dump_target COMMAND muc --dump-target aarch64-unknown-linux-gnu)

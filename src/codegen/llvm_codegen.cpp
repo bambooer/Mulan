@@ -3298,6 +3298,10 @@ class Generator {
     if (types_.is_float(type_id) && types_.info(type_id).bits == 32) {
       return builder.CreateFPExt(value, llvm::Type::getDoubleTy(context_));
     }
+    // C default argument promotions: _Bool widens to int (0/1).
+    if (types_.is_bool(type_id)) {
+      return builder.CreateZExt(value, llvm::Type::getInt32Ty(context_));
+    }
     if (types_.is_integer(type_id) && types_.info(type_id).bits < 32) {
       llvm::Type* target = llvm::Type::getInt32Ty(context_);
       return types_.is_signed_integer(type_id) ? builder.CreateSExt(value, target)
