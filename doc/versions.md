@@ -3747,3 +3747,4 @@ Infer generic target bindings through const-qualified types.
 - Port generic_iface_self.
 - Port generic_arg_target.
 - Add a negative corpus runner (`--check` + `@error`) with the first five diagnostic cases.
+- Add negative cases argument_count, return_type, break_outside_loop, and void_value.
