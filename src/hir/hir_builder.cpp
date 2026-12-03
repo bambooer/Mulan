@@ -1007,8 +1007,9 @@ bool HirBuilder::can_see(std::uint32_t unit, ast::Visibility visibility) const {
 }
 
 std::string HirBuilder::type_key(std::uint32_t unit, std::string_view name,
-                                 ast::Visibility visibility) const {
-  if (visibility != ast::Visibility::Private) return std::string(name);
+                                 ast::Visibility /*visibility*/) const {
+  // Type identity is per declaring unit: public same-name types in different units are
+  // distinct types (unqualified lookup prefers the current unit, otherwise it is ambiguous).
   return "$u" + std::to_string(unit) + "$" + std::string(name);
 }
 
@@ -1130,6 +1131,7 @@ std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
   std::optional<TypeId> result;
   for (const TypeSymbol& symbol : found->second) {
     if (!can_see(symbol.unit, symbol.visibility)) continue;
+    if (symbol.unit == current_unit_) return symbol.type;
     if (result.has_value()) return std::nullopt;  // ambiguous
     result = symbol.type;
   }
@@ -1143,6 +1145,7 @@ std::optional<TypeId> HirBuilder::find_type(std::string_view name, Span span) {
     std::optional<TypeId> result;
     for (const TypeSymbol& symbol : found->second) {
       if (!can_see(symbol.unit, symbol.visibility)) continue;
+      if (symbol.unit == current_unit_) return symbol.type;
       if (result.has_value()) {
         error(span, DiagId::SemaDuplicateName, "ambiguous type name '" + std::string(name) + "'");
         return std::nullopt;
@@ -1165,11 +1168,7 @@ void HirBuilder::declare_enums() {
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
       for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_ ||
-            (symbol.visibility != ast::Visibility::Private &&
-             visibility != ast::Visibility::Private)) {
-          duplicate = true;
-        }
+        if (symbol.unit == current_unit_) duplicate = true;
       }
     }
     if (duplicate) {
@@ -1309,11 +1308,7 @@ void HirBuilder::declare_unions() {
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
       for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_ ||
-            (symbol.visibility != ast::Visibility::Private &&
-             visibility != ast::Visibility::Private)) {
-          duplicate = true;
-        }
+        if (symbol.unit == current_unit_) duplicate = true;
       }
     }
     if (duplicate) {
@@ -1365,11 +1360,7 @@ void HirBuilder::declare_variants() {
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
       for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_ ||
-            (symbol.visibility != ast::Visibility::Private &&
-             visibility != ast::Visibility::Private)) {
-          duplicate = true;
-        }
+        if (symbol.unit == current_unit_) duplicate = true;
       }
     }
     if (duplicate) {
@@ -1445,11 +1436,7 @@ void HirBuilder::declare_interfaces() {
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
       for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_ ||
-            (symbol.visibility != ast::Visibility::Private &&
-             visibility != ast::Visibility::Private)) {
-          duplicate = true;
-        }
+        if (symbol.unit == current_unit_) duplicate = true;
       }
     }
     if (duplicate) {
@@ -2518,11 +2505,7 @@ void HirBuilder::declare_structs() {
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
       for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_ ||
-            (symbol.visibility != ast::Visibility::Private &&
-             visibility != ast::Visibility::Private)) {
-          duplicate = true;
-        }
+        if (symbol.unit == current_unit_) duplicate = true;
       }
     }
     if (duplicate) {
@@ -4635,6 +4618,26 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
       }
       return;
     }
+    if (pattern->kind == ast::NodeKind::GenericType) {
+      const auto& generic = static_cast<const ast::GenericType&>(*pattern);
+      if (const auto found = generic_instance_args_.find(actual.value());
+          found != generic_instance_args_.end()) {
+        std::string_view pattern_name = interner_.view(generic.name);
+        if (const std::size_t dot = pattern_name.rfind('.');
+            dot != std::string_view::npos) {
+          pattern_name = pattern_name.substr(dot + 1);
+        }
+        if (found->second.name == pattern_name) {
+          std::size_t type_index = 0;
+          for (const ast::TypeExpr* argument : generic.args) {
+            if (argument == nullptr) continue;  // value argument position
+            if (type_index >= found->second.type_arguments.size()) break;
+            self(self, argument, found->second.type_arguments[type_index++]);
+          }
+          return;
+        }
+      }
+    }
     if (pattern->kind != ast::NodeKind::GenericType || !types_.is_variant(actual)) {
       return;
     }
@@ -4861,7 +4864,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
 
 std::optional<FuncId> HirBuilder::resolve_generic_call(
     const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
-    std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types) {
+    std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types,
+    TypeId expected) {
   const ast::FuncDecl* declaration = generic.declaration;
   if (call.args.size() != declaration->params.size()) {
     error(span, DiagId::SemaArgumentCount,
@@ -4873,12 +4877,14 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   const auto saved_values = value_bindings_;
   args.clear();
   if (explicit_types != nullptr) {
-    if (explicit_types->size() != declaration->type_params.size()) {
+    if (explicit_types->size() > declaration->type_params.size()) {
       error(span, DiagId::SemaArgumentCount,
-            "generic function expects " +
+            "generic function expects at most " +
                 std::to_string(declaration->type_params.size()) +
                 " type argument(s), got " + std::to_string(explicit_types->size()));
     } else {
+      // Partial explicit lists are completed by inference from arguments and the target type.
+      std::size_t type_index = 0;
       for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
         const bool is_value =
             i < declaration->value_params.size() && declaration->value_params[i];
@@ -4899,7 +4905,9 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
           }
           continue;
         }
-        type_bindings_[declaration->type_params[i]] = (*explicit_types)[i];
+        if (type_index < explicit_types->size()) {
+          type_bindings_[declaration->type_params[i]] = (*explicit_types)[type_index++];
+        }
       }
     }
   }
@@ -4972,6 +4980,26 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
              types_.info(actual).element);
       }
       return;
+    }
+    if (pattern->kind == ast::NodeKind::GenericType) {
+      const auto& generic = static_cast<const ast::GenericType&>(*pattern);
+      if (const auto found = generic_instance_args_.find(actual.value());
+          found != generic_instance_args_.end()) {
+        std::string_view pattern_name = interner_.view(generic.name);
+        if (const std::size_t dot = pattern_name.rfind('.');
+            dot != std::string_view::npos) {
+          pattern_name = pattern_name.substr(dot + 1);
+        }
+        if (found->second.name == pattern_name) {
+          std::size_t type_index = 0;
+          for (const ast::TypeExpr* argument : generic.args) {
+            if (argument == nullptr) continue;  // value argument position
+            if (type_index >= found->second.type_arguments.size()) break;
+            self(self, argument, found->second.type_arguments[type_index++]);
+          }
+          return;
+        }
+      }
     }
     if (pattern->kind != ast::NodeKind::GenericType || !types_.is_variant(actual)) {
       return;
@@ -5064,6 +5092,52 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
            types_.info(actual).element);
     }
   };
+  // The target type can infer parameters that arguments alone cannot (e.g. `Box<T> make`).
+  if (declaration->return_type != nullptr && expected.valid() &&
+      !types_.is_error(expected) && !types_.is_void(expected)) {
+    infer_bindings(infer_bindings, declaration->return_type, expected);
+  }
+  // Whether a parameter type still mentions an unbound type/value parameter after target
+  // inference; only then is it necessary to build the argument untyped.
+  const auto has_unbound_param = [&](const auto& self,
+                                     const ast::TypeExpr* type) -> bool {
+    if (type == nullptr) return false;
+    if (const auto param = is_type_param(type); param.has_value()) {
+      return !type_bindings_.contains(*param);
+    }
+    if (type->kind == ast::NodeKind::NamedType) {
+      const auto& named = static_cast<const ast::NamedType&>(*type);
+      return value_param_at(named.name) && !value_bindings_.contains(named.name);
+    }
+    if (type->kind == ast::NodeKind::GenericType) {
+      for (const ast::TypeExpr* argument :
+           static_cast<const ast::GenericType&>(*type).args) {
+        if (self(self, argument)) return true;
+      }
+      return false;
+    }
+    if (type->kind == ast::NodeKind::PointerType) {
+      return self(self, static_cast<const ast::PointerType&>(*type).element);
+    }
+    if (type->kind == ast::NodeKind::ArrayType) {
+      const auto& array = static_cast<const ast::ArrayType&>(*type);
+      if (array.length != nullptr && array.length->kind == ast::NodeKind::Identifier) {
+        const auto& length = static_cast<const ast::IdentifierExpr&>(*array.length);
+        if (value_param_at(length.name) && !value_bindings_.contains(length.name)) {
+          return true;
+        }
+      }
+      return self(self, array.element);
+    }
+    if (type->kind == ast::NodeKind::FunctionType) {
+      const auto& function = static_cast<const ast::FunctionType&>(*type);
+      for (const ast::TypeExpr* parameter : function.params) {
+        if (self(self, parameter)) return true;
+      }
+      return self(self, function.return_type);
+    }
+    return false;
+  };
   for (std::size_t i = 0; i < call.args.size(); ++i) {
     const ast::Param& param = declaration->params[i];
     const std::optional<InternedString> parameter = is_type_param(param.type);
@@ -5087,6 +5161,12 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     }
     if (mentions_type_param(mentions_type_param, param.type) ||
         mentions_value_param(mentions_value_param, param.type)) {
+      if (!has_unbound_param(has_unbound_param, param.type)) {
+        const TypeId expected_arg =
+            param.type != nullptr ? lower_type(*param.type) : types_.error_type();
+        args.push_back(build_expr(*call.args[i], expected_arg));
+        continue;
+      }
       // Build untyped first, then bind the type/value parameters from the argument's type
       // (`Option<T>` / `Result<T, E>` / `T[N]`, S10).
       const HirExprId argument = build_expr(*call.args[i], TypeId{});
@@ -5104,7 +5184,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   const TypeId return_type =
       declaration->return_type != nullptr ? lower_type(*declaration->return_type)
                                           : types_.void_type();
-  std::string instance_key = std::string(interner_.view(name)) + "$";
+  std::string instance_key = "g" + std::to_string(generic.unit) + "$" +
+                             std::string(interner_.view(name)) + "$";
   std::vector<std::pair<InternedString, TypeId>> bindings;
   std::vector<std::pair<InternedString, std::int64_t>> body_values;
   std::vector<InternedString> check_params;
@@ -5921,6 +6002,8 @@ TypeId HirBuilder::instantiate_generic_class(
                                   declaration->is_nomove);
   }
   generic_instances_[instance_key] = instance;
+  generic_instance_args_[instance.value()] = {
+      std::string(interner_.view(declaration->name)), arguments};
   for (const ast::FuncDecl* method : declaration->methods) {
     const bool is_static = method->is_static_method;
     if (!method->type_params.empty()) {
@@ -6101,6 +6184,8 @@ TypeId HirBuilder::instantiate_generic_variant(
   const TypeId instance =
       types_.variant_type(instance_key, display, alternatives);
   generic_instances_[instance_key] = instance;
+  generic_instance_args_[instance.value()] = {
+      std::string(interner_.view(declaration->name)), arguments};
   generic_in_progress_.erase(instance_key);
   type_bindings_ = saved_bindings;
   return instance;
@@ -12303,6 +12388,47 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             const InternedString callee_name = interner_.intern(segments.back());
             const auto callee = find_qualified_function(prefix, callee_name);
             if (!callee.has_value()) {
+              std::vector<const GenericFuncDecl*> qualified_generics;
+              for (const GenericFuncDecl* candidate :
+                   find_generic_functions(std::string(interner_.view(callee_name)))) {
+                if (candidate->unit != unit_index->second) continue;
+                if (candidate->visibility == ast::Visibility::Private) continue;
+                if (candidate->visibility == ast::Visibility::Internal &&
+                    unit_library(prefix) !=
+                        unit_library(programs_[current_unit_]->unit_name)) {
+                  continue;
+                }
+                qualified_generics.push_back(candidate);
+              }
+              if (!qualified_generics.empty()) {
+                if (const auto* generic =
+                        pick_generic_function(qualified_generics, call)) {
+                  std::vector<TypeId> explicit_types;
+                  if (!call.type_args.empty()) {
+                    for (const ast::TypeExpr* argument : call.type_args) {
+                      explicit_types.push_back(argument != nullptr
+                                                   ? lower_type(*argument)
+                                                   : types_.error_type());
+                    }
+                  }
+                  std::vector<HirExprId> args;
+                  if (auto instance = resolve_generic_call(
+                          *generic, callee_name, call, expr.span, args,
+                          call.type_args.empty() ? nullptr : &explicit_types, expected)) {
+                    const TypeId result = unit_.function(*instance).return_type;
+                    note_call_arguments(*instance, 0, args, expr.span);
+                    HirExprId call_expr =
+                        add(result, hir::HirCall{*instance, std::move(args)});
+                    if (unit_.function(*instance).returns_ref) {
+                      call_expr = read_ref_result(call_expr, expr.span);
+                    }
+                    return finish(call_expr);
+                  }
+                  return make_error(expr.span);
+                }
+              }
+            }
+            if (!callee.has_value()) {
               // Qualified struct construction `a.b.T(...)`.
               const auto type_found = type_symbols_.find(callee_name);
               if (unit_index != unit_by_name_.end() && type_found != type_symbols_.end()) {
@@ -13175,7 +13301,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           std::vector<HirExprId> explicit_args;
           if (auto instance = resolve_generic_call(*generic, callee_name, call,
                                                    expr.span, explicit_args,
-                                                   &explicit_types)) {
+                                                   &explicit_types, expected)) {
             const TypeId result = unit_.function(*instance).return_type;
             note_call_arguments(*instance, 0, explicit_args, expr.span);
             HirExprId call =
@@ -13231,7 +13357,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             find_generic_functions(std::string(interner_.view(callee_name)));
         if (const auto* generic = pick_generic_function(candidates, call)) {
           if (auto instance = resolve_generic_call(*generic, callee_name, call,
-                                                   expr.span, generic_args)) {
+                                                   expr.span, generic_args, nullptr,
+                                                   expected)) {
             callee = instance;
             generic_resolved = true;
           }

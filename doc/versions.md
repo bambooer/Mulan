@@ -3526,3 +3526,18 @@ Complete function-value support.
   no-ops instead of leaving the destination uninitialized.
 - fnptr now covers the full original case, including qsort callbacks and unit constants.
 - Full CTest 294/294.
+
+#### build 610 — 2026-12-04
+
+Support multi-unit regression cases and cross-unit generics.
+
+- `run.py` discovers directory cases (`cases/<name>/<name>.mu` plus sibling units) and
+  passes the case directory as an include root.
+- Public same-name types in different units are distinct; unqualified lookup prefers the
+  current unit and reports ambiguity otherwise.
+- Generic calls infer remaining type arguments from the target type and accept partial
+  explicit type lists; arguments inside `Option<T>`/`Box<T>` bind from that target.
+- Generic function instances are keyed by declaring unit, and qualified generic calls
+  (`unit.func<T>(...)`) resolve.
+- Port generic_xunit, generic_infer_xunit, and generic_qualified.
+- Full CTest 294/294.

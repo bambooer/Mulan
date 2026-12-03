@@ -255,7 +255,8 @@ class HirBuilder {
   [[nodiscard]] std::optional<FuncId> resolve_generic_call(
       const GenericFuncDecl& generic, InternedString name, const ast::CallExpr& call, Span span,
       std::vector<HirExprId>& args,
-      const std::vector<TypeId>* explicit_types = nullptr);
+      const std::vector<TypeId>* explicit_types = nullptr,
+      TypeId expected = TypeId{});
   void check_type_constraints(const std::vector<InternedString>& params,
                               const std::vector<ast::ConstraintExpr*>& constraints,
                               const std::vector<TypeId>& arguments, Span span);
@@ -602,6 +603,12 @@ class HirBuilder {
     std::uint32_t unit = 0;
   };
   std::unordered_map<std::string, GenericVariantDecl> generic_variant_decls_;
+  struct GenericInstanceArgs {
+    std::string name;
+    std::vector<TypeId> type_arguments;
+  };
+  // Type arguments of each instantiated generic type, for inference from a target type.
+  std::unordered_map<std::uint32_t, GenericInstanceArgs> generic_instance_args_;
   struct GenericFuncDecl {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;

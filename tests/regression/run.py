@@ -65,15 +65,20 @@ def program_stdout(raw: str) -> str:
     return out
 
 
-def run_case(muc: Path, libs: Path, case: Path, expected: Path, verbose: bool) -> bool:
+def run_case(muc: Path, libs: Path, name: str, entry: Path, include_dir: Path | None,
+             expected: Path, verbose: bool) -> bool:
     want, want_exit, extra = parse_expected(expected)
     BUILD.mkdir(parents=True, exist_ok=True)
-    exe = BUILD / (case.stem + (".exe" if os.name == "nt" else ""))
-    cmd = [str(muc), "-I", str(libs), "build", str(case), "-o", str(exe), "--run", *extra]
+    exe = BUILD / (name + (".exe" if os.name == "nt" else ""))
+    cmd = [str(muc), "-I", str(libs)]
+    if include_dir is not None:
+        # Directory cases may `use` sibling units (``pkg/sub.mu`` maps to ``use pkg.sub``).
+        cmd += ["-I", str(include_dir)]
+    cmd += ["build", str(entry), "-o", str(exe), "--run", *extra]
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=RUN_TIMEOUT)
     except subprocess.TimeoutExpired:
-        print(f"FAIL {case.stem}: timed out after {RUN_TIMEOUT}s")
+        print(f"FAIL {name}: timed out after {RUN_TIMEOUT}s")
         return False
 
     stdout = proc.stdout.decode("utf-8", errors="replace")
@@ -81,10 +86,10 @@ def run_case(muc: Path, libs: Path, case: Path, expected: Path, verbose: bool) -
     got = program_stdout(stdout)
     ok = got == want and proc.returncode == want_exit
     if ok:
-        print(f"PASS {case.stem}")
+        print(f"PASS {name}")
         return True
 
-    print(f"FAIL {case.stem} (exit {proc.returncode}, want {want_exit})")
+    print(f"FAIL {name} (exit {proc.returncode}, want {want_exit})")
     if verbose or got != want:
         print("--- expected ---")
         print(want, end="")
@@ -94,6 +99,26 @@ def run_case(muc: Path, libs: Path, case: Path, expected: Path, verbose: bool) -
             print("--- stderr ---")
             print(stderr, end="")
     return False
+
+
+def discover_cases() -> list[tuple[str, Path, Path | None]]:
+    """Return (name, entry, include_dir).
+
+    A case is either ``cases/<name>.mu`` or a directory ``cases/<name>/`` with an entry
+    ``main.mu`` plus any sibling units it uses.
+    """
+    found: list[tuple[str, Path, Path | None]] = []
+    for path in sorted(CASES.iterdir()):
+        if path.suffix == ".mu" and path.is_file():
+            found.append((path.stem, path, None))
+        elif path.is_dir():
+            # Prefer <name>.mu so the unit name matches the file stem; fall back to main.mu.
+            entry = path / f"{path.name}.mu"
+            if not entry.is_file():
+                entry = path / "main.mu"
+            if entry.is_file():
+                found.append((path.name, entry, path))
+    return found
 
 
 def main() -> int:
@@ -108,19 +133,19 @@ def main() -> int:
         print(f"compiler not found: {args.muc}", file=sys.stderr)
         return 2
 
-    cases = sorted(CASES.glob("*.mu"))
-    cases = [c for c in cases if args.filter in c.stem]
+    cases = discover_cases()
+    cases = [c for c in cases if args.filter in c[0]]
     if not cases:
         print("no cases matched", file=sys.stderr)
         return 2
 
     passed = 0
-    for case in cases:
-        expected = EXPECTED / (case.stem + ".txt")
+    for name, entry, include_dir in cases:
+        expected = EXPECTED / (name + ".txt")
         if not expected.is_file():
-            print(f"FAIL {case.stem}: missing {expected}")
+            print(f"FAIL {name}: missing {expected}")
             continue
-        if run_case(args.muc, args.libs, case, expected, args.verbose):
+        if run_case(args.muc, args.libs, name, entry, include_dir, expected, args.verbose):
             passed += 1
 
     total = len(cases)
