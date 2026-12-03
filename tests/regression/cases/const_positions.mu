@@ -30,9 +30,9 @@ int main() {
         if r != 1 { puts(c"const match range failed"); return 2; }
 
         if sizeof(Aligned) != 16 { puts(c"const align failed"); return 3; }
-#if target_pointer_bits == 32 or target_pointer_bits == 64
+#if target_pointer_bits == 32 or target_pointer_bits == 64 {
         puts(c"const positions ok");
-#endif
+}
     }
     return 0;
 }

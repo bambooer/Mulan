@@ -1,9 +1,10 @@
 use std.comptime;
 
 int main() {
-#if is_defined("FEATURE")
+#if is_defined("FEATURE") {
     return 0;
-#else
+}
+#else {
     return 1;
-#endif
+}
 }

@@ -3277,3 +3277,14 @@ Port the phase 0 regression corpus to the current spec and fix two literal/promo
   evaluator, so `const double K = 0.1f` matches runtime widening.
 - Variadic calls apply the C default promotion `bool -> int`; `printf("%d", true)` now prints 1.
 - Full CTest 294/294.
+
+#### build 588 — 2026-12-03
+
+Use spec brace-delimited `#if` arms.
+
+- Directive splicing accepts `#if cond { ... }` / `#elif cond { ... }` / `#else { ... }`; the arm
+  braces delimit regions without creating scope, and `#endif` is rejected.
+- Migrate the directive fixtures and unit tests to the brace-arm form.
+- Port the `if_config` directive regression case; `if_int_wrap` / `if_long_wrap` remain blocked on
+  user constants in directive conditions.
+- Full CTest 294/294.

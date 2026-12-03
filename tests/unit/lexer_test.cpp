@@ -172,11 +172,11 @@ MU_TEST(lexer, rejects_invalid_strings_and_escapes) {
 MU_TEST(lexer, invalid_characters_and_directives) {
   CHECK(Lexed("@").reports(muc::DiagId::LexInvalidCharacter));
 
-  Lexed directive("#if 1\n#endif\n");
+  Lexed directive("#if 1 {\n}\n");
   CHECK(!directive.diag.has_errors());
   const std::vector<muc::TokenKind> expected{
       muc::TokenKind::Hash, muc::TokenKind::KwIf, muc::TokenKind::IntegerLiteral,
-      muc::TokenKind::Hash, muc::TokenKind::Identifier, muc::TokenKind::EndOfFile};
+      muc::TokenKind::LBrace, muc::TokenKind::RBrace, muc::TokenKind::EndOfFile};
   CHECK(directive.kinds() == expected);
 
   CHECK(Lexed("x # y\n").reports(muc::DiagId::LexInvalidCharacter));

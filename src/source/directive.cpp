@@ -482,6 +482,8 @@ struct Frame {
   bool active = true;
   bool taken = false;
   bool seen_else = false;
+  int depth = 0;        // brace depth inside the open arm; 0 when no arm is open
+  bool in_arm = false;  // an arm is currently open
 };
 
 bool all_active(const std::vector<Frame>& stack) {
@@ -522,6 +524,23 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
   std::vector<Frame> stack;
   bool comptime_visible = false;
   std::size_t index = 0;
+
+  const auto all_active_now = [&]() { return all_active(stack); };
+  const auto emit = [&](const Token& token) {
+    if (all_active_now()) out.tokens.push_back(token);
+  };
+  const auto note_comptime_use = [&](std::size_t begin, std::size_t end) {
+    if (end - begin == 5 && tokens.tokens[begin].kind == TokenKind::KwUse &&
+        tokens.tokens[begin + 1].kind == TokenKind::Identifier &&
+        sources.text(tokens.tokens[begin + 1].span) == "std" &&
+        tokens.tokens[begin + 2].kind == TokenKind::Dot &&
+        tokens.tokens[begin + 3].kind == TokenKind::Identifier &&
+        sources.text(tokens.tokens[begin + 3].span) == "comptime" &&
+        tokens.tokens[begin + 4].kind == TokenKind::Semicolon) {
+      comptime_visible = true;
+    }
+  };
+
   while (index < tokens.tokens.size()) {
     const Token& token = tokens.tokens[index];
     if (token.kind == TokenKind::EndOfFile) {
@@ -530,31 +549,60 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     }
     const std::uint32_t line = sources.line_of(tokens.file, token.span.begin);
     std::size_t end = index + 1;
-    while (end < tokens.tokens.size() &&
-           tokens.tokens[end].kind != TokenKind::EndOfFile &&
+    while (end < tokens.tokens.size() && tokens.tokens[end].kind != TokenKind::EndOfFile &&
            sources.line_of(tokens.file, tokens.tokens[end].span.begin) == line) {
       ++end;
     }
 
+    // A finished arm chain ends unless the next line continues it with `#elif`/`#else`.
+    bool continues = false;
+    if (token.kind == TokenKind::Hash && index + 1 < end) {
+      const Token& next = tokens.tokens[index + 1];
+      const std::string_view next_text =
+          next.kind == TokenKind::Identifier || next.kind == TokenKind::KwElse
+              ? sources.text(next.span)
+              : std::string_view{};
+      continues = next_text == "elif" || next.kind == TokenKind::KwElse;
+    }
+    if (!continues) {
+      while (!stack.empty() && !stack.back().in_arm) stack.pop_back();
+    }
+
     if (token.kind != TokenKind::Hash) {
-      if (all_active(stack)) {
-        for (std::size_t i = index; i < end; ++i) out.tokens.push_back(tokens.tokens[i]);
-        // `use std.comptime;` only counts when it is in an active region, before usage.
-        if (token.kind == TokenKind::KwUse && end - index == 5 &&
-            tokens.tokens[index + 1].kind == TokenKind::Identifier &&
-            sources.text(tokens.tokens[index + 1].span) == "std" &&
-            tokens.tokens[index + 2].kind == TokenKind::Dot &&
-            tokens.tokens[index + 3].kind == TokenKind::Identifier &&
-            sources.text(tokens.tokens[index + 3].span) == "comptime" &&
-            tokens.tokens[index + 4].kind == TokenKind::Semicolon) {
-          comptime_visible = true;
+      bool closed_here = false;
+      for (std::size_t i = index; i < end; ++i) {
+        const Token& content = tokens.tokens[i];
+        if (!stack.empty() && stack.back().in_arm) {
+          if (content.kind == TokenKind::LBrace) {
+            ++stack.back().depth;
+            emit(content);
+          } else if (content.kind == TokenKind::RBrace) {
+            --stack.back().depth;
+            if (stack.back().depth == 0) {
+              stack.back().in_arm = false;
+              closed_here = true;
+            } else {
+              emit(content);
+            }
+          } else {
+            emit(content);
+          }
+          continue;
         }
+        bool active_now = true;
+        for (std::size_t k = 0; k < stack.size(); ++k) {
+          if (!stack[k].active && !(closed_here && k + 1 == stack.size() && !stack[k].in_arm)) {
+            active_now = false;
+            break;
+          }
+        }
+        if (active_now) out.tokens.push_back(content);
       }
+      if (all_active_now()) note_comptime_use(index, end);
       index = end;
       continue;
     }
 
-    const bool active = all_active(stack);
     if (index + 1 >= end) {
       report(diag, DiagId::DirectiveError, token.span, "empty directive");
       index = end;
@@ -569,16 +617,52 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
                                       ? sources.text(name.span)
                                       : std::string_view{};
 
+    const auto find_brace = [&]() -> std::size_t {
+      for (std::size_t i = body; i < end; ++i) {
+        if (tokens.tokens[i].kind == TokenKind::LBrace) return i;
+      }
+      return end;
+    };
+    // Consumes the arm-opening `{` (and any content after it on the same line). Arm boundary braces
+    // are not emitted; nested braces are.
+    const auto open_arm = [&](Frame& frame, std::size_t brace) {
+      frame.in_arm = true;
+      frame.depth = 1;
+      for (std::size_t i = brace + 1; i < end; ++i) {
+        const Token& content = tokens.tokens[i];
+        if (content.kind == TokenKind::LBrace) {
+          ++frame.depth;
+          if (frame.active) out.tokens.push_back(content);
+        } else if (content.kind == TokenKind::RBrace) {
+          --frame.depth;
+          if (frame.depth == 0) {
+            frame.in_arm = false;
+            break;
+          }
+          if (frame.active) out.tokens.push_back(content);
+        } else if (frame.active) {
+          out.tokens.push_back(content);
+        }
+      }
+      index = end;
+    };
+
     if (name.kind == TokenKind::KwIf) {
-      const bool parent = active;
+      const bool parent = all_active_now();
+      const std::size_t brace = find_brace();
+      if (brace == end) {
+        report(diag, DiagId::DirectiveError, name_span, "'#if' arm must start with '{'");
+        index = end;
+        continue;
+      }
       bool condition = false;
       if (parent) {
-        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, end, diag);
+        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, brace,
+                            diag);
         Value value;
         if (evaluator.evaluate(value)) {
           if (value.kind != Value::Kind::Bool) {
-            report(diag, DiagId::DirectiveError, name_span,
-                   "'#if' condition must be bool");
+            report(diag, DiagId::DirectiveError, name_span, "'#if' condition must be bool");
           } else {
             condition = value.boolean;
           }
@@ -589,66 +673,79 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       frame.active = parent && condition;
       frame.taken = frame.active;
       stack.push_back(frame);
-      index = end;
+      open_arm(stack.back(), brace);
       continue;
     }
 
     if (text == "elif") {
-      if (stack.empty()) {
-        report(diag, DiagId::DirectiveError, name_span, "'#elif' without '#if'");
-      } else {
-        Frame& frame = stack.back();
-        if (frame.seen_else) {
-          report(diag, DiagId::DirectiveError, name_span, "'#elif' after '#else'");
-        }
-        bool condition = false;
-        if (frame.parent_active && !frame.taken) {
-          Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, end, diag);
-          Value value;
-          if (evaluator.evaluate(value)) {
-            if (value.kind != Value::Kind::Bool) {
-              report(diag, DiagId::DirectiveError, name_span,
-                     "'#elif' condition must be bool");
-            } else {
-              condition = value.boolean;
-            }
+      if (stack.empty() || stack.back().in_arm) {
+        report(diag, DiagId::DirectiveError, name_span,
+               "'#elif' without a finished '#if' arm");
+        index = end;
+        continue;
+      }
+      const std::size_t brace = find_brace();
+      if (brace == end) {
+        report(diag, DiagId::DirectiveError, name_span, "'#elif' arm must start with '{'");
+        index = end;
+        continue;
+      }
+      Frame& frame = stack.back();
+      if (frame.seen_else) {
+        report(diag, DiagId::DirectiveError, name_span, "'#elif' after '#else'");
+      }
+      bool condition = false;
+      if (frame.parent_active && !frame.taken) {
+        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, brace,
+                            diag);
+        Value value;
+        if (evaluator.evaluate(value)) {
+          if (value.kind != Value::Kind::Bool) {
+            report(diag, DiagId::DirectiveError, name_span, "'#elif' condition must be bool");
+          } else {
+            condition = value.boolean;
           }
         }
-        frame.active = frame.parent_active && !frame.taken && condition;
-        frame.taken = frame.taken || frame.active;
       }
-      index = end;
+      frame.active = frame.parent_active && !frame.taken && condition;
+      frame.taken = frame.taken || frame.active;
+      open_arm(frame, brace);
       continue;
     }
 
     if (name.kind == TokenKind::KwElse) {
-      if (stack.empty()) {
-        report(diag, DiagId::DirectiveError, name_span, "'#else' without '#if'");
-      } else {
-        Frame& frame = stack.back();
-        if (frame.seen_else) {
-          report(diag, DiagId::DirectiveError, name_span, "duplicate '#else'");
-        }
-        frame.seen_else = true;
-        frame.active = frame.parent_active && !frame.taken;
-        frame.taken = true;
+      if (stack.empty() || stack.back().in_arm) {
+        report(diag, DiagId::DirectiveError, name_span,
+               "'#else' without a finished '#if' arm");
+        index = end;
+        continue;
       }
-      index = end;
+      const std::size_t brace = find_brace();
+      if (brace == end) {
+        report(diag, DiagId::DirectiveError, name_span, "'#else' arm must start with '{'");
+        index = end;
+        continue;
+      }
+      Frame& frame = stack.back();
+      if (frame.seen_else) {
+        report(diag, DiagId::DirectiveError, name_span, "duplicate '#else'");
+      }
+      frame.seen_else = true;
+      frame.active = frame.parent_active && !frame.taken;
+      frame.taken = true;
+      open_arm(frame, brace);
       continue;
     }
 
     if (text == "endif") {
-      if (stack.empty()) {
-        report(diag, DiagId::DirectiveError, name_span, "'#endif' without '#if'");
-      } else {
-        stack.pop_back();
-      }
+      report(diag, DiagId::DirectiveError, name_span,
+             "'#endif' is not part of the language; close the arm with '}'");
       index = end;
       continue;
     }
 
     if (text == "error" || text == "warning" || text == "hint") {
-      if (active) {
+      if (all_active_now()) {
         std::string message = directive_message(tokens, sources, body, end);
         if (message.empty()) message = std::string("#") + std::string(text);
         if (text == "error") {
@@ -664,7 +761,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     }
 
     if (text == "assert") {
-      if (active) {
+      if (all_active_now()) {
         std::size_t colon = end;
         for (std::size_t i = body; i < end; ++i) {
           if (tokens.tokens[i].kind == TokenKind::Colon) {
@@ -672,7 +769,8 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
             break;
           }
         }
-        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, colon, diag);
+        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, colon,
+                            diag);
         Value value;
         if (evaluator.evaluate(value)) {
           bool truth = false;
@@ -692,12 +790,16 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       continue;
     }
 
-    report(diag, DiagId::DirectiveError, name_span, "unknown directive '#" + std::string(text) + "'");
+    report(diag, DiagId::DirectiveError, name_span,
+           "unknown directive '#" + std::string(text) + "'");
     index = end;
   }
 
-  if (!stack.empty()) {
-    report(diag, DiagId::DirectiveError, tokens.tokens.front().span, "unterminated '#if'");
+  for (const Frame& frame : stack) {
+    if (frame.in_arm) {
+      report(diag, DiagId::DirectiveError, tokens.tokens.front().span, "unterminated '#if' arm");
+      break;
+    }
   }
   if (out.tokens.empty() || out.tokens.back().kind != TokenKind::EndOfFile) {
     Token eof;
