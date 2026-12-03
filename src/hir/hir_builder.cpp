@@ -3941,7 +3941,7 @@ LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, b
                               Span span, bool is_ref) {
   const LocalId id{static_cast<std::uint32_t>(current_->locals.size())};
   current_->locals.push_back({name, type, is_param, is_const, span, is_ref});
-  scope_.emplace(name, id);
+  scope_[name] = id;
   local_control_depth_[id.value()] = control_depth_;
   return id;
 }
@@ -6621,11 +6621,15 @@ HirExprId HirBuilder::coerce(HirExprId value, TypeId expected, Span span) {
 }
 
 HirStmtId HirBuilder::build_block(const ast::BlockStmt& block) {
+  auto saved_scope = scope_;
+  scope_marks_.push_back(static_cast<std::uint32_t>(current_->locals.size()));
   hir::HirBlock lowered;
   for (const ast::Stmt* statement : block.stmts) {
     const HirStmtId id = build_stmt(*statement);
     if (id.valid()) lowered.stmts.push_back(id);
   }
+  scope_marks_.pop_back();
+  scope_ = std::move(saved_scope);
   return unit_.add_stmt(block.span, std::move(lowered));
 }
 
@@ -6649,9 +6653,12 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
                                             const ast::Expr* init_expr, Span span,
                                             HirExprId prebuilt_init) {
   const std::string name_text(interner_.view(name));
-  if (find_local(name)) {
-    error(span, DiagId::SemaDuplicateName,
-          "duplicate local variable '" + name_text + "' (no shadowing yet)");
+  if (const auto existing = find_local(name); existing.has_value()) {
+    // Shadowing an outer binding is legal; reusing a name in the same scope is not.
+    if (scope_marks_.empty() || existing->value() >= scope_marks_.back()) {
+      error(span, DiagId::SemaDuplicateName,
+            "duplicate local variable '" + name_text + "'");
+    }
   }
   HirExprId init = prebuilt_init;
   if (!init.valid()) {
@@ -6840,6 +6847,8 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     }
     case ast::NodeKind::ForStmt: {
       const auto& for_statement = static_cast<const ast::ForStmt&>(statement);
+      auto saved_scope = scope_;
+      scope_marks_.push_back(static_cast<std::uint32_t>(current_->locals.size()));
       HirStmtId init;
       if (for_statement.init != nullptr) init = build_stmt(*for_statement.init);
       HirExprId condition;
@@ -6861,6 +6870,8 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       --move_barrier_depth_;
       --control_depth_;
       --loop_depth_;
+      scope_marks_.pop_back();
+      scope_ = std::move(saved_scope);
       return unit_.add_stmt(for_statement.span,
                             hir::HirFor{init, condition, step, body});
     }

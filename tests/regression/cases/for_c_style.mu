@@ -13,9 +13,9 @@ int main() {
 
         // continue must run the step, otherwise this would not terminate
         int odds = 0;
-        for (int i2 = 0; i2 < 10; i2++) {
-            if (i2 % 2 == 0) { continue; }
-            odds = odds + i2;
+        for (int i = 0; i < 10; i++) {
+            if (i % 2 == 0) { continue; }
+            odds = odds + i;
         }
         printf(c"%d\n", odds);
 
@@ -43,7 +43,7 @@ int main() {
 
         // nested loops: break and continue bind to the innermost one
         int hits = 0;
-        for (int i3 = 0; i3 < 3; i3++) {
+        for (int i = 0; i < 3; i++) {
             for (int q = 0; q < 5; q++) {
                 if (q == 1) { continue; }
                 if (q == 4) { break; }

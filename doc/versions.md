@@ -3288,3 +3288,13 @@ Use spec brace-delimited `#if` arms.
 - Port the `if_config` directive regression case; `if_int_wrap` / `if_long_wrap` remain blocked on
   user constants in directive conditions.
 - Full CTest 294/294.
+
+#### build 589 — 2026-12-03
+
+Give blocks and for-init clauses their own local scopes.
+
+- `build_block` and `for` statements save and restore the local name table and track a scope
+  mark; reusing a name is only an error within the same scope.
+- Shadowing an outer local is now legal, and sibling blocks/loops can reuse names.
+- Restore the original variable names in the `for_c_style` and `class_cleanup` regression cases.
+- Full CTest 294/294.

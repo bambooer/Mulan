@@ -342,6 +342,9 @@ class HirBuilder {
 
   hir::HirUnit unit_;
   std::unordered_map<InternedString, LocalId> scope_;
+  // Local count at each active lexical scope entry; a duplicate declaration is only an error
+  // when the previous binding belongs to the same scope (ids at or after the mark).
+  std::vector<std::uint32_t> scope_marks_;
   std::unordered_set<std::string> moved_places_;
   std::unordered_map<std::uint32_t, std::uint32_t> local_control_depth_;
   std::uint32_t control_depth_ = 0;

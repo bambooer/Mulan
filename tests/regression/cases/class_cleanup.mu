@@ -48,19 +48,19 @@ int main() {
         if live_count() != 0 { puts(c"return cleanup failed"); return 1; }
 
         for i in 0..3 {
-            C l1 = new C();
+            C l = new C();
         }
         if live_count() != 0 { puts(c"for cleanup failed"); return 1; }
 
         int i = 0;
         while i < 3 {
-            C l2 = new C();
+            C l = new C();
             i += 1;
         }
         if live_count() != 0 { puts(c"while cleanup failed"); return 1; }
 
         while true {
-            C l3 = new C();
+            C l = new C();
             if live_count() != 1 { puts(c"break live failed"); return 1; }
             break;
         }
@@ -69,17 +69,17 @@ int main() {
         int j = 0;
         while j < 3 {
             j += 1;
-            C l4 = new C();
+            C l = new C();
             continue;
         }
         if live_count() != 0 { puts(c"continue cleanup failed"); return 1; }
 
         {
-            C a2 = new C();
-            C b2 = a2;       // shared reference
-            a2 = null;
+            C a = new C();
+            C b = a;        // shared reference
+            a = null;
             if live_count() != 1 { puts(c"share live failed"); return 1; }
-            if b2.v != 0 { puts(c"share value failed"); return 1; }
+            if b.v != 0 { puts(c"share value failed"); return 1; }
         }
         if live_count() != 0 { puts(c"share cleanup failed"); return 1; }
 
