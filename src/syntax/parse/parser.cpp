@@ -530,36 +530,51 @@ void Parser::parse_top_item() {
   }
 
   const bool is_unsafe = match(TokenKind::KwUnsafe);
-  const bool is_const = at(TokenKind::KwConst) && peek(1).kind != TokenKind::KwRef &&
-                        match(TokenKind::KwConst);
-  if (is_const) {
-    ast::TypeExpr* type = parse_type();
-    if (type == nullptr) {
-      skip_top_item();
-      return;
+  if (at(TokenKind::KwConst) && peek(1).kind != TokenKind::KwRef) {
+    // Distinguish a unit-level const declaration from a function whose return type is
+    // const-qualified (`const int X = 5;` vs `const S* f() { ... }`).
+    const std::size_t saved = pos_;
+    ast::TypeExpr* probe = parse_type();
+    if (probe != nullptr && at(TokenKind::Identifier)) {
+      const std::size_t after_name = pos_ + 1;
+      const TokenKind after_kind =
+          after_name < tokens_.tokens.size() ? tokens_.tokens[after_name].kind
+                                             : TokenKind::EndOfFile;
+      if (after_kind != TokenKind::LParen && after_kind != TokenKind::Less) {
+        pos_ = saved;
+        match(TokenKind::KwConst);  // manifest constants are immutable already
+        ast::TypeExpr* type = parse_type();
+        if (type == nullptr) {
+          skip_top_item();
+          return;
+        }
+        if (!at(TokenKind::Identifier)) {
+          error(peek(), DiagId::ParseExpectedToken, "expected a constant name");
+          skip_top_item();
+          return;
+        }
+        const Token& name_token = peek();
+        const InternedString name = intern(advance());
+        if (!match(TokenKind::Equal)) {
+          error(peek(), DiagId::ParseExpectedToken,
+                "a unit-level const requires an initializer");
+          skip_top_item();
+          return;
+        }
+        ast::Expr* init = parse_expression();
+        if (!expect(TokenKind::Semicolon, "';'")) {
+          skip_top_item();
+          return;
+        }
+        if (init == nullptr) return;
+        program_.global_consts.push_back(program_.make<ast::GlobalConstDecl>(
+            finish(name_token.span), visibility, name, type, init));
+        return;
+      }
     }
-    if (!at(TokenKind::Identifier)) {
-      error(peek(), DiagId::ParseExpectedToken, "expected a constant name");
-      skip_top_item();
-      return;
-    }
-    const Token& name_token = peek();
-    const InternedString name = intern(advance());
-    if (!match(TokenKind::Equal)) {
-      error(peek(), DiagId::ParseExpectedToken,
-            "a unit-level const requires an initializer");
-      skip_top_item();
-      return;
-    }
-    ast::Expr* init = parse_expression();
-    if (!expect(TokenKind::Semicolon, "';'")) {
-      skip_top_item();
-      return;
-    }
-    if (init == nullptr) return;
-    program_.global_consts.push_back(program_.make<ast::GlobalConstDecl>(
-        finish(name_token.span), visibility, name, type, init));
-    return;
+    // A function declaration with a const-qualified return type.
+    pos_ = saved;
+    pending_greater_ = 0;
   }
 
   if (match(TokenKind::KwExtend)) {
@@ -2011,7 +2026,21 @@ ast::TypeExpr* Parser::parse_type() {
 
   ast::TypeExpr* type = parse_type_core();
   if (type == nullptr) return nullptr;
-  type->is_const = is_const || type->is_const;
+  if (is_const) {
+    // A leading `const` qualifies the pointee/element for pointer/array types
+    // (`const T*` / `const T[]`), otherwise the type itself.
+    ast::TypeExpr* target = type;
+    while (true) {
+      if (target->kind == ast::NodeKind::PointerType) {
+        target = static_cast<ast::PointerType*>(target)->element;
+      } else if (target->kind == ast::NodeKind::ArrayType) {
+        target = static_cast<ast::ArrayType*>(target)->element;
+      } else {
+        break;
+      }
+    }
+    if (target != nullptr) target->is_const = true;
+  }
   type->is_weak = is_weak || type->is_weak;
   type->is_dynamic = is_dynamic || type->is_dynamic;
   if (is_unsafe) {
@@ -2339,7 +2368,14 @@ ast::Stmt* Parser::parse_return_statement() {
 
 ast::Stmt* Parser::parse_decl_statement(bool consume_semicolon) {
   const Span start = peek().span;
-  const bool is_const = match(TokenKind::KwConst);
+  const std::size_t const_start = pos_;
+  bool is_const = match(TokenKind::KwConst);
+  if (is_const && !at(TokenKind::KwAuto)) {
+    // Let the type carry the qualifier so `const T*` / `const T[]` qualify the
+    // pointee/element and the variable itself stays mutable.
+    pos_ = const_start;
+    is_const = false;
+  }
 
   if (match(TokenKind::KwAuto)) {
     if (!at(TokenKind::Identifier)) {

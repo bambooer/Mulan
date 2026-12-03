@@ -51,6 +51,7 @@ enum class TypeKind : std::uint8_t {
   Delegate,
   DynamicArray,
   Weak,
+  Const,
 };
 
 struct VariantAlt {
@@ -183,6 +184,16 @@ class TypeTable {
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
   TypeId enum_type(std::string key, std::string display_name,
                    const std::vector<std::pair<std::string, std::int64_t>>& variants) const;
+  // `const T`: a distinct type that shares T's layout/ABI. `info`/`kind` resolve to T.
+  TypeId const_type(TypeId base) const;
+  [[nodiscard]] bool is_const(TypeId id) const {
+    return valid(id) && types_[id.value()].kind == TypeKind::Const;
+  }
+  [[nodiscard]] TypeId unqualified(TypeId id) const {
+    return is_const(id) ? types_[id.value()].element : id;
+  }
+  // True when two types differ only by const qualifiers (same representation/ABI).
+  [[nodiscard]] bool const_compatible(TypeId a, TypeId b) const;
   [[nodiscard]] std::optional<TypeId> named_type(std::string_view name) const;
 
   [[nodiscard]] bool valid(TypeId id) const {
@@ -254,6 +265,7 @@ class TypeTable {
   mutable std::unordered_map<std::string, TypeId> named_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> dynamic_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> weak_types_;
+  mutable std::unordered_map<std::uint32_t, TypeId> const_types_;
   std::uint32_t pointer_bits_ = 64;
   std::uint32_t pointer_align_ = 8;
   TypeId index_error_{};

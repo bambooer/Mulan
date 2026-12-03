@@ -150,7 +150,7 @@ class Verifier {
           if constexpr (std::is_same_v<T, mir::Place>) {
             const auto type = place_type(function, value, where);
             if (!type) return false;
-            if (*type != operand.type &&
+            if (!types_.const_compatible(*type, operand.type) &&
                 !(types_.is_weak(operand.type) && types_.is_class(*type) &&
                   types_.info(operand.type).element == *type)) {
               return fail(std::string(where) + ": operand type does not match its place");
@@ -178,7 +178,8 @@ class Verifier {
             return true;
           } else if constexpr (std::is_same_v<T, mir::CStringConstant>) {
             if (!types_.is_pointer(operand.type) ||
-                types_.info(operand.type).element != types_.char_type()) {
+                types_.unqualified(types_.info(operand.type).element) !=
+                    types_.char_type()) {
               return fail(std::string(where) + ": C string constant with a non-char* type");
             }
             return true;

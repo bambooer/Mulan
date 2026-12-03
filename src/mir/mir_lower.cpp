@@ -1431,6 +1431,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
           mir::Operand operand = lower_expr(data.value);
+          if (types_.const_compatible(operand.type, expr.type)) {
+            // Const-only conversions have the same representation; no runtime cast.
+            return mir::Operand{expr.type, std::move(operand.value)};
+          }
           if (types_.is_weak(expr.type) && types_.is_class(operand.type)) {
             // Strong-to-weak is a representation-preserving view; ownership is handled by
             // the destination (weak_retain/weak_release), not by a temporary.

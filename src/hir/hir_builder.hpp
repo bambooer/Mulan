@@ -558,6 +558,7 @@ class HirBuilder {
     bool ambiguous = false;
     bool has_invisible = false;
     std::uint32_t invisible_unit = 0;
+    bool const_violation = false;
   };
   [[nodiscard]] MethodResolution resolve_method(TypeId owner, InternedString name);
   [[nodiscard]] std::optional<FuncId> find_method(TypeId owner,

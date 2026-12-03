@@ -3361,3 +3361,16 @@ Support match expressions.
 - Recognize unguarded `true`/`false` arms as exhaustive for bool scrutinees.
 - Port the match_const regression case.
 - Full CTest 294/294.
+
+#### build 595 — 2026-12-03
+
+Support general const types.
+
+- Add a `const T` type wrapper whose layout/ABI delegates to T; const is erased in MIR, and
+  const-only conversions lower to representation-preserving no-ops.
+- A leading `const` qualifies the pointee/element for pointer/array types (`const T*` /
+  `const T[]`), otherwise the type itself; const return types parse correctly at unit level.
+- Writes through const values/views and non-const method calls on const receivers are rejected;
+  const methods take a const `this`.
+- Port const_return_fn and const_iface_view regression cases.
+- Full CTest 294/294.

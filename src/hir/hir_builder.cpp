@@ -2001,9 +2001,12 @@ void HirBuilder::check_conformance() {
                 synthesized.is_operator = required.is_operator;
                 synthesized.operator_symbol = required.operator_symbol;
                 const LocalId this_local{0};
+                const TypeId this_base = required.is_const
+                                             ? types_.const_type(owner_type)
+                                             : owner_type;
                 const TypeId this_type = types_.is_class(owner_type)
-                                             ? owner_type
-                                             : types_.pointer_to(owner_type);
+                                             ? this_base
+                                             : types_.pointer_to(this_base);
                 synthesized.locals.push_back({interner_.intern("this"), this_type,
                                               true, false, required.declaration->span,
                                               false});
@@ -2341,13 +2344,18 @@ bool HirBuilder::method_visible(std::uint64_t key) const {
 }
 
 HirBuilder::MethodResolution HirBuilder::resolve_method(TypeId owner, InternedString name) {
-  const std::uint64_t key = method_key(owner, name);
+  const TypeId base_owner = types_.unqualified(owner);
+  const std::uint64_t key = method_key(base_owner, name);
   MethodResolution resolution;
   const auto primary = method_ids_.find(key);
   if (primary != method_ids_.end() && !is_extension_method(key)) {
     // Declared member methods are unique and always visible with their type.
     resolution.id = primary->second;
     resolution.found = true;
+    if (types_.is_const(owner) && !unit_.function(resolution.id).is_const_method) {
+      resolution.found = false;
+      resolution.const_violation = true;
+    }
     return resolution;
   }
   std::vector<FuncId> visible;
@@ -2376,6 +2384,11 @@ HirBuilder::MethodResolution HirBuilder::resolve_method(TypeId owner, InternedSt
     resolution.found = true;
   } else if (visible.size() > 1) {
     resolution.ambiguous = true;
+  }
+  if (resolution.found && types_.is_const(owner) &&
+      !unit_.function(resolution.id).is_const_method) {
+    resolution.found = false;
+    resolution.const_violation = true;
   }
   return resolution;
 }
@@ -2911,8 +2924,10 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     lowered.is_const_method = method->is_const_method;
     lowered.is_class_method = types_.is_class(instance);
     const LocalId this_local{0};
+    const TypeId this_base =
+        method->is_const_method ? types_.const_type(instance) : instance;
     const TypeId this_type =
-        types_.is_class(instance) ? instance : types_.pointer_to(instance);
+        types_.is_class(instance) ? this_base : types_.pointer_to(this_base);
     lowered.locals.push_back({interner_.intern("this"), this_type, true,
                               false, method->span, false});
     lowered.params.push_back(this_local);
@@ -3574,8 +3589,10 @@ void HirBuilder::declare_functions() {
       const TypeId owner_type = entry.owner;
       const ast::FuncDecl* method = entry.method;
       const std::string owner_name(types_.name(owner_type));
+      const TypeId this_base =
+          method->is_const_method ? types_.const_type(owner_type) : owner_type;
       const TypeId this_type =
-          types_.is_class(owner_type) ? owner_type : types_.pointer_to(owner_type);
+          types_.is_class(owner_type) ? this_base : types_.pointer_to(this_base);
       const bool copy_ctor = method->is_copy_constructor;
       const bool move_ctor = method->is_move_constructor;
       const bool copy_assign = method->is_copy_assignment;
@@ -5860,8 +5877,10 @@ TypeId HirBuilder::instantiate_generic_class(
         lowered.returns_const_ref = method->returns_const_ref;
     }
     const LocalId this_local = is_static ? LocalId{} : LocalId{0};
+    const TypeId this_base =
+        method->is_const_method ? types_.const_type(instance) : instance;
     const TypeId this_type =
-        declaration->is_class ? instance : types_.pointer_to(instance);
+        declaration->is_class ? this_base : types_.pointer_to(this_base);
     if (!is_static) {
       lowered.locals.push_back(
           {interner_.intern("this"), this_type, true, false, method->span, false});
@@ -5922,10 +5941,8 @@ TypeId HirBuilder::instantiate_generic_class(
 }
 
 TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
-  if (type.is_const) {
-    error(type.span, DiagId::SemaUnsupported, "const types are not implemented yet");
-  }
-  const TypeId base = lower_type_impl(type);
+  TypeId base = lower_type_impl(type);
+  if (type.is_const && !types_.is_error(base)) base = types_.const_type(base);
   if (!type.is_weak) return base;
   if (types_.is_error(base)) return base;
   if (!types_.is_class(base)) {
@@ -6372,9 +6389,10 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
     return true;
   }
   if (types_.is_dynamic_interface(expected) || types_.is_interface(expected)) {
-    const TypeId interface_type = types_.is_dynamic_interface(expected)
-                                      ? types_.info(expected).element
-                                      : expected;
+    const TypeId expected_base = types_.unqualified(expected);
+    const TypeId interface_type = types_.is_dynamic_interface(expected_base)
+                                      ? types_.info(expected_base).element
+                                      : expected_base;
     const auto found = class_interfaces_.find(actual.value());
     if (!types_.is_class(actual) || found == class_interfaces_.end() ||
         std::find(found->second.begin(), found->second.end(), interface_type) ==
@@ -6877,14 +6895,7 @@ void HirBuilder::check_local_initialized(LocalId local, Span span) {
 }
 
 void HirBuilder::check_const_field_write(const hir::HirPlace& place, Span span) {
-  bool has_field = false;
-  for (const hir::HirProjection& projection : place.projections) {
-    if (projection.kind == hir::HirProjection::Kind::Field) {
-      has_field = true;
-      break;
-    }
-  }
-  if (!has_field) return;
+  if (place.projections.empty()) return;
   const hir::HirFunction& function = unit_.function(current_func_id_);
   if (!place.local.valid() || place.local.value() >= function.locals.size()) return;
   TypeId current = function.locals[place.local.value()].type;
@@ -6893,18 +6904,42 @@ void HirBuilder::check_const_field_write(const hir::HirPlace& place, Span span) 
       if (types_.is_pointer(current)) current = types_.info(current).element;
       continue;
     }
-    if (projection.kind != hir::HirProjection::Kind::Field) return;
-    const TypeKind kind = types_.kind(current);
-    if (kind != TypeKind::Struct && kind != TypeKind::Class && kind != TypeKind::Union) return;
-    const TypeInfo& info = types_.info(current);
-    if (projection.field >= info.fields.size()) return;
-    const StructField& field = info.fields[projection.field];
-    if (field.is_const) {
-      error(span, DiagId::SemaConstAssignment,
-            "cannot assign to const field '" + field.name + "'");
+    if (projection.kind == hir::HirProjection::Kind::Field) {
+      if (types_.is_const(current)) {
+        error(span, DiagId::SemaConstAssignment,
+              "cannot write through a const view");
+        return;
+      }
+      const TypeKind kind = types_.kind(current);
+      if (kind != TypeKind::Struct && kind != TypeKind::Class && kind != TypeKind::Union) {
+        return;
+      }
+      const TypeInfo& info = types_.info(current);
+      if (projection.field >= info.fields.size()) return;
+      const StructField& field = info.fields[projection.field];
+      if (field.is_const) {
+        error(span, DiagId::SemaConstAssignment,
+              "cannot assign to const field '" + field.name + "'");
+        return;
+      }
+      current = field.type;
+      continue;
+    }
+    if (projection.kind == hir::HirProjection::Kind::Index ||
+        projection.kind == hir::HirProjection::Kind::PtrIndex) {
+      if (types_.is_const(current)) {
+        error(span, DiagId::SemaConstAssignment,
+              "cannot write through a const view");
+        return;
+      }
+      if (types_.is_pointer(current) || types_.kind(current) == TypeKind::Array ||
+          types_.kind(current) == TypeKind::DynamicArray) {
+        current = types_.info(current).element;
+        continue;
+      }
       return;
     }
-    current = field.type;
+    return;
   }
 }
 
@@ -8055,6 +8090,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
           "cannot modify fields in a const method");
   }
   const TypeId target_type = place_type(*place);
+  if (types_.is_const(target_type)) {
+    error(assign.span, DiagId::SemaConstAssignment,
+          "cannot assign to a const value");
+    return {};
+  }
   check_const_field_write(*place, assign.span);
   const hir::HirLocal& local_info = current_->locals[place->local.value()];
   if (local_info.is_const) {
@@ -12278,9 +12318,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
         }
         if (types_.is_interface_value(receiver_type)) {
-          const TypeId interface_type = types_.is_dynamic_interface(receiver_type)
-                                            ? types_.info(receiver_type).element
-                                            : receiver_type;
+          const TypeId receiver_base = types_.unqualified(receiver_type);
+          const TypeId interface_type = types_.is_dynamic_interface(receiver_base)
+                                            ? types_.info(receiver_base).element
+                                            : receiver_base;
           const std::vector<InterfaceSig>* signatures =
               dispatchable_signatures(interface_type);
           std::optional<std::uint32_t> slot;
@@ -12471,6 +12512,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           return make_error(expr.span);
         }
         const MethodResolution resolved = resolve_method(receiver_type, member.field);
+        if (resolved.const_violation) {
+          error(expr.span, DiagId::SemaConstMethod,
+                "cannot call non-const method '" +
+                    std::string(interner_.view(member.field)) +
+                    "' through a const view");
+          return make_error(expr.span);
+        }
         if (resolved.ambiguous) {
           error(expr.span, DiagId::SemaDuplicateName,
                 "ambiguous extension method '" +

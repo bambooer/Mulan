@@ -438,12 +438,50 @@ std::optional<TypeId> TypeTable::named_type(std::string_view name) const {
   return found->second;
 }
 
-const TypeInfo& TypeTable::info(TypeId id) const {
-  assert(id.valid() && id.value() < types_.size());
-  return types_[id.value()];
+bool TypeTable::const_compatible(TypeId a, TypeId b) const {
+  if (a == b) return true;
+  if (unqualified(a) == unqualified(b)) return true;
+  if (is_pointer(a) && is_pointer(b)) {
+    return const_compatible(info(a).element, info(b).element);
+  }
+  if (kind(a) == TypeKind::DynamicArray && kind(b) == TypeKind::DynamicArray) {
+    return const_compatible(info(a).element, info(b).element);
+  }
+  if (kind(a) == TypeKind::Array && kind(b) == TypeKind::Array &&
+      info(a).length == info(b).length) {
+    return const_compatible(info(a).element, info(b).element);
+  }
+  return false;
 }
 
-std::string_view TypeTable::name(TypeId id) const { return info(id).name; }
+TypeId TypeTable::const_type(TypeId base) const {
+  if (is_error(base) || is_const(base)) return base;
+  if (const auto found = const_types_.find(base.value()); found != const_types_.end()) {
+    return found->second;
+  }
+  TypeInfo wrapper;
+  wrapper.kind = TypeKind::Const;
+  wrapper.element = base;
+  wrapper.bits = info(base).bits;
+  wrapper.align = info(base).align;
+  wrapper.name = "const " + std::string(name(base));
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(wrapper));
+  const_types_.emplace(base.value(), id);
+  return id;
+}
+
+const TypeInfo& TypeTable::info(TypeId id) const {
+  assert(id.valid() && id.value() < types_.size());
+  const TypeInfo& type = types_[id.value()];
+  if (type.kind == TypeKind::Const && type.element.valid()) return info(type.element);
+  return type;
+}
+
+std::string_view TypeTable::name(TypeId id) const {
+  assert(id.valid() && id.value() < types_.size());
+  return types_[id.value()].name;
+}
 
 TypeKind TypeTable::kind(TypeId id) const { return info(id).kind; }
 
@@ -529,6 +567,27 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   if (from == to) return true;
   // An error type silences follow-up diagnostics instead of producing cascades.
   if (is_error(from) || is_error(to)) return true;
+  // Top-level const is dropped on copy and may be added on conversion.
+  if (is_const(from) && unqualified(from) == to) return true;
+  if (is_const(to) && unqualified(to) == from) return true;
+  // Pointer/array views may add low-level const, never drop it implicitly.
+  if (is_pointer(from) && is_pointer(to)) {
+    const TypeId from_element = info(from).element;
+    const TypeId to_element = info(to).element;
+    if (is_const(to_element) && !is_const(from_element) &&
+        unqualified(from_element) == unqualified(to_element)) {
+      return true;
+    }
+  }
+  if ((kind(from) == TypeKind::DynamicArray || kind(from) == TypeKind::Array) &&
+      (kind(to) == TypeKind::DynamicArray || kind(to) == TypeKind::Array)) {
+    const TypeId from_element = info(from).element;
+    const TypeId to_element = info(to).element;
+    if (is_const(to_element) && !is_const(from_element) &&
+        unqualified(from_element) == unqualified(to_element)) {
+      return true;
+    }
+  }
   if (is_null(from) && (is_pointer(to) || is_function_pointer(to) || is_delegate(to) ||
                         is_weak(to) || is_class(to) || is_interface_value(to))) {
     return true;
@@ -555,6 +614,12 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
 bool TypeTable::explicitly_convertible(TypeId from, TypeId to) const {
   if (from == to) return true;
   if (is_error(from) || is_error(to)) return true;
+  // `as` may strip const (S11.6.R01; unsafe where it removes low-level const).
+  if (is_const(from) && unqualified(from) == to) return true;
+  if (is_pointer(from) && is_pointer(to) &&
+      unqualified(info(from).element) == unqualified(info(to).element)) {
+    return true;
+  }
   if (is_null(from)) return is_pointer(to);
   if (is_pointer(from)) return is_pointer(to) || is_integer(to);
   if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to) || is_enum(to);
