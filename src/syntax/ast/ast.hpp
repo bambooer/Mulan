@@ -58,6 +58,7 @@ enum class NodeKind : std::uint8_t {
   ArrayLiteral,
   SizeofType,
   SizeofExpr,
+  MatchExpr,
   Offsetof,
 
   Block,
@@ -510,6 +511,15 @@ struct MatchArmAst {
   Expr* pattern = nullptr;  // nullptr for '_'
   Expr* guard = nullptr;
   BlockStmt* body = nullptr;
+  Expr* value = nullptr;  // expression-form arm value (`pattern: expr;`)
+};
+
+// `match expr { ... }` in expression position; each arm yields a value.
+struct MatchExpr final : Expr {
+  MatchExpr(Span span, Expr* scrutinee, std::vector<MatchArmAst> arms)
+      : Expr(NodeKind::MatchExpr, span), scrutinee(scrutinee), arms(std::move(arms)) {}
+  Expr* scrutinee = nullptr;
+  std::vector<MatchArmAst> arms;
 };
 
 struct MatchStmt final : Stmt {

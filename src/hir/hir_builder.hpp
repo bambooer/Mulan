@@ -101,9 +101,16 @@ class HirBuilder {
   void check_const_field_write(const hir::HirPlace& place, Span span);
   [[nodiscard]] std::vector<HirStmtId> build_member_initializers(
       const ast::FuncDecl* function, TypeId owner);
-  [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
+  [[nodiscard]] HirStmtId build_match(const ast::Expr* scrutinee,
+                                      const std::vector<ast::MatchArmAst>& arms, Span span,
+                                      LocalId result_local = {},
+                                      TypeId result_type = {});
+  [[nodiscard]] HirStmtId build_match_arm_body(const ast::MatchArmAst& arm,
+                                               LocalId result_local, TypeId result_type);
+  [[nodiscard]] HirExprId build_match_expression(const ast::MatchExpr& expr);
   [[nodiscard]] HirStmtId build_variant_guarded_match(
-      const ast::MatchStmt& match_stmt, HirExprId scrutinee, TypeId type);
+      const ast::Expr* scrutinee_expr, const std::vector<ast::MatchArmAst>& arms, Span span,
+      HirExprId scrutinee, TypeId type, LocalId result_local, TypeId result_type);
   [[nodiscard]] HirStmtId build_for_in(const ast::ForInStmt& for_in);
   [[nodiscard]] HirStmtId build_for_in_range(const ast::ForInStmt& for_in);
   [[nodiscard]] HirStmtId build_for_in_container(const ast::ForInStmt& for_in,

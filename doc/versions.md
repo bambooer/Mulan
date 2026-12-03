@@ -3349,3 +3349,15 @@ Support const fields and constructor member initializers.
   instantiation cannot leave stale element references.
 - Port const_field and const_field_default regression cases.
 - Full CTest 294/294.
+
+#### build 594 — 2026-12-03
+
+Support match expressions.
+
+- Parse `match expr { pattern: value; ... }` in expression position; arms are
+  semicolon-terminated value expressions and may carry guards.
+- Lower a match expression through a result temporary and the existing match statement builder,
+  so pattern tests, guards, exhaustiveness, and payload bindings are shared with statements.
+- Recognize unguarded `true`/`false` arms as exhaustive for bool scrutinees.
+- Port the match_const regression case.
+- Full CTest 294/294.

@@ -98,6 +98,7 @@ class Parser {
   [[nodiscard]] bool lambda_ahead() const;
   ast::Expr* parse_lambda_expression();
   ast::Stmt* parse_match_statement();
+  ast::Expr* parse_match_expression();
   [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
   [[nodiscard]] bool at_decl_statement() const;
   [[nodiscard]] bool generic_decl_ahead(std::size_t less_pos) const;

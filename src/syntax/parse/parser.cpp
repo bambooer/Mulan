@@ -2756,6 +2756,89 @@ ast::Stmt* Parser::parse_match_statement() {
   return program_.make<ast::MatchStmt>(finish(start), scrutinee, std::move(arms));
 }
 
+ast::Expr* Parser::parse_match_expression() {
+  const Span start = peek().span;
+  advance();  // 'match'
+  ast::Expr* scrutinee = parse_expression();
+  if (scrutinee == nullptr) return nullptr;
+  if (!expect(TokenKind::LBrace, "'{'")) return nullptr;
+
+  std::vector<ast::MatchArmAst> arms;
+  while (!at(TokenKind::RBrace) && !at_end()) {
+    ast::MatchArmAst arm;
+    arm.span = peek().span;
+    const bool wildcard =
+        at(TokenKind::KwElse) ||
+        (at(TokenKind::Identifier) &&
+         (token_text(peek()) == "_" || token_text(peek()) == "else"));
+    if (wildcard) {
+      advance();
+      arm.pattern = nullptr;
+    } else {
+      bool type_pattern = false;
+      if (at_primitive_type() || at(TokenKind::Identifier)) {
+        const std::size_t saved = pos_;
+        ast::TypeExpr* pattern_type = parse_type();
+        if (pattern_type != nullptr && at(TokenKind::Identifier) &&
+            (peek(1).kind == TokenKind::Colon || peek(1).kind == TokenKind::KwIf)) {
+          const Token& binding_token = peek();
+          InternedString binding;
+          if (token_text(binding_token) != "_") binding = intern(advance());
+          else advance();
+          arm.pattern = program_.make<ast::TypePatternExpr>(
+              finish(binding_token.span), pattern_type, binding);
+          type_pattern = true;
+        }
+        if (!type_pattern) {
+          pos_ = saved;
+          pending_greater_ = 0;
+        }
+      }
+      if (!type_pattern) {
+        arm.pattern = parse_or();
+        if (arm.pattern == nullptr) {
+          skip_statement();
+          continue;
+        }
+      }
+      if (at(TokenKind::DotDot) || at(TokenKind::DotDotEqual)) {
+        const bool inclusive = at(TokenKind::DotDotEqual);
+        advance();
+        ast::Expr* end = parse_or();
+        if (end == nullptr) {
+          skip_statement();
+          continue;
+        }
+        arm.pattern = program_.make<ast::RangePatternExpr>(
+            arm.pattern->span, arm.pattern, end, inclusive);
+      }
+    }
+    if (match(TokenKind::KwIf)) {
+      arm.guard = parse_expression();
+      if (arm.guard == nullptr) {
+        skip_statement();
+        continue;
+      }
+    }
+    if (!expect(TokenKind::Colon, "':'")) {
+      skip_statement();
+      continue;
+    }
+    arm.value = parse_expression();
+    if (arm.value == nullptr) {
+      skip_statement();
+      continue;
+    }
+    if (!expect(TokenKind::Semicolon, "';'")) {
+      skip_statement();
+      continue;
+    }
+    arms.push_back(arm);
+  }
+  if (!expect(TokenKind::RBrace, "'}'")) return nullptr;
+  return program_.make<ast::MatchExpr>(finish(start), scrutinee, std::move(arms));
+}
+
 ast::Stmt* Parser::parse_for_statement() {
   const Span start = peek().span;
   advance();  // 'for'
@@ -3188,6 +3271,7 @@ ast::Expr* Parser::parse_primary() {
       expression->array_lengths = std::move(array_lengths);
       return expression;
     }
+    case TokenKind::KwMatch: return parse_match_expression();
     case TokenKind::KwTrue:
     case TokenKind::KwFalse: {
       const bool value = token.kind == TokenKind::KwTrue;
