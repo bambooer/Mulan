@@ -12347,6 +12347,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         check_moved_place(*place, expr.span);
         const TypeId moved_type = place_type(*place);
         if (types_.is_error(moved_type)) return make_error(expr.span);
+        if (types_.is_const(moved_type) ||
+            (place->projections.empty() &&
+             current_->locals[place->local.value()].is_const)) {
+          error(expr.span, DiagId::SemaConstAssignment, "cannot move a const value");
+          return make_error(expr.span);
+        }
         if (types_.kind(moved_type) == TypeKind::Struct &&
             types_.info(moved_type).is_nomove) {
           error(expr.span, DiagId::SemaUnsupported,

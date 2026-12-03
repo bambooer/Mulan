@@ -3762,3 +3762,11 @@ Reject assignments to const value parameters.
 - Add negative cases copy_nocopy and move_use_after.
 - Add negative cases generic_constraint and ref_local_return.
 - Add negative cases ref_param_value, move_twice, duplicate_param, and private_field.
+
+#### build 629 — 2026-12-04
+
+Reject moving from const values.
+
+- `move` rejects const places (const type or const local binding).
+- Add the const_move negative case.
+- Full CTest 294/294.
