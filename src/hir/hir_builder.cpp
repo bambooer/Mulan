@@ -1768,6 +1768,7 @@ void HirBuilder::check_conformance() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
+      if (!declaration->type_params.empty()) continue;  // conformance is per instance
       std::unordered_set<std::uint32_t> seen;
       std::vector<TypeId> conformed;
       TypeId owner_type = types_.error_type();
@@ -2135,52 +2136,55 @@ void HirBuilder::check_conformance() {
 
   for (const auto& [concrete, interfaces] : class_interfaces_) {
     for (TypeId interface_type : interfaces) {
-      hir::HirUnit::Conformance conformance;
-      conformance.concrete = TypeId{concrete};
-      conformance.interface_type = interface_type;
-      if (const std::vector<InterfaceSig>* signatures =
-              interface_signatures(interface_type);
-          signatures != nullptr) {
-        for (const InterfaceSig& signature : *signatures) {
-          if (signature.is_static) continue;
-          if (signature.is_operator) {
-            const auto found = operator_ids_.find(
-                method_key(TypeId{concrete}, signature.operator_symbol));
-            if (found == operator_ids_.end()) continue;
-            for (FuncId candidate : found->second) {
-              const hir::HirFunction& function = unit_.function(candidate);
-              if (function.params.size() != signature.params.size() + 1) continue;
-              bool matches = function.is_const_method == signature.is_const;
-              for (std::size_t i = 0; matches && i < signature.params.size(); ++i) {
-                const TypeId required = signature.params[i] == types_.self_type()
-                                            ? TypeId{concrete}
-                                            : signature.params[i];
-                matches = function.locals[function.params[i + 1].value()].type == required;
-              }
-              const TypeId required_return =
-                  signature.return_type == types_.self_type() ? TypeId{concrete}
-                                                              : signature.return_type;
-              if (matches && function.return_type == required_return) {
-                conformance.methods.push_back(candidate);
-                break;
-              }
-            }
-          } else {
-            // Extension methods are not members and cannot satisfy an interface (S12.4.R04).
-            const std::uint64_t concrete_key =
-                method_key(TypeId{concrete}, signature.name);
-            if (!is_extension_method(concrete_key)) {
-              if (const auto method = method_ids_.find(concrete_key);
-                  method != method_ids_.end()) {
-                conformance.methods.push_back(method->second);
-              }
-            }
+      append_conformance(TypeId{concrete}, interface_type);
+    }
+  }
+}
+
+void HirBuilder::append_conformance(TypeId concrete, TypeId interface_type) {
+  hir::HirUnit::Conformance conformance;
+  conformance.concrete = concrete;
+  conformance.interface_type = interface_type;
+  if (const std::vector<InterfaceSig>* signatures =
+          interface_signatures(interface_type);
+      signatures != nullptr) {
+    for (const InterfaceSig& signature : *signatures) {
+      if (signature.is_static) continue;
+      if (signature.is_operator) {
+        const auto found = operator_ids_.find(
+            method_key(concrete, signature.operator_symbol));
+        if (found == operator_ids_.end()) continue;
+        for (FuncId candidate : found->second) {
+          const hir::HirFunction& function = unit_.function(candidate);
+          if (function.params.size() != signature.params.size() + 1) continue;
+          bool matches = function.is_const_method == signature.is_const;
+          for (std::size_t i = 0; matches && i < signature.params.size(); ++i) {
+            const TypeId required = signature.params[i] == types_.self_type()
+                                        ? concrete
+                                        : signature.params[i];
+            matches = function.locals[function.params[i + 1].value()].type == required;
+          }
+          const TypeId required_return =
+              signature.return_type == types_.self_type() ? concrete
+                                                          : signature.return_type;
+          if (matches && function.return_type == required_return) {
+            conformance.methods.push_back(candidate);
+            break;
+          }
+        }
+      } else {
+        // Extension methods are not members and cannot satisfy an interface (S12.4.R04).
+        const std::uint64_t concrete_key = method_key(concrete, signature.name);
+        if (!is_extension_method(concrete_key)) {
+          if (const auto method = method_ids_.find(concrete_key);
+              method != method_ids_.end()) {
+            conformance.methods.push_back(method->second);
           }
         }
       }
-      unit_.conformances.push_back(std::move(conformance));
     }
   }
+  unit_.conformances.push_back(std::move(conformance));
 }
 
 void HirBuilder::declare_extern_vars() {
@@ -2489,10 +2493,6 @@ void HirBuilder::declare_structs() {
         error(declaration->span, DiagId::SemaDuplicateName,
               "duplicate generic type '" + name + "'");
         continue;
-      }
-      if (!declaration->interfaces.empty()) {
-        error(declaration->span, DiagId::SemaUnsupported,
-              "generic conformance is not implemented yet");
       }
       if (!declaration->is_class && !declaration->methods.empty()) {
         // Instantiation declares the per-instance methods; keep the declaration registered
@@ -5213,7 +5213,13 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     actual_arguments.push_back(argument);
     instance_key += std::to_string(argument.value()) + "_";
   }
-  check_type_constraints(check_params, check_constraints, actual_arguments, span);
+  // The bound is resolved where the template is declared, not at the call site.
+  {
+    const std::uint32_t saved_constraint_unit = current_unit_;
+    current_unit_ = generic.unit;
+    check_type_constraints(check_params, check_constraints, actual_arguments, span);
+    current_unit_ = saved_constraint_unit;
+  }
   if (const auto cached = generic_func_instances_.find(instance_key);
       cached != generic_func_instances_.end()) {
     type_bindings_ = saved_bindings;
@@ -5899,10 +5905,101 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
   allow_self_in_types_ = saved_allow_self;
   interface_sigs_[interface_type.value()] = std::move(signatures);
   interface_instance_decls_[interface_type.value()] = {declaration, unit};
+  {
+    std::vector<std::pair<InternedString, TypeId>> bindings;
+    bindings.reserve(declaration->type_params.size());
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      bindings.emplace_back(declaration->type_params[i], arguments[i]);
+    }
+    interface_instance_bindings_[interface_type.value()] = std::move(bindings);
+  }
   type_bindings_ = saved_bindings;
   current_unit_ = saved_unit;
   interface_instances_in_progress_.erase(instance_key);
   return interface_type;
+}
+
+void HirBuilder::synthesize_interface_defaults(
+    TypeId instance, const std::vector<TypeId>& interfaces) {
+  const std::uint32_t saved_unit = current_unit_;
+  const auto saved_bindings = type_bindings_;
+  for (TypeId interface_type : interfaces) {
+    const std::vector<InterfaceSig>* signatures = interface_signatures(interface_type);
+    if (signatures == nullptr) continue;
+    for (const InterfaceSig& signature : *signatures) {
+      if (signature.is_static || signature.is_operator) continue;
+      const std::uint64_t key = method_key(instance, signature.name);
+      if (method_ids_.contains(key) && !is_extension_method(key)) continue;
+      const bool has_default =
+          signature.declaration != nullptr && signature.declaration->body != nullptr;
+      if (!has_default) {
+        error(signature.declaration != nullptr ? signature.declaration->span : Span{},
+              DiagId::SemaTypeMismatch,
+              "type '" + type_name(instance) +
+                  "' does not implement interface method '" +
+                  std::string(interner_.view(signature.name)) + "'");
+        continue;
+      }
+      std::uint32_t interface_unit = current_unit_;
+      if (const auto found = interface_instance_decls_.find(interface_type.value());
+          found != interface_instance_decls_.end()) {
+        interface_unit = found->second.second;
+      }
+      current_unit_ = interface_unit;
+      hir::HirFunction synthesized;
+      synthesized.name = interner_.intern(
+          type_name(instance) + "." + std::string(interner_.view(signature.name)));
+      synthesized.return_type = signature.return_type == types_.self_type()
+                                    ? instance
+                                    : signature.return_type;
+      synthesized.is_const_method = signature.is_const;
+      synthesized.returns_ref = signature.returns_ref;
+      synthesized.returns_const_ref = signature.returns_const_ref;
+      const LocalId this_local{0};
+      const TypeId this_base =
+          signature.is_const ? types_.const_type(instance) : instance;
+      const TypeId this_type =
+          types_.is_class(instance) ? this_base : types_.pointer_to(this_base);
+      synthesized.locals.push_back({interner_.intern("this"), this_type, true, false,
+                                    signature.declaration->span, false});
+      synthesized.params.push_back(this_local);
+      for (std::size_t i = 0; i < signature.params.size(); ++i) {
+        InternedString param_name =
+            i < signature.param_names.size() ? signature.param_names[i] : InternedString{};
+        if (!param_name.valid()) {
+          param_name = interner_.intern("$p" + std::to_string(i));
+        }
+        const TypeId param_type = signature.params[i] == types_.self_type()
+                                      ? instance
+                                      : signature.params[i];
+        const hir::ParamMode mode = i < signature.param_modes.size()
+                                        ? signature.param_modes[i]
+                                        : hir::ParamMode::Value;
+        const bool by_ref = mode == hir::ParamMode::Ref ||
+                            mode == hir::ParamMode::ConstRef ||
+                            mode == hir::ParamMode::MoveRef;
+        const LocalId local{static_cast<std::uint32_t>(synthesized.locals.size())};
+        synthesized.locals.push_back(
+            {param_name, by_ref ? types_.pointer_to(param_type) : param_type, true,
+             mode == hir::ParamMode::ConstRef, signature.declaration->span, by_ref, mode});
+        synthesized.params.push_back(local);
+      }
+      const FuncId id = unit_.add_function(std::move(apply_returns_ref(synthesized)));
+      method_ids_.emplace(key, id);
+      method_private_.emplace(key, false);
+      std::vector<std::pair<InternedString, TypeId>> bindings;
+      if (const auto found = interface_instance_bindings_.find(interface_type.value());
+          found != interface_instance_bindings_.end()) {
+        bindings = found->second;
+      }
+      bodies_.push_back({id, nullptr, signature.declaration->body, instance,
+                         this_local, signature.is_const, interface_unit,
+                         std::move(bindings), {}, false});
+      current_unit_ = saved_unit;
+    }
+  }
+  type_bindings_ = saved_bindings;
+  current_unit_ = saved_unit;
 }
 
 TypeId HirBuilder::instantiate_generic_class(
@@ -6105,6 +6202,45 @@ TypeId HirBuilder::instantiate_generic_class(
     }
     bodies_.push_back({id, method, nullptr, instance, this_local,
                        method->is_const_method, generic.unit, bindings, {}, is_static});
+  }
+  if (!declaration->interfaces.empty()) {
+    const std::uint32_t saved_unit = current_unit_;
+    current_unit_ = generic.unit;
+    std::unordered_set<std::uint32_t> seen;
+    std::vector<TypeId> conformed;
+    for (const ast::TypeExpr* interface_expr : declaration->interfaces) {
+      if (interface_expr == nullptr) continue;
+      const TypeId interface_type = lower_type(*interface_expr);
+      if (types_.is_error(interface_type)) continue;
+      if (!types_.is_interface(interface_type)) {
+        error(interface_expr->span, DiagId::SemaTypeMismatch,
+              "'" + type_name(interface_type) + "' is not an interface");
+        continue;
+      }
+      if (!seen.insert(interface_type.value()).second) {
+        error(interface_expr->span, DiagId::SemaDuplicateName,
+              "duplicate conformance to '" + type_name(interface_type) + "'");
+        continue;
+      }
+      conformed.push_back(interface_type);
+      std::vector<TypeId> inherited;
+      collect_supers(interface_type, inherited);
+      for (TypeId super : inherited) {
+        if (std::find(conformed.begin(), conformed.end(), super) == conformed.end()) {
+          conformed.push_back(super);
+        }
+      }
+    }
+    current_unit_ = saved_unit;
+    synthesize_interface_defaults(instance, conformed);
+    class_interfaces_[instance.value()] = conformed;
+    for (TypeId interface_type : conformed) {
+      if (interface_type == types_.error_interface_type() ||
+          interface_type == types_.exception_interface_type()) {
+        continue;
+      }
+      append_conformance(instance, interface_type);
+    }
   }
   declare_builtin_extension_methods(interner_.view(declaration->name), arguments,
                                     instance);
@@ -6827,9 +6963,22 @@ HirExprId HirBuilder::ref_argument_for(HirExprId value,
   const TypeId pointer_type =
       types_.is_pointer(parameter.type) ? parameter.type
                                         : types_.pointer_to(parameter.type);
-  if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+  if (auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+    bool indexed = false;
+    for (const hir::HirProjection& projection : read->place.projections) {
+      if ((projection.kind == hir::HirProjection::Kind::Index ||
+           projection.kind == hir::HirProjection::Kind::PtrIndex) &&
+          (projection.index.valid() || !projection.extra_indices.empty())) {
+        indexed = true;
+        break;
+      }
+    }
+    hir::HirPlace address_place = read->place;
+    if (indexed) {
+      address_place = compound_write_place(&read->place, span);
+    }
     return unit_.add_expr(pointer_type, span,
-                          hir::HirAddressOfRead{value, read->place});
+                          hir::HirAddressOfRead{value, std::move(address_place)});
   }
   const LocalId temp = add_local(interner_.intern("$refarg"), unit_.expr(value).type,
                                  false, false, span, false);
@@ -6849,9 +6998,22 @@ HirExprId HirBuilder::ref_argument(HirExprId value, FuncId callee, Span span) {
   const TypeId pointer_type =
       types_.is_pointer(parameter.type) ? parameter.type
                                         : types_.pointer_to(parameter.type);
-  if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+  if (auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+    bool indexed = false;
+    for (const hir::HirProjection& projection : read->place.projections) {
+      if ((projection.kind == hir::HirProjection::Kind::Index ||
+           projection.kind == hir::HirProjection::Kind::PtrIndex) &&
+          (projection.index.valid() || !projection.extra_indices.empty())) {
+        indexed = true;
+        break;
+      }
+    }
+    hir::HirPlace address_place = read->place;
+    if (indexed) {
+      address_place = compound_write_place(&read->place, span);
+    }
     return unit_.add_expr(pointer_type, span,
-                          hir::HirAddressOfRead{value, read->place});
+                          hir::HirAddressOfRead{value, std::move(address_place)});
   }
   const LocalId temp = add_local(interner_.intern("$refarg"), unit_.expr(value).type,
                                  false, false, span, false);

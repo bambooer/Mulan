@@ -325,6 +325,11 @@ class HirBuilder {
                        Span span);
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
+  // Builds one concrete->interface method table from the registered method ids.
+  void append_conformance(TypeId concrete, TypeId interface_type);
+  // Synthesizes default interface methods for a generic instance (per-instance conformance).
+  void synthesize_interface_defaults(TypeId instance,
+                                     const std::vector<TypeId>& interfaces);
   [[nodiscard]] const std::vector<InterfaceSig>* dispatchable_signatures(
       TypeId interface_type);
   void collect_supers(TypeId interface_type, std::vector<TypeId>& out) const;
@@ -514,6 +519,10 @@ class HirBuilder {
   std::unordered_map<std::string, TypeId> interface_instances_;
   std::unordered_map<std::uint32_t, std::pair<const ast::InterfaceDecl*, std::uint32_t>>
       interface_instance_decls_;
+  // Type-parameter bindings of generic interface instances, for lowering default method bodies.
+  std::unordered_map<std::uint32_t,
+                     std::vector<std::pair<InternedString, TypeId>>>
+      interface_instance_bindings_;
   std::unordered_set<std::string> interface_instances_in_progress_;
   TypeId instantiate_interface(const ast::InterfaceDecl* declaration,
                                std::uint32_t unit, const std::vector<TypeId>& arguments,

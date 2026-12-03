@@ -3554,3 +3554,16 @@ Support cross-unit constants in directive conditions.
 - A `use` in a dead arm does not join the dependency graph.
 - Port if_cross_unit, if_body_cond, if_user_const, if_nested_cond, and if_dead_use.
 - Full CTest 294/294.
+
+#### build 612 — 2026-12-04
+
+Support generic interface conformance and cross-unit bounds.
+
+- Generic struct/class instances may implement interfaces; conformance is registered per
+  instance and default interface methods are synthesized for the instance.
+- Constraints are checked in the unit that declares the generic function, so a caller does
+  not need the constraint type to be visible.
+- Ref-argument lowering materializes indexed places, avoiding a shared index expression
+  between the value and its address (HIR verifier).
+- Port generic_iface_xunit and generic_bound_xunit.
+- Full CTest 294/294.
