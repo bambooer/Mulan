@@ -11,6 +11,9 @@ Expected files support two marker lines (stripped before comparison):
     @ <args>        extra arguments appended to ``muc build`` (for example
                     ``@ --bounds=off``)
 
+Negative cases live in ``tests/regression/errors`` and must fail ``muc --check``.
+Their expected files contain one ``@error <DIAG_ID>`` line per required diagnostic.
+
 Usage:
     python tests/regression/run.py [--filter SUBSTR] [--muc PATH] [-v]
 """
@@ -27,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 CASES = HERE / "cases"
 EXPECTED = HERE / "expected"
+ERRORS = HERE / "errors"
+ERRORS_EXPECTED = HERE / "errors_expected"
 BUILD = ROOT / "build" / "regression"
 
 # The compiler writes progress/status lines to stdout; they are not program output.
@@ -101,6 +106,44 @@ def run_case(muc: Path, libs: Path, name: str, entry: Path, include_dir: Path | 
     return False
 
 
+def parse_error_expected(path: Path) -> list[str]:
+    tokens: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("@error "):
+            token = line[len("@error ") :].strip()
+            if token and token not in tokens:
+                tokens.append(token)
+    return tokens
+
+
+def run_error_case(muc: Path, libs: Path, name: str, entry: Path, include_dir: Path | None,
+                   expected: Path, verbose: bool) -> bool:
+    want = parse_error_expected(expected)
+    if not want:
+        print(f"FAIL {name}: no @error marker in {expected}")
+        return False
+    cmd = [str(muc), "-I", str(libs)]
+    if include_dir is not None:
+        cmd += ["-I", str(include_dir)]
+    cmd += ["--check", str(entry)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        print(f"FAIL {name}: timed out after {RUN_TIMEOUT}s")
+        return False
+    output = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
+    missing = [token for token in want if token not in output]
+    ok = proc.returncode != 0 and not missing
+    if ok:
+        print(f"PASS {name}")
+        return True
+    print(f"FAIL {name} (exit {proc.returncode}, missing {missing})")
+    if verbose or missing:
+        print("--- diagnostics ---")
+        print(output, end="")
+    return False
+
+
 def discover_cases() -> list[tuple[str, Path, Path | None]]:
     """Return (name, entry, include_dir).
 
@@ -113,6 +156,22 @@ def discover_cases() -> list[tuple[str, Path, Path | None]]:
             found.append((path.stem, path, None))
         elif path.is_dir():
             # Prefer <name>.mu so the unit name matches the file stem; fall back to main.mu.
+            entry = path / f"{path.name}.mu"
+            if not entry.is_file():
+                entry = path / "main.mu"
+            if entry.is_file():
+                found.append((path.name, entry, path))
+    return found
+
+
+def discover_errors() -> list[tuple[str, Path, Path | None]]:
+    found: list[tuple[str, Path, Path | None]] = []
+    if not ERRORS.is_dir():
+        return found
+    for path in sorted(ERRORS.iterdir()):
+        if path.suffix == ".mu" and path.is_file():
+            found.append((path.stem, path, None))
+        elif path.is_dir():
             entry = path / f"{path.name}.mu"
             if not entry.is_file():
                 entry = path / "main.mu"
@@ -135,7 +194,9 @@ def main() -> int:
 
     cases = discover_cases()
     cases = [c for c in cases if args.filter in c[0]]
-    if not cases:
+    errors = discover_errors()
+    errors = [c for c in errors if args.filter in c[0]]
+    if not cases and not errors:
         print("no cases matched", file=sys.stderr)
         return 2
 
@@ -147,8 +208,16 @@ def main() -> int:
             continue
         if run_case(args.muc, args.libs, name, entry, include_dir, expected, args.verbose):
             passed += 1
+    for name, entry, include_dir in errors:
+        expected = ERRORS_EXPECTED / (name + ".txt")
+        if not expected.is_file():
+            print(f"FAIL {name}: missing {expected}")
+            continue
+        if run_error_case(args.muc, args.libs, name, entry, include_dir, expected,
+                          args.verbose):
+            passed += 1
 
-    total = len(cases)
+    total = len(cases) + len(errors)
     print(f"\n{passed}/{total} passed")
     return 0 if passed == total else 1
 

@@ -3746,3 +3746,4 @@ Infer generic target bindings through const-qualified types.
 - Full CTest 294/294.
 - Port generic_iface_self.
 - Port generic_arg_target.
+- Add a negative corpus runner (`--check` + `@error`) with the first five diagnostic cases.
