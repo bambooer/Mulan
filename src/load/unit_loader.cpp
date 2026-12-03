@@ -48,7 +48,7 @@ class Loader {
   Loader(const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
          const TargetInfo& target, const BuildConfig& build,
          const std::map<std::string, std::string>& defines, DiagnosticSink& diag,
-         const std::vector<std::filesystem::path>& roots)
+         const std::vector<std::filesystem::path>& roots, std::uint32_t max_nesting)
       : sources_(sources),
         interner_(interner),
         target_(target),
@@ -56,7 +56,8 @@ class Loader {
         defines_(defines),
         diag_(diag),
         entry_dir_(std::filesystem::absolute(entry).parent_path()),
-        roots_(roots) {}
+        roots_(roots),
+        max_nesting_(max_nesting) {}
 
   LoadedUnits run(const std::filesystem::path& entry) {
     LoadedUnits result;
@@ -98,7 +99,7 @@ class Loader {
 
     TokenStream tokens = Lexer(sources_, file, diag_).tokenize();
     tokens = splice_directives(tokens, sources_, target_, build_, defines_, diag_);
-    Parser parser(tokens, sources_, interner_, diag_);
+    Parser parser(tokens, sources_, interner_, diag_, max_nesting_);
     ast::Program program = parser.parse_program();
     if (diag_.has_errors()) return std::nullopt;
     if (entry) entry_token_count_ = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;
@@ -214,6 +215,7 @@ class Loader {
   DiagnosticSink& diag_;
   std::filesystem::path entry_dir_;
   std::vector<std::filesystem::path> roots_;
+  std::uint32_t max_nesting_ = 256;
   std::vector<UnitSource> units_;
   std::unordered_map<std::string, std::size_t> done_;
   std::unordered_set<std::string> active_;
@@ -233,8 +235,10 @@ LoadedUnits load_units(const std::filesystem::path& entry, SourceManager& source
                        const BuildConfig& build,
                        const std::map<std::string, std::string>& defines,
                        DiagnosticSink& diag,
-                       const std::vector<std::filesystem::path>& roots) {
-  return Loader(entry, sources, interner, target, build, defines, diag, roots).run(entry);
+                       const std::vector<std::filesystem::path>& roots,
+                       std::uint32_t max_nesting) {
+  return Loader(entry, sources, interner, target, build, defines, diag, roots, max_nesting)
+      .run(entry);
 }
 
 }  // namespace muc

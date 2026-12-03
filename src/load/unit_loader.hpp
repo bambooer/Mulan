@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -49,6 +50,7 @@ struct LoadedUnits {
     const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
     const TargetInfo& target, const BuildConfig& build,
     const std::map<std::string, std::string>& defines, DiagnosticSink& diag,
-    const std::vector<std::filesystem::path>& roots = {});
+    const std::vector<std::filesystem::path>& roots = {},
+    std::uint32_t max_nesting = 256);
 
 }  // namespace muc

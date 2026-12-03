@@ -6,6 +6,7 @@
 // pass:      tests
 // concept:   parsing
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,10 +29,10 @@ struct Parsed {
   muc::TokenStream tokens;
   muc::ast::Program program;
 
-  explicit Parsed(std::string text) {
+  explicit Parsed(std::string text, std::uint32_t max_nesting = 256) {
     file = sources.add_file("test.mu", std::move(text));
     tokens = muc::Lexer(sources, file, diag).tokenize();
-    muc::Parser parser(tokens, sources, interner, diag);
+    muc::Parser parser(tokens, sources, interner, diag, max_nesting);
     program = parser.parse_program();
   }
 
@@ -780,9 +781,9 @@ MU_TEST(parser, parses_generic_variant_declaration) {
 
 MU_TEST(parser, rejects_excessive_expression_nesting) {
   std::string text = "int main() { return ";
-  text.append(60, '(');
+  text.append(300, '(');
   text += "1";
-  text.append(60, ')');
+  text.append(300, ')');
   text += "; }\n";
   Parsed parsed(std::move(text));
   CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
@@ -790,10 +791,20 @@ MU_TEST(parser, rejects_excessive_expression_nesting) {
 
 MU_TEST(parser, accepts_expression_nesting_within_limit) {
   std::string text = "int main() { return ";
-  text.append(20, '(');
+  text.append(200, '(');
   text += "1";
-  text.append(20, ')');
+  text.append(200, ')');
   text += "; }\n";
   Parsed parsed(std::move(text));
   CHECK(!parsed.diag.has_errors());
+}
+
+MU_TEST(parser, honors_a_custom_nesting_limit) {
+  std::string text = "int main() { return ";
+  text.append(40, '(');
+  text += "1";
+  text.append(40, ')');
+  text += "; }\n";
+  Parsed parsed(std::move(text), 32);
+  CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
 }

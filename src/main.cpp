@@ -61,6 +61,7 @@ constexpr char kUsage[] =
     "  --dump-llvm FILE       print the LLVM IR of FILE\n"
     "  --dump-config          print target/build constants and user defines\n"
     "  --define NAME[=VALUE]  set a user define (repeatable)\n"
+    "  --max-nesting=N       set the parser/HIR nesting limit (1..512, default 256)\n"
     "  build FILE [-o OUT] [--run] [--cc C]\n"
     "                         compile and link FILE into an executable\n"
     "  --help                  print this help\n";
@@ -140,6 +141,9 @@ int dump_tokens(const char* path) {
 // One front-end run: every command that needs more than tokens shares this pipeline.
 // Library search roots collected from `-I`; the default `libs` root is always appended.
 std::vector<std::filesystem::path> g_include_roots;
+// Parser/HIR recursion cap; the CLI option may lower or raise it (bounded by kMaxNestingLimit).
+std::uint32_t g_max_nesting = 256;
+constexpr std::uint32_t kMaxNestingLimit = 512;
 
 struct FrontEnd {
   muc::SourceManager sources;
@@ -149,6 +153,7 @@ struct FrontEnd {
   muc::TypeTable types;
   muc::BuildConfig build;
   std::map<std::string, std::string> defines;
+  std::uint32_t max_nesting = 256;
   std::vector<muc::UnitSource> units;
   std::size_t entry_tokens = 0;
   muc::hir::HirUnit hir_unit;
@@ -159,10 +164,11 @@ struct FrontEnd {
   [[nodiscard]] std::size_t token_count() const { return entry_tokens; }
 
   bool run(const char* path) {
+    max_nesting = g_max_nesting;
     std::vector<std::filesystem::path> roots = g_include_roots;
     roots.emplace_back("libs");
     muc::LoadedUnits loaded = muc::load_units(path, sources, interner, target, build, defines,
-                                              diag, roots);
+                                              diag, roots, max_nesting);
     entry_tokens = loaded.entry_token_count;
     units = std::move(loaded.units);
     if (!loaded.ok) {
@@ -180,7 +186,7 @@ struct FrontEnd {
     }
 
     muc::HirBuilder builder(programs, uses, sources, interner, types, diag,
-                            build.single_thread);
+                            build.single_thread, max_nesting);
     builder.set_comptime_environment(target, build);
     hir_unit = builder.build();
     if (report_user_errors()) return false;
@@ -364,6 +370,20 @@ bool valid_define_name(std::string_view name) {
   return true;
 }
 
+bool parse_nesting_limit(std::string_view text, std::uint32_t& out) {
+  if (text.empty()) return false;
+  std::uint32_t value = 0;
+  for (char ch : text) {
+    if (ch < '0' || ch > '9') return false;
+    const std::uint32_t digit = static_cast<std::uint32_t>(ch - '0');
+    if (value > (kMaxNestingLimit - digit) / 10) return false;
+    value = value * 10 + digit;
+  }
+  if (value == 0 || value > kMaxNestingLimit) return false;
+  out = value;
+  return true;
+}
+
 bool reserved_define_name(std::string_view name) {
   static constexpr std::string_view kReserved[] = {
       "target_os", "target_arch", "target_abi",   "target_pointer_bits",
@@ -439,6 +459,28 @@ int run(int argc, char** argv) {
         return kExitUsage;
       }
       defines.emplace(name, value);
+      continue;
+    }
+    std::string_view nesting_value;
+    bool has_nesting_option = false;
+    if (argument.rfind("--max-nesting=", 0) == 0) {
+      nesting_value = std::string_view(argument).substr(14);
+      has_nesting_option = true;
+    } else if (argument == "--max-nesting") {
+      has_nesting_option = true;
+      if (i + 1 >= argc) {
+        std::cerr << "muc: --max-nesting requires an integer in 1.." << kMaxNestingLimit
+                  << "\n";
+        return kExitUsage;
+      }
+      nesting_value = argv[++i];
+    }
+    if (has_nesting_option) {
+      if (!parse_nesting_limit(nesting_value, g_max_nesting)) {
+        std::cerr << "muc: --max-nesting requires an integer in 1.." << kMaxNestingLimit
+                  << "\n";
+        return kExitUsage;
+      }
       continue;
     }
     args.push_back(argv[i]);

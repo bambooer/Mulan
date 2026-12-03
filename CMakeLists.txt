@@ -112,6 +112,12 @@ endif()
 
 add_executable(muc src/main.cpp)
 target_link_libraries(muc PRIVATE muc_core ${MUC_LLVM_LIBS})
+# Nested input recurses; 32 MB keeps the default 256-level limit stack-safe.
+if(MINGW)
+  target_link_options(muc PRIVATE -Wl,--stack,33554432)
+elseif(MSVC)
+  target_link_options(muc PRIVATE /STACK:33554432)
+endif()
 
 option(MUC_BUILD_TESTS "Build the C++ unit tests" ON)
 if(MUC_BUILD_TESTS)
@@ -134,6 +140,11 @@ if(MUC_BUILD_TESTS)
   )
   target_link_libraries(muc_unit_tests PRIVATE muc_core ${MUC_LLVM_LIBS})
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
+  if(MINGW)
+    target_link_options(muc_unit_tests PRIVATE -Wl,--stack,33554432)
+  elseif(MSVC)
+    target_link_options(muc_unit_tests PRIVATE /STACK:33554432)
+  endif()
 
   add_test(NAME unit COMMAND muc_unit_tests)
 

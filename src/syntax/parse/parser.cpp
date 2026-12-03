@@ -110,15 +110,17 @@ bool binary_operator_symbol(std::string_view symbol) {
 }  // namespace
 
 Parser::Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
-               DiagnosticSink& diag)
-    : tokens_(tokens), sources_(sources), interner_(interner), diag_(diag) {
+               DiagnosticSink& diag, std::uint32_t max_nesting)
+    : max_nesting_(max_nesting == 0 ? 1 : max_nesting), tokens_(tokens), sources_(sources),
+      interner_(interner), diag_(diag) {
   program_.file = tokens.file;
 }
 
 bool Parser::enter_nesting() {
   if (nesting_reported_) return false;
-  if (++nesting_depth_ > kMaxNesting) {
-    error(peek(), DiagId::ParseNestingTooDeep, "nesting exceeds the 48-level limit");
+  if (++nesting_depth_ > max_nesting_) {
+    error(peek(), DiagId::ParseNestingTooDeep,
+          "nesting exceeds the " + std::to_string(max_nesting_) + "-level limit");
     nesting_reported_ = true;
     return false;
   }
@@ -2125,18 +2127,18 @@ ast::TypeExpr* Parser::parse_type() {
   std::size_t suffix_depth = 0;
   while (!at_end()) {
     if (match(TokenKind::Star)) {
-      if (++suffix_depth > kMaxNesting) {
+      if (++suffix_depth > max_nesting_) {
         error(peek(), DiagId::ParseNestingTooDeep,
-              "nesting exceeds the 48-level limit");
+              "nesting exceeds the " + std::to_string(max_nesting_) + "-level limit");
         return nullptr;
       }
       type = program_.make<ast::PointerType>(finish(start), type);
       continue;
     }
     if (match(TokenKind::LBracket)) {
-      if (++suffix_depth > kMaxNesting) {
+      if (++suffix_depth > max_nesting_) {
         error(peek(), DiagId::ParseNestingTooDeep,
-              "nesting exceeds the 48-level limit");
+              "nesting exceeds the " + std::to_string(max_nesting_) + "-level limit");
         return nullptr;
       }
       if (at(TokenKind::Comma) || at(TokenKind::RBracket)) {

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,7 +29,7 @@ class StringInterner;
 class Parser {
  public:
   Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
-         DiagnosticSink& diag);
+         DiagnosticSink& diag, std::uint32_t max_nesting = 256);
 
   // Always returns a Program; failures are reported to the sink and the offending construct is
   // skipped so parsing can continue.
@@ -39,9 +40,9 @@ class Parser {
   ast::Expr* parse_fragment(std::string_view text);
 
  private:
-  // Recursive-descent nesting guard. Deeper semantic recursion (generics, aliases) uses 256;
-// the parser keeps a smaller stack-safety limit.
-  static constexpr std::size_t kMaxNesting = 48;
+  // Recursive-descent nesting guard; the limit is configurable (default 256, matching the
+  // semantic recursion limit). Exceeding it is a clean diagnostic, never a stack crash.
+  std::uint32_t max_nesting_ = 256;
   std::size_t nesting_depth_ = 0;
   bool nesting_reported_ = false;
   [[nodiscard]] bool enter_nesting();

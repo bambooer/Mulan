@@ -342,15 +342,17 @@ bool is_comparison(BinaryOp op) {
 }  // namespace
 
 HirBuilder::HirBuilder(const ast::Program& program, const SourceManager& sources,
-                       StringInterner& interner, TypeTable& types, DiagnosticSink& diag)
+                       StringInterner& interner, TypeTable& types, DiagnosticSink& diag,
+                       std::uint32_t max_nesting)
     : HirBuilder(std::vector<const ast::Program*>{&program}, {}, sources, interner, types,
-                 diag) {}
+                 diag, false, max_nesting) {}
 
 HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
                        std::vector<std::vector<std::size_t>> uses, const SourceManager& sources,
                        StringInterner& interner, TypeTable& types, DiagnosticSink& diag,
-                       bool single_threaded)
-    : programs_(std::move(programs)),
+                       bool single_threaded, std::uint32_t max_nesting)
+    : max_nesting_(max_nesting == 0 ? 1 : max_nesting),
+      programs_(std::move(programs)),
       uses_(std::move(uses)),
       sources_(sources),
       interner_(interner),
@@ -11080,10 +11082,11 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
 HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                  bool want_ref_pointer) {
   ExprDepthGuard depth_guard(*this);
-  if (expr_depth_ > kMaxExprDepth) {
+  if (expr_depth_ > max_nesting_) {
     if (!expr_depth_reported_) {
       error(expr.span, DiagId::SemaUnsupported,
-            "expression nesting exceeds the 48-level limit");
+            "expression nesting exceeds the " + std::to_string(max_nesting_) +
+                "-level limit");
       expr_depth_reported_ = true;
     }
     return make_error(expr.span);

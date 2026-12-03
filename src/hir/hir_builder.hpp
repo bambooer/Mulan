@@ -32,12 +32,12 @@ class StringInterner;
 class HirBuilder {
  public:
   HirBuilder(const ast::Program& program, const SourceManager& sources, StringInterner& interner,
-             TypeTable& types, DiagnosticSink& diag);
+             TypeTable& types, DiagnosticSink& diag, std::uint32_t max_nesting = 256);
   // Multi-unit form. `uses[i]` lists the unit indices that unit i directly uses.
   HirBuilder(std::vector<const ast::Program*> programs,
              std::vector<std::vector<std::size_t>> uses, const SourceManager& sources,
              StringInterner& interner, TypeTable& types, DiagnosticSink& diag,
-             bool single_threaded = false);
+             bool single_threaded = false, std::uint32_t max_nesting = 256);
 
   // Always returns a unit; user errors are reported to the sink. Pass functions are declared
   // first so bodies may call functions declared later in the file.
@@ -59,8 +59,8 @@ class HirBuilder {
     std::vector<std::pair<InternedString, std::int64_t>> value_bindings;
     bool is_static_method = false;
   };
-  // HIR expression lowering recurses with large frames; cap it well below the parser limit.
-  static constexpr std::size_t kMaxExprDepth = 48;
+  // HIR expression lowering recurses with large frames; the limit is configurable.
+  std::uint32_t max_nesting_ = 256;
   std::size_t expr_depth_ = 0;
   bool expr_depth_reported_ = false;
   struct ExprDepthGuard {

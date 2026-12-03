@@ -3489,3 +3489,14 @@ Support generic variants and cap parser nesting.
 - Port the generic_variant regression case; add parser unit tests for generic variants and
   the nesting limits.
 - Full CTest 294/294.
+
+#### build 607 — 2026-12-03
+
+Make the nesting limit configurable and raise its default.
+
+- The parser/HIR nesting limit defaults to 256 (was a fixed 48); `--max-nesting=N`
+  (1..512) overrides it for all front-end commands.
+- `muc` and `muc_unit_tests` link a 32 MB stack so the default limit is stack-safe;
+  510 nested levels parse and over-limit input reports E_PARSE_NESTING_TOO_DEEP.
+- Parser unit tests cover 200-level acceptance, over-limit rejection, and a custom limit.
+- Full CTest 294/294.
