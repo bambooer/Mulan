@@ -23,7 +23,7 @@ int main() {
     // SAFETY: the test driver only writes to stdout through C stdio.
     unsafe {
         {
-            Guard<int> g = Guard<int>(5);
+            Guard<int> g = Guard(5);
             if g.v != 5 {
                 puts(c"ctor");
                 return 1;

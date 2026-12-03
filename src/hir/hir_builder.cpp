@@ -13675,6 +13675,101 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           return finish(zero_expr(binding->second, expr.span));
         }
       }
+      if (!callee && call.type_args.empty() && expected.valid() &&
+          !types_.is_error(expected)) {
+        const TypeId target = types_.unqualified(expected);
+        if (const auto args = generic_instance_args_.find(target.value());
+            args != generic_instance_args_.end()) {
+          const auto generic = generic_decls_.find(args->second.name);
+          if (generic != generic_decls_.end() &&
+              !generic->second.declaration->is_class) {
+            const TypeId struct_type = target;
+            const TypeInfo& info = types_.info(struct_type);
+            if (!ctor_lists_.contains(struct_type.value())) {
+              if (call.args.empty()) return finish(zero_expr(struct_type, expr.span));
+              error(expr.span, DiagId::SemaUnsupported,
+                    "'" + std::string(info.name) +
+                        "' must declare a constructor before construction");
+              return make_error(expr.span);
+            }
+            bool any_named = false;
+            bool any_positional = false;
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+              const bool named_arg = i < call.arg_names.size() &&
+                                     call.arg_names[i].valid();
+              any_named = any_named || named_arg;
+              any_positional = any_positional || !named_arg;
+            }
+            if (any_named && any_positional) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "named arguments cannot be mixed with positional arguments");
+            }
+            const std::optional<FuncId> ctor_id =
+                select_constructor(struct_type, call.args, call.arg_names,
+                                   any_named, expr.span);
+            if (!ctor_id.has_value()) return make_error(expr.span);
+            if (ctor_private_by_id_[ctor_id->value()] &&
+                current_method_owner_ != struct_type) {
+              error(expr.span, DiagId::SemaPrivateAccess,
+                    "constructor of '" + std::string(info.name) + "' is private");
+            }
+            const hir::HirFunction& function = unit_.function(*ctor_id);
+            if (any_named) {
+              std::vector<HirExprId> args(
+                  function.params.size() > 0 ? function.params.size() - 1 : 0,
+                  HirExprId{});
+              std::vector<bool> seen(args.size(), false);
+              for (std::size_t i = 0; i < call.args.size(); ++i) {
+                if (i >= call.arg_names.size() || !call.arg_names[i].valid()) continue;
+                const std::string_view name = interner_.view(call.arg_names[i]);
+                std::optional<std::size_t> slot;
+                for (std::size_t p = 0; p + 1 < function.params.size(); ++p) {
+                  if (interner_.view(
+                          function.locals[function.params[p + 1].value()].name) == name) {
+                    slot = p;
+                    break;
+                  }
+                }
+                if (!slot.has_value() || seen[*slot]) {
+                  error(expr.span, DiagId::SemaArgumentCount,
+                        "constructor for '" + std::string(info.name) +
+                            "' has no unique parameter named '" + std::string(name) + "'");
+                  continue;
+                }
+                seen[*slot] = true;
+                const TypeId expected_arg =
+                    function.locals[function.params[*slot + 1].value()].type;
+                args[*slot] = build_expr(*call.args[i], expected_arg);
+              }
+              if (args.size() != call.args.size()) {
+                error(expr.span, DiagId::SemaArgumentCount,
+                      "constructor named arguments must cover every parameter");
+              }
+              note_call_arguments(*ctor_id, 1, args, expr.span);
+              return finish(add(struct_type,
+                                hir::HirConstruct{*ctor_id, std::move(args)}));
+            }
+            if (call.args.size() + 1 != function.params.size()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "constructor for '" + std::string(info.name) + "' expects " +
+                        std::to_string(function.params.size() - 1) +
+                        " argument(s), got " + std::to_string(call.args.size()));
+            }
+            std::vector<HirExprId> args;
+            args.reserve(call.args.size());
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+              const TypeId expected_arg =
+                  i + 1 < function.params.size()
+                      ? function.locals[function.params[i + 1].value()].type
+                      : types_.error_type();
+              args.push_back(build_expr(*call.args[i], expected_arg));
+            }
+            note_call_arguments(*ctor_id, 1, args, expr.span);
+            return finish(add(struct_type,
+                              hir::HirConstruct{*ctor_id, std::move(args)}));
+          }
+        }
+      }
       if (!callee) {
         if (find_local(callee_name)) {
           error(expr.span, DiagId::SemaUnsupported, "calling a local value is not implemented yet");

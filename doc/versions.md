@@ -3588,3 +3588,12 @@ Support generic struct construction and destruction.
   constructor.
 - Port generic_ctor and generic_dtor.
 - Full CTest 294/294.
+
+#### build 615 — 2026-12-04
+
+Infer generic struct construction from the target type.
+
+- `Guard<int> g = Guard(5);` resolves the constructor of the expected instance without
+  explicit type arguments, including named arguments.
+- generic_ctor and generic_dtor exercise the inferred form.
+- Full CTest 294/294.
