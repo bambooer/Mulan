@@ -3703,3 +3703,13 @@ Evaluate floating-point literals in directive conditions.
 - Port stringeq and str_struct.
 - Port class_iface_array and class_array_copy.
 - Port class_op_result.
+
+#### build 625 — 2026-12-04
+
+Match interface subscript contracts with implicit receivers.
+
+- `operator[](Self, ...)` contracts match a member `operator[](indices...)`; the
+  conformance check skips the explicit receiver and only reads operator symbols for
+  operators.
+- Port class_iface_index.
+- Full CTest 294/294.

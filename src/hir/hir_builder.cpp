@@ -1933,14 +1933,22 @@ void HirBuilder::check_conformance() {
             const TypeId actual_return =
                 method->return_type != nullptr ? lower_type(*method->return_type)
                                                : types_.void_type();
+            // A member `operator[]` has an implicit receiver; the contract may spell it as an
+            // explicit leading `Self` parameter (S09.5).
+            const bool implicit_receiver =
+                required.is_operator && interner_.view(required.operator_symbol) == "[]" &&
+                !required.params.empty() &&
+                required.params[0] == types_.self_type();
+            const std::size_t receiver_offset = implicit_receiver ? 1 : 0;
             bool operator_matches =
                 matches_type(required.return_type, actual_return) &&
                 method->is_const_method == required.is_const &&
-                method->params.size() == required.params.size();
-            for (std::size_t i = 0; operator_matches && i < required.params.size(); ++i) {
+                method->params.size() + receiver_offset == required.params.size();
+            for (std::size_t i = receiver_offset; operator_matches && i < required.params.size();
+                 ++i) {
               const TypeId actual =
-                  method->params[i].type != nullptr
-                      ? lower_type(*method->params[i].type)
+                  method->params[i - receiver_offset].type != nullptr
+                      ? lower_type(*method->params[i - receiver_offset].type)
                       : types_.error_type();
               operator_matches = matches_type(required.params[i], actual);
             }
@@ -2058,20 +2066,27 @@ void HirBuilder::check_conformance() {
               implementation->return_type != nullptr
                   ? lower_type(*implementation->return_type)
                   : types_.void_type();
+          const bool implicit_receiver =
+              required.is_operator && interner_.view(required.operator_symbol) == "[]" &&
+              !required.params.empty() &&
+              required.params[0] == types_.self_type();
+          const std::size_t receiver_offset = implicit_receiver ? 1 : 0;
           bool matches = matches_type(required.return_type, actual_return) &&
                          implementation->is_const_method == required.is_const &&
                          implementation->returns_ref == required.returns_ref &&
                          implementation->returns_const_ref == required.returns_const_ref &&
-                         implementation->params.size() == required.params.size() &&
-                         implementation->params.size() == required.param_modes.size();
+                         implementation->params.size() + receiver_offset ==
+                             required.params.size() &&
+                         implementation->params.size() + receiver_offset ==
+                             required.param_modes.size();
           if (matches) {
-            for (std::size_t i = 0; i < required.params.size(); ++i) {
+            for (std::size_t i = receiver_offset; i < required.params.size(); ++i) {
               const TypeId actual =
-                  implementation->params[i].type != nullptr
-                      ? lower_type(*implementation->params[i].type)
+                  implementation->params[i - receiver_offset].type != nullptr
+                      ? lower_type(*implementation->params[i - receiver_offset].type)
                       : types_.error_type();
               if (!matches_type(required.params[i], actual) ||
-                  param_mode(implementation->params[i].mode) !=
+                  param_mode(implementation->params[i - receiver_offset].mode) !=
                       required.param_modes[i]) {
                 matches = false;
               }
