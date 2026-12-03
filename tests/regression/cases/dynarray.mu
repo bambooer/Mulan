@@ -2,6 +2,22 @@ unit dynarray;
 
 use cstd.stdio;
 
+unsafe int live;
+
+class C {
+    int v;
+    C(int x) {
+        v = x;
+        // SAFETY: the test driver owns this counter.
+        unsafe { live += 1; }
+    }
+    ~C() {
+        // SAFETY: the test driver owns this counter.
+        unsafe { live -= 1; }
+    }
+    int get() { return v; }
+}
+
 struct S { byte[] b; }
 struct Box2 { int[] b; }
 
@@ -46,6 +62,23 @@ int main() {
         if self[1] != 5 { puts(c"self assign failed"); return 11; }
         if addlen(b, 1) != 5 { puts(c"param failed"); return 12; }
 
+
+        {
+            C[] cs = new C[2];
+            cs[0] = new C(1);
+            if live != 1 { puts(c"elem retain failed"); return 14; }
+            {
+                C[] cs2 = cs;
+                cs2[1] = new C(2);
+                if live != 2 { puts(c"elem assign failed"); return 15; }
+                if cs[1].get() != 2 { puts(c"elem shared failed"); return 16; }
+            }
+            if live != 2 { puts(c"array release failed"); return 17; }
+            int cnt = 0;
+            for c in cs { cnt += c.get(); }
+            if cnt != 3 { puts(c"elem for failed"); return 18; }
+        }
+        if live != 0 { puts(c"elem destroy failed"); return 19; }
 
         {
             S st = mk(3);

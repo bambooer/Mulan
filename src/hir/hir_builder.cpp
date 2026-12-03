@@ -9648,6 +9648,11 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   if (hooked_move.has_value()) {
     outer.stmts.push_back(unit_.add_stmt(
         span, hir::HirLocalDecl{value_local, zero_expr(element_type, span)}));
+  } else {
+    // The binding owns a value-copied element; declare it in the loop block so the
+    // block-end drop releases it even when the loop never runs.
+    outer.stmts.push_back(unit_.add_stmt(
+        span, hir::HirLocalDecl{value_local, zero_expr(value_type, span)}));
   }
   outer.stmts.push_back(unit_.add_stmt(span, hir::HirFor{init, condition, step, body}));
   return unit_.add_stmt(span, std::move(outer));

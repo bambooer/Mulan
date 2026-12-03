@@ -3790,3 +3790,12 @@ Prefer local variables over same-named units in member access.
 - A local variable shadows a unit name in `obj.member` calls.
 - Add box.
 - Full CTest 294/294.
+
+#### build 632 — 2026-12-04
+
+Release for-in value bindings at loop end.
+
+- The loop binding is declared in the loop block and dropped at block exit, fixing a
+  strong-reference leak for class-element arrays.
+- Restore the class-element section of dynarray.
+- Full CTest 294/294.
