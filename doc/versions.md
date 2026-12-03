@@ -3688,3 +3688,4 @@ Resolve default member initializers for generic instances.
   are emitted by the per-instance constructor.
 - Port generic_const_member and generic_const_contract.
 - Full CTest 294/294.
+- Port if_comptime and if_comptime_func (current target constant spellings).
