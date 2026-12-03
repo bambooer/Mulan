@@ -11565,6 +11565,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       return build_expr(*static_cast<const ast::ParenExpr&>(expr).inner, expected);
     case ast::NodeKind::Unary: {
       const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+      // `-9223372036854775808` (long minimum): the magnitude 2^63 is only valid directly
+      // under a unary `-` (S01.4.R03.5).
+      if (unary.op == UnaryOp::Negate && unary.operand != nullptr &&
+          unary.operand->kind == ast::NodeKind::IntLiteral) {
+        const auto& literal = static_cast<const ast::IntLiteral&>(*unary.operand);
+        constexpr std::uint64_t kLongMinMagnitude = 0x8000000000000000ULL;
+        if ((literal.suffix == IntSuffix::None ||
+             literal.suffix == IntSuffix::L) &&
+            literal.value == kLongMinMagnitude) {
+          const TypeId type = expected == types_.long_type() ? expected : types_.long_type();
+          return finish(add(type, hir::HirIntLiteral{kLongMinMagnitude}));
+        }
+      }
       if (unary.op == UnaryOp::AddressOf) {
         if (auto global = build_global_place(*unary.operand, expr.span);
             global.has_value()) {

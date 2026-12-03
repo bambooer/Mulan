@@ -3385,3 +3385,12 @@ Support trailing top-level const.
   while writes through a const pointer to a mutable pointee are allowed.
 - Port the const_ptr_write regression case.
 - Full CTest 294/294.
+
+#### build 597 — 2026-12-03
+
+Accept the long minimum literal.
+
+- `-9223372036854775808` (and the `l`/`L` suffixed form) is accepted when the unary `-`
+  applies directly to the 2^63 magnitude; a standalone magnitude remains an error.
+- Port the int_min_magnitude regression case.
+- Full CTest 294/294.
