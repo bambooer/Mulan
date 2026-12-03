@@ -3735,3 +3735,4 @@ Dereference a value receiver when `this` is used as a value.
 - Port global_unit_precedence.
 - Port generic_sibling_bound.
 - Port generic_partial_infer.
+- Port generic_capture_lambda.
