@@ -236,7 +236,7 @@ MU_TEST(hir, reports_declaration_errors) {
             .reports(muc::DiagId::SemaDuplicateName));
   CHECK(Lowered("int f() { int x = 1; int x = 2; return x; }\n")
             .reports(muc::DiagId::SemaDuplicateName));
-  CHECK(Lowered("int f() { int x; return 0; }\n")
+  CHECK(Lowered("int f() { int x; return x; }\n")
             .reports(muc::DiagId::SemaMissingInitializer));
 }
 

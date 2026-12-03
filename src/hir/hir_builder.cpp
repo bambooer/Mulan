@@ -3991,6 +3991,10 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   // Local ids are per function, so origins must not survive into the next body.
   origins_.clear();
   moved_places_.clear();
+  initialized_locals_.clear();
+  flow_terminated_ = false;
+  for (LocalId param : current_->params) initialized_locals_.insert(param.value());
+  if (current_this_.valid()) initialized_locals_.insert(current_this_.value());
   local_control_depth_.clear();
   control_depth_ = 0;
   move_barrier_depth_ = 0;
@@ -4073,6 +4077,7 @@ LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, b
   current_->locals.push_back({name, type, is_param, is_const, span, is_ref});
   scope_[name] = id;
   local_control_depth_[id.value()] = control_depth_;
+  initialized_locals_.insert(id.value());
   return id;
 }
 
@@ -6410,6 +6415,12 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
   std::optional<hir::HirPlace> place = resolve_place(argument);
   if (!place) return make_error(span);
   check_moved_place(*place, span);
+  if ((parameter.mode == hir::ParamMode::Ref ||
+       parameter.mode == hir::ParamMode::MoveRef) &&
+      place->projections.empty()) {
+    // The callee may write through a mutable ref parameter.
+    initialized_locals_.insert(place->local.value());
+  }
   if (parameter.mode != hir::ParamMode::ConstRef &&
       current_->locals[place->local.value()].is_const) {
     error(span, DiagId::SemaConstAssignment,
@@ -6778,6 +6789,14 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
   return unit_.add_stmt(statement.span, std::move(group));
 }
 
+void HirBuilder::check_local_initialized(LocalId local, Span span) {
+  if (initialized_locals_.contains(local.value())) return;
+  error(span, DiagId::SemaMissingInitializer,
+        "local variable '" +
+            std::string(interner_.view(current_->locals[local.value()].name)) +
+            "' is used before it is initialized");
+}
+
 HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
                                             InternedString name,
                                             const ast::Expr* init_expr, Span span,
@@ -6791,12 +6810,13 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
     }
   }
   HirExprId init = prebuilt_init;
+  const bool has_initializer = init.valid() || init_expr != nullptr;
   if (!init.valid()) {
     if (init_expr != nullptr) {
       init = build_expr(*init_expr, type);
     } else {
-      error(span, DiagId::SemaMissingInitializer,
-            "local variable '" + name_text + "' must be initialized");
+      // Zero the storage; definite-initialization analysis still treats it as uninitialized.
+      init = zero_expr(type, span);
     }
   }
   if (types_.is_void(type)) {
@@ -6804,6 +6824,7 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
     type = types_.error_type();
   }
   const LocalId local = add_local(name, type, false, is_const, span);
+  if (!has_initializer) initialized_locals_.erase(local.value());
   merge_origins(local, expr_origins(init));
   const bool from_lvalue = init.valid() &&
                            std::holds_alternative<hir::HirPlaceRead>(unit_.expr(init).data);
@@ -6838,6 +6859,7 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     case ast::NodeKind::EmptyStmt: return {};
     case ast::NodeKind::Return: {
       const auto& ret = static_cast<const ast::ReturnStmt&>(statement);
+      flow_terminated_ = true;
       if (current_->returns_ref) {
         HirExprId address;
         if (ret.value == nullptr) {
@@ -6938,19 +6960,44 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
               "'if' condition must be bool");
       }
       const auto initial_moved = moved_places_;
+      const auto initial_init = initialized_locals_;
       ++control_depth_;
+      flow_terminated_ = false;
+      initialized_locals_ = initial_init;
       const HirStmtId then_branch =
           if_statement.then_branch ? build_block(*if_statement.then_branch) : HirStmtId{};
       --control_depth_;
       auto then_moved = std::move(moved_places_);
+      const bool then_terminated = flow_terminated_;
+      auto then_init = std::move(initialized_locals_);
       moved_places_ = initial_moved;
       HirStmtId else_branch;
       std::unordered_set<std::string> else_moved = initial_moved;
+      initialized_locals_ = initial_init;
+      flow_terminated_ = false;
       if (if_statement.else_branch != nullptr) {
         ++control_depth_;
         else_branch = build_stmt(*if_statement.else_branch);
         --control_depth_;
         else_moved = std::move(moved_places_);
+      }
+      const bool else_terminated = flow_terminated_;
+      auto else_init = std::move(initialized_locals_);
+      if (then_terminated && else_terminated) {
+        flow_terminated_ = true;
+        initialized_locals_ = std::move(then_init);
+      } else if (then_terminated) {
+        flow_terminated_ = false;
+        initialized_locals_ = std::move(else_init);
+      } else if (else_terminated) {
+        flow_terminated_ = false;
+        initialized_locals_ = std::move(then_init);
+      } else {
+        flow_terminated_ = false;
+        initialized_locals_.clear();
+        for (const std::uint32_t id : then_init) {
+          if (else_init.contains(id)) initialized_locals_.insert(id);
+        }
       }
       // Strict (Rust-like): a value moved on any path counts as moved (S07.4.R02.4).
       moved_places_ = std::move(then_moved);
@@ -6965,22 +7012,30 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         error(while_statement.condition->span, DiagId::SemaTypeMismatch,
               "'while' condition must be bool");
       }
+      auto initial_init = initialized_locals_;
+      const bool initial_term = flow_terminated_;
       HirStmtId body;
       ++loop_depth_;
       ++control_depth_;
       ++move_barrier_depth_;
+      flow_terminated_ = false;
       if (while_statement.body) body = build_block(*while_statement.body);
       --move_barrier_depth_;
       --control_depth_;
       --loop_depth_;
+      initialized_locals_ = std::move(initial_init);
+      flow_terminated_ = initial_term;
       return unit_.add_stmt(while_statement.span, hir::HirWhile{condition, body});
     }
     case ast::NodeKind::ForStmt: {
       const auto& for_statement = static_cast<const ast::ForStmt&>(statement);
       auto saved_scope = scope_;
       scope_marks_.push_back(static_cast<std::uint32_t>(current_->locals.size()));
+      const bool initial_term = flow_terminated_;
       HirStmtId init;
       if (for_statement.init != nullptr) init = build_stmt(*for_statement.init);
+      auto after_init = initialized_locals_;
+      flow_terminated_ = false;
       HirExprId condition;
       if (for_statement.condition != nullptr) {
         condition = build_expr(*for_statement.condition, types_.bool_type());
@@ -7002,29 +7057,39 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       --loop_depth_;
       scope_marks_.pop_back();
       scope_ = std::move(saved_scope);
+      initialized_locals_ = std::move(after_init);
+      flow_terminated_ = initial_term;
       return unit_.add_stmt(for_statement.span,
                             hir::HirFor{init, condition, step, body});
     }
     case ast::NodeKind::BreakStmt: {
+      flow_terminated_ = true;
       if (loop_depth_ == 0) {
         error(statement.span, DiagId::SemaLoopControl, "'break' outside a loop");
       }
       return unit_.add_stmt(statement.span, hir::HirBreak{});
     }
     case ast::NodeKind::ContinueStmt: {
+      flow_terminated_ = true;
       if (loop_depth_ == 0) {
         error(statement.span, DiagId::SemaLoopControl, "'continue' outside a loop");
       }
       return unit_.add_stmt(statement.span, hir::HirContinue{});
     }
     case ast::NodeKind::MatchStmt: {
-      return build_match(static_cast<const ast::MatchStmt&>(statement));
+      auto saved_init = initialized_locals_;
+      const bool saved_term = flow_terminated_;
+      const HirStmtId result = build_match(static_cast<const ast::MatchStmt&>(statement));
+      initialized_locals_ = std::move(saved_init);
+      flow_terminated_ = saved_term;
+      return result;
     }
     case ast::NodeKind::ForInStmt: {
       return build_for_in(static_cast<const ast::ForInStmt&>(statement));
     }
     case ast::NodeKind::ThrowStmt: {
       const auto& thrown = static_cast<const ast::ThrowStmt&>(statement);
+      flow_terminated_ = true;
       if (current_->is_noexcept) {
         error(thrown.span, DiagId::SemaUnsupported,
               "cannot throw from a noexcept function");
@@ -7066,6 +7131,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       return unit_.add_stmt(statement.span, std::move(lowered));
     }
     case ast::NodeKind::TryStmt: {
+
+      auto initial_init = initialized_locals_;
+
+      const bool initial_term = flow_terminated_;
 
       const auto& try_stmt = static_cast<const ast::TryStmt&>(statement);
 
@@ -7169,6 +7238,8 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
 
                                                     : types_.error_type();
 
+        initialized_locals_ = initial_init;
+
         const bool dynamic_binding = types_.is_interface(type);
 
         const TypeId binding_type =
@@ -7218,6 +7289,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         moved_places_.insert(state.begin(), state.end());
 
       }
+
+      initialized_locals_ = std::move(initial_init);
+
+      flow_terminated_ = initial_term;
 
       return unit_.add_stmt(try_stmt.span, std::move(lowered));
 
@@ -7977,6 +8052,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     const bool from_lvalue =
         std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data);
     clear_moved_place(place_key(*place));
+    if (place->projections.empty()) initialized_locals_.insert(place->local.value());
     if (types_.is_struct(target_type) && from_lvalue && unit_.expr(value).type == target_type) {
       if (const auto hook = hook_for(target_type, move_exprs_.contains(value.value()), true)) {
         const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type), assign.span,
@@ -10425,6 +10501,8 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   auto saved_pending = std::move(pending_stmts_);
   auto saved_origins = std::move(origins_);
   auto saved_moved = std::move(moved_places_);
+  auto saved_initialized = std::move(initialized_locals_);
+  const bool saved_flow = flow_terminated_;
   auto saved_depths = std::move(local_control_depth_);
   const std::uint32_t saved_control_depth = control_depth_;
   const int saved_move_barrier = move_barrier_depth_;
@@ -10439,7 +10517,10 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   current_ = &unit_.function(id);
   current_this_ = LocalId{};
   current_method_owner_ = TypeId{};
+  initialized_locals_.clear();
+  flow_terminated_ = false;
   for (LocalId param : unit_.function(id).params) {
+    initialized_locals_.insert(param.value());
     const hir::HirLocal& local = unit_.function(id).locals[param.value()];
     scope_[local.name] = param;
   }
@@ -10523,6 +10604,8 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
   origins_ = std::move(saved_origins);
   moved_places_ = std::move(saved_moved);
   local_control_depth_ = std::move(saved_depths);
+  initialized_locals_ = std::move(saved_initialized);
+  flow_terminated_ = saved_flow;
   control_depth_ = saved_control_depth;
   move_barrier_depth_ = saved_move_barrier;
   if (saved_func.valid()) current_ = &unit_.function(saved_func);
@@ -11196,6 +11279,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::Identifier: {
       const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+      if (const auto local = find_local(identifier.name); local.has_value()) {
+        check_local_initialized(*local, expr.span);
+      }
       if (types_.valid(expected) && types_.is_variant(expected) &&
           interner_.view(identifier.name) == "None") {
         if (const auto alt = variant_alt(expected, "None"); alt.has_value()) {

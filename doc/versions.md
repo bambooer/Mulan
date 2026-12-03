@@ -3323,3 +3323,15 @@ Support value-form `sizeof` / `alignof`.
   constant usable in expressions and constant contexts.
 - Port the `sizeof_expr` and `const_array_bound` regression cases.
 - Full CTest 294/294.
+
+#### build 592 — 2026-12-03
+
+Implement definite initialization for locals.
+
+- Local declarations without an initializer are allowed; storage is zeroed but the variable
+  is tracked as uninitialized until every path reaching a read assigns it.
+- Track initialized locals through if/else merges and terminating arms, loops (conservative),
+  match/try (conservative), ref out-parameters, and whole-local assignment.
+- Reading a possibly-uninitialized local reports E_SEMA_MISSING_INITIALIZER.
+- Port uninit_flow and definite_init_terminating_arm regression cases; update the HIR unit test.
+- Full CTest 294/294.

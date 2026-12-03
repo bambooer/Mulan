@@ -97,6 +97,7 @@ class HirBuilder {
                                                   InternedString name,
                                                   const ast::Expr* init_expr, Span span,
                                                   HirExprId prebuilt_init = {});
+  void check_local_initialized(LocalId local, Span span);
   [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
   [[nodiscard]] HirStmtId build_variant_guarded_match(
       const ast::MatchStmt& match_stmt, HirExprId scrutinee, TypeId type);
@@ -355,6 +356,10 @@ class HirBuilder {
   // Local count at each active lexical scope entry; a duplicate declaration is only an error
   // when the previous binding belongs to the same scope (ids at or after the mark).
   std::vector<std::uint32_t> scope_marks_;
+  // Locals definitely initialized on every path reaching the current point.
+  std::unordered_set<std::uint32_t> initialized_locals_;
+  // Set when the current path ends in return/throw/break/continue.
+  bool flow_terminated_ = false;
   const TargetInfo* comptime_target_ = nullptr;
   const BuildConfig* comptime_build_ = nullptr;
   std::unordered_map<std::string, TypeId> comptime_enum_types_;
