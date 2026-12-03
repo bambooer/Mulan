@@ -3759,3 +3759,4 @@ Reject assignments to const value parameters.
 - Add the const_param_assign negative case.
 - Full CTest 294/294.
 - Add negative cases private_access, duplicate_field, and missing_interface_member.
+- Add negative cases copy_nocopy and move_use_after.
