@@ -4055,6 +4055,35 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
   for (const ast::MemberInit& init : function->member_inits) {
     explicit_inits[interner_.view(init.name)] = init.value;
   }
+  // `T(...) : T(args)` delegates to another constructor: run it instead of field initializers.
+  if (declaration != nullptr) {
+    const std::string_view owner_name = interner_.view(declaration->name);
+    for (const ast::MemberInit& init : function->member_inits) {
+      if (interner_.view(init.name) != owner_name) continue;
+      std::vector<ast::Expr*> args;
+      if (init.value != nullptr) args.push_back(init.value);
+      const std::optional<FuncId> target =
+          select_constructor(owner, args, {}, false, init.span);
+      if (!target.has_value()) return result;
+      const hir::HirFunction& function_target = unit_.function(*target);
+      std::vector<HirExprId> call_args;
+      const TypeId this_type = current_->locals[current_this_.value()].type;
+      call_args.push_back(unit_.add_expr(
+          this_type, init.span, hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
+      for (std::size_t i = 0; i < args.size(); ++i) {
+        const TypeId expected_arg =
+            i + 1 < function_target.params.size()
+                ? function_target.locals[function_target.params[i + 1].value()].type
+                : types_.error_type();
+        call_args.push_back(build_expr(*args[i], expected_arg));
+      }
+      note_call_arguments(*target, 1, call_args, init.span);
+      const HirExprId call = unit_.add_expr(
+          types_.void_type(), init.span, hir::HirCall{*target, std::move(call_args)});
+      result.push_back(unit_.add_stmt(init.span, hir::HirExprStmt{call}));
+      return result;
+    }
+  }
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const StructField& field = fields[i];
     const std::string_view name = field.name;

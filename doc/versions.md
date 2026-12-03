@@ -3646,3 +3646,12 @@ Drop by-value struct parameters and port copy cases.
 - Full CTest 294/294.
 - Port exception_cleanup, exception_ctor, exception_subscript, exception_generic, and
   exception_method.
+
+#### build 620 — 2026-12-04
+
+Support delegating constructors and port constructor cases.
+
+- `T(...) : T(args)` now calls the target constructor on the object instead of being
+  ignored.
+- Port ctor_named_args and ctor_struct_defaults.
+- Full CTest 294/294.
