@@ -3250,5 +3250,6 @@ Make binary operators static-only (stage 3).
 - Binary lookup considers static operators from both operand types only; comparison and
   compound-assignment derivation use the same static lookup.
 - Migrate `operator_overload` and unit tests to static operators; add
-  `member_binary_rejected` and `interface_binary_rejected` must-fails. Full CTest 287/287.
-- Not yet: static interface default methods and static operator overload/inheritance coverage.
+  `member_binary_rejected` and `interface_binary_rejected` must-fails; cover static interface
+  inheritance/redeclaration. Full CTest 290/290.
+- Not yet: static interface default methods and static operator multi-signature coverage.

@@ -253,6 +253,22 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_INTERFACE_MEMBERS}" -o
             "${MUC_STATIC_INTERFACE_MEMBERS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STATIC_INTERFACE_INHERIT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_inherit.mu")
+  set(MUC_STATIC_INTERFACE_INHERIT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_interface_inherit${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_interface_inherit
+    COMMAND muc build "${MUC_STATIC_INTERFACE_INHERIT}" -o
+            "${MUC_STATIC_INTERFACE_INHERIT_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_STATIC_INTERFACE_INHERIT_OP
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_inherit_op.mu")
+  set(MUC_STATIC_INTERFACE_INHERIT_OP_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_interface_inherit_op${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_interface_inherit_op
+    COMMAND muc build "${MUC_STATIC_INTERFACE_INHERIT_OP}" -o
+            "${MUC_STATIC_INTERFACE_INHERIT_OP_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CTOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ctor.mu")
   set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ctor
@@ -879,6 +895,11 @@ if(MUC_BUILD_TESTS)
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_default_body.mu")
   set_tests_properties(cli_check_static_interface_default_body PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_interface_redeclare
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_redeclare.mu")
+  set_tests_properties(cli_check_static_interface_redeclare PROPERTIES WILL_FAIL TRUE)
 
   add_test(NAME cli_check_internal_unit_cross_library_rejected
     COMMAND muc --check
