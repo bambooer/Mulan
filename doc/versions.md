@@ -3725,3 +3725,4 @@ Dereference a value receiver when `this` is used as a value.
 - Port iface_default_self.
 - Full CTest 294/294.
 - Port generic_iface.
+- Port contract_iface_default.
