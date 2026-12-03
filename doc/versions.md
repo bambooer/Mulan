@@ -3758,3 +3758,4 @@ Reject assignments to const value parameters.
 - A `const T` value parameter keeps its const qualification on the HIR local.
 - Add the const_param_assign negative case.
 - Full CTest 294/294.
+- Add negative cases private_access, duplicate_field, and missing_interface_member.
