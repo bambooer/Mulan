@@ -191,6 +191,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
 
   function_ = &lowered;
   block_scopes_.clear();
+  statement_temps_.clear();
   current_block_ = BlockId{};
   function_unwind_ = BlockId{};
   exception_targets_.clear();
@@ -377,6 +378,7 @@ void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
 void MirLowering::lower_stmt(const hir::HirStmt& statement) {
   if (!current_block_.valid()) return;  // dead code after a return
 
+  const std::size_t temp_mark = statement_temps_.size();
   std::visit(
       [&](const auto& data) {
         using T = std::decay_t<decltype(data)>;
@@ -426,9 +428,37 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           acquire.value = mir::Operand{source_type, std::move(source)};
           emit(mir::Stmt{statement.span, std::move(acquire)});
         } else if constexpr (std::is_same_v<T, hir::HirStmtGroup>) {
+          // Leading members materialize temporaries for the final statement; scope them to
+          // the group so they are released at the end of the full statement.
+          std::vector<LocalId> declared;
+          const auto materialization_temp = [&](LocalId id) {
+            if (!id.valid() || id.value() >= function_->locals.size()) return false;
+            const InternedString name = function_->locals[id.value()].name;
+            if (!name.valid()) return false;
+            return interner_.view(name).rfind("$tmp", 0) == 0;
+          };
+          for (std::size_t i = 0; i + 1 < data.stmts.size(); ++i) {
+            const hir::HirStmt& member = hir_.stmt(data.stmts[i]);
+            if (const auto* decl = std::get_if<hir::HirLocalDecl>(&member.data)) {
+              if (materialization_temp(decl->local)) declared.push_back(decl->local);
+            } else if (const auto* assign = std::get_if<hir::HirAssign>(&member.data)) {
+              // Materialized temporaries are introduced by a pending whole-local assign.
+              if (assign->place.projections.empty() &&
+                  materialization_temp(assign->place.local)) {
+                declared.push_back(assign->place.local);
+              }
+            }
+          }
+          for (LocalId scoped : declared) {
+            if (!scoped.valid() || scoped.value() >= function_->locals.size()) continue;
+            function_->locals[scoped.value()].block_scoped = true;
+          }
+          block_scopes_.push_back(std::move(declared));
           for (HirStmtId child : data.stmts) {
             lower_stmt(hir_.stmt(child));
           }
+          emit_scope_drops(block_scopes_.size() - 1, statement.span);
+          block_scopes_.pop_back();
         } else if constexpr (std::is_same_v<T, hir::HirReturn>) {
           mir::ReturnTerminator terminator;
           bool drops_before_return = false;
@@ -711,6 +741,20 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
         }
       },
       statement.data);
+
+  // Release owned temporaries created by this statement's expressions.
+  if (current_block_.valid()) {
+    for (std::size_t i = statement_temps_.size(); i > temp_mark; --i) {
+      const MirLocalId id = statement_temps_[i - 1];
+      if (!id.valid() || id.value() >= function_->locals.size()) continue;
+      const TypeId type = function_->locals[id.value()].type;
+      if (!types_.is_class(type)) continue;
+      mir::Place place{id, {}};
+      emit(mir::Stmt{statement.span, mir::ReleaseStmt{mir::Operand{type, place}}});
+      emit(mir::Stmt{statement.span, mir::ClearStmt{place, type}});
+    }
+  }
+  statement_temps_.resize(temp_mark);
 }
 
 mir::Operand MirLowering::lower_expr(HirExprId id) {
@@ -895,6 +939,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
           if (types_.is_class(expr.type)) {
             const MirLocalId destination = new_temp(expr.type);
+            // A constructed object used as a temporary is released at the end of the
+            // statement; storing it elsewhere leaves a retained reference.
+            function_->locals[destination.value()].block_scoped = true;
+            statement_temps_.push_back(destination);
             mir::AllocateStmt allocate;
             allocate.destination = destination;
             allocate.bytes = (types_.info(expr.type).object_bits + 7) / 8;

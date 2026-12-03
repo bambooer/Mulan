@@ -3453,3 +3453,15 @@ Propagate unmatched exceptions to the enclosing try.
   the try.
 - Port the exception_nested regression case.
 - Full CTest 294/294.
+
+#### build 604 — 2026-12-03
+
+Release constructed class temporaries at the end of the statement.
+
+- `new C()` used as a by-value argument, a member receiver, or a discarded expression
+  statement releases its handle when the enclosing statement completes.
+- HIR-materialized temporaries (`$tmp`) are scoped to their statement group instead of the
+  enclosing function.
+- class_cleanup now checks temporary-argument, temporary-receiver, and discarded-expression
+  cleanup.
+- Full CTest 294/294.

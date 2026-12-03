@@ -83,6 +83,16 @@ int main() {
         }
         if live_count() != 0 { puts(c"share cleanup failed"); return 1; }
 
+        take(new C());              // temporary arg released after the call
+        if live_count() != 0 { puts(c"temp arg cleanup failed"); return 1; }
+
+        int q = (new C()).v;        // member access on a temporary receiver
+        if q != 0 { puts(c"temp member failed"); return 1; }
+        if live_count() != 0 { puts(c"temp member cleanup failed"); return 1; }
+
+        new C();                    // expression statement discards the temporary
+        if live_count() != 0 { puts(c"temp stmt cleanup failed"); return 1; }
+
         puts(c"class cleanup ok");
     }
     return 0;
