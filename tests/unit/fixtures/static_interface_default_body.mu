@@ -2,7 +2,7 @@
 // Copyright 2026 Zhang Guolong
 
 interface I {
-    static int bad();
+    static int make() { return 1; }
 }
 
 int main() { return 0; }

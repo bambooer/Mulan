@@ -446,6 +446,7 @@ class HirBuilder {
     std::vector<InternedString> param_names;
     std::vector<hir::ParamMode> param_modes;
     bool is_const = false;
+    bool is_static = false;
     bool is_virtual = false;
     bool is_final = false;
     bool returns_ref = false;

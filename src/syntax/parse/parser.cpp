@@ -1491,12 +1491,8 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
 
   std::vector<ast::InterfaceMethodDecl> methods;
   while (!at(TokenKind::RBrace) && !at_end()) {
-    if (at(TokenKind::KwStatic)) {
-      error(peek(), DiagId::SemaUnsupported,
-            "an interface cannot declare a static method");
-      skip_statement();
-      continue;
-    }
+    bool modifier_static = false;
+    if (match(TokenKind::KwStatic)) modifier_static = true;
     bool modifier_virtual = false;
     bool modifier_override = false;
     bool modifier_final = false;
@@ -1507,8 +1503,15 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
       if (at(TokenKind::KwFinal)) modifier_final = true;
       advance();
     }
+    if (modifier_static && (modifier_virtual || modifier_override || modifier_final)) {
+      error(peek(), DiagId::SemaUnsupported,
+            "a static interface member cannot be virtual, override, or final");
+      skip_statement();
+      continue;
+    }
     ast::InterfaceMethodDecl method;
     method.span = peek().span;
+    method.is_static = modifier_static;
     method.is_virtual = modifier_virtual;
     method.is_override = modifier_override;
     method.is_final = modifier_final;
@@ -1548,8 +1551,43 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
           skip_statement();
           continue;
         }
-        method.is_const = match(TokenKind::KwConst);
-        if (at(TokenKind::LBrace)) {
+        const bool method_const = match(TokenKind::KwConst);
+        method.is_const = method_const;
+        if (modifier_static) {
+          const bool binary_operator =
+              symbol == "+" || symbol == "-" || symbol == "*" || symbol == "/" ||
+              symbol == "%" || symbol == "&" || symbol == "|" || symbol == "^" ||
+              symbol == "<<" || symbol == ">>" || symbol == "==" || symbol == "!=" ||
+              symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=";
+          if (!binary_operator) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static interface operator must be a binary arithmetic, bit, shift, or comparison operator");
+            skip_statement();
+            continue;
+          }
+          if (method.params.size() != 2) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static interface binary operator must take exactly two parameters");
+            skip_statement();
+            continue;
+          }
+          if (method_const) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static interface operator cannot be const");
+            skip_statement();
+            continue;
+          }
+          if (at(TokenKind::LBrace)) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static interface member cannot have a default body");
+            (void)parse_block();
+            continue;
+          }
+          if (!expect(TokenKind::Semicolon, "';'")) {
+            skip_statement();
+            continue;
+          }
+        } else if (at(TokenKind::LBrace)) {
           method.body = parse_block();
         } else if (!expect(TokenKind::Semicolon, "';'")) {
           skip_statement();
@@ -1576,8 +1614,25 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
       skip_statement();
       continue;
     }
-    method.is_const = match(TokenKind::KwConst);
-    if (at(TokenKind::LBrace)) {
+    const bool method_const = match(TokenKind::KwConst);
+    method.is_const = method_const;
+    if (modifier_static) {
+      if (method_const) {
+        error(peek(), DiagId::SemaUnsupported,
+              "a static interface method cannot be const");
+        skip_statement();
+        continue;
+      }
+      if (at(TokenKind::LBrace)) {
+        error(peek(), DiagId::SemaUnsupported,
+              "a static interface member cannot have a default body");
+        (void)parse_block();
+        continue;
+      }
+      if (!expect(TokenKind::Semicolon, "';'")) {
+        skip_statement();
+      }
+    } else if (at(TokenKind::LBrace)) {
       method.body = parse_block();
     } else if (!expect(TokenKind::Semicolon, "';'")) {
       skip_statement();

@@ -1191,6 +1191,20 @@ void HirBuilder::declare_interfaces() {
     const ast::Visibility visibility = effective_visibility(declaration->visibility);
     for (const ast::InterfaceMethodDecl& method : declaration->methods) {
       (void)validate_default_arguments(method.params, false, method.span);
+      if (!declaration->type_params.empty() && method.is_static && method.is_operator) {
+        bool has_self = false;
+        for (const ast::Param& param : method.params) {
+          if (param.type != nullptr && param.type->kind == ast::NodeKind::NamedType &&
+              interner_.view(static_cast<const ast::NamedType&>(*param.type).name) ==
+                  "Self") {
+            has_self = true;
+          }
+        }
+        if (!has_self) {
+          error(method.span, DiagId::SemaTypeMismatch,
+                "a static interface operator must take at least one Self operand");
+        }
+      }
     }
     if (!declaration->type_params.empty()) {
       if (generic_interfaces_.contains(name)) {
@@ -1265,10 +1279,35 @@ void HirBuilder::validate_interface_hierarchy() {
     collect_supers(interface_type, supers);
     std::unordered_set<InternedString> seen;
     for (const ast::InterfaceMethodDecl& method : declaration->methods) {
-      if (!seen.insert(method.name).second) {
+      if (!method.is_operator && !seen.insert(method.name).second) {
         error(method.span, DiagId::SemaDuplicateName,
               "duplicate interface method '" +
                   std::string(interner_.view(method.name)) + "'");
+      }
+      if (method.is_static) {
+        if (method.is_virtual || method.is_override || method.is_final) {
+          error(method.span, DiagId::SemaUnsupported,
+                "a static interface member cannot be virtual, override, or final");
+        }
+        if (method.body != nullptr) {
+          error(method.span, DiagId::SemaUnsupported,
+                "a static interface member cannot have a default body");
+        }
+        if (method.is_operator) {
+          bool has_self = false;
+          for (const ast::Param& param : method.params) {
+            if (param.type != nullptr &&
+                param.type->kind == ast::NodeKind::NamedType &&
+                interner_.view(static_cast<const ast::NamedType&>(*param.type).name) ==
+                    "Self") {
+              has_self = true;
+            }
+          }
+          if (!has_self) {
+            error(method.span, DiagId::SemaTypeMismatch,
+                  "a static interface operator must take at least one Self operand");
+          }
+        }
       }
       if (method.is_final && !method.is_override) {
         error(method.span, DiagId::SemaUnsupported,
@@ -1338,6 +1377,7 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
   std::vector<InterfaceSig> signatures;
   const auto same_signature = [](const InterfaceSig& left, const InterfaceSig& right) {
     if (left.name != right.name) return false;
+    if (left.is_static != right.is_static) return false;
     if (!left.is_operator) return true;
     return left.params == right.params && left.return_type == right.return_type &&
            left.is_const == right.is_const;
@@ -1375,11 +1415,12 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
       signature.param_modes.push_back(param_mode(param.mode));
     }
     signature.is_const = method.is_const;
-    signature.is_virtual = method.is_virtual || method.body == nullptr;
+    signature.is_static = method.is_static;
+    signature.is_virtual = !method.is_static && (method.is_virtual || method.body == nullptr);
     signature.is_final = method.is_final;
     signature.returns_ref = method.returns_ref;
     signature.returns_const_ref = method.returns_const_ref;
-    if (signature.is_const && signature.returns_ref &&
+    if (!method.is_static && signature.is_const && signature.returns_ref &&
         !signature.returns_const_ref) {
       error(method.span, DiagId::SemaConstAssignment,
             "a const interface method must return a const ref, not a mutable ref");
@@ -1387,6 +1428,59 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.is_operator = method.is_operator;
     signature.operator_symbol = method.operator_symbol;
     signature.declaration = &method;
+    if (method.is_static) {
+      if (method.body != nullptr) {
+        error(method.span, DiagId::SemaUnsupported,
+              "a static interface member cannot have a default body");
+      }
+      if (method.is_const) {
+        error(method.span, DiagId::SemaUnsupported,
+              "a static interface member cannot be const");
+      }
+      if (method.is_operator) {
+        if (method.params.size() != 2) {
+          error(method.span, DiagId::SemaArgumentCount,
+                "a static interface binary operator must take exactly two parameters");
+        }
+        bool has_self = false;
+        for (TypeId param : signature.params) {
+          has_self = has_self || param == types_.self_type();
+        }
+        if (!has_self) {
+          error(method.span, DiagId::SemaTypeMismatch,
+                "a static interface operator must take at least one Self operand");
+        }
+        for (const ast::Param& param : method.params) {
+          if (param.mode == ast::ParamMode::Ref ||
+              param.mode == ast::ParamMode::MoveRef ||
+              param.mode == ast::ParamMode::Move) {
+            error(param.span, DiagId::SemaUnsupported,
+                  "operator parameters must be by value or const ref");
+          }
+        }
+        const std::string_view symbol = interner_.view(signature.operator_symbol);
+        const bool comparison = symbol == "==" || symbol == "!=" || symbol == "<" ||
+                                symbol == "<=" || symbol == ">" || symbol == ">=";
+        if (comparison && !types_.is_error(signature.return_type) &&
+            !types_.is_bool(signature.return_type)) {
+          error(method.span, DiagId::SemaTypeMismatch,
+                "a comparison operator must return bool");
+        }
+        if (!comparison && !types_.is_error(signature.return_type) &&
+            types_.is_void(signature.return_type)) {
+          error(method.span, DiagId::SemaTypeMismatch,
+                "a binary operator must return a value");
+        }
+      }
+    }
+    for (const InterfaceSig& existing : signatures) {
+      if (existing.name == signature.name && existing.is_static != signature.is_static) {
+        error(method.span, DiagId::SemaDuplicateName,
+              "interface member '" + std::string(interner_.view(signature.name)) +
+                  "' cannot be both static and instance");
+        break;
+      }
+    }
     const auto existing = std::find_if(
         signatures.begin(), signatures.end(),
         [&](const InterfaceSig& candidate) {
@@ -1446,6 +1540,7 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::dispatchable_signatures
   };
   std::vector<InterfaceSig> filtered;
   for (const InterfaceSig& signature : *all) {
+    if (signature.is_static) continue;
     bool mentions = mentions_self(mentions_self, signature.return_type, 0);
     for (TypeId param : signature.params) {
       mentions = mentions || mentions_self(mentions_self, param, 0);
@@ -1541,6 +1636,68 @@ void HirBuilder::check_conformance() {
             return required_type == actual ||
                    (required_type == types_.self_type() && actual == owner_type);
           };
+          if (required.is_static) {
+            const ast::FuncDecl* candidate = nullptr;
+            bool matched = false;
+            for (const ast::FuncDecl* method : declaration->methods) {
+              if (!method->is_static_method || method->is_constructor ||
+                  method->is_destructor) {
+                continue;
+              }
+              if (required.is_operator) {
+                if (!method->is_operator ||
+                    method->operator_symbol != required.operator_symbol) {
+                  continue;
+                }
+              } else if (method->is_operator || method->name != required.name) {
+                continue;
+              }
+              if (candidate == nullptr) candidate = method;
+              const TypeId actual_return =
+                  method->return_type != nullptr ? lower_type(*method->return_type)
+                                                 : types_.void_type();
+              bool same = matches_type(required.return_type, actual_return) &&
+                          method->returns_ref == required.returns_ref &&
+                          method->returns_const_ref == required.returns_const_ref &&
+                          method->params.size() == required.params.size() &&
+                          method->params.size() == required.param_modes.size();
+              for (std::size_t i = 0; same && i < required.params.size(); ++i) {
+                const TypeId actual =
+                    method->params[i].type != nullptr
+                        ? lower_type(*method->params[i].type)
+                        : types_.error_type();
+                same = matches_type(required.params[i], actual);
+                if (same && !required.is_operator) {
+                  same = param_mode(method->params[i].mode) == required.param_modes[i];
+                }
+              }
+              if (same) {
+                if (method->is_private) {
+                  error(method->span, DiagId::SemaPrivateAccess,
+                        "static interface member '" +
+                            std::string(interner_.view(required.name)) +
+                            "' must be public");
+                }
+                candidate = method;
+                matched = true;
+                break;
+              }
+            }
+            if (!matched) {
+              if (candidate != nullptr) {
+                error(candidate->span, DiagId::SemaTypeMismatch,
+                      "implementation of static interface member '" +
+                          std::string(interner_.view(required.name)) +
+                          "' has a mismatched signature");
+              } else {
+                error(declaration->span, DiagId::SemaTypeMismatch,
+                      "type '" + std::string(interner_.view(declaration->name)) +
+                          "' does not implement static interface member '" +
+                          std::string(interner_.view(required.name)) + "'");
+              }
+            }
+            continue;
+          }
           const ast::FuncDecl* implementation = nullptr;
           for (const ast::FuncDecl* method : declaration->methods) {
             if (method->is_constructor || method->is_destructor ||
@@ -1761,6 +1918,7 @@ void HirBuilder::check_conformance() {
               interface_signatures(interface_type);
           signatures != nullptr) {
         for (const InterfaceSig& signature : *signatures) {
+          if (signature.is_static) continue;
           if (signature.is_operator) {
             const auto found = operator_ids_.find(
                 method_key(TypeId{concrete}, signature.operator_symbol));
@@ -2014,6 +2172,13 @@ std::optional<FuncId> HirBuilder::find_static_method(TypeId owner, InternedStrin
 std::optional<TypeId> HirBuilder::static_call_owner(const ast::Expr& base) {
   if (base.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(base);
+    if (const auto bound = type_bindings_.find(identifier.name);
+        bound != type_bindings_.end()) {
+      if (types_.is_struct(bound->second) || types_.is_class(bound->second)) {
+        return bound->second;
+      }
+      return std::nullopt;
+    }
     const auto type = peek_type(interner_.view(identifier.name));
     if (type.has_value() &&
         (types_.is_struct(*type) || types_.is_class(*type))) {
@@ -5193,16 +5358,19 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
       signature.param_modes.push_back(param_mode(param.mode));
     }
     signature.is_const = method.is_const;
-    signature.is_virtual = method.is_virtual || method.body == nullptr;
+    signature.is_static = method.is_static;
+    signature.is_virtual = !method.is_static && (method.is_virtual || method.body == nullptr);
     signature.is_final = method.is_final;
     signature.returns_ref = method.returns_ref;
     signature.returns_const_ref = method.returns_const_ref;
-    if (signature.is_const && signature.returns_ref &&
+    if (!method.is_static && signature.is_const && signature.returns_ref &&
         !signature.returns_const_ref) {
       error(method.span, DiagId::SemaConstAssignment,
             "a const interface method must return a const ref, not a mutable ref");
     }
     signature.declaration = &method;
+    signature.is_operator = method.is_operator;
+    signature.operator_symbol = method.operator_symbol;
     if (const auto existing = std::find_if(
             signatures.begin(), signatures.end(),
             [&](const InterfaceSig& candidate) { return candidate.name == method.name; });

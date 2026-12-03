@@ -245,6 +245,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_OPERATOR}" -o "${MUC_STATIC_OPERATOR_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STATIC_INTERFACE_MEMBERS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_members.mu")
+  set(MUC_STATIC_INTERFACE_MEMBERS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_interface_members${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_interface_members
+    COMMAND muc build "${MUC_STATIC_INTERFACE_MEMBERS}" -o
+            "${MUC_STATIC_INTERFACE_MEMBERS_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CTOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ctor.mu")
   set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ctor
@@ -792,11 +800,6 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_duplicate.mu")
   set_tests_properties(cli_check_static_method_duplicate PROPERTIES WILL_FAIL TRUE)
 
-  add_test(NAME cli_check_static_method_interface
-    COMMAND muc --check
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_interface.mu")
-  set_tests_properties(cli_check_static_method_interface PROPERTIES WILL_FAIL TRUE)
-
   add_test(NAME cli_check_static_method_extension
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_extension.mu")
@@ -846,6 +849,26 @@ if(MUC_BUILD_TESTS)
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_interface.mu")
   set_tests_properties(cli_check_static_operator_interface PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_interface_missing
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_missing.mu")
+  set_tests_properties(cli_check_static_interface_missing PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_interface_dynamic
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_dynamic.mu")
+  set_tests_properties(cli_check_static_interface_dynamic PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_interface_no_self
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_no_self.mu")
+  set_tests_properties(cli_check_static_interface_no_self PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_interface_default_body
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_default_body.mu")
+  set_tests_properties(cli_check_static_interface_default_body PROPERTIES WILL_FAIL TRUE)
 
   add_test(NAME cli_check_internal_unit_cross_library_rejected
     COMMAND muc --check

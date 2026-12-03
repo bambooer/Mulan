@@ -3225,3 +3225,18 @@ Add static binary operators (stage 1: additive).
   static operators in interfaces/extensions are not enabled yet.
 - New `static_operator.mu` fixture and six must-fail checks; full CTest 281/281.
 - Not yet: static interface members, static-only binary operators, generic static constraints.
+
+#### build 584 — 2026-12-03
+
+Add static interface members (stage 2).
+
+- Interfaces may declare static methods and static binary operators; declarations only
+  (no default bodies, no const/virtual/override/final, no static fields/constants).
+- Static members are excluded from dispatchable signatures and itables; `dynamic I`
+  values cannot call them.
+- Conformance requires matching static members with `Self` substituted; `extend T with I`
+  validates pre-existing static members but never synthesizes them.
+- Generic constraints support `T.create(...)` and `T op ...` for `T: I`; monomorphization
+  resolves the concrete static member.
+- New `static_interface_members.mu` fixture and four must-fail checks; full CTest 285/285.
+- Not yet: static-only binary operators (stage 3), static default methods, static fields.
