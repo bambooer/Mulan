@@ -4648,6 +4648,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   const auto infer_bindings = [&](const auto& self, const ast::TypeExpr* pattern,
                                   TypeId actual) -> void {
     if (pattern == nullptr || types_.is_error(actual)) return;
+    // A const-qualified target still names the same instantiated type for inference.
+    if (types_.is_const(actual)) actual = types_.unqualified(actual);
     if (const auto param = is_type_param(pattern); param.has_value()) {
       if (!type_bindings_.contains(*param)) type_bindings_[*param] = actual;
       return;
@@ -5011,6 +5013,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   const auto infer_bindings = [&](const auto& self, const ast::TypeExpr* pattern,
                                   TypeId actual) -> void {
     if (pattern == nullptr || types_.is_error(actual)) return;
+    // A const-qualified target still names the same instantiated type for inference.
+    if (types_.is_const(actual)) actual = types_.unqualified(actual);
     if (const auto param = is_type_param(pattern); param.has_value()) {
       if (!type_bindings_.contains(*param)) type_bindings_[*param] = actual;
       return;

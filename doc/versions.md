@@ -3736,3 +3736,11 @@ Dereference a value receiver when `this` is used as a value.
 - Port generic_sibling_bound.
 - Port generic_partial_infer.
 - Port generic_capture_lambda.
+
+#### build 627 — 2026-12-04
+
+Infer generic target bindings through const-qualified types.
+
+- Target inference strips a top-level `const` before matching generic instances.
+- Port generic_target_more.
+- Full CTest 294/294.
