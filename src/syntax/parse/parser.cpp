@@ -2782,7 +2782,11 @@ ast::Stmt* Parser::parse_for_in_statement() {
 ast::Stmt* Parser::parse_match_statement() {
   const Span start = peek().span;
   advance();  // 'match'
+  const bool moving = match(TokenKind::KwMove);
   ast::Expr* scrutinee = parse_expression();
+  if (moving && scrutinee != nullptr) {
+    scrutinee = make_unary(scrutinee->span, ast::UnaryOp::Move, scrutinee);
+  }
   if (!expect(TokenKind::LBrace, "'{'")) {
     skip_statement();
     return nullptr;
@@ -2869,7 +2873,11 @@ ast::Stmt* Parser::parse_match_statement() {
 ast::Expr* Parser::parse_match_expression() {
   const Span start = peek().span;
   advance();  // 'match'
+  const bool moving = match(TokenKind::KwMove);
   ast::Expr* scrutinee = parse_expression();
+  if (moving && scrutinee != nullptr) {
+    scrutinee = make_unary(scrutinee->span, ast::UnaryOp::Move, scrutinee);
+  }
   if (scrutinee == nullptr) return nullptr;
   if (!expect(TokenKind::LBrace, "'{'")) return nullptr;
 

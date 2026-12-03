@@ -12303,6 +12303,18 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             return finish(call_expr);
           }
         }
+        // A value-array `.length()` is a compile-time constant. Resolve it from the type
+        // guess so the receiver's index expressions are not built and then discarded.
+        const auto length_receiver = guess_expr_type(*member.base);
+        if (!via_pointer && member.field == interner_.intern("length") &&
+            length_receiver.has_value() &&
+            types_.kind(*length_receiver) == TypeKind::Array) {
+          if (!call.args.empty()) {
+            error(expr.span, DiagId::SemaArgumentCount, "'length()' takes no arguments");
+          }
+          return finish(add(types_.isize_type(),
+                            hir::HirIntLiteral{types_.info(*length_receiver).length}));
+        }
         std::optional<hir::HirPlace> receiver;
         TypeId receiver_type = types_.error_type();
         if (via_pointer) {

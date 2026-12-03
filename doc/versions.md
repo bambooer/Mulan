@@ -3465,3 +3465,14 @@ Release constructed class temporaries at the end of the statement.
 - class_cleanup now checks temporary-argument, temporary-receiver, and discarded-expression
   cleanup.
 - Full CTest 294/294.
+
+#### build 605 — 2026-12-03
+
+Support `match move` and fix an orphaned index expression.
+
+- `match move expr` is accepted for both statement and expression forms; the moved
+  scrutinee is transferred into the match.
+- A value-array `.length()` no longer builds the receiver place first, so index
+  expressions like `rows[0]` in a range bound are not orphaned (HIR verifier).
+- Port match_move and foronce regression cases.
+- Full CTest 294/294.
