@@ -3749,3 +3749,4 @@ Infer generic target bindings through const-qualified types.
 - Add a negative corpus runner (`--check` + `@error`) with the first five diagnostic cases.
 - Add negative cases argument_count, return_type, break_outside_loop, and void_value.
 - Add negative cases continue_outside_loop, const_field_assign, duplicate_const, unknown_type, and unknown_member.
+- Add negative case binary_type.
