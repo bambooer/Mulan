@@ -3760,3 +3760,4 @@ Reject assignments to const value parameters.
 - Full CTest 294/294.
 - Add negative cases private_access, duplicate_field, and missing_interface_member.
 - Add negative cases copy_nocopy and move_use_after.
+- Add negative cases generic_constraint and ref_local_return.
