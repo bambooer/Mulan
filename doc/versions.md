@@ -3846,3 +3846,4 @@ Initialize char arrays from string literals.
 - Port inc and dbgvars.
 - Port lambda (void target delegate, pointer casts, qsort callback).
 - Port contract_self_nominal and for_ref_member_index.
+- Port initlist_class_field.
