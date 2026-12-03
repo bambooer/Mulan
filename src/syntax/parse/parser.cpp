@@ -2098,6 +2098,11 @@ ast::TypeExpr* Parser::parse_type() {
       type = built;
       continue;
     }
+    if (match(TokenKind::KwConst)) {
+      // Trailing const qualifies the pointer/array itself (`T* const`).
+      type->is_const = true;
+      continue;
+    }
     break;
   }
   return type;

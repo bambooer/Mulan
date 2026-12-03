@@ -3374,3 +3374,14 @@ Support general const types.
   const methods take a const `this`.
 - Port const_return_fn and const_iface_view regression cases.
 - Full CTest 294/294.
+
+#### build 596 — 2026-12-03
+
+Support trailing top-level const.
+
+- Parse trailing `const` after a pointer/array type (`T* const p`, `const T* const p`);
+  leading and trailing duplicate const both collapse.
+- Assignment to a const pointer is rejected; writes through a const pointee remain rejected,
+  while writes through a const pointer to a mutable pointee are allowed.
+- Port the const_ptr_write regression case.
+- Full CTest 294/294.
