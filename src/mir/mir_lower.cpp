@@ -1325,10 +1325,30 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::Operand callee_value = lower_expr(data.callee);
           const TypeId callee_type = callee_value.type;
           const MirLocalId callee = new_temp(callee_type);
+          const bool managed_callee = types_.is_delegate(callee_type);
+          if (managed_callee) {
+            // The callee copy owns an environment reference for the duration of the call.
+            function_->locals[callee.value()].block_scoped = true;
+          }
           mir::AssignStmt store_callee;
           store_callee.place = mir::Place{callee, {}};
+          std::optional<mir::Place> callee_source;
+          if (managed_callee) {
+            if (auto* place = std::get_if<mir::Place>(&callee_value.value);
+                place != nullptr && place->projections.empty() &&
+                function_->locals[place->local.value()].is_temp) {
+              // Move an rvalue callee (for example an immediately invoked lambda) into the
+              // call-only temp; the call releases that reference afterwards.
+              callee_source = *place;
+              store_callee.moves = true;
+            }
+          }
           store_callee.rvalue = std::move(callee_value);
           emit(mir::Stmt{expr.span, std::move(store_callee)});
+          if (callee_source.has_value()) {
+            emit(mir::Stmt{expr.span,
+                           mir::ClearStmt{*callee_source, callee_type}});
+          }
 
           if (types_.is_function_pointer(callee_type) ||
               types_.is_delegate(callee_type)) {
@@ -1346,12 +1366,22 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           call.args = std::move(args);
           if (types_.is_void(expr.type)) {
             emit(mir::Stmt{expr.span, std::move(call)});
+            if (managed_callee) {
+              emit(mir::Stmt{expr.span, mir::ReleaseStmt{mir::Operand{
+                                             callee_type, mir::Place{callee, {}}}}});
+              emit(mir::Stmt{expr.span, mir::ClearStmt{mir::Place{callee, {}}, callee_type}});
+            }
             return void_operand(expr.type);
           }
           const MirLocalId destination = new_temp(expr.type);
           call.has_destination = true;
           call.destination = destination;
           emit(mir::Stmt{expr.span, std::move(call)});
+          if (managed_callee) {
+            emit(mir::Stmt{expr.span, mir::ReleaseStmt{mir::Operand{
+                                           callee_type, mir::Place{callee, {}}}}});
+            emit(mir::Stmt{expr.span, mir::ClearStmt{mir::Place{callee, {}}, callee_type}});
+          }
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirGlobalAddress>) {
           const MirLocalId destination = new_temp(expr.type);

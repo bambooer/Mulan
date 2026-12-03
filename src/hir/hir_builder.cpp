@@ -8732,9 +8732,9 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     if (place->projections.empty()) {
       merge_origins(place->local, origins);
     } else if (!origins.empty()) {
-      if (origins.frame) {
+      if (origins.frame && aliases_caller_storage(*place)) {
         error(assign.span, DiagId::SemaUnsupported,
-              "a ref capture of a function-local cannot escape into a field or element");
+              "a ref capture of a function-local cannot escape into caller-owned storage");
       }
       // Writing through a caller-owned handle/pointer stores into storage that outlives
       // the call; writing into a local aggregate keeps the borrow local to this frame.
@@ -11200,6 +11200,7 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     bool is_ref = false;
     bool is_weak = false;
     bool is_this = false;
+    bool struct_this = false;
     EscapeOrigins origins;
   };
   std::vector<CaptureInfo> capture_infos;
@@ -11233,26 +11234,30 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
         local_id = *local;
       }
       const TypeId type = current_->locals[local_id.value()].type;
-      if (types_.is_interface_value(type) || types_.is_void(type)) {
+      const bool struct_this = capture.is_this && types_.is_pointer(type);
+      const TypeId capture_type =
+          struct_this ? types_.info(type).element : type;
+      if (types_.is_interface_value(capture_type) || types_.is_void(capture_type)) {
         error(lambda.span, DiagId::SemaUnsupported,
               "capturing this type in a lambda is not implemented yet");
         continue;
       }
-      if (capture.is_this && !types_.is_class(type)) {
+      if (capture.is_this && !struct_this && !types_.is_class(capture_type)) {
         error(lambda.span, DiagId::SemaUnsupported,
-              "only class 'this' can be captured by value yet");
+              "only class or struct 'this' can be captured");
         continue;
       }
-      if (is_weak && !types_.is_class(type)) {
+      if (is_weak && !types_.is_class(capture_type)) {
         error(lambda.span, DiagId::SemaTypeMismatch,
               "weak capture requires a class handle");
         continue;
       }
-      const TypeId field_type = is_ref ? types_.pointer_to(type) : type;
+      const TypeId field_type =
+          is_ref ? types_.pointer_to(capture_type) : capture_type;
       // Every ref capture stores an address; a by-value capture of a value that already
       // carries a borrow keeps carrying it. Weak captures own nothing.
       EscapeOrigins origins;
-      if (is_ref) {
+      if (is_ref && !struct_this) {
         origins.frame = true;
       } else if (!is_weak) {
         if (const auto found = origins_.find(local_id.value());
@@ -11260,8 +11265,8 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
           origins = found->second;
         }
       }
-      capture_infos.push_back({capture_name, local_id, type, is_ref, is_weak,
-                               capture.is_this, std::move(origins)});
+      capture_infos.push_back({capture_name, local_id, capture_type, is_ref, is_weak,
+                               capture.is_this, struct_this, std::move(origins)});
       fields.push_back({std::string(interner_.view(capture_name)), field_type,
                         false, is_weak});
     }
@@ -11325,12 +11330,13 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const CaptureInfo& capture = capture_infos[i];
     const TypeId local_type =
         capture.is_ref ? types_.pointer_to(capture.type) : capture.type;
+    // A struct `[ref this]` already stores a pointer; it must not become a ref-to-pointer binding.
+    const bool binding_is_ref = capture.is_ref && !capture.struct_this;
     // The binding is a real local: the prologue assigns it (releasing its previous value),
     // so it must start zero-initialized and be released when the hidden function returns.
     const LocalId copy = add_local(capture.name, local_type, false, false,
-                                   lambda.span, capture.is_ref);
+                                   lambda.span, binding_is_ref);
     merge_origins(copy, capture.origins);
-    if (capture.is_this) current_this_ = copy;
     hir::HirPlace place{
         env_local,
         {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
@@ -11344,6 +11350,24 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     } else {
       prologue.push_back(unit_.add_stmt(
           lambda.span, hir::HirAssign{hir::HirPlace{copy, {}}, value}));
+    }
+    if (capture.is_this) {
+      if (capture.struct_this && !capture.is_ref) {
+        // The environment holds a struct copy; implicit member access needs its address.
+        const LocalId self = add_local(interner_.intern("$self"),
+                                       types_.pointer_to(capture.type), false,
+                                       false, lambda.span, false);
+        const HirExprId address = unit_.add_expr(
+            types_.pointer_to(capture.type), lambda.span,
+            hir::HirAddressOf{hir::HirPlace{copy, {}}});
+        prologue.push_back(unit_.add_stmt(
+            lambda.span, hir::HirAssign{hir::HirPlace{self, {}}, address}));
+        current_this_ = self;
+      } else {
+        current_this_ = copy;
+      }
+      // Implicit field access resolves against the captured receiver's type.
+      current_method_owner_ = types_.unqualified(capture.type);
     }
   }
 
@@ -11363,8 +11387,16 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     }
     const std::optional<TypeId> inferred = statement_return_type(block_id);
     if (!inferred.has_value()) {
-      error(lambda.span, DiagId::SemaUnsupported,
-            "a block-bodied lambda must return a value");
+      const bool expected_void =
+          expected.valid() && !types_.is_error(expected) &&
+          (types_.is_delegate(expected) || types_.is_function_pointer(expected)) &&
+          types_.is_void(types_.info(expected).element);
+      if (expected_void) {
+        return_type = types_.void_type();
+      } else {
+        error(lambda.span, DiagId::SemaUnsupported,
+              "a block-bodied lambda must return a value");
+      }
     } else {
       return_type = *inferred;
     }
@@ -11414,7 +11446,18 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
     const TypeId delegate_type = types_.delegate_type(user_params, return_type);
     std::vector<HirExprId> capture_values;
     for (const CaptureInfo& capture : capture_infos) {
-      if (capture.is_ref) {
+      if (capture.struct_this) {
+        hir::HirPlace place{capture.local, {}};
+        if (!capture.is_ref) {
+          place.projections.push_back(
+              hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
+        }
+        const TypeId value_type =
+            capture.is_ref ? types_.pointer_to(capture.type) : capture.type;
+        capture_values.push_back(
+            unit_.add_expr(value_type, lambda.span,
+                           hir::HirPlaceRead{place}));
+      } else if (capture.is_ref) {
         const bool outer_is_ref = current_->locals[capture.local.value()].is_ref;
         const TypeId pointer_type = types_.pointer_to(capture.type);
         capture_values.push_back(
@@ -12564,33 +12607,35 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (call.callee != nullptr &&
           call.callee->kind != ast::NodeKind::Identifier &&
           call.callee->kind != ast::NodeKind::Field) {
-        const auto callee_type = guess_expr_type(*call.callee);
-        if (callee_type.has_value() &&
-            (types_.is_function_pointer(*callee_type) ||
-             types_.is_delegate(*callee_type))) {
-          const TypeInfo& signature = types_.info(*callee_type);
-          if (signature.is_unsafe && unsafe_depth_ == 0) {
-            error(expr.span, DiagId::SemaUnsafeRequired,
-                  "calling an unsafe function value requires an 'unsafe' block");
-          }
-          if (call.args.size() != signature.fields.size()) {
-            error(expr.span, DiagId::SemaArgumentCount,
-                  "function value expects " +
-                      std::to_string(signature.fields.size()) + " argument(s), got " +
-                      std::to_string(call.args.size()));
-          }
-          std::vector<HirExprId> args;
-          for (std::size_t i = 0; i < call.args.size(); ++i) {
-            const TypeId expected = i < signature.fields.size()
-                                        ? signature.fields[i].type
-                                        : types_.error_type();
-            args.push_back(build_expr(*call.args[i], expected));
-          }
-          const HirExprId callee_value = build_expr(*call.callee, *callee_type);
-          note_unknown_call_arguments(args, expr.span);
-          return finish(add(signature.element,
-                            hir::HirIndirectCall{callee_value, std::move(args)}));
+        const HirExprId callee_value = build_expr(*call.callee, TypeId{});
+        const TypeId callee_type = unit_.expr(callee_value).type;
+        if (!types_.is_function_pointer(callee_type) &&
+            !types_.is_delegate(callee_type)) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "only direct function calls are implemented yet");
+          return make_error(expr.span);
         }
+        const TypeInfo& signature = types_.info(callee_type);
+        if (signature.is_unsafe && unsafe_depth_ == 0) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "calling an unsafe function value requires an 'unsafe' block");
+        }
+        if (call.args.size() != signature.fields.size()) {
+          error(expr.span, DiagId::SemaArgumentCount,
+                "function value expects " +
+                    std::to_string(signature.fields.size()) + " argument(s), got " +
+                    std::to_string(call.args.size()));
+        }
+        std::vector<HirExprId> args;
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+          const TypeId expected = i < signature.fields.size()
+                                      ? signature.fields[i].type
+                                      : types_.error_type();
+          args.push_back(build_expr(*call.args[i], expected));
+        }
+        note_unknown_call_arguments(args, expr.span);
+        return finish(add(signature.element,
+                          hir::HirIndirectCall{callee_value, std::move(args)}));
       }
       if (call.callee != nullptr && call.callee->kind == ast::NodeKind::Field) {
         std::vector<std::string> segments;

@@ -3597,3 +3597,17 @@ Infer generic struct construction from the target type.
   explicit type arguments, including named arguments.
 - generic_ctor and generic_dtor exercise the inferred form.
 - Full CTest 294/294.
+
+#### build 616 — 2026-12-04
+
+Port delegate regression cases and fix delegate lifetimes/captures.
+
+- Void block-bodied lambdas accept a delegate with a void return.
+- Indirect calls release the delegate callee copy after the call and move rvalue callees
+  into the call temp, fixing environment/captured-handle leaks.
+- `[this]` restores the method owner for implicit field access; struct `[this]` copies the
+  receiver and `[ref this]` stores the receiver pointer.
+- Ref captures may be stored in local aggregates; only caller-owned storage rejects them.
+- Port delegate_basic, delegate_capture, delegate_null_call, delegate_inline,
+  delegate_this, delegate_loop, and delegate_weak_self.
+- Full CTest 294/294.
