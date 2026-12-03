@@ -3413,3 +3413,12 @@ Support union named initialization.
   (S03.4.R02.3); named initializers are rejected outside union context.
 - Restore the named-initializer part of the union_basic regression case.
 - Full CTest 294/294.
+
+#### build 600 — 2026-12-03
+
+Iterate temporary containers in for-in.
+
+- When the for-in sequence is not an addressable place, materialize it once into a temporary
+  local before iterating (S05.2.R04.2).
+- Add forin_temp regression case.
+- Full CTest 294/294.

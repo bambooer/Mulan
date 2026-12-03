@@ -8804,7 +8804,10 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
 
 HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   if (for_in.range_end != nullptr) return build_for_in_range(for_in);
-  std::optional<hir::HirPlace> iterable = resolve_place(*for_in.iterable);
+  std::optional<hir::HirPlace> iterable =
+      place_capable_expr(*for_in.iterable)
+          ? resolve_place(*for_in.iterable)
+          : materialize_place(*for_in.iterable);
   if (!iterable) return {};
   check_moved_place(*iterable, for_in.span);
   const TypeId array_type = place_type(*iterable);
