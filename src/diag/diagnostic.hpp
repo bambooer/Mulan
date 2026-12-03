@@ -47,6 +47,7 @@ enum class DiagId : std::uint16_t {
   LexInvalidEncoding,
   ParseExpectedToken,
   ParseUnexpectedToken,
+  ParseNestingTooDeep,
   SemaUnknownName,
   SemaDuplicateName,
   SemaUnknownType,

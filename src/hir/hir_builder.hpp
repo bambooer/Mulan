@@ -59,6 +59,17 @@ class HirBuilder {
     std::vector<std::pair<InternedString, std::int64_t>> value_bindings;
     bool is_static_method = false;
   };
+  // HIR expression lowering recurses with large frames; cap it well below the parser limit.
+  static constexpr std::size_t kMaxExprDepth = 48;
+  std::size_t expr_depth_ = 0;
+  bool expr_depth_reported_ = false;
+  struct ExprDepthGuard {
+    explicit ExprDepthGuard(HirBuilder& builder) : builder_(builder) {
+      ++builder_.expr_depth_;
+    }
+    ~ExprDepthGuard() { --builder_.expr_depth_; }
+    HirBuilder& builder_;
+  };
 
   struct FunctionSymbol {
     FuncId id;
@@ -231,6 +242,7 @@ class HirBuilder {
   struct GenericFuncDecl;
   struct GenericMethodDecl;
   struct GenericDecl;
+  struct GenericVariantDecl;
   [[nodiscard]] std::optional<FuncId> resolve_generic_method(
       TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
       const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
@@ -292,6 +304,8 @@ class HirBuilder {
       const GenericDecl& generic, const std::vector<TypeId>& arguments,
       const std::vector<std::int64_t>& value_arguments,
                                                  Span span);
+  [[nodiscard]] TypeId instantiate_generic_variant(
+      const GenericVariantDecl& generic, const std::vector<TypeId>& arguments, Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
   // Type of a `sizeof`/`alignof` expression operand, resolved as a type name or as a value.
@@ -568,6 +582,8 @@ class HirBuilder {
   [[nodiscard]] std::optional<FuncId> find_static_method(TypeId owner,
                                                          InternedString name);
   [[nodiscard]] std::optional<TypeId> static_call_owner(const ast::Expr& base);
+  // The variant type named by `V` or `V<T>` in `V.Alt` / `V.Alt(...)`.
+  [[nodiscard]] std::optional<TypeId> variant_type_of_base(const ast::Expr& base);
   void record_builtin_extensions();
   void declare_builtin_extension_methods(std::string_view base_name,
                                          const std::vector<TypeId>& arguments,
@@ -577,6 +593,11 @@ class HirBuilder {
     std::uint32_t unit = 0;
   };
   std::unordered_map<std::string, GenericDecl> generic_decls_;
+  struct GenericVariantDecl {
+    const ast::VariantDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+  };
+  std::unordered_map<std::string, GenericVariantDecl> generic_variant_decls_;
   struct GenericFuncDecl {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;

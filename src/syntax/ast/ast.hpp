@@ -792,6 +792,8 @@ struct VariantDecl final : Node {
   Visibility visibility = Visibility::None;
   InternedString name;
   std::vector<VariantAltDecl> alternatives;
+  std::vector<InternedString> type_params;
+  std::vector<ConstraintExpr*> type_constraints;
 };
 
 struct ExportVarDecl final : Node {

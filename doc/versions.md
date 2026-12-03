@@ -3476,3 +3476,16 @@ Support `match move` and fix an orphaned index expression.
   expressions like `rows[0]` in a range bound are not orphaned (HIR verifier).
 - Port match_move and foronce regression cases.
 - Full CTest 294/294.
+
+#### build 606 — 2026-12-03
+
+Support generic variants and cap parser nesting.
+
+- `variant Name<T> { ... }` declarations are instantiated per argument list; construction
+  and patterns accept `Name<int>.Alt` / `Name<int>.Alt(x)`, and bare alternatives resolve
+  from the expected type. Each instantiation is a distinct type.
+- The parser rejects nesting beyond 48 levels (`E_PARSE_NESTING_TOO_DEEP`) and HIR rejects
+  expression lowering beyond 48 levels, preventing stack overflow on deep input.
+- Port the generic_variant regression case; add parser unit tests for generic variants and
+  the nesting limits.
+- Full CTest 294/294.

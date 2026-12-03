@@ -115,6 +115,20 @@ Parser::Parser(const TokenStream& tokens, const SourceManager& sources, StringIn
   program_.file = tokens.file;
 }
 
+bool Parser::enter_nesting() {
+  if (nesting_reported_) return false;
+  if (++nesting_depth_ > kMaxNesting) {
+    error(peek(), DiagId::ParseNestingTooDeep, "nesting exceeds the 48-level limit");
+    nesting_reported_ = true;
+    return false;
+  }
+  return true;
+}
+
+void Parser::leave_nesting() {
+  if (nesting_depth_ > 0) --nesting_depth_;
+}
+
 const Token& Parser::peek(std::size_t ahead) const {
   const std::size_t index = pos_ + ahead;
   return index < tokens_.tokens.size() ? tokens_.tokens[index] : tokens_.tokens.back();
@@ -1761,6 +1775,27 @@ ast::VariantDecl* Parser::parse_variant_decl(ast::Visibility visibility,
     return nullptr;
   }
   const InternedString name = intern(advance());
+  std::vector<InternedString> type_params;
+  std::vector<ast::ConstraintExpr*> type_constraints;
+  if (match(TokenKind::Less)) {
+    do {
+      if (!at(TokenKind::Identifier)) {
+        error(peek(), DiagId::ParseExpectedToken, "expected a type parameter name");
+        break;
+      }
+      type_params.push_back(intern(advance()));
+      if (match(TokenKind::Colon)) {
+        type_constraints.push_back(parse_constraint());
+      } else {
+        type_constraints.push_back(nullptr);
+      }
+    } while (match(TokenKind::Comma));
+    if (!consume_greater()) {
+      error_expected("'>'");
+      skip_top_item();
+      return nullptr;
+    }
+  }
   if (!expect(TokenKind::LBrace, "'{'")) {
     skip_top_item();
     return nullptr;
@@ -1797,6 +1832,8 @@ ast::VariantDecl* Parser::parse_variant_decl(ast::Visibility visibility,
 
   auto* declaration = program_.make<ast::VariantDecl>(finish(start), visibility, name,
                                                      std::move(alternatives));
+  declaration->type_params = std::move(type_params);
+  declaration->type_constraints = std::move(type_constraints);
   program_.variants.push_back(declaration);
   declared_types_.insert(std::string(interner_.view(name)));
   return declaration;
@@ -2022,6 +2059,8 @@ ast::ConstraintExpr* Parser::parse_constraint_term() {
 }
 
 ast::TypeExpr* Parser::parse_type() {
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
   const Span start = peek().span;
   bool is_const = false;
   bool is_weak = false;
@@ -2083,12 +2122,23 @@ ast::TypeExpr* Parser::parse_type() {
     }
   }
 
+  std::size_t suffix_depth = 0;
   while (!at_end()) {
     if (match(TokenKind::Star)) {
+      if (++suffix_depth > kMaxNesting) {
+        error(peek(), DiagId::ParseNestingTooDeep,
+              "nesting exceeds the 48-level limit");
+        return nullptr;
+      }
       type = program_.make<ast::PointerType>(finish(start), type);
       continue;
     }
     if (match(TokenKind::LBracket)) {
+      if (++suffix_depth > kMaxNesting) {
+        error(peek(), DiagId::ParseNestingTooDeep,
+              "nesting exceeds the 48-level limit");
+        return nullptr;
+      }
       if (at(TokenKind::Comma) || at(TokenKind::RBracket)) {
         // Dynamic multi-dimensional form: `[]`, `[,]`, `[,,]` (rank from the comma count).
         std::uint32_t rank = 1;
@@ -2332,6 +2382,8 @@ bool Parser::at_decl_statement() const {
 }
 
 ast::Stmt* Parser::parse_statement() {
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
   switch (peek().kind) {
     case TokenKind::LBrace: return parse_block();
     case TokenKind::Semicolon: {
@@ -3038,7 +3090,11 @@ ast::Stmt* Parser::parse_while_statement() {
   return program_.make<ast::WhileStmt>(finish(start), condition, body);
 }
 
-ast::Expr* Parser::parse_expression() { return parse_conditional(); }
+ast::Expr* Parser::parse_expression() {
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
+  return parse_conditional();
+}
 
 // Python-style conditional: `value if condition else otherwise`; right associative.
 ast::Expr* Parser::parse_conditional() {
@@ -3203,6 +3259,8 @@ ast::Expr* Parser::parse_unary() {
   }
   if (!has_op) return parse_postfix();
   advance();
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
   ast::Expr* operand = parse_unary();
   return make_unary(finish(start), op, operand);
 }

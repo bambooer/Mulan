@@ -763,3 +763,37 @@ MU_TEST(parser, parses_compound_assignment) {
   CHECK(static_cast<const muc::ast::AssignStmt*>(body->stmts[2])->op ==
         muc::ast::AssignOp::ShiftLeft);
 }
+
+MU_TEST(parser, parses_generic_variant_declaration) {
+  Parsed parsed("variant Maybe<T> { Some T; None; }\n");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(parsed.program.variants.size() == 1);
+  if (parsed.program.variants.size() == 1) {
+    const muc::ast::VariantDecl* variant = parsed.program.variants.front();
+    CHECK(variant->type_params.size() == 1);
+    if (!variant->type_params.empty()) {
+      CHECK(parsed.name(variant->type_params[0]) == "T");
+    }
+    CHECK(variant->alternatives.size() == 2);
+  }
+}
+
+MU_TEST(parser, rejects_excessive_expression_nesting) {
+  std::string text = "int main() { return ";
+  text.append(60, '(');
+  text += "1";
+  text.append(60, ')');
+  text += "; }\n";
+  Parsed parsed(std::move(text));
+  CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
+}
+
+MU_TEST(parser, accepts_expression_nesting_within_limit) {
+  std::string text = "int main() { return ";
+  text.append(20, '(');
+  text += "1";
+  text.append(20, ')');
+  text += "; }\n";
+  Parsed parsed(std::move(text));
+  CHECK(!parsed.diag.has_errors());
+}

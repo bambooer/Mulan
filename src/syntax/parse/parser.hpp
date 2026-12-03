@@ -39,6 +39,22 @@ class Parser {
   ast::Expr* parse_fragment(std::string_view text);
 
  private:
+  // Recursive-descent nesting guard. Deeper semantic recursion (generics, aliases) uses 256;
+// the parser keeps a smaller stack-safety limit.
+  static constexpr std::size_t kMaxNesting = 48;
+  std::size_t nesting_depth_ = 0;
+  bool nesting_reported_ = false;
+  [[nodiscard]] bool enter_nesting();
+  void leave_nesting();
+  struct NestingGuard {
+    explicit NestingGuard(Parser& parser)
+        : parser_(parser), ok_(parser.enter_nesting()) {}
+    ~NestingGuard() { parser_.leave_nesting(); }
+    [[nodiscard]] bool ok() const { return ok_; }
+    Parser& parser_;
+    bool ok_;
+  };
+
   // token cursor
   [[nodiscard]] const Token& peek(std::size_t ahead = 0) const;
   [[nodiscard]] bool at(TokenKind kind) const;

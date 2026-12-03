@@ -1350,6 +1350,15 @@ void HirBuilder::declare_variants() {
     for (const ast::VariantDecl* declaration : programs_[unit]->variants) {
     const std::string name(interner_.view(declaration->name));
     const ast::Visibility visibility = effective_visibility(declaration->visibility);
+    if (!declaration->type_params.empty()) {
+      if (generic_decls_.contains(name) || generic_variant_decls_.contains(name)) {
+        error(declaration->span, DiagId::SemaDuplicateName,
+              "duplicate generic type '" + name + "'");
+        continue;
+      }
+      generic_variant_decls_.emplace(name, GenericVariantDecl{declaration, current_unit_});
+      continue;
+    }
     bool duplicate = false;
     if (const auto found = type_symbols_.find(declaration->name);
         found != type_symbols_.end()) {
@@ -2427,6 +2436,22 @@ std::optional<TypeId> HirBuilder::static_call_owner(const ast::Expr& base) {
     if (type_name.type == nullptr) return std::nullopt;
     const TypeId type = lower_type(*type_name.type);
     if (types_.is_struct(type) || types_.is_class(type)) return type;
+  }
+  return std::nullopt;
+}
+
+std::optional<TypeId> HirBuilder::variant_type_of_base(const ast::Expr& base) {
+  if (base.kind == ast::NodeKind::Identifier) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(base);
+    const auto type = peek_type(interner_.view(identifier.name));
+    if (type.has_value() && types_.is_variant(*type)) return type;
+    return std::nullopt;
+  }
+  if (base.kind == ast::NodeKind::TypeName) {
+    const auto& type_name = static_cast<const ast::TypeNameExpr&>(base);
+    if (type_name.type == nullptr) return std::nullopt;
+    const TypeId type = lower_type(*type_name.type);
+    if (types_.is_variant(type)) return type;
   }
   return std::nullopt;
 }
@@ -5983,6 +6008,81 @@ TypeId HirBuilder::instantiate_generic_class(
   return instance;
 }
 
+TypeId HirBuilder::instantiate_generic_variant(
+    const GenericVariantDecl& generic, const std::vector<TypeId>& arguments, Span span) {
+  const ast::VariantDecl* declaration = generic.declaration;
+  if (arguments.size() != declaration->type_params.size()) {
+    error(span, DiagId::SemaArgumentCount,
+          "generic variant expects " + std::to_string(declaration->type_params.size()) +
+              " argument(s)");
+    return types_.error_type();
+  }
+  std::string instance_key = "gv" + std::to_string(generic.unit) + "$" +
+                             std::string(interner_.view(declaration->name)) + "<";
+  for (TypeId argument : arguments) {
+    instance_key += std::to_string(argument.value()) + ",";
+  }
+  instance_key += ">";
+  if (const auto cached = generic_instances_.find(instance_key);
+      cached != generic_instances_.end()) {
+    return cached->second;
+  }
+  if (!generic_in_progress_.insert(instance_key).second) {
+    error(span, DiagId::SemaUnsupported,
+          "recursive generic instantiation by value is not allowed");
+    return types_.error_type();
+  }
+  std::string display = std::string(interner_.view(declaration->name)) + "<";
+  for (std::size_t i = 0; i < arguments.size(); ++i) {
+    if (i != 0) display += ", ";
+    display += type_name(arguments[i]);
+  }
+  display += ">";
+  const auto saved_bindings = type_bindings_;
+  std::vector<InternedString> param_names;
+  std::vector<ast::ConstraintExpr*> constraints;
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    type_bindings_[declaration->type_params[i]] = arguments[i];
+    param_names.push_back(declaration->type_params[i]);
+    constraints.push_back(i < declaration->type_constraints.size()
+                              ? declaration->type_constraints[i]
+                              : nullptr);
+  }
+  check_type_constraints(param_names, constraints, arguments, span);
+  std::vector<VariantAlt> alternatives;
+  std::unordered_map<std::string, bool> seen;
+  for (const ast::VariantAltDecl& alt : declaration->alternatives) {
+    const std::string alt_name(interner_.view(alt.name));
+    if (!seen.emplace(alt_name, true).second) {
+      error(alt.span, DiagId::SemaDuplicateName,
+            "duplicate alternative '" + alt_name + "' in '" +
+                std::string(interner_.view(declaration->name)) + "'");
+      continue;
+    }
+    VariantAlt lowered;
+    lowered.name = alt_name;
+    for (const ast::TypeExpr* payload : alt.payload) {
+      TypeId type = payload != nullptr ? lower_type(*payload) : types_.error_type();
+      if (types_.is_void(type)) {
+        error(alt.span, DiagId::SemaVoidValue, "variant payload cannot have type 'void'");
+        type = types_.error_type();
+      }
+      lowered.payload.push_back(type);
+    }
+    alternatives.push_back(std::move(lowered));
+  }
+  if (alternatives.size() < 2) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "a variant needs at least two alternatives");
+  }
+  const TypeId instance =
+      types_.variant_type(instance_key, display, alternatives);
+  generic_instances_[instance_key] = instance;
+  generic_in_progress_.erase(instance_key);
+  type_bindings_ = saved_bindings;
+  return instance;
+}
+
 TypeId HirBuilder::lower_type(const ast::TypeExpr& type) {
   TypeId base = lower_type_impl(type);
   if (type.is_const && !types_.is_error(base)) base = types_.const_type(base);
@@ -6140,6 +6240,11 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
       std::vector<VariantAlt> alternatives;
       std::string key;
       std::string display;
+      if (!qualified_unit.has_value() &&
+          generic_variant_decls_.contains(std::string(name))) {
+        return instantiate_generic_variant(
+            generic_variant_decls_.at(std::string(name)), arguments, type.span);
+      }
       if (!qualified_unit.has_value() && name == "Option" && arguments.size() == 1) {
         alternatives.push_back({"Some", {arguments[0]}, {}});
         alternatives.push_back({"None", {}, {}});
@@ -9185,9 +9290,10 @@ HirStmtId HirBuilder::build_variant_guarded_match(
                 std::string(interner_.view(alternative_name)) + "'");
       continue;
     }
-    if (base != nullptr && base->kind == ast::NodeKind::Identifier) {
-      const auto& base_name = static_cast<const ast::IdentifierExpr&>(*base);
-      const auto pattern_type = peek_type(interner_.view(base_name.name));
+    if (base != nullptr &&
+        (base->kind == ast::NodeKind::Identifier ||
+         base->kind == ast::NodeKind::TypeName)) {
+      const auto pattern_type = variant_type_of_base(*base);
       if (!pattern_type.has_value() || *pattern_type != type) {
         error(arm.span, DiagId::SemaTypeMismatch,
               "variant pattern names a different variant type");
@@ -9937,11 +10043,9 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
       } else {
         bool type_ok = true;
         if (base != nullptr) {
-          if (base->kind != ast::NodeKind::Identifier) {
-            type_ok = false;
-          } else {
-            const auto& base_name = static_cast<const ast::IdentifierExpr&>(*base);
-            const auto pattern_type = peek_type(interner_.view(base_name.name));
+          if (base->kind == ast::NodeKind::Identifier ||
+              base->kind == ast::NodeKind::TypeName) {
+            const auto pattern_type = variant_type_of_base(*base);
             if (!pattern_type.has_value() || *pattern_type != type) type_ok = false;
           }
           if (!type_ok) {
@@ -10231,6 +10335,10 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
         const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
         const auto base = guess_expr_type(*member.base);
         if (!base.has_value()) return std::nullopt;
+        if (types_.is_variant(*base) &&
+            variant_alt(*base, interner_.view(member.field)).has_value()) {
+          return base;
+        }
         const auto method = find_method(*base, member.field);
         if (!method.has_value()) return std::nullopt;
         return unit_.function(*method).return_type;
@@ -10309,6 +10417,10 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       const auto& field = static_cast<const ast::FieldExpr&>(expr);
       const auto base = guess_expr_type(*field.base);
       if (!base.has_value()) return std::nullopt;
+      if (types_.is_variant(*base) &&
+          variant_alt(*base, interner_.view(field.field)).has_value()) {
+        return base;
+      }
       const TypeKind kind = types_.kind(*base);
       if (kind != TypeKind::Struct && kind != TypeKind::Class &&
           kind != TypeKind::Union) {
@@ -10323,6 +10435,11 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       const auto& cast = static_cast<const ast::CastExpr&>(expr);
       return cast.type != nullptr ? std::optional<TypeId>(lower_type(*cast.type))
                                   : std::nullopt;
+    }
+    case ast::NodeKind::TypeName: {
+      const auto& type_name = static_cast<const ast::TypeNameExpr&>(expr);
+      if (type_name.type == nullptr) return std::nullopt;
+      return lower_type(*type_name.type);
     }
     case ast::NodeKind::Unary: {
       const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
@@ -10962,6 +11079,15 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
 
 HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                  bool want_ref_pointer) {
+  ExprDepthGuard depth_guard(*this);
+  if (expr_depth_ > kMaxExprDepth) {
+    if (!expr_depth_reported_) {
+      error(expr.span, DiagId::SemaUnsupported,
+            "expression nesting exceeds the 48-level limit");
+      expr_depth_reported_ = true;
+    }
+    return make_error(expr.span);
+  }
   const auto finish = [&](HirExprId id) { return coerce(id, expected, expr.span); };
   const auto add = [&](TypeId type, hir::HirExprData data) {
     return unit_.add_expr(type, expr.span, std::move(data));
@@ -12209,10 +12335,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (call.callee->kind == ast::NodeKind::Field) {
         const auto& member = static_cast<const ast::FieldExpr&>(*call.callee);
         // `V.Alt(args...)` constructs a variant alternative.
-        if (!member.arrow && member.base->kind == ast::NodeKind::Identifier) {
-          const auto& base = static_cast<const ast::IdentifierExpr&>(*member.base);
-          if (const auto variant_type = peek_type(interner_.view(base.name));
-              variant_type.has_value() && types_.is_variant(*variant_type)) {
+        if (!member.arrow &&
+            (member.base->kind == ast::NodeKind::Identifier ||
+             member.base->kind == ast::NodeKind::TypeName)) {
+          if (const auto variant_type = variant_type_of_base(*member.base);
+              variant_type.has_value()) {
             const TypeInfo& info = types_.info(*variant_type);
             std::optional<std::uint32_t> alternative;
             for (std::size_t i = 0; i < info.alternatives.size(); ++i) {
@@ -13133,24 +13260,28 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                           hir::HirPlaceRead{*global}));
       }
       const auto& field_expr = static_cast<const ast::FieldExpr&>(expr);
-      if (!field_expr.arrow && field_expr.base->kind == ast::NodeKind::Identifier) {
-        const auto& base = static_cast<const ast::IdentifierExpr&>(*field_expr.base);
-        if (const auto enum_type = peek_type(interner_.view(base.name));
-            enum_type.has_value() && types_.is_enum(*enum_type)) {
-          const TypeInfo& info = types_.info(*enum_type);
-          for (const EnumVariant& variant : info.variants) {
-            if (variant.name == interner_.view(field_expr.field)) {
-              return finish(add(*enum_type,
-                                hir::HirIntLiteral{static_cast<std::uint64_t>(variant.value)}));
+      if (!field_expr.arrow &&
+          (field_expr.base->kind == ast::NodeKind::Identifier ||
+           field_expr.base->kind == ast::NodeKind::TypeName)) {
+        if (field_expr.base->kind == ast::NodeKind::Identifier) {
+          const auto& base = static_cast<const ast::IdentifierExpr&>(*field_expr.base);
+          if (const auto enum_type = peek_type(interner_.view(base.name));
+              enum_type.has_value() && types_.is_enum(*enum_type)) {
+            const TypeInfo& info = types_.info(*enum_type);
+            for (const EnumVariant& variant : info.variants) {
+              if (variant.name == interner_.view(field_expr.field)) {
+                return finish(add(*enum_type,
+                                  hir::HirIntLiteral{static_cast<std::uint64_t>(variant.value)}));
+              }
             }
+            error(expr.span, DiagId::SemaUnknownName,
+                  "enum '" + std::string(info.name) + "' has no variant '" +
+                      std::string(interner_.view(field_expr.field)) + "'");
+            return make_error(expr.span);
           }
-          error(expr.span, DiagId::SemaUnknownName,
-                "enum '" + std::string(info.name) + "' has no variant '" +
-                    std::string(interner_.view(field_expr.field)) + "'");
-          return make_error(expr.span);
         }
-        if (const auto variant_type = peek_type(interner_.view(base.name));
-            variant_type.has_value() && types_.is_variant(*variant_type)) {
+        if (const auto variant_type = variant_type_of_base(*field_expr.base);
+            variant_type.has_value()) {
           const TypeInfo& info = types_.info(*variant_type);
           for (std::size_t i = 0; i < info.alternatives.size(); ++i) {
             if (info.alternatives[i].name == interner_.view(field_expr.field)) {

@@ -49,6 +49,8 @@ constexpr DiagInfo kDiagnostics[] = {
      "unexpected token"},
     {DiagId::ParseUnexpectedToken, Severity::Error, "E_PARSE_UNEXPECTED_TOKEN",
      "unexpected token"},
+    {DiagId::ParseNestingTooDeep, Severity::Error, "E_PARSE_NESTING_TOO_DEEP",
+     "nesting exceeds the 48-level limit"},
     {DiagId::SemaUnknownName, Severity::Error, "E_SEMA_UNKNOWN_NAME", "unknown name"},
     {DiagId::SemaDuplicateName, Severity::Error, "E_SEMA_DUPLICATE_NAME",
      "duplicate declaration"},
