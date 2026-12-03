@@ -3823,3 +3823,15 @@ Disambiguate comparison `<` from generic argument lists.
   `<`.
 - derive_compare uses inline comparisons again.
 - Full CTest 294/294.
+
+#### build 635 — 2026-12-04
+
+Release discarded variant/delegate call results at statement end.
+
+- Variant and delegate call results are statement-scoped temporaries.
+- Variant construction releases a freshly constructed managed payload source after
+  storing it.
+- Returning a variant local transfers ownership; clearing a variant uses a bitwise
+  zero store.
+- Port discard_expr_cleanup.
+- Full CTest 294/294.
