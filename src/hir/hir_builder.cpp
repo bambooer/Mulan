@@ -3046,7 +3046,8 @@ HirExprId HirBuilder::materialize_copy(HirExprId value, Span span) {
   const bool is_move = move_exprs_.contains(value.value());
   const auto hook = hook_for(type, is_move, false);
   if (!hook) return value;
-  const LocalId temp = add_local(interner_.intern("$hook"), type, false, false, span, false);
+  const LocalId temp = add_local(
+      interner_.intern(is_move ? "$mhook" : "$hook"), type, false, false, span, false);
   const hir::HirPlace place{temp, {}};
   const HirExprId slot =
       unit_.add_expr(types_.pointer_to(type), span, hir::HirAddressOf{place});
@@ -3056,6 +3057,13 @@ HirExprId HirBuilder::materialize_copy(HirExprId value, Span span) {
   pending_stmts_.push_back(
       unit_.add_stmt(span, hir::HirLocalDecl{temp, zero_expr(type, span)}));
   pending_stmts_.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
+  if (is_move) {
+    // The hook consumed the source; leave it as a zeroed shell.
+    if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+      pending_stmts_.push_back(unit_.add_stmt(
+          span, hir::HirAssign{read->place, zero_expr(type, span)}));
+    }
+  }
   return unit_.add_expr(type, span, hir::HirPlaceRead{place});
 }
 

@@ -3623,3 +3623,14 @@ Port move regression cases and fix move source states.
 - Port move_ctor, move_assign, move_nocopy, move_cleanup_conditional, and
   move_cleanup_nested_scope.
 - Full CTest 294/294.
+
+#### build 618 — 2026-12-04
+
+Port more move cases and fix explicit move transfers.
+
+- `return move x` snapshots the value and zeroes the source; returning a compiler
+  temporary transfers it instead of destroying it.
+- Move-only temporaries passed by value are consumed by the call (source zeroed), and
+  `materialize_copy` zeroes the source after a move hook.
+- Port move_field_transfer, nocopy_use, and move_return.
+- Full CTest 294/294.
