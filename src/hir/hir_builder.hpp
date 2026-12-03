@@ -17,6 +17,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "config/build_config.hpp"
+#include "config/target_info.hpp"
 #include "diag/diagnostic_sink.hpp"
 #include "hir/hir.hpp"
 #include "source/source_manager.hpp"
@@ -40,6 +42,9 @@ class HirBuilder {
   // Always returns a unit; user errors are reported to the sink. Pass functions are declared
   // first so bodies may call functions declared later in the file.
   hir::HirUnit build();
+
+  // Makes the `std.comptime` target/build constants available as ordinary values (S18.5).
+  void set_comptime_environment(const TargetInfo& target, const BuildConfig& build);
 
  private:
   struct BodyEntry {
@@ -262,6 +267,9 @@ class HirBuilder {
                                                              bool report_ambiguous = true);
   [[nodiscard]] std::optional<ManifestConstant> find_manifest_in_unit(
       std::uint32_t unit, InternedString name);
+  [[nodiscard]] bool unit_uses_comptime() const;
+  [[nodiscard]] std::optional<TypeId> comptime_enum_type(std::string_view name);
+  [[nodiscard]] std::optional<ManifestConstant> comptime_constant(InternedString name);
   [[nodiscard]] std::optional<ManifestConstant> eval_manifest(const ast::Expr& expr);
   [[nodiscard]] HirExprId build_manifest_value(const ManifestConstant& value, Span span);
   // Value parameters of the generic instance being lowered (`<N: isize>`), consulted by
@@ -345,6 +353,9 @@ class HirBuilder {
   // Local count at each active lexical scope entry; a duplicate declaration is only an error
   // when the previous binding belongs to the same scope (ids at or after the mark).
   std::vector<std::uint32_t> scope_marks_;
+  const TargetInfo* comptime_target_ = nullptr;
+  const BuildConfig* comptime_build_ = nullptr;
+  std::unordered_map<std::string, TypeId> comptime_enum_types_;
   std::unordered_set<std::string> moved_places_;
   std::unordered_map<std::uint32_t, std::uint32_t> local_control_depth_;
   std::uint32_t control_depth_ = 0;

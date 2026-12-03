@@ -1007,7 +1007,105 @@ std::string HirBuilder::type_key(std::uint32_t unit, std::string_view name,
   return "$u" + std::to_string(unit) + "$" + std::string(name);
 }
 
+void HirBuilder::set_comptime_environment(const TargetInfo& target, const BuildConfig& build) {
+  comptime_target_ = &target;
+  comptime_build_ = &build;
+}
+
+bool HirBuilder::unit_uses_comptime() const {
+  if (current_unit_ >= programs_.size() || programs_[current_unit_] == nullptr) return false;
+  for (const std::string& use : programs_[current_unit_]->uses) {
+    if (use == "std.comptime") return true;
+  }
+  return false;
+}
+
+std::optional<TypeId> HirBuilder::comptime_enum_type(std::string_view name) {
+  if (comptime_target_ == nullptr || !unit_uses_comptime()) return std::nullopt;
+  std::vector<std::pair<std::string, std::int64_t>> variants;
+  if (name == "TargetOS") {
+    variants = {{"Windows", 0}, {"Linux", 1}, {"MacOS", 2}};
+  } else if (name == "TargetArch") {
+    variants = {{"X86_64", 0}, {"AArch64", 1}};
+  } else if (name == "TargetABI") {
+    variants = {{"MSVC", 0}, {"UCRT", 1}, {"GNU", 2}, {"Musl", 3}, {"None", 4}};
+  } else if (name == "Endianness") {
+    variants = {{"Little", 0}, {"Big", 1}};
+  } else {
+    return std::nullopt;
+  }
+  const std::string key = "std.comptime." + std::string(name);
+  if (const auto found = comptime_enum_types_.find(key); found != comptime_enum_types_.end()) {
+    return found->second;
+  }
+  const TypeId type = types_.enum_type(key, std::string(name), variants);
+  comptime_enum_types_.emplace(key, type);
+  return type;
+}
+
+std::optional<HirBuilder::ManifestConstant> HirBuilder::comptime_constant(InternedString name) {
+  if (comptime_target_ == nullptr || comptime_build_ == nullptr || !unit_uses_comptime()) {
+    return std::nullopt;
+  }
+  const std::string_view text = interner_.view(name);
+  const auto make_value = [&](TypeId type, ManifestConstant::Kind kind,
+                              std::int64_t value) -> ManifestConstant {
+    ManifestConstant constant;
+    constant.type = type;
+    constant.kind = kind;
+    constant.integer = value;
+    return constant;
+  };
+  if (text == "target_os") {
+    const auto type = comptime_enum_type("TargetOS");
+    if (!type) return std::nullopt;
+    const int value = comptime_target_->os == Os::Windows ? 0
+                      : comptime_target_->os == Os::Linux ? 1
+                                                          : 2;
+    return make_value(*type, ManifestConstant::Kind::Integer, value);
+  }
+  if (text == "target_arch") {
+    const auto type = comptime_enum_type("TargetArch");
+    if (!type) return std::nullopt;
+    const int value = comptime_target_->arch == Arch::X86_64 ? 0 : 1;
+    return make_value(*type, ManifestConstant::Kind::Integer, value);
+  }
+  if (text == "target_abi") {
+    const auto type = comptime_enum_type("TargetABI");
+    if (!type) return std::nullopt;
+    int value = 4;  // None
+    switch (comptime_target_->abi) {
+      case Abi::Msvc: value = 0; break;
+      case Abi::Ucrt: value = 1; break;
+      case Abi::Gnu: value = 2; break;
+      case Abi::Musl: value = 3; break;
+      case Abi::None: value = 4; break;
+    }
+    return make_value(*type, ManifestConstant::Kind::Integer, value);
+  }
+  if (text == "target_pointer_bits") {
+    return make_value(types_.isize_type(), ManifestConstant::Kind::Integer,
+                      static_cast<std::int64_t>(comptime_target_->pointer_bits));
+  }
+  if (text == "target_endianness") {
+    const auto type = comptime_enum_type("Endianness");
+    if (!type) return std::nullopt;
+    const int value = comptime_target_->endianness == Endianness::Little ? 0 : 1;
+    return make_value(*type, ManifestConstant::Kind::Integer, value);
+  }
+  if (text == "is_debug_build") {
+    return make_value(types_.bool_type(), ManifestConstant::Kind::Bool,
+                      comptime_build_->mode == BuildMode::Debug ? 1 : 0);
+  }
+  if (text == "is_single_threaded") {
+    return make_value(types_.bool_type(), ManifestConstant::Kind::Bool,
+                      comptime_build_->single_thread ? 1 : 0);
+  }
+  return std::nullopt;
+}
+
 std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
+  if (const auto type = comptime_enum_type(name); type.has_value()) return type;
   const auto found = type_symbols_.find(interner_.intern(name));
   if (found == type_symbols_.end()) return std::nullopt;
   std::optional<TypeId> result;
@@ -1020,6 +1118,7 @@ std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
 }
 
 std::optional<TypeId> HirBuilder::find_type(std::string_view name, Span span) {
+  if (const auto type = comptime_enum_type(name); type.has_value()) return type;
   const auto found = type_symbols_.find(interner_.intern(name));
   if (found != type_symbols_.end()) {
     std::optional<TypeId> result;
@@ -2966,7 +3065,7 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::find_manifest(InternedSt
                                                                      Span span,
                                                                      bool report_ambiguous) {
   const auto found = manifest_symbols_.find(name);
-  if (found == manifest_symbols_.end()) return std::nullopt;
+  if (found == manifest_symbols_.end()) return comptime_constant(name);
   std::optional<ManifestConstant> result;
   for (const ManifestSymbol& symbol : found->second) {
     if (!can_see(symbol.unit, symbol.visibility)) continue;
@@ -2979,7 +3078,8 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::find_manifest(InternedSt
     }
     result = symbol.constant;
   }
-  return result;
+  if (result.has_value()) return result;
+  return comptime_constant(name);
 }
 
 std::optional<HirBuilder::ManifestConstant> HirBuilder::find_manifest_in_unit(
@@ -3046,6 +3146,7 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
         for (const EnumVariant& variant : types_.info(*type).variants) {
           if (variant.name != interner_.view(field.field)) continue;
           ManifestConstant constant;
+          constant.type = *type;
           constant.kind = ManifestConstant::Kind::Integer;
           constant.integer = static_cast<std::int64_t>(variant.value);
           return constant;
@@ -9713,6 +9814,9 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       if (const auto external = find_extern_var(identifier.name, expr.span);
           external.has_value()) {
         return external->type;
+      }
+      if (const auto builtin = comptime_constant(identifier.name); builtin.has_value()) {
+        return builtin->type;
       }
       return std::nullopt;
     }

@@ -3298,3 +3298,16 @@ Give blocks and for-init clauses their own local scopes.
 - Shadowing an outer local is now legal, and sibling blocks/loops can reuse names.
 - Restore the original variable names in the `for_c_style` and `class_cleanup` regression cases.
 - Full CTest 294/294.
+
+#### build 590 — 2026-12-03
+
+Make std.comptime target constants ordinary values.
+
+- `use std.comptime` now exposes `target_os` / `target_arch` / `target_abi` /
+  `target_pointer_bits` / `target_endianness` / `is_debug_build` / `is_single_threaded`, and
+  the `TargetOS` / `TargetArch` / `TargetABI` / `Endianness` enums, to normal expressions
+  (not only `#if`).
+- The driver passes the target/build environment to the HIR builder; the constants also work
+  as array lengths and in constant contexts.
+- Port the `if_target` regression case.
+- Full CTest 294/294.
