@@ -3699,3 +3699,4 @@ Evaluate floating-point literals in directive conditions.
 - Full CTest 294/294.
 - Port option_move and option_nomove.
 - Port varargs.
+- Port multi_index_op.
