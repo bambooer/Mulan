@@ -443,6 +443,33 @@ std::vector<FuncId> HirBuilder::matching_operators(TypeId owner, InternedString 
 }
 
 
+std::vector<FuncId> HirBuilder::matching_static_operators(TypeId owner,
+                                                         InternedString symbol,
+                                                         TypeId left,
+                                                         TypeId right) const {
+  const auto found = static_operator_ids_.find(method_key(owner, symbol));
+  if (found == static_operator_ids_.end()) return {};
+  std::vector<FuncId> matches;
+  for (FuncId id : found->second) {
+    const hir::HirFunction& function = unit_.function(id);
+    if (function.params.size() != 2) continue;
+    const hir::HirLocal& p0 = function.locals[function.params[0].value()];
+    const hir::HirLocal& p1 = function.locals[function.params[1].value()];
+    const TypeId t0 = p0.is_ref && types_.is_pointer(p0.type)
+                          ? types_.info(p0.type).element
+                          : p0.type;
+    const TypeId t1 = p1.is_ref && types_.is_pointer(p1.type)
+                          ? types_.info(p1.type).element
+                          : p1.type;
+    if (types_.implicitly_convertible(left, t0) &&
+        types_.implicitly_convertible(right, t1)) {
+      matches.push_back(id);
+    }
+  }
+  return matches;
+}
+
+
 std::vector<FuncId> HirBuilder::matching_operators_multi(
     TypeId owner, InternedString symbol,
     const std::vector<TypeId>& operands) const {
@@ -631,6 +658,10 @@ std::optional<HirExprId> HirBuilder::build_user_binary(
     }
   }
 
+  if (auto static_call = build_static_binary(lhs_place, lhs_value, rhs_place, rhs_value,
+                                             op, span)) {
+    return static_call;
+  }
   if (types_.is_class(left) && (op == BinaryOp::Equal || op == BinaryOp::NotEqual)) {
     return std::nullopt;  // class handles keep their built-in identity comparison
   }
@@ -638,6 +669,189 @@ std::optional<HirExprId> HirBuilder::build_user_binary(
         "no matching operator '" + std::string(symbol) + "' for '" +
             std::string(types_.name(left)) + "'");
   return std::nullopt;
+}
+
+std::optional<HirExprId> HirBuilder::build_static_binary(
+    const std::optional<hir::HirPlace>& lhs_place, HirExprId lhs_value,
+    const std::optional<hir::HirPlace>& rhs_place, HirExprId rhs_value, BinaryOp op,
+    Span span) {
+  const char* symbol = binary_symbol(op);
+  if (symbol == nullptr) return std::nullopt;
+  const TypeId left = lhs_place.has_value() ? place_type(*lhs_place)
+                                            : unit_.expr(lhs_value).type;
+  const TypeId right = rhs_place.has_value() ? place_type(*rhs_place)
+                                             : unit_.expr(rhs_value).type;
+  const InternedString sym = interner_.intern(symbol);
+  std::vector<FuncId> matches;
+  const auto collect = [&](TypeId owner) {
+    for (FuncId id : matching_static_operators(owner, sym, left, right)) {
+      if (std::find(matches.begin(), matches.end(), id) == matches.end()) {
+        matches.push_back(id);
+      }
+    }
+  };
+  if (types_.is_struct(left) || types_.is_class(left)) collect(left);
+  if (right != left && (types_.is_struct(right) || types_.is_class(right))) {
+    collect(right);
+  }
+  if (matches.empty()) return std::nullopt;
+  if (matches.size() > 1) {
+    error(span, DiagId::SemaTypeMismatch,
+          "call to static operator '" + std::string(symbol) + "' is ambiguous");
+    return make_error(span);
+  }
+  const FuncId callee = matches.front();
+  const auto owner_it = static_operator_owner_by_id_.find(callee.value());
+  if (owner_it != static_operator_owner_by_id_.end() &&
+      static_operator_private_by_id_.contains(callee.value()) &&
+      static_operator_private_by_id_.at(callee.value()) &&
+      current_method_owner_ != owner_it->second) {
+    error(span, DiagId::SemaPrivateAccess,
+          "static operator '" + std::string(symbol) + "' of '" +
+              std::string(types_.name(owner_it->second)) + "' is private");
+    return make_error(span);
+  }
+  const hir::HirFunction& function = unit_.function(callee);
+  std::vector<hir::HirLocal> params;
+  params.reserve(function.params.size());
+  for (LocalId param : function.params) {
+    params.push_back(function.locals[param.value()]);
+  }
+  const TypeId return_type = function.return_type;
+  const bool returns_ref = function.returns_ref;
+  const auto value_of = [&](const std::optional<hir::HirPlace>& place,
+                            HirExprId value) -> HirExprId {
+    if (value.valid()) return value;
+    return unit_.add_expr(place_type(*place), span, hir::HirPlaceRead{*place});
+  };
+  std::vector<HirExprId> args;
+  args.reserve(2);
+  args.push_back(ref_argument_for(value_of(lhs_place, lhs_value), params[0], span));
+  args.push_back(ref_argument_for(value_of(rhs_place, rhs_value), params[1], span));
+  note_call_arguments(callee, 0, args, span);
+  HirExprId call = unit_.add_expr(return_type, span, hir::HirCall{callee, std::move(args)});
+  if (returns_ref) call = read_ref_result(call, span);
+  return call;
+}
+
+void HirBuilder::lower_static_operator(
+    const ast::FuncDecl* method, TypeId owner, std::uint32_t unit,
+    const std::vector<std::pair<InternedString, TypeId>>& bindings) {
+  const std::string symbol(interner_.view(method->operator_symbol));
+  const bool binary_operator =
+      symbol == "+" || symbol == "-" || symbol == "*" || symbol == "/" ||
+      symbol == "%" || symbol == "&" || symbol == "|" || symbol == "^" ||
+      symbol == "<<" || symbol == ">>" || symbol == "==" || symbol == "!=" ||
+      symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=";
+  if (!binary_operator) {
+    error(method->span, DiagId::SemaUnsupported,
+          "a static operator must be a binary arithmetic, bit, shift, or comparison operator");
+    return;
+  }
+  if (!method->type_params.empty()) {
+    error(method->span, DiagId::SemaUnsupported,
+          "a static operator cannot declare its own type parameters");
+    return;
+  }
+  if (method->is_const_method) {
+    error(method->span, DiagId::SemaUnsupported, "a static operator cannot be const");
+    return;
+  }
+  if (method->params.size() != 2) {
+    error(method->span, DiagId::SemaArgumentCount,
+          "a static binary operator must take exactly two parameters");
+    return;
+  }
+  const bool comparison = symbol == "==" || symbol == "!=" || symbol == "<" ||
+                          symbol == "<=" || symbol == ">" || symbol == ">=";
+  hir::HirFunction lowered;
+  lowered.is_static_method = true;
+  lowered.is_operator = true;
+  lowered.operator_symbol = method->operator_symbol;
+  lowered.is_noexcept = method->is_noexcept;
+  lowered.returns_ref = method->returns_ref;
+  lowered.returns_const_ref = method->returns_const_ref;
+  lowered.return_type = method->return_type != nullptr
+                            ? lower_type(*method->return_type)
+                            : types_.error_type();
+  if (comparison && !types_.is_error(lowered.return_type) &&
+      !types_.is_bool(lowered.return_type)) {
+    error(method->span, DiagId::SemaTypeMismatch,
+          "a comparison operator must return bool");
+  }
+  if (!comparison && !types_.is_error(lowered.return_type) &&
+      types_.is_void(lowered.return_type)) {
+    error(method->span, DiagId::SemaTypeMismatch,
+          "a binary operator must return a value");
+  }
+  std::vector<TypeId> param_types;
+  param_types.reserve(2);
+  bool owner_operand = false;
+  for (const ast::Param& param : method->params) {
+    const TypeId type = param.type != nullptr ? lower_type(*param.type)
+                                              : types_.error_type();
+    if (types_.is_void(type)) {
+      error(param.span, DiagId::SemaVoidValue, "parameter cannot have type 'void'");
+    }
+    if (param.mode == ast::ParamMode::Ref || param.mode == ast::ParamMode::MoveRef ||
+        param.mode == ast::ParamMode::Move) {
+      error(param.span, DiagId::SemaUnsupported,
+            "operator parameters must be by value or const ref");
+    }
+    const bool by_ref = param.mode == ast::ParamMode::ConstRef;
+    const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+    lowered.locals.push_back(
+        {param.name, by_ref ? types_.pointer_to(type) : type, true,
+         param.mode == ast::ParamMode::ConstRef, param.span, by_ref,
+         by_ref ? param_mode(param.mode) : hir::ParamMode::Value});
+    lowered.params.push_back(local);
+    param_types.push_back(type);
+    owner_operand = owner_operand || type == owner;
+  }
+  if (!owner_operand) {
+    error(method->span, DiagId::SemaTypeMismatch,
+          "a static operator must take at least one operand of '" +
+              std::string(types_.name(owner)) + "'");
+    return;
+  }
+  if (types_.is_class(owner) && (symbol == "==" || symbol == "!=") &&
+      param_types[0] == owner && param_types[1] == owner) {
+    error(method->span, DiagId::SemaTypeMismatch,
+          "class equality is identity and cannot be overloaded by a static operator");
+    return;
+  }
+  (void)validate_default_arguments(method->params, false, method->span);
+  const std::uint64_t key = method_key(owner, method->operator_symbol);
+  for (FuncId existing : static_operator_ids_[key]) {
+    const hir::HirFunction& other = unit_.function(existing);
+    if (other.params.size() != lowered.params.size()) continue;
+    bool same = true;
+    for (std::size_t i = 0; i < lowered.params.size(); ++i) {
+      const hir::HirLocal& mine = lowered.locals[lowered.params[i].value()];
+      const hir::HirLocal& theirs = other.locals[other.params[i].value()];
+      if (mine.type != theirs.type || mine.mode != theirs.mode) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      error(method->span, DiagId::SemaDuplicateName,
+            "duplicate static operator '" + symbol + "' for '" +
+                std::string(types_.name(owner)) + "'");
+      return;
+    }
+  }
+  const std::string owner_name(types_.name(owner));
+  const std::uint32_t ordinal = operator_counts_[key]++;
+  lowered.name = interner_.intern(owner_name + ".__sop_" + operator_tag(symbol) + "_" +
+                                  std::to_string(ordinal));
+  const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
+  static_operator_ids_[key].push_back(id);
+  static_operator_private_by_id_[id.value()] = method->is_private;
+  static_operator_owner_by_id_[id.value()] = owner;
+  if (method->body != nullptr) {
+    bodies_.push_back({id, method, nullptr, owner, LocalId{}, false, unit, bindings, {}, true});
+  }
 }
 
 std::optional<HirExprId> HirBuilder::build_user_unary(
@@ -2964,10 +3178,14 @@ void HirBuilder::declare_functions() {
       const bool lifecycle_hook = copy_ctor || move_ctor || copy_assign || move_assign;
       const bool is_operator = method->is_operator;
       const bool is_static = method->is_static_method;
+      if (is_static && is_operator) {
+        lower_static_operator(method, owner_type, entry.unit, {});
+        continue;
+      }
       if (is_static &&
-          (lifecycle_hook || is_operator || method->is_constructor || method->is_destructor)) {
+          (lifecycle_hook || method->is_constructor || method->is_destructor)) {
         error(method->span, DiagId::SemaUnsupported,
-              "constructors, destructors, lifecycle hooks, and operators cannot be static");
+              "constructors, destructors, and lifecycle hooks cannot be static");
         continue;
       }
       const std::string op_symbol =
@@ -5107,10 +5325,16 @@ TypeId HirBuilder::instantiate_generic_class(
             "methods of a generic type cannot declare their own type parameters yet");
       continue;
     }
-    if (is_static && (method->is_constructor || method->is_destructor ||
-                      method->is_operator)) {
+    if (is_static && method->is_operator) {
+      const std::uint32_t saved_unit = current_unit_;
+      current_unit_ = generic.unit;
+      lower_static_operator(method, instance, generic.unit, bindings);
+      current_unit_ = saved_unit;
+      continue;
+    }
+    if (is_static && (method->is_constructor || method->is_destructor)) {
       error(method->span, DiagId::SemaUnsupported,
-            "constructors, destructors, and operators cannot be static");
+            "constructors and destructors cannot be static");
       continue;
     }
     if (!declaration->is_class && (method->is_constructor || method->is_destructor)) {
@@ -5807,6 +6031,26 @@ HirExprId HirBuilder::read_ref_result(HirExprId call, Span span) {
   const TypeId type = unit_.expr(call).type;
   if (!types_.is_pointer(type)) return call;
   return unit_.add_expr(types_.info(type).element, span, hir::HirDeref{call});
+}
+
+HirExprId HirBuilder::ref_argument_for(HirExprId value,
+                                       const hir::HirLocal& parameter, Span span) {
+  if (!parameter.is_ref) return materialize_copy(value, span);
+  const TypeId pointer_type =
+      types_.is_pointer(parameter.type) ? parameter.type
+                                        : types_.pointer_to(parameter.type);
+  if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+    return unit_.add_expr(pointer_type, span,
+                          hir::HirAddressOfRead{value, read->place});
+  }
+  const LocalId temp = add_local(interner_.intern("$refarg"), unit_.expr(value).type,
+                                 false, false, span, false);
+  pending_stmts_.push_back(
+      unit_.add_stmt(span, hir::HirLocalDecl{temp, value}));
+  const hir::HirPlace place{temp, {}};
+  const HirExprId read =
+      unit_.add_expr(unit_.expr(value).type, span, hir::HirPlaceRead{place});
+  return unit_.add_expr(pointer_type, span, hir::HirAddressOfRead{read, place});
 }
 
 HirExprId HirBuilder::ref_argument(HirExprId value, FuncId callee, Span span) {
@@ -10767,6 +11011,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       }
       const TypeId raw_lhs = unit_.expr(lhs).type;
       const TypeId raw_rhs = unit_.expr(rhs).type;
+      const bool member_operator_path =
+          (types_.is_struct(raw_lhs) || types_.is_class(raw_lhs)) &&
+          operator_types_.contains(raw_lhs.value());
+      if (!member_operator_path && !null_on_left && !null_on_right) {
+        if (auto user = build_static_binary(std::nullopt, lhs, std::nullopt, rhs,
+                                            binary.op, expr.span)) {
+          return finish(*user);
+        }
+      }
       if (types_.is_class(raw_lhs) && operator_types_.contains(raw_lhs.value())) {
         if (auto user = build_user_binary(std::nullopt, lhs, std::nullopt, rhs,
                                           binary.op, expr.span)) {

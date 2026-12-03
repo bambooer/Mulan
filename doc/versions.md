@@ -3210,3 +3210,18 @@ Add static methods.
   parameters on static methods are deferred.
 - New `static_method.mu` fixture (struct/class/generic/private/default args) and nine
   must-fail checks; full CTest 274/274.
+
+#### build 583 — 2026-12-03
+
+Add static binary operators (stage 1: additive).
+
+- Parser/HIR accept `static R operator+(L left, U right)` inside struct/class; exactly
+  two parameters, at least one of the declaring type; binary arithmetic/bit/shift/comparison only.
+- `a op b` first resolves the existing member operator, then static operators declared on either
+  operand type; multiple static matches are an ambiguity error.
+- No `this`/`const`; parameters by value or `const ref`; class equality remains identity
+  (static `==`/`!=` with both operands of the same class is rejected).
+- Member binary operators are retained during migration; static unary/compound/`[]`/`=` and
+  static operators in interfaces/extensions are not enabled yet.
+- New `static_operator.mu` fixture and six must-fail checks; full CTest 281/281.
+- Not yet: static interface members, static-only binary operators, generic static constraints.

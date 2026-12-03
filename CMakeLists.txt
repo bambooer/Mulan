@@ -238,6 +238,13 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_METHOD}" -o "${MUC_STATIC_METHOD_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STATIC_OPERATOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator.mu")
+  set(MUC_STATIC_OPERATOR_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_operator${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_operator
+    COMMAND muc build "${MUC_STATIC_OPERATOR}" -o "${MUC_STATIC_OPERATOR_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CTOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ctor.mu")
   set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ctor
@@ -809,6 +816,36 @@ if(MUC_BUILD_TESTS)
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_method_type_param.mu")
   set_tests_properties(cli_check_static_method_type_param PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_operator_no_self
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_no_self.mu")
+  set_tests_properties(cli_check_static_operator_no_self PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_operator_class_eq
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_class_eq.mu")
+  set_tests_properties(cli_check_static_operator_class_eq PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_operator_unary
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_unary.mu")
+  set_tests_properties(cli_check_static_operator_unary PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_operator_compound
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_compound.mu")
+  set_tests_properties(cli_check_static_operator_compound PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_operator_ambiguous
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_ambiguous.mu")
+  set_tests_properties(cli_check_static_operator_ambiguous PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_operator_interface
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_interface.mu")
+  set_tests_properties(cli_check_static_operator_interface PROPERTIES WILL_FAIL TRUE)
 
   add_test(NAME cli_check_internal_unit_cross_library_rejected
     COMMAND muc --check

@@ -1066,11 +1066,6 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       continue;
     }
     if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
-      if (member_is_static) {
-        error(peek(), DiagId::SemaUnsupported, "an operator cannot be static");
-        skip_statement();
-        continue;
-      }
       std::string symbol;
       std::size_t symbol_tokens = 0;
       if (peek(1).kind == TokenKind::LBracket && peek(2).kind == TokenKind::RBracket) {
@@ -1102,11 +1097,34 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         }
         ast::BlockStmt* body = parse_block();
         if (body == nullptr) continue;
+        if (member_is_static) {
+          const bool binary_operator =
+              symbol == "+" || symbol == "-" || symbol == "*" || symbol == "/" ||
+              symbol == "%" || symbol == "&" || symbol == "|" || symbol == "^" ||
+              symbol == "<<" || symbol == ">>" || symbol == "==" || symbol == "!=" ||
+              symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=";
+          if (!binary_operator) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static operator must be a binary arithmetic, bit, shift, or comparison operator");
+            continue;
+          }
+          if (params.size() != 2) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static binary operator must take exactly two parameters");
+            continue;
+          }
+          if (op_const) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "a static operator cannot be const");
+            continue;
+          }
+        }
         ast::FuncDecl* op = program_.make<ast::FuncDecl>(
             finish(member_start), ast::Visibility::None, false, false, type,
             interner_.intern("operator" + symbol), std::move(params), body);
         op->is_operator = true;
         op->operator_symbol = interner_.intern(symbol);
+        op->is_static_method = member_is_static;
         if (symbol == "=" && !op->params.empty()) {
           if (op->params[0].mode == ast::ParamMode::ConstRef ||
               op->params[0].mode == ast::ParamMode::Ref) {

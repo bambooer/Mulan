@@ -166,6 +166,8 @@ class HirBuilder {
   [[nodiscard]] hir::HirFunction& apply_returns_ref(hir::HirFunction& function);
   [[nodiscard]] HirExprId read_ref_result(HirExprId call, Span span);
   [[nodiscard]] HirExprId ref_argument(HirExprId value, FuncId callee, Span span);
+  [[nodiscard]] HirExprId ref_argument_for(HirExprId value,
+                                           const hir::HirLocal& parameter, Span span);
   [[nodiscard]] HirExprId build_generic_ref_argument(
       const ast::Expr& argument, const ast::Param& parameter,
       std::optional<InternedString> type_parameter, Span span);
@@ -375,6 +377,9 @@ class HirBuilder {
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
   std::unordered_map<std::uint64_t, FuncId> static_method_ids_;
+  std::unordered_map<std::uint64_t, std::vector<FuncId>> static_operator_ids_;
+  std::unordered_map<std::uint32_t, bool> static_operator_private_by_id_;
+  std::unordered_map<std::uint32_t, TypeId> static_operator_owner_by_id_;
   std::unordered_map<std::uint64_t, std::vector<FuncId>> operator_ids_;
   std::unordered_set<std::uint32_t> operator_types_;
   std::unordered_map<std::uint64_t, std::uint32_t> operator_counts_;
@@ -401,6 +406,10 @@ class HirBuilder {
   [[nodiscard]] std::vector<FuncId> matching_operators(TypeId owner, InternedString symbol,
                                                        TypeId operand,
                                                        bool has_operand) const;
+  [[nodiscard]] std::vector<FuncId> matching_static_operators(TypeId owner,
+                                                              InternedString symbol,
+                                                              TypeId left,
+                                                              TypeId right) const;
   [[nodiscard]] std::vector<FuncId> matching_operators_multi(
       TypeId owner, InternedString symbol,
       const std::vector<TypeId>& operands) const;
@@ -418,6 +427,13 @@ class HirBuilder {
       const std::optional<hir::HirPlace>& lhs_place, HirExprId lhs_value,
       const std::optional<hir::HirPlace>& rhs_place, HirExprId rhs_value, BinaryOp op,
       Span span);
+  [[nodiscard]] std::optional<HirExprId> build_static_binary(
+      const std::optional<hir::HirPlace>& lhs_place, HirExprId lhs_value,
+      const std::optional<hir::HirPlace>& rhs_place, HirExprId rhs_value, BinaryOp op,
+      Span span);
+  void lower_static_operator(
+      const ast::FuncDecl* method, TypeId owner, std::uint32_t unit,
+      const std::vector<std::pair<InternedString, TypeId>>& bindings);
   [[nodiscard]] std::optional<HirExprId> build_user_unary(
       const std::optional<hir::HirPlace>& operand_place, HirExprId operand_value,
       UnaryOp op, Span span);
