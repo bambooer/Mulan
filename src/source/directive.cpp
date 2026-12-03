@@ -20,13 +20,14 @@ namespace muc {
 namespace {
 
 struct Value {
-  enum class Kind { Int, Bool, String, Enum } kind = Kind::Int;
+  enum class Kind { Int, Bool, String, Enum, Float } kind = Kind::Int;
   std::int64_t integer = 0;
   bool boolean = false;
   std::string text;
   std::string enum_type;  // Enum only
   int bits = 64;          // Int only: declared width
   bool is_unsigned = false;  // Int only
+  double floating = 0.0;     // Float only
 };
 
 std::int64_t wrap_integer(std::int64_t value, int bits, bool is_unsigned) {
@@ -199,6 +200,13 @@ class Evaluator {
           if (kind == TokenKind::Greater) result = lhs.integer > rhs.integer;
           if (kind == TokenKind::GreaterEqual) result = lhs.integer >= rhs.integer;
         }
+      } else if (lhs.kind == Value::Kind::Float) {
+        if (kind == TokenKind::EqualEqual) result = lhs.floating == rhs.floating;
+        if (kind == TokenKind::BangEqual) result = lhs.floating != rhs.floating;
+        if (kind == TokenKind::Less) result = lhs.floating < rhs.floating;
+        if (kind == TokenKind::LessEqual) result = lhs.floating <= rhs.floating;
+        if (kind == TokenKind::Greater) result = lhs.floating > rhs.floating;
+        if (kind == TokenKind::GreaterEqual) result = lhs.floating >= rhs.floating;
       } else if (lhs.kind == Value::Kind::String) {
         if (kind == TokenKind::EqualEqual) result = lhs.text == rhs.text;
         if (kind == TokenKind::BangEqual) result = lhs.text != rhs.text;
@@ -329,6 +337,13 @@ class Evaluator {
       }
       value.integer = wrap_integer(static_cast<std::int64_t>(token.int_value), value.bits,
                                    value.is_unsigned);
+      return value;
+    }
+    if (token.kind == TokenKind::FloatLiteral) {
+      Value value;
+      value.kind = Value::Kind::Float;
+      value.floating = token.is_float32 ? static_cast<double>(static_cast<float>(token.float_value))
+                                        : token.float_value;
       return value;
     }
     if (token.kind == TokenKind::KwTrue || token.kind == TokenKind::KwFalse) {

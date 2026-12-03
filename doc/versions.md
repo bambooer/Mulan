@@ -3689,3 +3689,11 @@ Resolve default member initializers for generic instances.
 - Port generic_const_member and generic_const_contract.
 - Full CTest 294/294.
 - Port if_comptime and if_comptime_func (current target constant spellings).
+
+#### build 624 — 2026-12-04
+
+Evaluate floating-point literals in directive conditions.
+
+- `#if` accepts float/double literals; f32 literals round through float before comparison.
+- Port if_float32_literal, if_generic_arm, and if_user_const_scope.
+- Full CTest 294/294.
