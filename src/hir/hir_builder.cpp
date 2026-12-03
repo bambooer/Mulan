@@ -26,6 +26,10 @@
 namespace muc {
 namespace {
 
+bool param_is_const(ast::ParamMode mode) {
+  return mode == ast::ParamMode::Const || mode == ast::ParamMode::ConstRef;
+}
+
 const char* binary_symbol(BinaryOp op) {
   switch (op) {
     case BinaryOp::Add: return "+";
@@ -905,7 +909,7 @@ void HirBuilder::lower_static_operator(
     const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
     lowered.locals.push_back(
         {param.name, by_ref ? types_.pointer_to(type) : type, true,
-         param.mode == ast::ParamMode::ConstRef, param.span, by_ref,
+         param_is_const(param.mode), param.span, by_ref,
          by_ref ? param_mode(param.mode) : hir::ParamMode::Value});
     lowered.params.push_back(local);
     param_types.push_back(type);
@@ -2975,7 +2979,7 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
                           param.mode == ast::ParamMode::MoveRef;
       const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
       lowered.locals.push_back({param.name, local_type, true,
-                                param.mode == ast::ParamMode::ConstRef, param.span,
+                                param_is_const(param.mode), param.span,
                                 by_ref,
                                 by_ref ? param_mode(param.mode) : hir::ParamMode::Value});
       lowered.params.push_back(local);
@@ -3565,7 +3569,7 @@ void HirBuilder::declare_functions() {
                           param.mode == ast::ParamMode::MoveRef;
       const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
       lowered.locals.push_back({param.name, local_type, true,
-                                param.mode == ast::ParamMode::ConstRef, param.span,
+                                param_is_const(param.mode), param.span,
                                 by_ref, by_ref ? param_mode(param.mode)
                                                : hir::ParamMode::Value});
       lowered.params.push_back(local);
@@ -3798,7 +3802,7 @@ void HirBuilder::declare_functions() {
             by_ref ? param_mode(param.mode)
                    : lifecycle_hook ? param_mode(param.mode) : hir::ParamMode::Value;
         lowered.locals.push_back({param.name, local_type, true,
-                                  param.mode == ast::ParamMode::ConstRef, param.span,
+                                  param_is_const(param.mode), param.span,
                                   by_ref, stored_mode});
         lowered.params.push_back(local);
       }
@@ -4904,7 +4908,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
                         param.mode == ast::ParamMode::MoveRef;
     const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
     lowered.locals.push_back({param.name, local_type, true,
-                              param.mode == ast::ParamMode::ConstRef, param.span,
+                              param_is_const(param.mode), param.span,
                               by_ref, by_ref ? param_mode(param.mode)
                                              : hir::ParamMode::Value});
     lowered.params.push_back(local);
@@ -5302,7 +5306,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
                         param.mode == ast::ParamMode::MoveRef;
     const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
     lowered.locals.push_back({param.name, local_type, true,
-                              param.mode == ast::ParamMode::ConstRef, param.span,
+                              param_is_const(param.mode), param.span,
                               by_ref, by_ref ? param_mode(param.mode)
                                              : hir::ParamMode::Value});
     lowered.params.push_back(local);
@@ -6307,7 +6311,7 @@ TypeId HirBuilder::instantiate_generic_class(
                           param.mode == ast::ParamMode::MoveRef;
       const TypeId local_type = by_ref ? types_.pointer_to(type) : type;
       lowered.locals.push_back({param.name, local_type, true,
-                                param.mode == ast::ParamMode::ConstRef, param.span,
+                                param_is_const(param.mode), param.span,
                                 by_ref, by_ref ? param_mode(param.mode)
                                                : hir::ParamMode::Value});
       lowered.params.push_back(local);
@@ -7194,7 +7198,7 @@ HirExprId HirBuilder::build_generic_ref_argument(
     return make_error(span);
   }
   const hir::HirLocal synthetic{InternedString{}, types_.pointer_to(referent), true,
-                                parameter.mode == ast::ParamMode::ConstRef, span, true,
+                                param_is_const(parameter.mode), span, true,
                                 param_mode(parameter.mode)};
   return build_argument(argument, synthetic, span);
 }

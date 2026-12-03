@@ -3750,3 +3750,11 @@ Infer generic target bindings through const-qualified types.
 - Add negative cases argument_count, return_type, break_outside_loop, and void_value.
 - Add negative cases continue_outside_loop, const_field_assign, duplicate_const, unknown_type, and unknown_member.
 - Add negative case binary_type.
+
+#### build 628 — 2026-12-04
+
+Reject assignments to const value parameters.
+
+- A `const T` value parameter keeps its const qualification on the HIR local.
+- Add the const_param_assign negative case.
+- Full CTest 294/294.
