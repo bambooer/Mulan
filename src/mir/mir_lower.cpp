@@ -222,6 +222,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
         }
       }
     }
+    // By-value struct parameters own their copy; the return-path pass below drops them.
     // S05.2.R04.12: structural-mutation entries reject active borrows. `const` methods and
     // the borrow-only surface (subscript, cursor protocol, construction/destruction) are
     // read-only or structure-neutral and stay silent.
@@ -301,16 +302,31 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
     }
 
     // Run struct destructors in reverse declaration order before each return.
+    const auto is_lifecycle_hook = [&](const auto& hooks) {
+      for (const auto& [type, id] : hooks) {
+        if (id == lowered.id) return true;
+      }
+      return false;
+    };
+    const bool lifecycle_hook =
+        is_lifecycle_hook(hir_.copy_constructors) ||
+        is_lifecycle_hook(hir_.move_constructors) ||
+        is_lifecycle_hook(hir_.copy_assignments) ||
+        is_lifecycle_hook(hir_.move_assignments);
     const std::size_t local_count = lowered.locals.size();
     for (mir::BasicBlock& bb : lowered.blocks) {
       if (!bb.terminator) continue;
       if (!std::holds_alternative<mir::ReturnTerminator>(*bb.terminator)) continue;
       for (std::size_t i = local_count; i-- > 0;) {
         const mir::MirLocal& local = lowered.locals[i];
-        if (local.is_param || !has_struct_dtor(local.type) ||
-            i >= top_level_locals_.size() || !top_level[i]) {
+        if (!has_struct_dtor(local.type)) continue;
+        if (local.is_param && lifecycle_hook) continue;
+        if (!local.is_param &&
+            (i >= top_level_locals_.size() || !top_level[i])) {
           continue;
         }
+        const auto destructor = hir_.destructors.find(local.type.value());
+        if (destructor == hir_.destructors.end()) continue;
         const TypeId pointer_type = types_.pointer_to(local.type);
         const MirLocalId pointer = new_temp(pointer_type);
         mir::AssignStmt address;
@@ -319,7 +335,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
             mir::Place{MirLocalId{static_cast<std::uint32_t>(i)}, {}}};
         bb.stmts.push_back(mir::Stmt{lowered.span, std::move(address)});
         mir::CallStmt call;
-        call.callee = hir_.destructors.at(local.type.value());
+        call.callee = destructor->second;
         call.args.push_back(mir::Operand{pointer_type, mir::Place{pointer, {}}});
         bb.stmts.push_back(mir::Stmt{lowered.span, std::move(call)});
       }
@@ -1210,9 +1226,11 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
                        types_.is_struct(hir_.expr(arg).type)) {
               const InternedString local_name =
                   function_->locals[read->place.local.value()].name;
+              const std::string_view temp_name =
+                  local_name.valid() ? interner_.view(local_name) : std::string_view{};
               const bool move_temp =
-                  local_name.valid() &&
-                  interner_.view(local_name).rfind("$mhook", 0) == 0;
+                  temp_name.rfind("$mhook", 0) == 0 ||
+                  temp_name.rfind("$hook", 0) == 0;
               if (move_temp) {
                 // A move-only compiler temporary is consumed by the call.
                 TypeId source_type = types_.error_type();

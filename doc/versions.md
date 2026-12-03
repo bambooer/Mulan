@@ -3634,3 +3634,13 @@ Port more move cases and fix explicit move transfers.
   `materialize_copy` zeroes the source after a move hook.
 - Port move_field_transfer, nocopy_use, and move_return.
 - Full CTest 294/294.
+
+#### build 619 — 2026-12-04
+
+Drop by-value struct parameters and port copy cases.
+
+- By-value struct parameters with destructors or managed fields are dropped on every return
+  path; lifecycle hook parameters are excluded (their sources stay owned by the caller).
+- Copy-construction `$hook` temporaries passed by value are consumed by the call.
+- Port copy_assign and copy_param_handover.
+- Full CTest 294/294.
