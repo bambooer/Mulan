@@ -269,6 +269,24 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_STATIC_INTERFACE_INHERIT_OP}" -o
             "${MUC_STATIC_INTERFACE_INHERIT_OP_EXE}" --run --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_operator_overloads.mu")
+  set(MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_interface_operator_overloads${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_interface_operator_overloads
+    COMMAND muc build "${MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS}" -o
+            "${MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS_INHERIT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_operator_overloads_inherit.mu")
+  set(MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS_INHERIT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/static_interface_operator_overloads_inherit${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_static_interface_operator_overloads_inherit
+    COMMAND muc build "${MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS_INHERIT}" -o
+            "${MUC_STATIC_INTERFACE_OPERATOR_OVERLOADS_INHERIT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_CTOR "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ctor.mu")
   set(MUC_CTOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/ctor${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_ctor
@@ -900,6 +918,12 @@ if(MUC_BUILD_TESTS)
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_redeclare.mu")
   set_tests_properties(cli_check_static_interface_redeclare PROPERTIES WILL_FAIL TRUE)
+
+  add_test(NAME cli_check_static_interface_operator_overloads_missing
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_operator_overloads_missing.mu")
+  set_tests_properties(cli_check_static_interface_operator_overloads_missing
+                       PROPERTIES WILL_FAIL TRUE)
 
   add_test(NAME cli_check_internal_unit_cross_library_rejected
     COMMAND muc --check

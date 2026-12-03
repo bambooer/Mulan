@@ -1731,6 +1731,16 @@ void HirBuilder::check_conformance() {
                    (required_type == types_.self_type() && actual == owner_type);
           };
           if (required.is_static) {
+            std::string required_signature =
+                std::string(interner_.view(required.name)) + "(";
+            for (std::size_t i = 0; i < required.params.size(); ++i) {
+              if (i != 0) required_signature += ", ";
+              required_signature += type_name(required.params[i]);
+            }
+            required_signature += ")";
+            if (!types_.is_void(required.return_type)) {
+              required_signature += " -> " + type_name(required.return_type);
+            }
             const ast::FuncDecl* candidate = nullptr;
             bool matched = false;
             for (const ast::FuncDecl* method : declaration->methods) {
@@ -1780,14 +1790,13 @@ void HirBuilder::check_conformance() {
             if (!matched) {
               if (candidate != nullptr) {
                 error(candidate->span, DiagId::SemaTypeMismatch,
-                      "implementation of static interface member '" +
-                          std::string(interner_.view(required.name)) +
-                          "' has a mismatched signature");
+                      "missing static interface member overload '" +
+                          required_signature + "'");
               } else {
                 error(declaration->span, DiagId::SemaTypeMismatch,
                       "type '" + std::string(interner_.view(declaration->name)) +
                           "' does not implement static interface member '" +
-                          std::string(interner_.view(required.name)) + "'");
+                          required_signature + "'");
               }
             }
             continue;
@@ -5418,6 +5427,13 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
 
   std::vector<InterfaceSig> signatures;
   std::vector<TypeId> supers;
+  const auto same_signature = [](const InterfaceSig& left, const InterfaceSig& right) {
+    if (left.name != right.name) return false;
+    if (left.is_static != right.is_static) return false;
+    if (!left.is_operator) return true;
+    return left.params == right.params && left.return_type == right.return_type &&
+           left.is_const == right.is_const;
+  };
   for (const ast::TypeExpr* super : declaration->supers) {
     const TypeId lowered = super != nullptr ? lower_type(*super) : types_.error_type();
     if (types_.is_interface(lowered)) {
@@ -5427,7 +5443,7 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
         for (const InterfaceSig& signature : *inherited) {
           if (std::none_of(signatures.begin(), signatures.end(),
                            [&](const InterfaceSig& existing) {
-                             return existing.name == signature.name;
+                             return same_signature(existing, signature);
                            })) {
             signatures.push_back(signature);
           }
@@ -5467,7 +5483,9 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
     signature.operator_symbol = method.operator_symbol;
     if (const auto existing = std::find_if(
             signatures.begin(), signatures.end(),
-            [&](const InterfaceSig& candidate) { return candidate.name == method.name; });
+            [&](const InterfaceSig& candidate) {
+              return same_signature(candidate, signature);
+            });
         existing != signatures.end()) {
       *existing = std::move(signature);
     } else {

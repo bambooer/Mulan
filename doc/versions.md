@@ -3253,3 +3253,15 @@ Make binary operators static-only (stage 3).
   `member_binary_rejected` and `interface_binary_rejected` must-fails; cover static interface
   inheritance/redeclaration. Full CTest 290/290.
 - Not yet: static interface default methods and static operator multi-signature coverage.
+
+#### build 586 — 2026-12-03
+
+Complete static interface operator overloads.
+
+- Generic interface instantiation merges inherited and declared signatures by full signature
+  (name, staticness, operator parameters/return/const), preserving multiple static operator
+  overloads instead of collapsing them by name.
+- Static conformance diagnostics now name the missing required signature.
+- Add multi-signature operator fixtures (direct and through generic interface inheritance)
+  and a missing-overload must-fail; full CTest 293/293.
+- Not yet: static interface default method bodies.
