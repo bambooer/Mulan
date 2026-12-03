@@ -3770,3 +3770,4 @@ Reject moving from const values.
 - `move` rejects const places (const type or const local binding).
 - Add the const_move negative case.
 - Full CTest 294/294.
+- Add negative cases interface_wrong_sig, generic_too_many_args, forin_non_iterable, and index_non_array.
