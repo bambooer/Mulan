@@ -2074,6 +2074,9 @@ class Generator {
   llvm::Value* lower_cast(llvm::IRBuilder<>& builder, llvm::Value* value, TypeId from,
                           TypeId to) {
     if (from == to) return value;
+    // Function pointers share the opaque pointer representation; a cast only changes the
+    // signature the programmer promises to call through.
+    if (types_.is_function_pointer(from) && types_.is_function_pointer(to)) return value;
     if (types_.is_null(from)) return value;  // the null constant is already a pointer
     if (types_.is_weak(to) && types_.is_class(from)) return value;  // same pointer
     if (types_.is_weak(from) && types_.is_class(to)) return value;

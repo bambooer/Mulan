@@ -621,6 +621,9 @@ bool TypeTable::explicitly_convertible(TypeId from, TypeId to) const {
     return true;
   }
   if (is_null(from)) return is_pointer(to);
+  // Function pointers may be reinterpreted explicitly; calling through a mismatched
+  // signature is the programmer's responsibility (as with C casts).
+  if (is_function_pointer(from) && is_function_pointer(to)) return true;
   if (is_pointer(from)) return is_pointer(to) || is_integer(to);
   if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to) || is_enum(to);
   if (is_float(from)) return is_float(to) || is_integer(to);

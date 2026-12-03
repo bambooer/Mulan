@@ -3168,6 +3168,17 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
         found.has_value()) {
       return found;
     }
+    // Function declarations are lowered after unit constants, so record the initializer and
+    // resolve the function value at use time.
+    for (const ast::Program* program : programs_) {
+      for (const ast::FuncDecl* function : program->functions) {
+        if (function->name != identifier.name) continue;
+        ManifestConstant constant;
+        constant.kind = ManifestConstant::Kind::Function;
+        constant.literal = &expr;
+        return constant;
+      }
+    }
     return std::nullopt;
   }
   if (expr.kind == ast::NodeKind::SizeofType) {
@@ -3278,6 +3289,9 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
 }
 
 HirExprId HirBuilder::build_manifest_value(const ManifestConstant& value, Span span) {
+  if (value.kind == ManifestConstant::Kind::Function) {
+    return build_expr(*value.literal, value.type);
+  }
   if (value.kind == ManifestConstant::Kind::String && value.literal != nullptr) {
     return build_expr(*value.literal, value.type);
   }
@@ -3351,6 +3365,13 @@ void HirBuilder::declare_global_consts() {
         continue;
       }
       if (pointer) {
+        if (value->kind == ManifestConstant::Kind::Function &&
+            types_.is_function_pointer(type)) {
+          value->type = type;
+          manifest_symbols_[declaration->name].push_back(
+              {*value, current_unit_, effective_visibility(declaration->visibility)});
+          continue;
+        }
         if (value->kind != ManifestConstant::Kind::Null) {
           error(declaration->init->span, DiagId::SemaTypeMismatch,
                 "a pointer unit const requires a null initializer");
@@ -12140,6 +12161,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       TypeId type = types_.error_type();
       if (is_comparison(binary.op)) {
         if (types_.is_numeric(operand_type) || types_.is_pointer(operand_type) ||
+            types_.is_function_pointer(operand_type) ||
             types_.is_bool(operand_type) || types_.is_enum(operand_type) ||
             types_.is_error(operand_type)) {
           type = types_.bool_type();
@@ -12212,6 +12234,37 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (!construction) {
           error(expr.span, DiagId::SemaArgumentCount,
                 "named arguments are only allowed in struct/class construction");
+        }
+      }
+      if (call.callee != nullptr &&
+          call.callee->kind != ast::NodeKind::Identifier &&
+          call.callee->kind != ast::NodeKind::Field) {
+        const auto callee_type = guess_expr_type(*call.callee);
+        if (callee_type.has_value() &&
+            (types_.is_function_pointer(*callee_type) ||
+             types_.is_delegate(*callee_type))) {
+          const TypeInfo& signature = types_.info(*callee_type);
+          if (signature.is_unsafe && unsafe_depth_ == 0) {
+            error(expr.span, DiagId::SemaUnsafeRequired,
+                  "calling an unsafe function value requires an 'unsafe' block");
+          }
+          if (call.args.size() != signature.fields.size()) {
+            error(expr.span, DiagId::SemaArgumentCount,
+                  "function value expects " +
+                      std::to_string(signature.fields.size()) + " argument(s), got " +
+                      std::to_string(call.args.size()));
+          }
+          std::vector<HirExprId> args;
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const TypeId expected = i < signature.fields.size()
+                                        ? signature.fields[i].type
+                                        : types_.error_type();
+            args.push_back(build_expr(*call.args[i], expected));
+          }
+          const HirExprId callee_value = build_expr(*call.callee, *callee_type);
+          note_unknown_call_arguments(args, expr.span);
+          return finish(add(signature.element,
+                            hir::HirIndirectCall{callee_value, std::move(args)}));
         }
       }
       if (call.callee != nullptr && call.callee->kind == ast::NodeKind::Field) {
@@ -13077,6 +13130,36 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           note_unknown_call_arguments(args, expr.span);
           return finish(add(signature.element,
                             hir::HirIndirectCall{callee_value, std::move(args)}));
+        }
+        if (const auto constant = find_manifest(callee_name, expr.span);
+            constant.has_value() &&
+            constant->kind == ManifestConstant::Kind::Function) {
+          const HirExprId callee_value = build_manifest_value(*constant, expr.span);
+          const TypeId callee_type = unit_.expr(callee_value).type;
+          if (types_.is_function_pointer(callee_type) ||
+              types_.is_delegate(callee_type)) {
+            const TypeInfo& signature = types_.info(callee_type);
+            if (signature.is_unsafe && unsafe_depth_ == 0) {
+              error(expr.span, DiagId::SemaUnsafeRequired,
+                    "calling an unsafe function value requires an 'unsafe' block");
+            }
+            if (call.args.size() != signature.fields.size()) {
+              error(expr.span, DiagId::SemaArgumentCount,
+                    "function value expects " +
+                        std::to_string(signature.fields.size()) + " argument(s), got " +
+                        std::to_string(call.args.size()));
+            }
+            std::vector<HirExprId> args;
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+              const TypeId expected = i < signature.fields.size()
+                                          ? signature.fields[i].type
+                                          : types_.error_type();
+              args.push_back(build_expr(*call.args[i], expected));
+            }
+            note_unknown_call_arguments(args, expr.span);
+            return finish(add(signature.element,
+                              hir::HirIndirectCall{callee_value, std::move(args)}));
+          }
         }
       }
       if (!call.type_args.empty()) {

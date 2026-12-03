@@ -279,7 +279,7 @@ class HirBuilder {
                                     std::unordered_set<std::uint32_t>& seen) const;
   struct ManifestConstant {
     TypeId type;
-    enum class Kind { Integer, Float, Bool, String, Null } kind = Kind::Integer;
+    enum class Kind { Integer, Float, Bool, String, Null, Function } kind = Kind::Integer;
     std::int64_t integer = 0;
     double floating = 0.0;
     const ast::Expr* literal = nullptr;

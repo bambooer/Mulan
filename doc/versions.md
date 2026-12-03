@@ -3512,3 +3512,17 @@ Port more regression cases and fix two HIR lowering bugs.
 - Port const_method, ternary, exception_basic, option_basic, result_basic, fnptr (the
   supported subset), and compound_assign.
 - Full CTest 294/294.
+
+#### build 609 — 2026-12-04
+
+Complete function-value support.
+
+- Unit-level `const Op F = func` accepts a function initializer and resolves it at use
+  time.
+- Function values compare with `==`/`!=`, including against another function.
+- Calls through arbitrary function-valued expressions (`ops[0](...)`) lower to indirect
+  calls.
+- Function pointers cast explicitly with the same representation; such casts emit as
+  no-ops instead of leaving the destination uninitialized.
+- fnptr now covers the full original case, including qsort callbacks and unit constants.
+- Full CTest 294/294.
