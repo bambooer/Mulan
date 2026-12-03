@@ -6880,6 +6880,11 @@ HirExprId HirBuilder::zero_expr(TypeId type, Span span) {
     return unit_.add_expr(type, span, hir::HirStringLiteral{interner_.intern("")});
   }
   if (types_.valid(type) && types_.kind(type) == TypeKind::Struct) {
+    if (dtor_ids_.contains(type.value())) {
+      // A manually managed struct's fields are the destructor's responsibility; zeroing the
+      // whole value avoids field-wise releases running on an uninitialized temporary.
+      return unit_.add_expr(type, span, hir::HirZero{});
+    }
     const TypeInfo& info = types_.info(type);
     std::vector<HirExprId> fields;
     fields.reserve(info.fields.size());

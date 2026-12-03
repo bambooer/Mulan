@@ -3665,3 +3665,14 @@ Port class cases and fix handle lifetimes/comparisons.
   codegen already compared data pointers).
 - Port class_nested and class_compare_eval.
 - Full CTest 294/294.
+
+#### build 622 — 2026-12-04
+
+Drop struct fields after a user destructor and port two value cases.
+
+- Struct destructors now release managed fields in reverse declaration order after the
+  user body (S07).
+- The zero value of a manually managed struct is a whole zero, so field-wise releases
+  never run on an uninitialized temporary.
+- Port nocopy_ctorless_expr and move_ctor_rc_field.
+- Full CTest 294/294.

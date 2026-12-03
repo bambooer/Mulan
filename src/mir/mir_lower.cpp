@@ -363,6 +363,19 @@ void MirLowering::emit_struct_drop(LocalId local, Span span) {
   emit(mir::Stmt{span, std::move(call)});
   // Destructors are implicitly noexcept: an escaping exception terminates.
   emit(mir::Stmt{span, mir::UncaughtCheckStmt{}});
+  // Fields are destroyed after the destructor body, in reverse declaration order.
+  const TypeInfo& info = types_.info(type);
+  for (std::size_t i = info.fields.size(); i-- > 0;) {
+    const TypeId field_type = info.fields[i].type;
+    if (!managed_value(field_type)) continue;
+    const mir::Place field_place{
+        MirLocalId{local.value()},
+        {mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
+                         static_cast<std::uint32_t>(i)}}};
+    emit(mir::Stmt{span,
+                   mir::ReleaseStmt{mir::Operand{field_type, field_place}}});
+    emit(mir::Stmt{span, mir::ClearStmt{field_place, field_type}});
+  }
   emitting_drop_ = false;
 }
 
