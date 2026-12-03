@@ -3655,3 +3655,13 @@ Support delegating constructors and port constructor cases.
   ignored.
 - Port ctor_named_args and ctor_struct_defaults.
 - Full CTest 294/294.
+
+#### build 621 — 2026-12-04
+
+Port class cases and fix handle lifetimes/comparisons.
+
+- Class handle call results used as temporaries are released at statement end.
+- `==`/`!=` accept class handles and interface values with identity semantics (interface
+  codegen already compared data pointers).
+- Port class_nested and class_compare_eval.
+- Full CTest 294/294.

@@ -12573,9 +12573,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       const TypeId operand_type = unit_.expr(lhs).type;
       TypeId type = types_.error_type();
       if (is_comparison(binary.op)) {
+        const bool identity_compare =
+            binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual;
         if (types_.is_numeric(operand_type) || types_.is_pointer(operand_type) ||
             types_.is_function_pointer(operand_type) ||
             types_.is_bool(operand_type) || types_.is_enum(operand_type) ||
+            (identity_compare && (types_.is_class(operand_type) ||
+                                 types_.is_interface_value(operand_type))) ||
             types_.is_error(operand_type)) {
           type = types_.bool_type();
         } else {

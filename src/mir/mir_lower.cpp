@@ -511,6 +511,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
             } else {
               mir::Operand value = lower_expr(data.value);
               bool transfer_temp = false;
+              std::optional<mir::Place> temp_place;
               if (const auto* read =
                       std::get_if<hir::HirPlaceRead>(&hir_.expr(data.value).data);
                   read != nullptr && read->place.projections.empty() &&
@@ -522,6 +523,20 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
                     local_name.valid() &&
                     interner_.view(local_name).rfind("$", 0) == 0;
               }
+              if (!transfer_temp) {
+                if (const auto* place = std::get_if<mir::Place>(&value.value);
+                    place != nullptr && place->projections.empty() &&
+                    place->local.valid() &&
+                    place->local.value() < function_->locals.size() &&
+                    function_->locals[place->local.value()].is_temp &&
+                    (types_.is_class(value.type) ||
+                     types_.is_interface_value(value.type) ||
+                     types_.is_delegate(value.type) ||
+                     types_.is_dynamic_array(value.type))) {
+                  temp_place = *place;
+                  transfer_temp = true;
+                }
+              }
               if (drops_before_return || transfer_temp) {
                 const MirLocalId snapshot = new_temp(value.type);
                 mir::AssignStmt store;
@@ -530,15 +545,21 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
                 store.moves = transfer_temp;
                 emit(mir::Stmt{statement.span, std::move(store)});
                 if (transfer_temp) {
-                  const auto* read =
-                      std::get_if<hir::HirPlaceRead>(&hir_.expr(data.value).data);
-                  TypeId source_type = types_.error_type();
-                  mir::Place source =
-                      lower_place(read->place, &source_type, statement.span);
-                  mir::AssignStmt clear;
-                  clear.place = std::move(source);
-                  clear.rvalue = mir::ZeroRvalue{source_type};
-                  emit(mir::Stmt{statement.span, std::move(clear)});
+                  if (temp_place.has_value()) {
+                    emit(mir::Stmt{
+                        statement.span,
+                        mir::ClearStmt{*temp_place, hir_.expr(data.value).type}});
+                  } else {
+                    const auto* read =
+                        std::get_if<hir::HirPlaceRead>(&hir_.expr(data.value).data);
+                    TypeId source_type = types_.error_type();
+                    mir::Place source =
+                        lower_place(read->place, &source_type, statement.span);
+                    mir::AssignStmt clear;
+                    clear.place = std::move(source);
+                    clear.rvalue = mir::ZeroRvalue{source_type};
+                    emit(mir::Stmt{statement.span, std::move(clear)});
+                  }
                 }
                 terminator.value = mir::Operand{value.type, mir::Place{snapshot, {}}};
               } else {
@@ -1271,6 +1292,11 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           const MirLocalId destination = new_temp(expr.type);
           call.has_destination = true;
           call.destination = mir::Place{destination, {}};
+          if (types_.is_class(expr.type)) {
+            // A returned handle used as a temporary is released at statement end.
+            function_->locals[destination.value()].block_scoped = true;
+            statement_temps_.push_back(destination);
+          }
           emit(mir::Stmt{expr.span, std::move(call)});
           clear_move_sources();
           return copy_of(destination, expr.type);
