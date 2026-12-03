@@ -6932,6 +6932,27 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
   if (!value.valid() || !expected.valid()) return true;
   const TypeId actual = unit_.expr(value).type;
   if (actual == expected || types_.is_error(actual) || types_.is_error(expected)) return true;
+  // A string literal initializes a `char[N]`: copy the bytes, append NUL, zero the rest.
+  if (actual == types_.string_type() && types_.kind(expected) == TypeKind::Array &&
+      types_.info(expected).element == types_.char_type()) {
+    if (std::get_if<hir::HirStringLiteral>(&unit_.expr(value).data) == nullptr) return false;
+    std::string bytes(interner_.view(
+        std::get<hir::HirStringLiteral>(unit_.expr(value).data).value));
+    const std::uint32_t length = types_.info(expected).length;
+    std::vector<HirExprId> elements;
+    elements.reserve(length);
+    const Span span = unit_.expr(value).span;
+    for (std::uint32_t i = 0; i < length; ++i) {
+      const std::uint8_t byte =
+          i < bytes.size() ? static_cast<std::uint8_t>(bytes[i]) : std::uint8_t{0};
+      elements.push_back(unit_.add_expr(types_.char_type(), span,
+                                        hir::HirCharLiteral{byte}));
+    }
+    hir::HirExpr& node = unit_.expr(value);
+    node.type = expected;
+    node.data = hir::HirArrayLiteral{std::move(elements)};
+    return true;
+  }
   if (types_.is_dynamic_interface(expected) && types_.is_dynamic_interface(actual)) {
     const TypeId target = types_.info(expected).element;
     const TypeId source = types_.info(actual).element;

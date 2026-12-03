@@ -3835,3 +3835,11 @@ Release discarded variant/delegate call results at statement end.
   zero store.
 - Port discard_expr_cleanup.
 - Full CTest 294/294.
+
+#### build 636 — 2026-12-04
+
+Initialize char arrays from string literals.
+
+- `char[N] b = "ab"` fills the bytes, appends NUL, and zeroes the rest.
+- Port charpad.
+- Full CTest 294/294.
