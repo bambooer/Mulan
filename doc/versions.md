@@ -3800,3 +3800,4 @@ Release for-in value bindings at loop end.
 - Restore the class-element section of dynarray.
 - Full CTest 294/294.
 - Port dtor_temp_arg.
+- Port derive_compare and compound_wrap_uint.
