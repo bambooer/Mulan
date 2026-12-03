@@ -3799,3 +3799,4 @@ Release for-in value bindings at loop end.
   strong-reference leak for class-element arrays.
 - Restore the class-element section of dynarray.
 - Full CTest 294/294.
+- Port dtor_temp_arg.
