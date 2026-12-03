@@ -3845,3 +3845,4 @@ Initialize char arrays from string literals.
 - Full CTest 294/294.
 - Port inc and dbgvars.
 - Port lambda (void target delegate, pointer casts, qsort callback).
+- Port contract_self_nominal and for_ref_member_index.
