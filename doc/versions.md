@@ -3433,3 +3433,13 @@ Fix String zero values and infinite-loop return analysis.
 - `for (;;)` without a break bound to it no longer needs a trailing return; a break inside a
   nested loop does not count. Port the for_c_style_infinite regression case.
 - Full CTest 294/294.
+
+#### build 602 — 2026-12-03
+
+Evaluate user constants in directive conditions and align.
+
+- Directive conditions can reference top-level `const` declarations textually before them;
+  integer arithmetic wraps at the declared width (int32 / long64).
+- `align(N)` accepts an integer literal or a preceding top-level integer constant.
+- Port if_int_wrap and if_long_wrap; restore const_positions' `align(AL)`.
+- Full CTest 294/294.

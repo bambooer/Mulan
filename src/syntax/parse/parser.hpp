@@ -9,8 +9,10 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -136,6 +138,9 @@ class Parser {
   ast::Program program_;
   // User type names declared so far; used to tell `P* q` (declaration) from `a * b`.
   std::unordered_set<std::string> declared_types_;
+  // Integer values of top-level `const` declarations, for `align(N)` (text order).
+  std::unordered_map<std::string, std::int64_t> manifest_values_;
+  [[nodiscard]] std::optional<std::int64_t> eval_int_constant(const ast::Expr& expr) const;
 };
 
 }  // namespace muc

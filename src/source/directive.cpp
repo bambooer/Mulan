@@ -8,7 +8,9 @@
 
 #include "source/directive.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,23 +24,40 @@ struct Value {
   bool boolean = false;
   std::string text;
   std::string enum_type;  // Enum only
+  int bits = 64;          // Int only: declared width
+  bool is_unsigned = false;  // Int only
 };
+
+std::int64_t wrap_integer(std::int64_t value, int bits, bool is_unsigned) {
+  if (bits >= 64) return value;
+  const std::uint64_t mask = (std::uint64_t{1} << bits) - 1;
+  const std::uint64_t raw = static_cast<std::uint64_t>(value) & mask;
+  if (is_unsigned) return static_cast<std::int64_t>(raw);
+  const std::uint64_t sign = std::uint64_t{1} << (bits - 1);
+  if ((raw & sign) != 0) return static_cast<std::int64_t>(raw | ~mask);
+  return static_cast<std::int64_t>(raw);
+}
+
+enum class TypeKindish { Other, Int, Bool };
 
 class Evaluator {
  public:
   Evaluator(const TokenStream& tokens, const SourceManager& sources, const TargetInfo& target,
             const BuildConfig& build, const std::map<std::string, std::string>& defines,
-            bool comptime_visible, std::size_t begin, std::size_t end, DiagnosticSink& diag)
+            const std::map<std::string, Value>& user_consts, bool comptime_visible,
+            std::size_t begin, std::size_t end, DiagnosticSink& diag, bool quiet = false)
       : tokens_(tokens),
         sources_(sources),
         target_(target),
         build_(build),
         defines_(defines),
+        user_consts_(user_consts),
         comptime_visible_(comptime_visible),
         end_(end),
         diag_(diag),
         begin_(begin),
-        index_(begin) {}
+        index_(begin),
+        quiet_(quiet) {}
 
   bool evaluate(Value& out) {
     ok_ = true;
@@ -77,7 +96,7 @@ class Evaluator {
   }
 
   void fail(Span span, std::string message) {
-    if (ok_) {
+    if (ok_ && !quiet_) {
       Diagnostic diagnostic = make_diagnostic(DiagId::DirectiveError, std::move(message));
       diagnostic.primary = span;
       diag_.report(std::move(diagnostic));
@@ -144,12 +163,23 @@ class Evaluator {
       }
       bool result = false;
       if (lhs.kind == Value::Kind::Int) {
-        if (kind == TokenKind::EqualEqual) result = lhs.integer == rhs.integer;
-        if (kind == TokenKind::BangEqual) result = lhs.integer != rhs.integer;
-        if (kind == TokenKind::Less) result = lhs.integer < rhs.integer;
-        if (kind == TokenKind::LessEqual) result = lhs.integer <= rhs.integer;
-        if (kind == TokenKind::Greater) result = lhs.integer > rhs.integer;
-        if (kind == TokenKind::GreaterEqual) result = lhs.integer >= rhs.integer;
+        if (lhs.is_unsigned || rhs.is_unsigned) {
+          const std::uint64_t l = static_cast<std::uint64_t>(lhs.integer);
+          const std::uint64_t r = static_cast<std::uint64_t>(rhs.integer);
+          if (kind == TokenKind::EqualEqual) result = l == r;
+          if (kind == TokenKind::BangEqual) result = l != r;
+          if (kind == TokenKind::Less) result = l < r;
+          if (kind == TokenKind::LessEqual) result = l <= r;
+          if (kind == TokenKind::Greater) result = l > r;
+          if (kind == TokenKind::GreaterEqual) result = l >= r;
+        } else {
+          if (kind == TokenKind::EqualEqual) result = lhs.integer == rhs.integer;
+          if (kind == TokenKind::BangEqual) result = lhs.integer != rhs.integer;
+          if (kind == TokenKind::Less) result = lhs.integer < rhs.integer;
+          if (kind == TokenKind::LessEqual) result = lhs.integer <= rhs.integer;
+          if (kind == TokenKind::Greater) result = lhs.integer > rhs.integer;
+          if (kind == TokenKind::GreaterEqual) result = lhs.integer >= rhs.integer;
+        }
       } else if (lhs.kind == Value::Kind::String) {
         if (kind == TokenKind::EqualEqual) result = lhs.text == rhs.text;
         if (kind == TokenKind::BangEqual) result = lhs.text != rhs.text;
@@ -187,8 +217,14 @@ class Evaluator {
         fail(span, "arithmetic requires integer operands");
         return Value{};
       }
-      lhs.integer = kind == TokenKind::Plus ? lhs.integer + rhs.integer
-                                            : lhs.integer - rhs.integer;
+      const int bits = std::max(lhs.bits, rhs.bits);
+      const bool is_unsigned = lhs.is_unsigned || rhs.is_unsigned;
+      const std::uint64_t left = static_cast<std::uint64_t>(lhs.integer);
+      const std::uint64_t right = static_cast<std::uint64_t>(rhs.integer);
+      const std::uint64_t raw = kind == TokenKind::Plus ? left + right : left - right;
+      lhs.integer = wrap_integer(static_cast<std::int64_t>(raw), bits, is_unsigned);
+      lhs.bits = bits;
+      lhs.is_unsigned = is_unsigned;
     }
     return lhs;
   }
@@ -207,9 +243,29 @@ class Evaluator {
         fail(span, "division by zero in directive condition");
         return Value{};
       }
-      if (kind == TokenKind::Star) lhs.integer *= rhs.integer;
-      if (kind == TokenKind::Slash) lhs.integer /= rhs.integer;
-      if (kind == TokenKind::Percent) lhs.integer %= rhs.integer;
+      const int bits = std::max(lhs.bits, rhs.bits);
+      const bool is_unsigned = lhs.is_unsigned || rhs.is_unsigned;
+      const std::uint64_t left = static_cast<std::uint64_t>(lhs.integer);
+      const std::uint64_t right = static_cast<std::uint64_t>(rhs.integer);
+      std::uint64_t raw = 0;
+      if (kind == TokenKind::Star) {
+        raw = left * right;
+      } else if (is_unsigned) {
+        raw = kind == TokenKind::Slash ? left / right : left % right;
+      } else {
+        const std::int64_t signed_left = lhs.integer;
+        const std::int64_t signed_right = rhs.integer;
+        const bool overflow =
+            signed_left == std::numeric_limits<std::int64_t>::min() && signed_right == -1;
+        if (kind == TokenKind::Slash) {
+          raw = overflow ? left : static_cast<std::uint64_t>(signed_left / signed_right);
+        } else {
+          raw = overflow ? 0 : static_cast<std::uint64_t>(signed_left % signed_right);
+        }
+      }
+      lhs.integer = wrap_integer(static_cast<std::int64_t>(raw), bits, is_unsigned);
+      lhs.bits = bits;
+      lhs.is_unsigned = is_unsigned;
     }
     return lhs;
   }
@@ -222,7 +278,10 @@ class Evaluator {
         fail(span, "unary '-' requires an integer");
         return Value{};
       }
-      operand.integer = -operand.integer;
+      operand.integer = wrap_integer(
+          static_cast<std::int64_t>(std::uint64_t{0} -
+                                    static_cast<std::uint64_t>(operand.integer)),
+          operand.bits, operand.is_unsigned);
       return operand;
     }
     if (at(TokenKind::Plus)) {
@@ -241,7 +300,16 @@ class Evaluator {
     if (token.kind == TokenKind::IntegerLiteral) {
       Value value;
       value.kind = Value::Kind::Int;
-      value.integer = static_cast<std::int64_t>(token.int_value);
+      switch (token.int_suffix) {
+        case IntSuffix::U: value.bits = 32; value.is_unsigned = true; break;
+        case IntSuffix::L: value.bits = 64; break;
+        case IntSuffix::UL: value.bits = 64; value.is_unsigned = true; break;
+        default:
+          value.bits = token.int_value <= 0x7FFFFFFFULL ? 32 : 64;
+          break;
+      }
+      value.integer = wrap_integer(static_cast<std::int64_t>(token.int_value), value.bits,
+                                   value.is_unsigned);
       return value;
     }
     if (token.kind == TokenKind::KwTrue || token.kind == TokenKind::KwFalse) {
@@ -252,6 +320,10 @@ class Evaluator {
     }
     if (token.kind == TokenKind::Identifier) {
       const std::string_view name = sources_.text(token.span);
+      if (const auto found = user_consts_.find(std::string(name));
+          found != user_consts_.end()) {
+        return found->second;
+      }
       Value builtin;
       if (builtin_constant(name, builtin)) return builtin;
       if (at(TokenKind::Dot)) {
@@ -469,12 +541,14 @@ class Evaluator {
   const TargetInfo& target_;
   const BuildConfig& build_;
   const std::map<std::string, std::string>& defines_;
+  const std::map<std::string, Value>& user_consts_;
   bool comptime_visible_ = false;
   std::size_t end_ = 0;
   DiagnosticSink& diag_;
   std::size_t begin_ = 0;
   std::size_t index_ = 0;
   bool ok_ = true;
+  bool quiet_ = false;
 };
 
 struct Frame {
@@ -523,6 +597,8 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
 
   std::vector<Frame> stack;
   bool comptime_visible = false;
+  std::map<std::string, Value> user_consts;
+  int content_depth = 0;
   std::size_t index = 0;
 
   const auto all_active_now = [&]() { return all_active(stack); };
@@ -539,6 +615,60 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         tokens.tokens[begin + 4].kind == TokenKind::Semicolon) {
       comptime_visible = true;
     }
+  };
+  // Records a top-level `const T NAME = expr;` so later directives can read it (S18).
+  const auto record_user_const = [&](std::size_t begin, std::size_t end) {
+    std::size_t i = begin;
+    while (i < end && (tokens.tokens[i].kind == TokenKind::KwPublic ||
+                       tokens.tokens[i].kind == TokenKind::KwPrivate ||
+                       tokens.tokens[i].kind == TokenKind::KwExport)) {
+      ++i;
+    }
+    if (i >= end || tokens.tokens[i].kind != TokenKind::KwConst) return;
+    ++i;
+    std::size_t equal = end;
+    std::size_t semi = end;
+    for (std::size_t j = i; j < end; ++j) {
+      if (tokens.tokens[j].kind == TokenKind::Equal) equal = j;
+      if (tokens.tokens[j].kind == TokenKind::Semicolon) {
+        semi = j;
+        break;
+      }
+    }
+    if (equal == end || equal == i || tokens.tokens[equal - 1].kind != TokenKind::Identifier) {
+      return;
+    }
+    const std::string name(sources.text(tokens.tokens[equal - 1].span));
+    TypeKindish declared = TypeKindish::Other;
+    int bits = 64;
+    bool is_unsigned = false;
+    switch (tokens.tokens[i].kind) {
+      case TokenKind::KwInt: declared = TypeKindish::Int; bits = 32; break;
+      case TokenKind::KwUInt: declared = TypeKindish::Int; bits = 32; is_unsigned = true; break;
+      case TokenKind::KwLong: declared = TypeKindish::Int; bits = 64; break;
+      case TokenKind::KwULong: declared = TypeKindish::Int; bits = 64; is_unsigned = true; break;
+      case TokenKind::KwShort: declared = TypeKindish::Int; bits = 16; break;
+      case TokenKind::KwUShort: declared = TypeKindish::Int; bits = 16; is_unsigned = true; break;
+      case TokenKind::KwByte: declared = TypeKindish::Int; bits = 8; is_unsigned = true; break;
+      case TokenKind::KwChar: declared = TypeKindish::Int; bits = 8; break;
+      case TokenKind::KwIsize: declared = TypeKindish::Int; bits = 64; break;
+      case TokenKind::KwUsize: declared = TypeKindish::Int; bits = 64; is_unsigned = true; break;
+      case TokenKind::KwBool: declared = TypeKindish::Bool; break;
+      default: return;
+    }
+    Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible,
+                        equal + 1, semi, diag, /*quiet=*/true);
+    Value value;
+    if (!evaluator.evaluate(value)) return;
+    if (declared == TypeKindish::Bool) {
+      if (value.kind != Value::Kind::Bool) return;
+    } else {
+      if (value.kind != Value::Kind::Int) return;
+      value.bits = bits;
+      value.is_unsigned = is_unsigned;
+      value.integer = wrap_integer(value.integer, bits, is_unsigned);
+    }
+    user_consts[name] = value;
   };
 
   while (index < tokens.tokens.size()) {
@@ -569,6 +699,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     }
 
     if (token.kind != TokenKind::Hash) {
+      if (stack.empty() && content_depth == 0) record_user_const(index, end);
       bool closed_here = false;
       for (std::size_t i = index; i < end; ++i) {
         const Token& content = tokens.tokens[i];
@@ -599,6 +730,12 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         if (active_now) out.tokens.push_back(content);
       }
       if (all_active_now()) note_comptime_use(index, end);
+      if (stack.empty()) {
+        for (std::size_t i = index; i < end; ++i) {
+          if (tokens.tokens[i].kind == TokenKind::LBrace) ++content_depth;
+          else if (tokens.tokens[i].kind == TokenKind::RBrace) --content_depth;
+        }
+      }
       index = end;
       continue;
     }
@@ -657,7 +794,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       }
       bool condition = false;
       if (parent) {
-        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, brace,
+        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible, body, brace,
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {
@@ -696,7 +833,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       }
       bool condition = false;
       if (frame.parent_active && !frame.taken) {
-        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, brace,
+        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible, body, brace,
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {
@@ -769,7 +906,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
             break;
           }
         }
-        Evaluator evaluator(tokens, sources, target, build, defines, comptime_visible, body, colon,
+        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible, body, colon,
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {

@@ -6,9 +6,10 @@ use std.comptime;
 use cstd.stdio;
 
 const int STEP = 2;
+const int AL = 16;
 const int MID = 5;
 
-align(16) struct Aligned {
+align(AL) struct Aligned {
     int a;
 }
 

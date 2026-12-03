@@ -569,6 +569,9 @@ void Parser::parse_top_item() {
         if (init == nullptr) return;
         program_.global_consts.push_back(program_.make<ast::GlobalConstDecl>(
             finish(name_token.span), visibility, name, type, init));
+        if (const auto constant = eval_int_constant(*init); constant.has_value()) {
+          manifest_values_[std::string(interner_.view(name))] = *constant;
+        }
         return;
       }
     }
@@ -641,17 +644,37 @@ void Parser::parse_top_item() {
     } else {
       advance();  // 'align'
       advance();  // '('
-      if (!at(TokenKind::IntegerLiteral)) {
+      const Token* value_token = nullptr;
+      std::optional<std::uint32_t> align_value;
+      if (at(TokenKind::IntegerLiteral)) {
+        value_token = &peek();
+        align_value = static_cast<std::uint32_t>(value_token->int_value);
+        advance();
+      } else if (at(TokenKind::Identifier)) {
+        value_token = &peek();
+        const auto found =
+            manifest_values_.find(std::string(token_text(*value_token)));
+        if (found != manifest_values_.end()) {
+          align_value = static_cast<std::uint32_t>(found->second);
+        }
+        advance();
+      } else {
         error(peek(), DiagId::ParseExpectedToken,
               "'align' requires a positive integer constant");
         skip_top_item();
         return;
       }
-      const Token& value = advance();
-      if (layout.align != 0) {
-        error(value, DiagId::SemaDuplicateName, "duplicate 'align(N)' layout modifier");
+      if (!align_value.has_value()) {
+        error(*value_token, DiagId::ParseExpectedToken,
+              "'align' requires a positive integer constant");
+        skip_top_item();
+        return;
       }
-      layout.align = static_cast<std::uint32_t>(value.int_value);
+      if (layout.align != 0) {
+        error(*value_token, DiagId::SemaDuplicateName,
+              "duplicate 'align(N)' layout modifier");
+      }
+      layout.align = *align_value;
       if (!expect(TokenKind::RParen, "')'")) {
         skip_top_item();
         return;
@@ -2369,6 +2392,52 @@ ast::Stmt* Parser::parse_return_statement() {
   if (!at(TokenKind::Semicolon) && !at_end()) value = parse_expression();
   if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
   return program_.make<ast::ReturnStmt>(finish(start), value);
+}
+
+std::optional<std::int64_t> Parser::eval_int_constant(const ast::Expr& expr) const {
+  switch (expr.kind) {
+    case ast::NodeKind::IntLiteral:
+      return static_cast<std::int64_t>(
+          static_cast<const ast::IntLiteral&>(expr).value);
+    case ast::NodeKind::Paren:
+      return eval_int_constant(*static_cast<const ast::ParenExpr&>(expr).inner);
+    case ast::NodeKind::Identifier: {
+      const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+      const auto found = manifest_values_.find(std::string(interner_.view(identifier.name)));
+      if (found != manifest_values_.end()) return found->second;
+      return std::nullopt;
+    }
+    case ast::NodeKind::Unary: {
+      const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+      const auto operand = eval_int_constant(*unary.operand);
+      if (!operand.has_value()) return std::nullopt;
+      if (unary.op == UnaryOp::Negate) return -*operand;
+      if (unary.op == UnaryOp::Positive) return *operand;
+      return std::nullopt;
+    }
+    case ast::NodeKind::Binary: {
+      const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
+      const auto lhs = eval_int_constant(*binary.lhs);
+      const auto rhs = eval_int_constant(*binary.rhs);
+      if (!lhs.has_value() || !rhs.has_value()) return std::nullopt;
+      switch (binary.op) {
+        case BinaryOp::Add: return *lhs + *rhs;
+        case BinaryOp::Subtract: return *lhs - *rhs;
+        case BinaryOp::Multiply: return *lhs * *rhs;
+        case BinaryOp::Divide:
+          return *rhs == 0 ? std::nullopt : std::optional<std::int64_t>(*lhs / *rhs);
+        case BinaryOp::Remainder:
+          return *rhs == 0 ? std::nullopt : std::optional<std::int64_t>(*lhs % *rhs);
+        case BinaryOp::ShiftLeft: return *lhs << *rhs;
+        case BinaryOp::ShiftRight: return *lhs >> *rhs;
+        case BinaryOp::BitAnd: return *lhs & *rhs;
+        case BinaryOp::BitOr: return *lhs | *rhs;
+        case BinaryOp::BitXor: return *lhs ^ *rhs;
+        default: return std::nullopt;
+      }
+    }
+    default: return std::nullopt;
+  }
 }
 
 ast::Stmt* Parser::parse_decl_statement(bool consume_semicolon) {
