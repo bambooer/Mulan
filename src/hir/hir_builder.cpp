@@ -12787,12 +12787,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           flat = false;
         }
         if (flat && segments.size() >= 2) {
+          // A local variable shadows a same-named unit in member access.
+          bool shadowed_by_local = false;
+          if (cursor != nullptr && cursor->kind == ast::NodeKind::Identifier) {
+            shadowed_by_local =
+                find_local(static_cast<const ast::IdentifierExpr&>(*cursor).name)
+                    .has_value();
+          }
           std::string prefix;
           for (std::size_t i = 0; i + 1 < segments.size(); ++i) {
             if (!prefix.empty()) prefix += ".";
             prefix += segments[i];
           }
-          if (unit_by_name_.contains(prefix)) {
+          if (!shadowed_by_local && unit_by_name_.contains(prefix)) {
             const auto unit_index = unit_by_name_.find(prefix);
             if (!unit_imported(unit_index->second)) {
               error(expr.span, DiagId::SemaUnknownName,

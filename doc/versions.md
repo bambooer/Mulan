@@ -3782,3 +3782,11 @@ Materialize rvalue array bases for subscripts.
   statement temporary before indexing; parenthesized places unwrap.
 - Restore the temp-index check in dynarray.
 - Full CTest 294/294.
+
+#### build 631 — 2026-12-04
+
+Prefer local variables over same-named units in member access.
+
+- A local variable shadows a unit name in `obj.member` calls.
+- Add box.
+- Full CTest 294/294.
