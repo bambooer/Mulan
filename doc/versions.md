@@ -3731,3 +3731,4 @@ Dereference a value receiver when `this` is used as a value.
 - Port exception_dtor_call.
 - Port generic_class.
 - Port generic_issue_regressions.
+- Port generic_is.
