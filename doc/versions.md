@@ -3744,3 +3744,4 @@ Infer generic target bindings through const-qualified types.
 - Target inference strips a top-level `const` before matching generic instances.
 - Port generic_target_more.
 - Full CTest 294/294.
+- Port generic_iface_self.
