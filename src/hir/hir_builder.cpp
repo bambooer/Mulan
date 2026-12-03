@@ -12141,8 +12141,20 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                         : "'this' is only valid in methods");
         return make_error(expr.span);
       }
-      return finish(add(current_->locals[current_this_.value()].type,
-                        hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
+      {
+        const TypeId this_type = current_->locals[current_this_.value()].type;
+        // A value-type receiver is a pointer internally; `this` in a value context (for
+        // example a `Self`-returning interface default) is its dereference.
+        if (expected.valid() && types_.is_pointer(this_type) &&
+            types_.info(this_type).element == expected) {
+          hir::HirPlace place{current_this_, {}};
+          hir::HirProjection deref;
+          deref.kind = hir::HirProjection::Kind::Deref;
+          place.projections.push_back(deref);
+          return finish(add(expected, hir::HirPlaceRead{place}));
+        }
+        return finish(add(this_type, hir::HirPlaceRead{hir::HirPlace{current_this_, {}}}));
+      }
     case ast::NodeKind::SizeofType: {
       const auto& sizeof_expr = static_cast<const ast::SizeofTypeExpr&>(expr);
       const TypeId operand_type =

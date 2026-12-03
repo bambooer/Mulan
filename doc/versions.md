@@ -3715,3 +3715,12 @@ Match interface subscript contracts with implicit receivers.
 - Full CTest 294/294.
 - Port class_stress1 and class_stress2.
 - Port struct_iface_default.
+
+#### build 626 — 2026-12-04
+
+Dereference a value receiver when `this` is used as a value.
+
+- `this` in a value context (notably a `Self`-returning interface default on a struct)
+  lowers to the receiver dereference.
+- Port iface_default_self.
+- Full CTest 294/294.
