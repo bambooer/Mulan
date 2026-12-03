@@ -1,0 +1,37 @@
+unit if_cross_unit;
+
+use iflib.lib;
+use cstd.stdio;
+
+#if K == 7 {
+    const int A = 1;
+}
+#else {
+    const int A = 2;
+}
+
+#if iflib.lib.K == 7 {
+    const int B = 1;
+}
+#else {
+    const int B = 2;
+}
+
+#if ENABLED {
+    const int C = 1;
+}
+#else {
+    const int C = 2;
+}
+
+int main() {
+    // SAFETY: the test driver only writes to stdout through C stdio.
+    unsafe {
+        if A != 1 or B != 1 or C != 1 {
+            puts(c"cross-unit condition failed");
+            return 1;
+        }
+        puts(c"cross unit ok");
+    }
+    return 0;
+}

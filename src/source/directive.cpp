@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -40,11 +41,27 @@ std::int64_t wrap_integer(std::int64_t value, int bits, bool is_unsigned) {
 
 enum class TypeKindish { Other, Int, Bool };
 
+Value unit_const_value(const UnitConstValue& constant) {
+  Value value;
+  if (constant.is_bool) {
+    value.kind = Value::Kind::Bool;
+    value.boolean = constant.boolean;
+  } else {
+    value.kind = Value::Kind::Int;
+    value.integer = constant.integer;
+    value.bits = constant.bits;
+    value.is_unsigned = constant.is_unsigned;
+  }
+  return value;
+}
+
 class Evaluator {
  public:
   Evaluator(const TokenStream& tokens, const SourceManager& sources, const TargetInfo& target,
             const BuildConfig& build, const std::map<std::string, std::string>& defines,
-            const std::map<std::string, Value>& user_consts, bool comptime_visible,
+            const std::map<std::string, Value>& user_consts,
+            const UnitConstMap& unit_consts,
+            const std::unordered_set<std::string>& active_units, bool comptime_visible,
             std::size_t begin, std::size_t end, DiagnosticSink& diag, bool quiet = false)
       : tokens_(tokens),
         sources_(sources),
@@ -52,6 +69,8 @@ class Evaluator {
         build_(build),
         defines_(defines),
         user_consts_(user_consts),
+        unit_consts_(unit_consts),
+        active_units_(active_units),
         comptime_visible_(comptime_visible),
         end_(end),
         diag_(diag),
@@ -319,37 +338,74 @@ class Evaluator {
       return value;
     }
     if (token.kind == TokenKind::Identifier) {
-      const std::string_view name = sources_.text(token.span);
-      if (const auto found = user_consts_.find(std::string(name));
+      const std::string_view first_name = sources_.text(token.span);
+      std::string qualified(first_name);
+      std::size_t dot_count = 0;
+      while (at(TokenKind::Dot) && index_ + 1 < end_ &&
+             tokens_.tokens[index_ + 1].kind == TokenKind::Identifier) {
+        advance();  // '.'
+        qualified.push_back('.');
+        qualified += sources_.text(advance().span);
+        ++dot_count;
+      }
+      if (dot_count > 0) {
+        // A unit-qualified constant: `unit.name.CONST` (unit names may contain dots).
+        const std::size_t last = qualified.rfind('.');
+        const std::string unit_name = qualified.substr(0, last);
+        const std::string constant_name = qualified.substr(last + 1);
+        if (active_units_.contains(unit_name)) {
+          const auto unit = unit_consts_.find(unit_name);
+          if (unit != unit_consts_.end()) {
+            const auto constant = unit->second.find(constant_name);
+            if (constant != unit->second.end()) {
+              return unit_const_value(constant->second);
+            }
+          }
+        }
+        if (dot_count == 1) {
+          Value value;
+          value.kind = Value::Kind::Enum;
+          value.enum_type = std::string(first_name);
+          value.text = qualified.substr(qualified.find('.') + 1);
+          if (!known_comptime_enum(value.enum_type, value.text)) {
+            fail(token.span, "unknown comptime enum '" + qualified + "'");
+          }
+          return value;
+        }
+        fail(token.span, "unknown identifier '" + qualified + "' in directive condition");
+        return Value{};
+      }
+      if (const auto found = user_consts_.find(std::string(first_name));
           found != user_consts_.end()) {
         return found->second;
       }
-      Value builtin;
-      if (builtin_constant(name, builtin)) return builtin;
-      if (at(TokenKind::Dot)) {
-        advance();
-        if (at_end() || peek().kind != TokenKind::Identifier) {
-          fail(token.span, "expected an enum member after '.'");
+      // Constants exported by units made visible with `use`.
+      std::optional<Value> imported;
+      for (const std::string& unit_name : active_units_) {
+        const auto unit = unit_consts_.find(unit_name);
+        if (unit == unit_consts_.end()) continue;
+        const auto constant = unit->second.find(std::string(first_name));
+        if (constant == unit->second.end()) continue;
+        if (imported.has_value()) {
+          fail(token.span, "ambiguous compile-time constant '" + std::string(first_name) +
+                               "' in directive condition; qualify it with a unit name");
           return Value{};
         }
-        Value value;
-        value.kind = Value::Kind::Enum;
-        value.enum_type = std::string(name);
-        value.text = std::string(sources_.text(advance().span));
-        if (!known_comptime_enum(value.enum_type, value.text)) {
-          fail(token.span, "unknown comptime enum '" + value.enum_type + "." + value.text + "'");
-        }
-        return value;
+        imported = unit_const_value(constant->second);
       }
+      if (imported.has_value()) return *imported;
+      Value builtin;
+      if (builtin_constant(first_name, builtin)) return builtin;
       if (at(TokenKind::LParen) &&
-          (name == "is_defined" || name == "get_define_int" || name == "get_define_string")) {
+          (first_name == "is_defined" || first_name == "get_define_int" ||
+           first_name == "get_define_string")) {
         if (!comptime_visible_) {
           fail(token.span, "using std.comptime functions requires 'use std.comptime;'");
           return Value{};
         }
         advance();  // '('
         if (!at(TokenKind::StringLiteral)) {
-          fail(token.span, "'" + std::string(name) + "' expects a string literal");
+          fail(token.span, "'" + std::string(first_name) + "' expects a string literal");
           return Value{};
         }
         std::string_view argument = sources_.text(advance().span);
@@ -361,13 +417,13 @@ class Evaluator {
           return Value{};
         }
         const auto found = defines_.find(std::string(argument));
-        if (name == "is_defined") {
+        if (first_name == "is_defined") {
           Value value;
           value.kind = Value::Kind::Bool;
           value.boolean = found != defines_.end();
           return value;
         }
-        if (name == "get_define_string") {
+        if (first_name == "get_define_string") {
           Value value;
           value.kind = Value::Kind::String;
           if (found != defines_.end()) value.text = found->second;
@@ -386,7 +442,7 @@ class Evaluator {
         }
         return value;
       }
-      fail(token.span, "unknown identifier '" + std::string(name) + "' in directive condition");
+      fail(token.span, "unknown identifier '" + std::string(first_name) + "' in directive condition");
       return Value{};
     }
     if (token.kind == TokenKind::StringLiteral) {
@@ -542,6 +598,8 @@ class Evaluator {
   const BuildConfig& build_;
   const std::map<std::string, std::string>& defines_;
   const std::map<std::string, Value>& user_consts_;
+  const UnitConstMap& unit_consts_;
+  const std::unordered_set<std::string>& active_units_;
   bool comptime_visible_ = false;
   std::size_t end_ = 0;
   DiagnosticSink& diag_;
@@ -591,6 +649,13 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
                               const TargetInfo& target, const BuildConfig& build,
                               const std::map<std::string, std::string>& defines,
                               DiagnosticSink& diag) {
+  return splice_directives(tokens, sources, target, build, defines, UnitConstMap{}, diag);
+}
+
+TokenStream splice_directives(const TokenStream& tokens, const SourceManager& sources,
+                              const TargetInfo& target, const BuildConfig& build,
+                              const std::map<std::string, std::string>& defines,
+                              const UnitConstMap& unit_consts, DiagnosticSink& diag) {
   TokenStream out;
   out.file = tokens.file;
   out.trivia = tokens.trivia;
@@ -598,6 +663,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
   std::vector<Frame> stack;
   bool comptime_visible = false;
   std::map<std::string, Value> user_consts;
+  std::unordered_set<std::string> active_units;
   int content_depth = 0;
   std::size_t index = 0;
 
@@ -656,7 +722,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       case TokenKind::KwBool: declared = TypeKindish::Bool; break;
       default: return;
     }
-    Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible,
+    Evaluator evaluator(tokens, sources, target, build, defines, user_consts, unit_consts, active_units, comptime_visible,
                         equal + 1, semi, diag, /*quiet=*/true);
     Value value;
     if (!evaluator.evaluate(value)) return;
@@ -669,6 +735,35 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       value.integer = wrap_integer(value.integer, bits, is_unsigned);
     }
     user_consts[name] = value;
+  };
+  // `use a.b, c;` makes the constants of those units visible to later conditions.
+  const auto note_use_units = [&](std::size_t begin, std::size_t end) {
+    if (begin >= end || tokens.tokens[begin].kind != TokenKind::KwUse) return;
+    std::size_t i = begin + 1;
+    while (i < end) {
+      if (tokens.tokens[i].kind != TokenKind::Identifier) {
+        ++i;
+        continue;
+      }
+      std::string name(sources.text(tokens.tokens[i].span));
+      ++i;
+      while (i + 1 < end && tokens.tokens[i].kind == TokenKind::Dot &&
+             tokens.tokens[i + 1].kind == TokenKind::Identifier) {
+        name += ".";
+        name += sources.text(tokens.tokens[i + 1].span);
+        i += 2;
+      }
+      active_units.insert(std::move(name));
+      while (i < end && tokens.tokens[i].kind != TokenKind::Comma &&
+             tokens.tokens[i].kind != TokenKind::Semicolon) {
+        ++i;
+      }
+      if (i < end && tokens.tokens[i].kind == TokenKind::Comma) {
+        ++i;
+        continue;
+      }
+      break;
+    }
   };
 
   while (index < tokens.tokens.size()) {
@@ -699,6 +794,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     }
 
     if (token.kind != TokenKind::Hash) {
+      if (all_active_now()) note_use_units(index, end);
       if (stack.empty() && content_depth == 0) record_user_const(index, end);
       bool closed_here = false;
       for (std::size_t i = index; i < end; ++i) {
@@ -794,7 +890,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       }
       bool condition = false;
       if (parent) {
-        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible, body, brace,
+        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, unit_consts, active_units, comptime_visible, body, brace,
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {
@@ -833,7 +929,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       }
       bool condition = false;
       if (frame.parent_active && !frame.taken) {
-        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible, body, brace,
+        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, unit_consts, active_units, comptime_visible, body, brace,
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {
@@ -906,7 +1002,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
             break;
           }
         }
-        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, comptime_visible, body, colon,
+        Evaluator evaluator(tokens, sources, target, build, defines, user_consts, unit_consts, active_units, comptime_visible, body, colon,
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {

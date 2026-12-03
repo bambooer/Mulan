@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <string>
 
@@ -19,14 +20,35 @@
 
 namespace muc {
 
+// A unit-level compile-time constant exported to directive conditions of units that `use` it.
+struct UnitConstValue {
+  bool is_bool = false;
+  std::int64_t integer = 0;
+  bool boolean = false;
+  int bits = 64;
+  bool is_unsigned = false;
+};
+using UnitConstTable = std::map<std::string, UnitConstValue>;
+// Unit name (as written in `use`) -> its exported constants.
+using UnitConstMap = std::map<std::string, UnitConstTable>;
+
 // Removes directive lines and inactive arm content from a token stream. Arms are brace-delimited
 // (`#if cond { ... }`); there is no `#endif`. Directive conditions are constant expressions over
 // bool/int/string literals and the usual operators plus the target/build constants of S18.5.R07.
+// `unit_consts` holds constants of already-loaded units; a unit's constants become visible to
+// conditions after its `use` line (text order).
 // Errors are reported to the sink.
 [[nodiscard]] TokenStream splice_directives(const TokenStream& tokens,
                                             const SourceManager& sources,
                                             const TargetInfo& target, const BuildConfig& build,
                                             const std::map<std::string, std::string>& defines,
+                                            DiagnosticSink& diag);
+// Same, with compile-time constants of already-loaded units.
+[[nodiscard]] TokenStream splice_directives(const TokenStream& tokens,
+                                            const SourceManager& sources,
+                                            const TargetInfo& target, const BuildConfig& build,
+                                            const std::map<std::string, std::string>& defines,
+                                            const UnitConstMap& unit_consts,
                                             DiagnosticSink& diag);
 
 }  // namespace muc

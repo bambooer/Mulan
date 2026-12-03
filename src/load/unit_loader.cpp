@@ -43,6 +43,44 @@ std::filesystem::path use_to_relative_path(const std::string& name) {
   return relative;
 }
 
+// Unit names named by `use` declarations; scanned before directive splicing so their exported
+// constants are available to this file's conditions.
+std::vector<std::string> scan_use_names(const TokenStream& tokens,
+                                        const SourceManager& sources) {
+  std::vector<std::string> names;
+  for (std::size_t i = 0; i < tokens.tokens.size(); ++i) {
+    if (tokens.tokens[i].kind != TokenKind::KwUse) continue;
+    ++i;
+    while (i < tokens.tokens.size()) {
+      if (tokens.tokens[i].kind != TokenKind::Identifier) {
+        if (tokens.tokens[i].kind == TokenKind::Semicolon) break;
+        ++i;
+        continue;
+      }
+      std::string name(sources.text(tokens.tokens[i].span));
+      ++i;
+      while (i + 1 < tokens.tokens.size() &&
+             tokens.tokens[i].kind == TokenKind::Dot &&
+             tokens.tokens[i + 1].kind == TokenKind::Identifier) {
+        name += ".";
+        name += sources.text(tokens.tokens[i + 1].span);
+        i += 2;
+      }
+      names.push_back(std::move(name));
+      while (i < tokens.tokens.size() && tokens.tokens[i].kind != TokenKind::Comma &&
+             tokens.tokens[i].kind != TokenKind::Semicolon) {
+        ++i;
+      }
+      if (i < tokens.tokens.size() && tokens.tokens[i].kind == TokenKind::Comma) {
+        ++i;
+        continue;
+      }
+      break;
+    }
+  }
+  return names;
+}
+
 class Loader {
  public:
   Loader(const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
@@ -78,6 +116,172 @@ class Loader {
     diag_.report(std::move(diagnostic));
   }
 
+  [[nodiscard]] std::optional<std::filesystem::path> resolve_use(
+      const std::string& use, const std::filesystem::path& from_dir) const {
+    std::error_code ec;
+    const std::filesystem::path relative = use_to_relative_path(use);
+    std::filesystem::path candidate = from_dir / relative;
+    if (std::filesystem::exists(candidate, ec)) return candidate;
+    candidate = entry_dir_ / relative;
+    if (std::filesystem::exists(candidate, ec)) return candidate;
+    for (const std::filesystem::path& root : roots_) {
+      const std::filesystem::path rooted = root / relative;
+      if (std::filesystem::exists(rooted, ec)) return rooted;
+    }
+    return std::nullopt;
+  }
+
+  // Evaluates the simple integer/bool initializers a library exports to `#if` conditions.
+  [[nodiscard]] UnitConstTable collect_unit_consts(const ast::Program& program) {
+    UnitConstTable table;
+    const auto type_shape = [&](const ast::TypeExpr* type, UnitConstValue& value) {
+      if (type == nullptr || type->kind != ast::NodeKind::NamedType) return;
+      const std::string_view name =
+          interner_.view(static_cast<const ast::NamedType&>(*type).name);
+      if (name == "bool") {
+        value.is_bool = true;
+      } else if (name == "int") {
+        value.bits = 32;
+      } else if (name == "uint") {
+        value.bits = 32;
+        value.is_unsigned = true;
+      } else if (name == "short") {
+        value.bits = 16;
+      } else if (name == "ushort") {
+        value.bits = 16;
+        value.is_unsigned = true;
+      } else if (name == "byte") {
+        value.bits = 8;
+        value.is_unsigned = true;
+      } else if (name == "char") {
+        value.bits = 8;
+      } else if (name == "usize") {
+        value.bits = 64;
+        value.is_unsigned = true;
+      }
+    };
+    const auto eval = [&](const auto& self,
+                          const ast::Expr& expr) -> std::optional<UnitConstValue> {
+      using namespace ast;
+      if (expr.kind == NodeKind::IntLiteral) {
+        UnitConstValue value;
+        value.integer = static_cast<std::int64_t>(
+            static_cast<const IntLiteral&>(expr).value);
+        return value;
+      }
+      if (expr.kind == NodeKind::BoolLiteral) {
+        UnitConstValue value;
+        value.is_bool = true;
+        value.boolean = static_cast<const BoolLiteral&>(expr).value;
+        return value;
+      }
+      if (expr.kind == NodeKind::Paren) {
+        return self(self, *static_cast<const ParenExpr&>(expr).inner);
+      }
+      if (expr.kind == NodeKind::Identifier) {
+        const auto& identifier = static_cast<const IdentifierExpr&>(expr);
+        const auto found = table.find(std::string(interner_.view(identifier.name)));
+        if (found != table.end()) return found->second;
+        return std::nullopt;
+      }
+      if (expr.kind == NodeKind::Unary) {
+        const auto& unary = static_cast<const UnaryExpr&>(expr);
+        const auto operand = self(self, *unary.operand);
+        if (!operand.has_value()) return std::nullopt;
+        UnitConstValue value = *operand;
+        if (unary.op == UnaryOp::Negate) value.integer = -value.integer;
+        if (unary.op == UnaryOp::BitNot) value.integer = ~value.integer;
+        if (unary.op == UnaryOp::LogicalNot) value.boolean = !value.boolean;
+        return value;
+      }
+      if (expr.kind == NodeKind::Binary) {
+        const auto& binary = static_cast<const BinaryExpr&>(expr);
+        const auto lhs = self(self, *binary.lhs);
+        const auto rhs = self(self, *binary.rhs);
+        if (!lhs.has_value() || !rhs.has_value()) return std::nullopt;
+        UnitConstValue value;
+        switch (binary.op) {
+          case BinaryOp::LogicalAnd:
+            value.is_bool = true;
+            value.boolean = lhs->boolean && rhs->boolean;
+            break;
+          case BinaryOp::LogicalOr:
+            value.is_bool = true;
+            value.boolean = lhs->boolean || rhs->boolean;
+            break;
+          case BinaryOp::Add: value.integer = lhs->integer + rhs->integer; break;
+          case BinaryOp::Subtract: value.integer = lhs->integer - rhs->integer; break;
+          case BinaryOp::Multiply: value.integer = lhs->integer * rhs->integer; break;
+          case BinaryOp::Divide:
+            if (rhs->integer == 0) return std::nullopt;
+            value.integer = lhs->integer / rhs->integer;
+            break;
+          case BinaryOp::Remainder:
+            if (rhs->integer == 0) return std::nullopt;
+            value.integer = lhs->integer % rhs->integer;
+            break;
+          case BinaryOp::ShiftLeft: value.integer = lhs->integer << rhs->integer; break;
+          case BinaryOp::ShiftRight: value.integer = lhs->integer >> rhs->integer; break;
+          case BinaryOp::BitAnd: value.integer = lhs->integer & rhs->integer; break;
+          case BinaryOp::BitOr: value.integer = lhs->integer | rhs->integer; break;
+          case BinaryOp::BitXor: value.integer = lhs->integer ^ rhs->integer; break;
+          case BinaryOp::Equal:
+            value.is_bool = true;
+            value.boolean = lhs->is_bool ? lhs->boolean == rhs->boolean
+                                         : lhs->integer == rhs->integer;
+            break;
+          case BinaryOp::NotEqual:
+            value.is_bool = true;
+            value.boolean = lhs->is_bool ? lhs->boolean != rhs->boolean
+                                         : lhs->integer != rhs->integer;
+            break;
+          case BinaryOp::Less:
+            value.is_bool = true;
+            value.boolean = lhs->integer < rhs->integer;
+            break;
+          case BinaryOp::LessEqual:
+            value.is_bool = true;
+            value.boolean = lhs->integer <= rhs->integer;
+            break;
+          case BinaryOp::Greater:
+            value.is_bool = true;
+            value.boolean = lhs->integer > rhs->integer;
+            break;
+          case BinaryOp::GreaterEqual:
+            value.is_bool = true;
+            value.boolean = lhs->integer >= rhs->integer;
+            break;
+          default: return std::nullopt;
+        }
+        return value;
+      }
+      return std::nullopt;
+    };
+    std::vector<std::string> exported;
+    for (const ast::GlobalConstDecl* declaration : program.global_consts) {
+      if (declaration->init == nullptr) continue;
+      UnitConstValue shape;
+      type_shape(declaration->type, shape);
+      const auto evaluated = eval(eval, *declaration->init);
+      if (!evaluated.has_value()) continue;
+      UnitConstValue value = *evaluated;
+      if (shape.is_bool) {
+        value.is_bool = true;
+      } else if (!value.is_bool) {
+        value.bits = shape.bits;
+        value.is_unsigned = shape.is_unsigned;
+      }
+      const std::string name(interner_.view(declaration->name));
+      table[name] = value;
+      if (declaration->visibility == ast::Visibility::Public) {
+        exported.push_back(name);
+      }
+    }
+    UnitConstTable result;
+    for (const std::string& name : exported) result[name] = table[name];
+    return result;
+  }
+
   std::optional<std::size_t> load(const std::filesystem::path& path, bool entry) {
     const std::string key = canonical_key(path);
     if (const auto found = done_.find(key); found != done_.end()) return found->second;
@@ -98,7 +302,27 @@ class Loader {
     const FileId file = loaded.value();
 
     TokenStream tokens = Lexer(sources_, file, diag_).tokenize();
-    tokens = splice_directives(tokens, sources_, target_, build_, defines_, diag_);
+    const std::vector<std::string> scanned_uses = scan_use_names(tokens, sources_);
+    active_.insert(key);
+    struct ActiveKeyGuard {
+      std::unordered_set<std::string>& set;
+      std::string key;
+      ~ActiveKeyGuard() { set.erase(key); }
+    } active_key_guard{active_, key};
+
+    // Load used units before splicing so their public constants can drive this file's `#if`.
+    // Conditions only see a unit's constants after its `use` line (handled by the splicer).
+    const std::filesystem::path from_dir = std::filesystem::absolute(path).parent_path();
+    UnitConstMap unit_consts;
+    for (const std::string& use : scanned_uses) {
+      if (use == "std.comptime") continue;
+      const auto resolved = resolve_use(use, from_dir);
+      if (!resolved.has_value()) continue;
+      if (const auto index = load(*resolved, false); index.has_value()) {
+        unit_consts[use] = collect_unit_consts(units_[*index].program);
+      }
+    }
+    tokens = splice_directives(tokens, sources_, target_, build_, defines_, unit_consts, diag_);
     Parser parser(tokens, sources_, interner_, diag_, max_nesting_);
     ast::Program program = parser.parse_program();
     if (diag_.has_errors()) return std::nullopt;
@@ -140,10 +364,8 @@ class Loader {
       return unit_library(unit_name);
     };
 
-    active_.insert(key);
     bool deps_ok = true;
     std::vector<std::size_t> used_units;
-    const std::filesystem::path from_dir = std::filesystem::absolute(path).parent_path();
     for (const std::string& use : program.uses) {
       // Toolchain-provided units have no source file in the user's tree.
       if (use == "std.comptime") continue;

@@ -3541,3 +3541,16 @@ Support multi-unit regression cases and cross-unit generics.
   (`unit.func<T>(...)`) resolve.
 - Port generic_xunit, generic_infer_xunit, and generic_qualified.
 - Full CTest 294/294.
+
+#### build 611 — 2026-12-04
+
+Support cross-unit constants in directive conditions.
+
+- The loader pre-loads `use`d units before splicing and exports their public integer/bool
+  constants to the directive evaluator; a unit's constants become visible after its `use`
+  line.
+- Qualified (`iflib.lib.K`) and unqualified (`K`) references resolve; the same name from
+  several used units is an ambiguity error.
+- A `use` in a dead arm does not join the dependency graph.
+- Port if_cross_unit, if_body_cond, if_user_const, if_nested_cond, and if_dead_use.
+- Full CTest 294/294.
