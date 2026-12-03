@@ -3729,3 +3729,4 @@ Dereference a value receiver when `this` is used as a value.
 - Port iface_ref_subscript and is_iface.
 - Port ctor_init_rc_field and ctor_catch_fields.
 - Port exception_dtor_call.
+- Port generic_class.
