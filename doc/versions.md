@@ -3644,3 +3644,5 @@ Drop by-value struct parameters and port copy cases.
 - Copy-construction `$hook` temporaries passed by value are consumed by the call.
 - Port copy_assign and copy_param_handover.
 - Full CTest 294/294.
+- Port exception_cleanup, exception_ctor, exception_subscript, exception_generic, and
+  exception_method.
