@@ -3422,3 +3422,14 @@ Iterate temporary containers in for-in.
   local before iterating (S05.2.R04.2).
 - Add forin_temp regression case.
 - Full CTest 294/294.
+
+#### build 601 — 2026-12-03
+
+Fix String zero values and infinite-loop return analysis.
+
+- String's zero value is the empty string; struct zero values recursively initialize managed
+  fields, so `String s = {}` and structs with String fields zero-init correctly. Restore
+  empty_brace to the `{}` form.
+- `for (;;)` without a break bound to it no longer needs a trailing return; a break inside a
+  nested loop does not count. Port the for_c_style_infinite regression case.
+- Full CTest 294/294.

@@ -126,6 +126,8 @@ class HirBuilder {
                          Span span);
   // Conservative "all paths return": returns, or an `if/else` whose branches both do.
   [[nodiscard]] bool always_returns(HirStmtId statement) const;
+  // Whether `statement` contains a `break` bound to the enclosing loop (not a nested loop).
+  [[nodiscard]] bool loop_has_break(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected,
                                     bool want_ref_pointer = false);
   [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);

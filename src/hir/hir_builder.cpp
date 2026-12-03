@@ -4145,6 +4145,9 @@ bool HirBuilder::always_returns(HirStmtId id) const {
         } else if constexpr (std::is_same_v<T, hir::HirIf>) {
           return data.else_branch.valid() && always_returns(data.then_branch) &&
                  always_returns(data.else_branch);
+        } else if constexpr (std::is_same_v<T, hir::HirFor>) {
+          // `for (;;)` never falls through unless a break at this level can exit it.
+          return !data.condition.valid() && !loop_has_break(data.body);
         } else if constexpr (std::is_same_v<T, hir::HirUnsafeBlock>) {
           return always_returns(data.body);
         } else if constexpr (std::is_same_v<T, hir::HirUnreachable>) {
@@ -4157,6 +4160,46 @@ bool HirBuilder::always_returns(HirStmtId id) const {
             if (!always_returns(clause.body)) return false;
           }
           return !data.catches.empty();
+        } else {
+          return false;
+        }
+      },
+      statement.data);
+}
+
+bool HirBuilder::loop_has_break(HirStmtId id) const {
+  if (!id.valid()) return false;
+  const hir::HirStmt& statement = unit_.stmt(id);
+  return std::visit(
+      [&](const auto& data) -> bool {
+        using T = std::decay_t<decltype(data)>;
+        if constexpr (std::is_same_v<T, hir::HirBlock> ||
+                      std::is_same_v<T, hir::HirStmtGroup>) {
+          for (HirStmtId child : data.stmts) {
+            if (loop_has_break(child)) return true;
+          }
+          return false;
+        } else if constexpr (std::is_same_v<T, hir::HirPara>) {
+          for (HirStmtId section : data.sections) {
+            if (loop_has_break(section)) return true;
+          }
+          return false;
+        } else if constexpr (std::is_same_v<T, hir::HirBreak>) {
+          return true;
+        } else if constexpr (std::is_same_v<T, hir::HirIf>) {
+          return loop_has_break(data.then_branch) || loop_has_break(data.else_branch);
+        } else if constexpr (std::is_same_v<T, hir::HirUnsafeBlock>) {
+          return loop_has_break(data.body);
+        } else if constexpr (std::is_same_v<T, hir::HirTry>) {
+          if (loop_has_break(data.body)) return true;
+          for (const hir::HirCatch& clause : data.catches) {
+            if (loop_has_break(clause.body)) return true;
+          }
+          return false;
+        } else if constexpr (std::is_same_v<T, hir::HirWhile> ||
+                             std::is_same_v<T, hir::HirFor>) {
+          // A break inside a nested loop binds to that loop.
+          return false;
         } else {
           return false;
         }
@@ -6368,6 +6411,19 @@ HirExprId HirBuilder::make_error(Span span) {
 }
 
 HirExprId HirBuilder::zero_expr(TypeId type, Span span) {
+  if (type == types_.string_type()) {
+    // The zero value of String is the empty string, never a null handle.
+    return unit_.add_expr(type, span, hir::HirStringLiteral{interner_.intern("")});
+  }
+  if (types_.valid(type) && types_.kind(type) == TypeKind::Struct) {
+    const TypeInfo& info = types_.info(type);
+    std::vector<HirExprId> fields;
+    fields.reserve(info.fields.size());
+    for (const StructField& field : info.fields) {
+      fields.push_back(zero_expr(field.type, span));
+    }
+    return unit_.add_expr(type, span, hir::HirStructLiteral{std::move(fields)});
+  }
   return unit_.add_expr(type, span, hir::HirZero{});
 }
 
@@ -13239,6 +13295,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         error(expr.span, DiagId::SemaTypeMismatch,
               "named initializers are only allowed for union members");
         return make_error(expr.span);
+      }
+      if (literal.elements.empty() && types_.valid(expected) &&
+          expected == types_.string_type()) {
+        return zero_expr(expected, expr.span);
       }
       if (types_.valid(expected) && types_.is_dynamic_array(expected)) {
         const TypeId element = types_.info(expected).element;

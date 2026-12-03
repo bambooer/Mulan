@@ -24,14 +24,14 @@ int main() {
         int[] d = {};
         if d.length() != 0 { puts(c"bad dynarray"); return 4; }
 
-        String s = "";
+        String s = {};
         if s.length() != 0 or not (s == "") { puts(c"bad string"); return 5; }
 
         // nested empty braces: fields that are arrays / structs / strings
-        Box b = Box(v = {}, p = {}, name = "");
+        Box b = Box(v = {}, p = {}, name = {});
         if b.v[2] != 0 or b.p.y != 0 or b.name.length() != 0 { puts(c"bad nested"); return 6; }
 
-        Box c = Box(v = {}, p = {}, name = "");
+        Box c = {};
         if c.v[0] != 0 or c.p.x != 0 or c.name.length() != 0 { puts(c"bad struct"); return 7; }
 
         if gpoint.x != 0 or garr[2] != 0 { puts(c"bad globals"); return 8; }
