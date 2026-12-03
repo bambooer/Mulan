@@ -3813,3 +3813,13 @@ Support pointer subtraction.
   arithmetic checks account for pointer operands.
 - advanced uses the native pointer difference again.
 - Full CTest 294/294.
+
+#### build 634 — 2026-12-04
+
+Disambiguate comparison `<` from generic argument lists.
+
+- The generic lookahead stops at tokens that cannot occur inside type arguments
+  (`)`, `;`, `{`, `}`, `=`), so a later `operator>` no longer closes an expression
+  `<`.
+- derive_compare uses inline comparisons again.
+- Full CTest 294/294.

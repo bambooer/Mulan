@@ -20,10 +20,8 @@ struct Reverse {
     int v;
 
     static bool operator==(Reverse a, Reverse b) { return a.v == b.v; }
-    static bool lt(Reverse a, Reverse b) { return a.v < b.v; }
-    static bool gt(Reverse a, Reverse b) { return a.v > b.v; }
-    static bool operator<(Reverse a, Reverse b) { return Reverse.lt(a, b); }
-    static bool operator>(Reverse a, Reverse b) { return Reverse.gt(a, b); }
+    static bool operator<(Reverse a, Reverse b) { return a.v < b.v; }
+    static bool operator>(Reverse a, Reverse b) { return a.v > b.v; }
 }
 
 int main() {

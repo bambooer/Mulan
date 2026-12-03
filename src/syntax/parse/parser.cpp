@@ -424,6 +424,13 @@ bool Parser::generic_call_ahead() const {
   int depth = 0;
   for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
     const TokenKind kind = tokens_.tokens[i].kind;
+    // Statements cannot appear inside a type-argument list; seeing one means this `<` is a
+    // comparison whose matching `>` belongs to a later declaration.
+    if (kind == TokenKind::RParen || kind == TokenKind::Semicolon ||
+        kind == TokenKind::LBrace || kind == TokenKind::RBrace ||
+        kind == TokenKind::Equal) {
+      return false;
+    }
     if (kind == TokenKind::Less) {
       ++depth;
     } else if (kind == TokenKind::Greater) {
@@ -444,6 +451,11 @@ bool Parser::generic_type_access_ahead() const {
   int depth = 0;
   for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
     const TokenKind kind = tokens_.tokens[i].kind;
+    if (kind == TokenKind::RParen || kind == TokenKind::Semicolon ||
+        kind == TokenKind::LBrace || kind == TokenKind::RBrace ||
+        kind == TokenKind::Equal) {
+      return false;
+    }
     if (kind == TokenKind::Less) {
       ++depth;
     } else if (kind == TokenKind::Greater) {
