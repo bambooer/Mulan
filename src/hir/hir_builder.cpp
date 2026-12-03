@@ -9821,6 +9821,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   variant_keys.reserve(arms.size());
   std::optional<std::size_t> wildcard;
   std::unordered_set<std::uint64_t> seen;
+  std::unordered_set<std::string> seen_enum_variants;
   const auto initial_moved = moved_places_;
   std::vector<std::unordered_set<std::string>> arm_moved;
 
@@ -9990,6 +9991,21 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
       continue;
     }
 
+    // Enum variants are distinct patterns by name even when their values alias (S03.3.R02).
+    bool enum_variant_pattern = false;
+    std::string enum_variant_name;
+    if (arm.pattern->kind == ast::NodeKind::Field) {
+      const auto& field = static_cast<const ast::FieldExpr&>(*arm.pattern);
+      if (field.base != nullptr && field.base->kind == ast::NodeKind::Identifier) {
+        const auto& base = static_cast<const ast::IdentifierExpr&>(*field.base);
+        const auto enum_type = peek_type(interner_.view(base.name));
+        if (enum_type.has_value() && types_.is_enum(*enum_type)) {
+          enum_variant_pattern = true;
+          enum_variant_name = std::string(interner_.view(base.name)) + "." +
+                              std::string(interner_.view(field.field));
+        }
+      }
+    }
     const HirExprId pattern = build_expr(*arm.pattern, type);
     const hir::HirExpr& pattern_expr = unit_.expr(pattern);
     std::optional<std::uint64_t> key;
@@ -10002,6 +10018,11 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
     }
     if (!key.has_value()) {
       error(arm.span, DiagId::SemaNotConstant, "match patterns must be constants");
+    } else if (enum_variant_pattern) {
+      if (!seen_enum_variants.insert(enum_variant_name).second) {
+        error(arm.span, DiagId::SemaDuplicateName, "duplicate match pattern");
+      }
+      seen.insert(*key);
     } else if (!seen.insert(*key).second) {
       error(arm.span, DiagId::SemaDuplicateName, "duplicate match pattern");
     }

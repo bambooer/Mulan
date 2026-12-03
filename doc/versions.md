@@ -3394,3 +3394,13 @@ Accept the long minimum literal.
   applies directly to the 2^63 magnitude; a standalone magnitude remains an error.
 - Port the int_min_magnitude regression case.
 - Full CTest 294/294.
+
+#### build 598 — 2026-12-03
+
+Distinguish aliased enum variants in match patterns.
+
+- Enum variant patterns are deduplicated by variant name, not underlying value, so
+  `enum Flag { A = 1, B = 1 }` matches `Flag.A` before `Flag.B` at runtime (S03.3.R02);
+  exhaustiveness still counts both variants.
+- Port the enum_alias_match regression case.
+- Full CTest 294/294.
