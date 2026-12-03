@@ -3745,3 +3745,4 @@ Infer generic target bindings through const-qualified types.
 - Port generic_target_more.
 - Full CTest 294/294.
 - Port generic_iface_self.
+- Port generic_arg_target.
