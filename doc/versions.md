@@ -3701,3 +3701,4 @@ Evaluate floating-point literals in directive conditions.
 - Port varargs.
 - Port multi_index_op.
 - Port stringeq and str_struct.
+- Port class_iface_array and class_array_copy.
