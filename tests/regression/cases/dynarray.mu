@@ -27,6 +27,7 @@ int main() {
         if b.length() != 4 { puts(c"len failed"); return 1; }
         if b[0] != 7 or b[1] != 9 { puts(c"index failed"); return 2; }
         if (new byte[5]).length() != 5 { puts(c"temp len failed"); return 3; }
+        if (new byte[2])[0] != 0 { puts(c"temp index failed"); return 4; }
 
         int[] z = {};
         if z.length() != 0 { puts(c"zero slice failed"); return 5; }

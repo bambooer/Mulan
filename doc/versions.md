@@ -3773,3 +3773,12 @@ Reject moving from const values.
 - Add negative cases interface_wrong_sig, generic_too_many_args, forin_non_iterable, and index_non_array.
 - Port dynarray (current checks; class-element arrays and fixed-to-dynamic conversion are recorded gaps/removed).
 - Port explicit_this.
+
+#### build 630 — 2026-12-04
+
+Materialize rvalue array bases for subscripts.
+
+- `(new T[n])[i]` and other rvalue array/pointer bases are materialized into a
+  statement temporary before indexing; parenthesized places unwrap.
+- Restore the temp-index check in dynarray.
+- Full CTest 294/294.

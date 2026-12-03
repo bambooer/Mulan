@@ -94,6 +94,8 @@ bool place_capable_expr(const ast::Expr& expr) {
     case ast::NodeKind::This:
     case ast::NodeKind::Index:
     case ast::NodeKind::Field: return true;
+    case ast::NodeKind::Paren:
+      return place_capable_expr(*static_cast<const ast::ParenExpr&>(expr).inner);
     case ast::NodeKind::Unary:
       return static_cast<const ast::UnaryExpr&>(expr).op == UnaryOp::Deref;
     default: return false;
@@ -8352,6 +8354,9 @@ std::optional<hir::HirPlace> HirBuilder::build_global_place(
 }
 
 std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) {
+  if (target.kind == ast::NodeKind::Paren) {
+    return resolve_place(*static_cast<const ast::ParenExpr&>(target).inner);
+  }
   if (target.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(target);
     const auto local = find_local(identifier.name);
@@ -8453,8 +8458,30 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
   }
   if (target.kind == ast::NodeKind::Index) {
     const auto& index = static_cast<const ast::IndexExpr&>(target);
-    std::optional<hir::HirPlace> base = resolve_place(*index.base);
-    if (!base) return std::nullopt;
+    std::optional<hir::HirPlace> base;
+    if (place_capable_expr(*index.base)) base = resolve_place(*index.base);
+    if (!base) {
+      // `(new T[n])[i]` and similar rvalue bases: materialize the value into a statement
+      // temporary so the subscript has a place to project from.
+      const HirExprId value = build_expr(*index.base, TypeId{});
+      if (!value.valid()) return std::nullopt;
+      const TypeId base_type = unit_.expr(value).type;
+      if (types_.is_error(base_type) ||
+          (!types_.is_dynamic_array(base_type) &&
+           types_.kind(base_type) != TypeKind::Array &&
+           !types_.is_pointer(base_type))) {
+        error(target.span, DiagId::SemaTypeMismatch,
+              "indexing a value that is neither an array nor a pointer");
+        return std::nullopt;
+      }
+      const LocalId temp = add_local(
+          interner_.intern("$tmp_index" + std::to_string(match_counter_++)), base_type,
+          false, false, target.span, false);
+      pending_stmts_.push_back(unit_.add_stmt(
+          target.span,
+          hir::HirLocalDecl{temp, materialize_copy(value, target.span)}));
+      base = hir::HirPlace{temp, {}};
+    }
     // S02.2.R04.12: a rank-r dynamic array needs exactly r indices; no row views.
     const TypeId indexed = place_type(*base);
     if (types_.is_dynamic_array(indexed) && types_.info(indexed).length > 1) {
