@@ -3803,3 +3803,4 @@ Release for-in value bindings at loop end.
 - Port derive_compare and compound_wrap_uint.
 - Port control (else-if spelling; no `elif` keyword in 0.1).
 - Port cast_class_interface and deep_recursion.
+- Port advanced (pointer difference checks use a byte-difference cast; fixed-to-dynamic conversion removed).
