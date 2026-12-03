@@ -3311,3 +3311,15 @@ Make std.comptime target constants ordinary values.
   as array lengths and in constant contexts.
 - Port the `if_target` regression case.
 - Full CTest 294/294.
+
+#### build 591 — 2026-12-03
+
+Support value-form `sizeof` / `alignof`.
+
+- Parse `sizeof(expr)`, `sizeof expr`, and `alignof(expr)`: builtin/type-keyword operands
+  and generic type operands parse as types; other operands parse as expressions and resolve
+  to a type without evaluating the operand.
+- Sema resolves bare type names and type aliases in the operand; the result is an `isize`
+  constant usable in expressions and constant contexts.
+- Port the `sizeof_expr` and `const_array_bound` regression cases.
+- Full CTest 294/294.

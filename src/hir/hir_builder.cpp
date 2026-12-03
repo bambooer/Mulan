@@ -1104,6 +1104,20 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::comptime_constant(Intern
   return std::nullopt;
 }
 
+std::optional<TypeId> HirBuilder::sizeof_operand_type(const ast::Expr& expr) {
+  if (expr.kind == ast::NodeKind::Identifier) {
+    const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+    if (const auto type = peek_type(interner_.view(identifier.name)); type.has_value()) {
+      return type;
+    }
+    if (const auto alias = find_alias(interner_.view(identifier.name), expr.span);
+        alias.has_value()) {
+      return expand_alias(*alias, {}, {}, expr.span);
+    }
+  }
+  return guess_expr_type(expr);
+}
+
 std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
   if (const auto type = comptime_enum_type(name); type.has_value()) return type;
   const auto found = type_symbols_.find(interner_.intern(name));
@@ -3121,6 +3135,21 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     constant.integer = size.is_alignof
                            ? types_.info(type).align
                            : static_cast<std::int64_t>((types_.info(type).bits + 7) / 8);
+    return constant;
+  }
+  if (expr.kind == ast::NodeKind::SizeofExpr) {
+    const auto& size = static_cast<const ast::SizeofExpr&>(expr);
+    if (size.operand == nullptr) return std::nullopt;
+    const auto type = sizeof_operand_type(*size.operand);
+    if (!type.has_value() || types_.is_error(*type) || types_.is_void(*type)) {
+      return std::nullopt;
+    }
+    ManifestConstant constant;
+    constant.type = types_.isize_type();
+    constant.kind = ManifestConstant::Kind::Integer;
+    constant.integer = size.is_alignof
+                           ? types_.info(*type).align
+                           : static_cast<std::int64_t>((types_.info(*type).bits + 7) / 8);
     return constant;
   }
   if (expr.kind == ast::NodeKind::Offsetof) {
@@ -9956,6 +9985,8 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       return guess_expr_type(*conditional.else_expr);
     }
     case ast::NodeKind::Is: return types_.bool_type();
+    case ast::NodeKind::SizeofType:
+    case ast::NodeKind::SizeofExpr: return types_.isize_type();
     case ast::NodeKind::Index: {
       const auto& index = static_cast<const ast::IndexExpr&>(expr);
       auto base = guess_expr_type(*index.base);
@@ -11117,6 +11148,29 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       } else {
         value = (info.bits + 7) / 8;
       }
+      return finish(add(types_.isize_type(), hir::HirIntLiteral{value}));
+    }
+    case ast::NodeKind::SizeofExpr: {
+      const auto& sizeof_expr = static_cast<const ast::SizeofExpr&>(expr);
+      const auto operand_type =
+          sizeof_expr.operand != nullptr ? sizeof_operand_type(*sizeof_expr.operand)
+                                         : std::nullopt;
+      if (!operand_type.has_value()) {
+        error(expr.span, DiagId::SemaUnknownType,
+              "cannot determine the type of the '" +
+                  std::string(sizeof_expr.is_alignof ? "alignof" : "sizeof") + "' operand");
+        return make_error(expr.span);
+      }
+      if (types_.is_void(*operand_type)) {
+        error(expr.span, DiagId::SemaVoidValue,
+              std::string("'") + (sizeof_expr.is_alignof ? "alignof" : "sizeof") +
+                  "(void)' is not allowed");
+        return make_error(expr.span);
+      }
+      if (types_.is_error(*operand_type)) return make_error(expr.span);
+      const TypeInfo& info = types_.info(*operand_type);
+      const std::uint64_t value =
+          sizeof_expr.is_alignof ? info.align : (info.bits + 7) / 8;
       return finish(add(types_.isize_type(), hir::HirIntLiteral{value}));
     }
     case ast::NodeKind::Offsetof: {

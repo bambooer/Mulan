@@ -281,6 +281,8 @@ class HirBuilder {
                                                  Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
+  // Type of a `sizeof`/`alignof` expression operand, resolved as a type name or as a value.
+  [[nodiscard]] std::optional<TypeId> sizeof_operand_type(const ast::Expr& expr);
   // Language-provided error classes (`IndexError`, `InvalidOperationError`, ...).
   [[nodiscard]] std::optional<TypeId> builtin_error_class(std::string_view name) const;
   // Synthesizes a zero-argument constructor for a fieldless builtin error class.

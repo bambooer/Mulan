@@ -57,6 +57,7 @@ enum class NodeKind : std::uint8_t {
   Is,
   ArrayLiteral,
   SizeofType,
+  SizeofExpr,
   Offsetof,
 
   Block,
@@ -407,12 +408,20 @@ struct ArrayLiteralExpr final : Expr {
   std::vector<Expr*> elements;
 };
 
-// `sizeof(T)` / `alignof(T)`; the expression form (`sizeof expr`) is not parsed yet.
+// `sizeof(T)` / `alignof(T)`.
 struct SizeofTypeExpr final : Expr {
   SizeofTypeExpr(Span span, bool is_alignof, TypeExpr* type)
       : Expr(NodeKind::SizeofType, span), is_alignof(is_alignof), type(type) {}
   bool is_alignof = false;
   TypeExpr* type = nullptr;
+};
+
+// `sizeof(expr)` / `sizeof expr` / `alignof(expr)`; the operand is not evaluated.
+struct SizeofExpr final : Expr {
+  SizeofExpr(Span span, bool is_alignof, Expr* operand)
+      : Expr(NodeKind::SizeofExpr, span), is_alignof(is_alignof), operand(operand) {}
+  bool is_alignof = false;
+  Expr* operand = nullptr;
 };
 
 struct OffsetofExpr final : Expr {

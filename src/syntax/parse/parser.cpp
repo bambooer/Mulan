@@ -3196,14 +3196,68 @@ ast::Expr* Parser::parse_primary() {
         if (!expect(TokenKind::RParen, "')'")) return nullptr;
         return program_.make<ast::OffsetofExpr>(finish(start), type, field);
       }
-      if ((text == "sizeof" || text == "alignof") && peek(1).kind == TokenKind::LParen) {
+      if (text == "sizeof" || text == "alignof") {
         const Span start = token.span;
+        const bool is_alignof = text == "alignof";
         advance();  // sizeof / alignof
-        advance();  // '('
-        ast::TypeExpr* type = parse_type();
-        if (type == nullptr) return nullptr;
-        if (!expect(TokenKind::RParen, "')'")) return nullptr;
-        return program_.make<ast::SizeofTypeExpr>(finish(start), text == "alignof", type);
+        if (match(TokenKind::LParen)) {
+          // A builtin/qualified type spelling is a type operand; a value or a bare name is an
+          // expression operand (the latter may still resolve to a type in sema).
+          bool type_operand = false;
+          switch (peek().kind) {
+            case TokenKind::KwBool:
+            case TokenKind::KwByte:
+            case TokenKind::KwChar:
+            case TokenKind::KwConst:
+            case TokenKind::KwDouble:
+            case TokenKind::KwFloat:
+            case TokenKind::KwInt:
+            case TokenKind::KwIsize:
+            case TokenKind::KwLong:
+            case TokenKind::KwSelf:
+            case TokenKind::KwShort:
+            case TokenKind::KwUInt:
+            case TokenKind::KwULong:
+            case TokenKind::KwUShort:
+            case TokenKind::KwUsize:
+            case TokenKind::KwVoid: type_operand = true; break;
+            default: break;
+          }
+          // `sizeof(Buf<3>)`: a generic type operand closes with `>` right before `)`.
+          if (!type_operand && peek().kind == TokenKind::Identifier &&
+              peek(1).kind == TokenKind::Less) {
+            int angle_depth = 0;
+            for (std::size_t i = pos_ + 1; i < tokens_.tokens.size(); ++i) {
+              const TokenKind kind = tokens_.tokens[i].kind;
+              if (kind == TokenKind::Less) {
+                ++angle_depth;
+              } else if (kind == TokenKind::Greater) {
+                --angle_depth;
+              } else if (kind == TokenKind::ShiftRight) {
+                angle_depth -= 2;
+              }
+              if (angle_depth <= 0) {
+                type_operand = i + 1 < tokens_.tokens.size() &&
+                               tokens_.tokens[i + 1].kind == TokenKind::RParen;
+                break;
+              }
+              if (kind == TokenKind::RParen || kind == TokenKind::Semicolon) break;
+            }
+          }
+          if (type_operand) {
+            ast::TypeExpr* type = parse_type();
+            if (type == nullptr) return nullptr;
+            if (!expect(TokenKind::RParen, "')'")) return nullptr;
+            return program_.make<ast::SizeofTypeExpr>(finish(start), is_alignof, type);
+          }
+          ast::Expr* operand = parse_expression();
+          if (operand == nullptr) return nullptr;
+          if (!expect(TokenKind::RParen, "')'")) return nullptr;
+          return program_.make<ast::SizeofExpr>(finish(start), is_alignof, operand);
+        }
+        ast::Expr* operand = parse_unary();
+        if (operand == nullptr) return nullptr;
+        return program_.make<ast::SizeofExpr>(finish(start), is_alignof, operand);
       }
       const InternedString name = intern(token);
       advance();
