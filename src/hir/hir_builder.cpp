@@ -13227,6 +13227,16 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::ArrayLiteral: {
       const auto& literal = static_cast<const ast::ArrayLiteralExpr&>(expr);
+      bool has_named_init = false;
+      for (const ast::Expr* element : literal.elements) {
+        has_named_init = has_named_init || element->kind == ast::NodeKind::NamedInit;
+      }
+      if (has_named_init &&
+          !(types_.valid(expected) && types_.kind(expected) == TypeKind::Union)) {
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "named initializers are only allowed for union members");
+        return make_error(expr.span);
+      }
       if (types_.valid(expected) && types_.is_dynamic_array(expected)) {
         const TypeId element = types_.info(expected).element;
         const TypeId isize = types_.isize_type();
@@ -13266,6 +13276,28 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         if (literal.elements.size() > 1) {
           error(expr.span, DiagId::SemaTypeMismatch,
                 "a union initializer may set at most one member");
+        }
+        const ast::NamedInitExpr* named = nullptr;
+        if (literal.elements.size() == 1 &&
+            literal.elements[0]->kind == ast::NodeKind::NamedInit) {
+          named = static_cast<const ast::NamedInitExpr*>(literal.elements[0]);
+        }
+        if (named != nullptr) {
+          const StructField* field = nullptr;
+          for (const StructField& candidate : info.fields) {
+            if (candidate.name == interner_.view(named->name)) {
+              field = &candidate;
+              break;
+            }
+          }
+          if (field == nullptr) {
+            error(named->span, DiagId::SemaUnknownName,
+                  "union '" + info.name + "' has no member '" +
+                      std::string(interner_.view(named->name)) + "'");
+            return make_error(expr.span);
+          }
+          return add(expected,
+                     hir::HirUnionLiteral{build_expr(*named->value, field->type)});
         }
         const HirExprId value =
             literal.elements.empty()

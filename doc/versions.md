@@ -3404,3 +3404,12 @@ Distinguish aliased enum variants in match patterns.
   exhaustiveness still counts both variants.
 - Port the enum_alias_match regression case.
 - Full CTest 294/294.
+
+#### build 599 — 2026-12-03
+
+Support union named initialization.
+
+- `{ member = value }` selects a union member by name in an aggregate initializer
+  (S03.4.R02.3); named initializers are rejected outside union context.
+- Restore the named-initializer part of the union_basic regression case.
+- Full CTest 294/294.

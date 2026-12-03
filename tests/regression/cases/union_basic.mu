@@ -76,8 +76,8 @@ int main() {
         Value z = {};
         print_int(z.i); nl();       // 0
 
-        // ---- sole-member init: the positional initializer selects the first member ----
-        Value w = {7};
+        // ---- named init: only one member specified ----
+        Value w = { i = 7 };
         print_int(w.i); nl();       // 7
 
         // ---- as a struct field ----

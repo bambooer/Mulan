@@ -56,6 +56,7 @@ enum class NodeKind : std::uint8_t {
   Question,
   Is,
   ArrayLiteral,
+  NamedInit,
   SizeofType,
   SizeofExpr,
   MatchExpr,
@@ -407,6 +408,14 @@ struct ArrayLiteralExpr final : Expr {
   ArrayLiteralExpr(Span span, std::vector<Expr*> elements)
       : Expr(NodeKind::ArrayLiteral, span), elements(std::move(elements)) {}
   std::vector<Expr*> elements;
+};
+
+// `{ name = value }`: selects a union member in an aggregate initializer (S03.4.R02.3).
+struct NamedInitExpr final : Expr {
+  NamedInitExpr(Span span, InternedString name, Expr* value)
+      : Expr(NodeKind::NamedInit, span), name(name), value(value) {}
+  InternedString name;
+  Expr* value = nullptr;
 };
 
 // `sizeof(T)` / `alignof(T)`.

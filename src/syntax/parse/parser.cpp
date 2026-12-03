@@ -3443,7 +3443,18 @@ ast::Expr* Parser::parse_primary() {
       std::vector<ast::Expr*> elements;
       if (!at(TokenKind::RBrace)) {
         do {
-          ast::Expr* element = parse_expression();
+          ast::Expr* element = nullptr;
+          if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::Equal) {
+            const Token& name_token = peek();
+            advance();  // member name
+            advance();  // '='
+            ast::Expr* value = parse_expression();
+            if (value == nullptr) break;
+            element = program_.make<ast::NamedInitExpr>(
+                finish(name_token.span), intern(name_token), value);
+          } else {
+            element = parse_expression();
+          }
           if (element == nullptr) break;
           elements.push_back(element);
         } while (match(TokenKind::Comma) && !at(TokenKind::RBrace));
