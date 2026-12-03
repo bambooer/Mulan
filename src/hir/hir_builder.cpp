@@ -7500,6 +7500,13 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
       init_block.stmts.push_back(unit_.add_stmt(
           span, hir::HirLocalDecl{local, zero_expr(type, span)}));
       init_block.stmts.push_back(unit_.add_stmt(span, hir::HirExprStmt{call}));
+      if (move_exprs_.contains(init.value())) {
+        // The move constructor consumed the source; leave it as a zeroed shell.
+        if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(init).data)) {
+          init_block.stmts.push_back(unit_.add_stmt(
+              span, hir::HirAssign{read->place, zero_expr(type, span)}));
+        }
+      }
       return unit_.add_stmt(span, std::move(init_block));
     }
   }
@@ -8753,14 +8760,26 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     clear_moved_place(place_key(*place));
     if (place->projections.empty()) initialized_locals_.insert(place->local.value());
     if (types_.is_struct(target_type) && from_lvalue && unit_.expr(value).type == target_type) {
-      if (const auto hook = hook_for(target_type, move_exprs_.contains(value.value()), true)) {
+      const bool moving = move_exprs_.contains(value.value());
+      if (const auto hook = hook_for(target_type, moving, true)) {
         const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type), assign.span,
                                               hir::HirAddressOf{*place});
         const HirExprId argument = ref_argument(value, *hook, assign.span);
         const HirExprId call = unit_.add_expr(types_.void_type(), assign.span,
                                               hir::HirCall{*hook, {slot, argument}});
         note_call_arguments(*hook, 0, {slot, argument}, assign.span);
-        return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
+        const HirStmtId call_stmt = unit_.add_stmt(assign.span, hir::HirExprStmt{call});
+        if (moving) {
+          // The move assignment consumed the source; leave it as a zeroed shell.
+          if (const auto* read = std::get_if<hir::HirPlaceRead>(&unit_.expr(value).data)) {
+            const HirStmtId clear = unit_.add_stmt(
+                assign.span,
+                hir::HirAssign{read->place, zero_expr(target_type, assign.span)});
+            return unit_.add_stmt(assign.span,
+                                  hir::HirStmtGroup{{call_stmt, clear}});
+          }
+        }
+        return call_stmt;
       }
     }
     return unit_.add_stmt(assign.span, hir::HirAssign{*place, value});
@@ -12244,17 +12263,6 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         check_moved_place(*place, expr.span);
         const TypeId moved_type = place_type(*place);
         if (types_.is_error(moved_type)) return make_error(expr.span);
-        const LocalId base = place->local;
-        const auto depth = local_control_depth_.find(base.value());
-        const std::uint32_t declared_depth = depth == local_control_depth_.end()
-                                                 ? 0
-                                                 : depth->second;
-        const bool outer_move =
-            move_barrier_depth_ > 0 && control_depth_ > declared_depth;
-        if (outer_move) {
-          error(expr.span, DiagId::SemaUnsupported,
-                "cannot move a variable declared outside a branch or loop");
-        }
         if (types_.kind(moved_type) == TypeKind::Struct &&
             types_.info(moved_type).is_nomove) {
           error(expr.span, DiagId::SemaUnsupported,
@@ -12266,7 +12274,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           error(expr.span, DiagId::SemaUnsafeRequired,
                 "moving through a dynamic index requires an 'unsafe' block");
         }
-        if (!outer_move && !dynamic_place) mark_place_moved(place_key(*place));
+        if (!dynamic_place) mark_place_moved(place_key(*place));
         const bool handle_move = types_.is_class(moved_type) ||
                                  types_.is_interface_value(moved_type) ||
                                  types_.is_delegate(moved_type) ||

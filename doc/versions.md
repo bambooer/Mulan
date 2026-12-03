@@ -3611,3 +3611,15 @@ Port delegate regression cases and fix delegate lifetimes/captures.
 - Port delegate_basic, delegate_capture, delegate_null_call, delegate_inline,
   delegate_this, delegate_loop, and delegate_weak_self.
 - Full CTest 294/294.
+
+#### build 617 — 2026-12-04
+
+Port move regression cases and fix move source states.
+
+- Move construction/assignment hooks zero the source shell after consuming it, preventing
+  double frees and preserving `move` semantics.
+- Moving a variable declared outside a branch or loop is allowed; the moved-from state is
+  tracked as may-moved after the join (S07.4.R02).
+- Port move_ctor, move_assign, move_nocopy, move_cleanup_conditional, and
+  move_cleanup_nested_scope.
+- Full CTest 294/294.

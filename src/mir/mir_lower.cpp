@@ -951,12 +951,28 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             std::vector<mir::Operand> args;
             args.reserve(data.args.size() + 1);
             args.push_back(copy_of(destination, expr.type));
-            for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+            std::vector<std::pair<mir::Place, TypeId>> move_sources;
+            for (HirExprId arg : data.args) {
+              if (const auto* move = std::get_if<hir::HirMove>(&hir_.expr(arg).data)) {
+                TypeId source_type = types_.error_type();
+                mir::Place source = lower_place(move->place, &source_type, expr.span);
+                args.push_back(mir::Operand{hir_.expr(arg).type, source});
+                move_sources.emplace_back(std::move(source), source_type);
+              } else {
+                args.push_back(lower_expr(arg));
+              }
+            }
 
             mir::CallStmt call;
             call.callee = data.ctor;
             call.args = std::move(args);
             emit(mir::Stmt{expr.span, std::move(call)});
+            for (auto& [source, source_type] : move_sources) {
+              mir::AssignStmt clear;
+              clear.place = std::move(source);
+              clear.rvalue = mir::ZeroRvalue{source_type};
+              emit(mir::Stmt{expr.span, std::move(clear)});
+            }
             return copy_of(destination, expr.type);
           }
           const MirLocalId destination = new_temp(expr.type);
@@ -975,12 +991,28 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           std::vector<mir::Operand> args;
           args.reserve(data.args.size() + 1);
           args.push_back(copy_of(this_pointer, pointer_type));
-          for (HirExprId arg : data.args) args.push_back(lower_expr(arg));
+          std::vector<std::pair<mir::Place, TypeId>> move_sources;
+          for (HirExprId arg : data.args) {
+            if (const auto* move = std::get_if<hir::HirMove>(&hir_.expr(arg).data)) {
+              TypeId source_type = types_.error_type();
+              mir::Place source = lower_place(move->place, &source_type, expr.span);
+              args.push_back(mir::Operand{hir_.expr(arg).type, source});
+              move_sources.emplace_back(std::move(source), source_type);
+            } else {
+              args.push_back(lower_expr(arg));
+            }
+          }
 
           mir::CallStmt call;
           call.callee = data.ctor;
           call.args = std::move(args);
           emit(mir::Stmt{expr.span, std::move(call)});
+          for (auto& [source, source_type] : move_sources) {
+            mir::AssignStmt clear;
+            clear.place = std::move(source);
+            clear.rvalue = mir::ZeroRvalue{source_type};
+            emit(mir::Stmt{expr.span, std::move(clear)});
+          }
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirZero>) {
           const MirLocalId destination = new_temp(expr.type);
