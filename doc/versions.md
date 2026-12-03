@@ -3577,3 +3577,14 @@ Fix imported-type declarators and generic struct constructors.
 - Generic struct constructors are lowered and registered per instance (destructors remain
   unsupported).
 - Full CTest 294/294.
+
+#### build 614 — 2026-12-04
+
+Support generic struct construction and destruction.
+
+- Generic struct constructors and destructors are lowered per instance; the earlier
+  conservative rejection is removed.
+- `Pair<int, long>(3, 9)` constructs a generic struct through its per-instance
+  constructor.
+- Port generic_ctor and generic_dtor.
+- Full CTest 294/294.

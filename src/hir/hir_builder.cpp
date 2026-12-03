@@ -6203,11 +6203,6 @@ TypeId HirBuilder::instantiate_generic_class(
             "constructors and destructors cannot be static");
       continue;
     }
-    if (!declaration->is_class && method->is_destructor) {
-      error(method->span, DiagId::SemaUnsupported,
-            "generic structs do not support destructors yet");
-      continue;
-    }
     std::string method_display;
     if (method->is_constructor) {
       method_display = display + ".__ctor";
@@ -13559,14 +13554,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           return make_error(expr.span);
         }
         if (const auto generic = generic_decls_.find(generic_name);
-            generic != generic_decls_.end() && generic->second.declaration->is_class) {
+            generic != generic_decls_.end()) {
           const TypeId instance =
               instantiate_generic_class(generic->second, explicit_types, {}, expr.span);
           if (types_.is_error(instance)) return make_error(expr.span);
           const auto ctor = ctor_ids_.find(instance.value());
           if (ctor == ctor_ids_.end()) {
+            if (!generic->second.declaration->is_class && call.args.empty()) {
+              return finish(zero_expr(instance, expr.span));
+            }
             error(expr.span, DiagId::SemaUnsupported,
-                  "class '" + type_name(instance) +
+                  "'" + type_name(instance) +
                       "' must declare a constructor before construction");
             return make_error(expr.span);
           }
@@ -13590,7 +13588,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                             hir::HirConstruct{ctor->second, std::move(args)}));
         }
         error(expr.span, DiagId::SemaUnsupported,
-              "explicit type arguments apply only to generic functions and classes");
+              "explicit type arguments apply only to generic functions and types");
         return make_error(expr.span);
       }
 
