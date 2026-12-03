@@ -3771,3 +3771,4 @@ Reject moving from const values.
 - Add the const_move negative case.
 - Full CTest 294/294.
 - Add negative cases interface_wrong_sig, generic_too_many_args, forin_non_iterable, and index_non_array.
+- Port dynarray (current checks; class-element arrays and fixed-to-dynamic conversion are recorded gaps/removed).
