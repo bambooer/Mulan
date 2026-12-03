@@ -1879,7 +1879,7 @@ MU_TEST(hir, hooks_and_operators_use_ref_parameters) {
       "void operator=(const ref S other) { v = other.v; } "
       "S(move S other) { v = other.v; } "
       "void operator=(move S other) { v = other.v; } "
-      "S operator+(const ref S other) const { return S(v + other.v); } }\n"
+      "static S operator+(const ref S left, const ref S right) { return S(left.v + right.v); } }\n"
       "int main() { S a = S(1); S b = a; b = a; S c = a + b; return c.v - 2; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
@@ -2443,11 +2443,11 @@ MU_TEST(hir, rejects_ref_param_misuse) {
   CHECK(not_lvalue.diag.has_errors());
 }
 
-MU_TEST(hir, lowers_member_operators_and_derives_comparisons) {
+MU_TEST(hir, lowers_static_operators_and_derives_comparisons) {
   Lowered lowered(
       "struct S { int v; "
-      "S operator+(const ref S other) const { return S(v + other.v); } "
-      "bool operator<(const ref S other) const { return v < other.v; } "
+      "static S operator+(const ref S left, const ref S right) { return S(left.v + right.v); } "
+      "static bool operator<(const ref S left, const ref S right) { return left.v < right.v; } "
       "void operator+=(const ref S other) { v = v + other.v; } }\n"
       "int main() { S a = S(1); S b = S(2); S c = a + b; "
       "if a != b { return 1; } if not (b > a) { return 2; } "
@@ -2455,29 +2455,31 @@ MU_TEST(hir, lowers_member_operators_and_derives_comparisons) {
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
   const std::string dump = std::string(lowered.dump());
-  CHECK(dump.find("__op_add_") != std::string::npos);
+  CHECK(dump.find("__sop_add_") != std::string::npos);
   CHECK(dump.find("__op_add_assign_") != std::string::npos);
-  CHECK(dump.find("__op_lt_") != std::string::npos);
+  CHECK(dump.find("__sop_lt_") != std::string::npos);
 }
 
-MU_TEST(hir, derives_compound_assignment_from_binary_operator) {
+MU_TEST(hir, derives_compound_assignment_from_static_binary_operator) {
   Lowered lowered(
       "struct S { int v; "
-      "S operator+(const ref S other) const { return S(v + other.v); } }\n"
+      "static S operator+(const ref S left, const ref S right) { return S(left.v + right.v); } }\n"
       "int main() { S a = S(1); S b = S(2); a += b; return a.v - 3; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
-  CHECK(lowered.dump().find("__op_add_") != std::string_view::npos);
+  CHECK(lowered.dump().find("__sop_add_") != std::string_view::npos);
   CHECK(lowered.dump().find("__op_add_assign_") == std::string_view::npos);
 }
 
 MU_TEST(hir, rejects_invalid_operator_shapes) {
   Lowered non_const(
-      "struct S { int v; S operator+(const ref S other) { return S(v); } }\n"
+      "struct S { int v; "
+      "static S operator+(const ref S left, const ref S right) const { return S(0); } }\n"
       "int main() { return 0; }\n");
   CHECK(non_const.diag.has_errors());
   Lowered bad_compare(
-      "struct S { int v; int operator<(const ref S other) const { return v; } }\n"
+      "struct S { int v; "
+      "static int operator<(const ref S left, const ref S right) { return 1; } }\n"
       "int main() { return 0; }\n");
   CHECK(bad_compare.diag.has_errors());
   Lowered const_compound(
@@ -2486,8 +2488,8 @@ MU_TEST(hir, rejects_invalid_operator_shapes) {
   CHECK(const_compound.diag.has_errors());
   Lowered duplicate(
       "struct S { int v; "
-      "S operator+(const ref S other) const { return S(v); } "
-      "S operator+(const ref S other) const { return S(v); } }\n"
+      "static S operator+(const ref S left, const ref S right) { return S(0); } "
+      "static S operator+(const ref S left, const ref S right) { return S(0); } }\n"
       "int main() { return 0; }\n");
   CHECK(duplicate.diag.has_errors());
 }
@@ -2543,14 +2545,14 @@ MU_TEST(hir, rejects_index_assignment_to_user_operator) {
 
 MU_TEST(hir, checks_interface_operator_conformance) {
   Lowered good(
-      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "interface IAdd { static Self operator+(Self left, Self right); }\n"
       "struct V : IAdd { int v; "
-      "V operator+(const ref V other) const { return V(v + other.v); } }\n"
+      "static V operator+(const ref V left, const ref V right) { return V(left.v + right.v); } }\n"
       "int main() { V a = V(1); V b = V(2); return (a + b).v - 3; }\n");
   CHECK(!good.diag.has_errors());
   CHECK(!good.verify().has_value());
   Lowered bad(
-      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "interface IAdd { static Self operator+(Self left, Self right); }\n"
       "struct W : IAdd { int v; }\n"
       "int main() { return 0; }\n");
   CHECK(bad.diag.has_errors());
@@ -2558,9 +2560,9 @@ MU_TEST(hir, checks_interface_operator_conformance) {
 
 MU_TEST(hir, lowers_operator_on_constrained_type_parameter) {
   Lowered lowered(
-      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "interface IAdd { static Self operator+(Self left, Self right); }\n"
       "struct V : IAdd { int v; "
-      "V operator+(const ref V other) const { return V(v + other.v); } }\n"
+      "static V operator+(const ref V left, const ref V right) { return V(left.v + right.v); } }\n"
       "T twice<T: IAdd>(T a, T b) { return a + b; }\n"
       "int main() { V c = twice(V(1), V(2)); return c.v - 3; }\n");
   CHECK(!lowered.diag.has_errors());

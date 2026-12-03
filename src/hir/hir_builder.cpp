@@ -694,7 +694,101 @@ std::optional<HirExprId> HirBuilder::build_static_binary(
   if (right != left && (types_.is_struct(right) || types_.is_class(right))) {
     collect(right);
   }
-  if (matches.empty()) return std::nullopt;
+  if (matches.empty()) {
+    const auto has_direct = [&](BinaryOp derived_op, TypeId derived_left,
+                                TypeId derived_right) {
+      const char* derived_symbol = binary_symbol(derived_op);
+      if (derived_symbol == nullptr) return false;
+      const InternedString derived_id = interner_.intern(derived_symbol);
+      if ((types_.is_struct(derived_left) || types_.is_class(derived_left)) &&
+          !matching_static_operators(derived_left, derived_id, derived_left,
+                                     derived_right).empty()) {
+        return true;
+      }
+      if (derived_right != derived_left &&
+          (types_.is_struct(derived_right) || types_.is_class(derived_right)) &&
+          !matching_static_operators(derived_right, derived_id, derived_left,
+                                     derived_right).empty()) {
+        return true;
+      }
+      return false;
+    };
+    bool can_derive = false;
+    if (op == BinaryOp::NotEqual) {
+      can_derive = has_direct(BinaryOp::Equal, left, right) ||
+                   has_direct(BinaryOp::Less, left, right) ||
+                   has_direct(BinaryOp::Less, right, left);
+    } else if (op == BinaryOp::Equal) {
+      can_derive = has_direct(BinaryOp::Less, left, right) &&
+                   has_direct(BinaryOp::Less, right, left);
+    } else if (op == BinaryOp::Greater || op == BinaryOp::LessEqual) {
+      can_derive = has_direct(BinaryOp::Less, right, left);
+    } else if (op == BinaryOp::GreaterEqual) {
+      can_derive = has_direct(BinaryOp::Less, left, right);
+    }
+    if (!can_derive) return std::nullopt;
+    auto derive_left_place = lhs_place;
+    auto derive_right_place = rhs_place;
+    HirExprId derive_left_value = lhs_value;
+    HirExprId derive_right_value = rhs_value;
+    const auto stabilize = [&](std::optional<hir::HirPlace>& place,
+                               HirExprId& value) {
+      if (place.has_value() || !value.valid()) return;
+      const TypeId type = unit_.expr(value).type;
+      const LocalId temp =
+          add_local(interner_.intern("$sop"), type, false, false, span, false);
+      pending_stmts_.push_back(
+          unit_.add_stmt(span, hir::HirLocalDecl{temp, value}));
+      place = hir::HirPlace{temp, {}};
+      value = HirExprId{};
+    };
+    stabilize(derive_left_place, derive_left_value);
+    stabilize(derive_right_place, derive_right_value);
+    const auto logical_not = [&](HirExprId value) {
+      return unit_.add_expr(types_.bool_type(), span,
+                            hir::HirUnary{UnaryOp::LogicalNot, value});
+    };
+    const auto derive = [&](BinaryOp derived_op,
+                            std::optional<hir::HirPlace>& derived_left_place,
+                            HirExprId derived_left,
+                            std::optional<hir::HirPlace>& derived_right_place,
+                            HirExprId derived_right)
+        -> std::optional<HirExprId> {
+      return build_static_binary(derived_left_place, derived_left,
+                                 derived_right_place, derived_right, derived_op, span);
+    };
+    if (op == BinaryOp::NotEqual) {
+      if (auto equal = derive(BinaryOp::Equal, derive_left_place, derive_left_value,
+                              derive_right_place, derive_right_value)) {
+        return logical_not(*equal);
+      }
+    } else if (op == BinaryOp::Equal) {
+      auto less_ab = derive(BinaryOp::Less, derive_left_place, derive_left_value,
+                            derive_right_place, derive_right_value);
+      auto less_ba = derive(BinaryOp::Less, derive_right_place, derive_right_value,
+                            derive_left_place, derive_left_value);
+      if (less_ab.has_value() && less_ba.has_value()) {
+        const HirExprId either = unit_.add_expr(
+            types_.bool_type(), span,
+            hir::HirBinary{BinaryOp::LogicalOr, *less_ab, *less_ba});
+        return logical_not(either);
+      }
+    } else if (op == BinaryOp::Greater) {
+      return derive(BinaryOp::Less, derive_right_place, derive_right_value,
+                    derive_left_place, derive_left_value);
+    } else if (op == BinaryOp::LessEqual) {
+      if (auto less = derive(BinaryOp::Less, derive_right_place, derive_right_value,
+                             derive_left_place, derive_left_value)) {
+        return logical_not(*less);
+      }
+    } else if (op == BinaryOp::GreaterEqual) {
+      if (auto less = derive(BinaryOp::Less, derive_left_place, derive_left_value,
+                             derive_right_place, derive_right_value)) {
+        return logical_not(*less);
+      }
+    }
+    return std::nullopt;
+  }
   if (matches.size() > 1) {
     error(span, DiagId::SemaTypeMismatch,
           "call to static operator '" + std::string(symbol) + "' is ambiguous");
@@ -7651,16 +7745,13 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
       }
       const char* base_symbol = binary_symbol(*base);
-      const std::vector<FuncId> derived = matching_operators(
-          target_type, interner_.intern(base_symbol), value_type, true);
-      if (derived.size() > 1) {
-        error(assign.span, DiagId::SemaTypeMismatch,
-              "call to operator '" + std::string(base_symbol) + "' is ambiguous");
-        return {};
-      }
-      if (derived.size() == 1) {
-        HirExprId combined = build_operator_call(
-            derived.front(), *place, HirExprId{}, value, true, assign.span);
+      const HirExprId lhs_value = unit_.add_expr(
+          target_type, assign.target->span, hir::HirPlaceRead{*place});
+      const auto derived = build_static_binary(*place, lhs_value, std::nullopt, value,
+                                               *base, assign.span);
+      if (derived.has_value()) {
+        HirExprId combined = *derived;
+        if (types_.is_error(unit_.expr(combined).type)) return {};
         if (!convert_to(combined, target_type)) {
           error(assign.span, DiagId::SemaTypeMismatch,
                 "operator '" + std::string(base_symbol) +

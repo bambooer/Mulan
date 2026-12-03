@@ -2,24 +2,24 @@ struct Vec {
     int x;
     int y;
 
-    Vec operator+(const ref Vec other) const {
-        return Vec(x + other.x, y + other.y);
+    static Vec operator+(const ref Vec left, const ref Vec right) {
+        return Vec(left.x + right.x, left.y + right.y);
     }
 
-    Vec operator*(const ref Vec other) const {
-        return Vec(x * other.x, y * other.y);
+    static Vec operator*(const ref Vec left, const ref Vec right) {
+        return Vec(left.x * right.x, left.y * right.y);
     }
 
-    Vec operator*(isize k) const {
-        return Vec(x * (k as int), y * (k as int));
+    static Vec operator*(const ref Vec left, isize k) {
+        return Vec(left.x * (k as int), left.y * (k as int));
+    }
+
+    static bool operator==(const ref Vec left, const ref Vec right) {
+        return left.x == right.x and left.y == right.y;
     }
 
     Vec operator-() const {
         return Vec(-x, -y);
-    }
-
-    bool operator==(const ref Vec other) const {
-        return x == other.x and y == other.y;
     }
 
     void operator+=(const ref Vec other) {
@@ -31,16 +31,16 @@ struct Vec {
 struct Ord {
     int v;
 
-    bool operator<(const ref Ord other) const {
-        return v < other.v;
+    static bool operator<(const ref Ord left, const ref Ord right) {
+        return left.v < right.v;
     }
 }
 
 struct Sum {
     int v;
 
-    Sum operator+(const ref Sum other) const {
-        return Sum(v + other.v);
+    static Sum operator+(const ref Sum left, const ref Sum right) {
+        return Sum(left.v + right.v);
     }
 }
 

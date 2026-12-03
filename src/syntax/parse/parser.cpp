@@ -100,6 +100,13 @@ const char* operator_symbol_text(TokenKind kind) {
   }
 }
 
+bool binary_operator_symbol(std::string_view symbol) {
+  return symbol == "+" || symbol == "-" || symbol == "*" || symbol == "/" ||
+         symbol == "%" || symbol == "&" || symbol == "|" || symbol == "^" ||
+         symbol == "<<" || symbol == ">>" || symbol == "==" || symbol == "!=" ||
+         symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=";
+}
+
 }  // namespace
 
 Parser::Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
@@ -1098,12 +1105,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         ast::BlockStmt* body = parse_block();
         if (body == nullptr) continue;
         if (member_is_static) {
-          const bool binary_operator =
-              symbol == "+" || symbol == "-" || symbol == "*" || symbol == "/" ||
-              symbol == "%" || symbol == "&" || symbol == "|" || symbol == "^" ||
-              symbol == "<<" || symbol == ">>" || symbol == "==" || symbol == "!=" ||
-              symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=";
-          if (!binary_operator) {
+          if (!binary_operator_symbol(symbol)) {
             error(peek(), DiagId::SemaUnsupported,
                   "a static operator must be a binary arithmetic, bit, shift, or comparison operator");
             continue;
@@ -1116,6 +1118,14 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           if (op_const) {
             error(peek(), DiagId::SemaUnsupported,
                   "a static operator cannot be const");
+            continue;
+          }
+        } else {
+          const bool unary_sign =
+              params.empty() && (symbol == "+" || symbol == "-");
+          if (binary_operator_symbol(symbol) && !unary_sign) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "binary operators must be static; declare a two-parameter static operator instead");
             continue;
           }
         }
@@ -1554,12 +1564,7 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
         const bool method_const = match(TokenKind::KwConst);
         method.is_const = method_const;
         if (modifier_static) {
-          const bool binary_operator =
-              symbol == "+" || symbol == "-" || symbol == "*" || symbol == "/" ||
-              symbol == "%" || symbol == "&" || symbol == "|" || symbol == "^" ||
-              symbol == "<<" || symbol == ">>" || symbol == "==" || symbol == "!=" ||
-              symbol == "<" || symbol == "<=" || symbol == ">" || symbol == ">=";
-          if (!binary_operator) {
+          if (!binary_operator_symbol(symbol)) {
             error(peek(), DiagId::SemaUnsupported,
                   "a static interface operator must be a binary arithmetic, bit, shift, or comparison operator");
             skip_statement();
@@ -1587,10 +1592,20 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
             skip_statement();
             continue;
           }
-        } else if (at(TokenKind::LBrace)) {
-          method.body = parse_block();
-        } else if (!expect(TokenKind::Semicolon, "';'")) {
-          skip_statement();
+        } else {
+          const bool unary_sign =
+              method.params.empty() && (symbol == "+" || symbol == "-");
+          if (binary_operator_symbol(symbol) && !unary_sign) {
+            error(peek(), DiagId::SemaUnsupported,
+                  "binary interface operators must be static");
+            skip_statement();
+            continue;
+          }
+          if (at(TokenKind::LBrace)) {
+            method.body = parse_block();
+          } else if (!expect(TokenKind::Semicolon, "';'")) {
+            skip_statement();
+          }
         }
         method.name = interner_.intern("operator" + symbol);
         method.is_operator = true;

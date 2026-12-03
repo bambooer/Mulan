@@ -421,11 +421,11 @@ MU_TEST(parser, parses_weak_capture) {
   CHECK(!parsed.diag.has_errors());
 }
 
-MU_TEST(parser, parses_member_operators) {
+MU_TEST(parser, parses_static_and_member_operators) {
   Parsed parsed(
       "struct S { int v; "
-      "S operator+(const ref S other) const { return S(v + other.v); } "
-      "bool operator==(const ref S other) const { return v == other.v; } "
+      "static S operator+(const ref S left, const ref S right) { return S(left.v + right.v); } "
+      "static bool operator==(const ref S left, const ref S right) { return left.v == right.v; } "
       "void operator+=(const ref S other) { v = v + other.v; } "
       "S operator-() const { return S(-v); } }\n"
       "int main() { return 0; }\n");
@@ -439,12 +439,13 @@ MU_TEST(parser, parses_member_operators) {
 
 MU_TEST(parser, parses_interface_operators) {
   Parsed parsed(
-      "interface IAdd { Self operator+(const ref Self other) const; }\n"
+      "interface IAdd { static Self operator+(Self left, Self right); }\n"
       "int main() { return 0; }\n");
   CHECK(!parsed.diag.has_errors());
   CHECK_EQ(parsed.program.interfaces.size(), 1u);
   CHECK_EQ(parsed.program.interfaces[0]->methods.size(), 1u);
   CHECK(parsed.program.interfaces[0]->methods[0].is_operator);
+  CHECK(parsed.program.interfaces[0]->methods[0].is_static);
 }
 
 MU_TEST(parser, parses_increment_and_compound_assignment) {

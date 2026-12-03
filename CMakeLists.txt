@@ -850,6 +850,11 @@ if(MUC_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_operator_interface.mu")
   set_tests_properties(cli_check_static_operator_interface PROPERTIES WILL_FAIL TRUE)
 
+  add_test(NAME cli_check_member_binary_rejected
+    COMMAND muc --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/member_binary_rejected.mu")
+  set_tests_properties(cli_check_member_binary_rejected PROPERTIES WILL_FAIL TRUE)
+
   add_test(NAME cli_check_static_interface_missing
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_missing.mu")

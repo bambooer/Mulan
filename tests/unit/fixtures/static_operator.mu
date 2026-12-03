@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Zhang Guolong
 
-// Static binary operators: both operand positions, struct/class/generic,
-// member precedence when both forms are declared.
+// Static binary operators: both operand positions, struct/class/generic.
 
 struct Vec {
     int x;
@@ -15,15 +14,6 @@ struct Vec {
     static Vec operator-(int left, const ref Vec right) { return {left - right.x}; }
     static bool operator==(int left, const ref Vec right) { return left == right.x; }
     static bool operator!=(int left, const ref Vec right) { return left != right.x; }
-}
-
-struct MemberFirst {
-    int x;
-
-    MemberFirst operator+(int right) const { return {x + 100 + right}; }
-    static MemberFirst operator+(int left, const ref MemberFirst right) {
-        return {left + right.x};
-    }
 }
 
 class Box {
@@ -58,12 +48,6 @@ int main() {
     if d.x != 3 { return 4; }
     if (3 == v) { return 5; }
     if not (3 != v) { return 6; }
-
-    MemberFirst m = {1};
-    MemberFirst member = m + 2;
-    MemberFirst reversed = 2 + m;
-    if member.x != 103 { return 7; }
-    if reversed.x != 3 { return 8; }
 
     Box box = new Box(4);
     Box grown = box + 3;

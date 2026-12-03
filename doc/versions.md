@@ -3240,3 +3240,15 @@ Add static interface members (stage 2).
   resolves the concrete static member.
 - New `static_interface_members.mu` fixture and four must-fail checks; full CTest 285/285.
 - Not yet: static-only binary operators (stage 3), static default methods, static fields.
+
+#### build 585 — 2026-12-03
+
+Make binary operators static-only (stage 3).
+
+- The parser rejects member binary operators and points to the two-parameter static form;
+  unary, compound assignment, `[]`, and `=` lifecycle hooks remain members.
+- Binary lookup considers static operators from both operand types only; comparison and
+  compound-assignment derivation use the same static lookup.
+- Migrate `operator_overload` and unit tests to static operators; add `member_binary_rejected`
+  must-fail. Full CTest 286/286.
+- Not yet: static interface default methods and static operator overload/inheritance coverage.
