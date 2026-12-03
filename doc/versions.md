@@ -3679,3 +3679,12 @@ Drop struct fields after a user destructor and port two value cases.
 - Port string_methods (adapted to the current std.string API).
 - Port generic_func, generic_methods, and generic_layout.
 - Port generic_struct and sizeof_generic.
+
+#### build 623 — 2026-12-04
+
+Resolve default member initializers for generic instances.
+
+- Generic instances map back to their declaration, so const/default member initializers
+  are emitted by the per-instance constructor.
+- Port generic_const_member and generic_const_contract.
+- Full CTest 294/294.

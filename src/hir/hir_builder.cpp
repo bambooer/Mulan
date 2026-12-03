@@ -4045,6 +4045,12 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
       break;
     }
   }
+  if (declaration == nullptr) {
+    if (const auto found = generic_instance_decls_.find(owner.value());
+        found != generic_instance_decls_.end()) {
+      declaration = found->second;
+    }
+  }
   std::unordered_map<std::string_view, const ast::FieldDecl*> field_decls;
   if (declaration != nullptr) {
     for (const ast::FieldDecl& field : declaration->fields) {
@@ -6221,6 +6227,7 @@ TypeId HirBuilder::instantiate_generic_class(
   generic_instances_[instance_key] = instance;
   generic_instance_args_[instance.value()] = {
       std::string(interner_.view(declaration->name)), arguments};
+  generic_instance_decls_[instance.value()] = declaration;
   for (const ast::FuncDecl* method : declaration->methods) {
     const bool is_static = method->is_static_method;
     if (!method->type_params.empty()) {

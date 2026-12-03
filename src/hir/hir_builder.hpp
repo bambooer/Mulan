@@ -618,6 +618,8 @@ class HirBuilder {
   };
   // Type arguments of each instantiated generic type, for inference from a target type.
   std::unordered_map<std::uint32_t, GenericInstanceArgs> generic_instance_args_;
+  // Declaration of each instantiated generic type, for default member initializers.
+  std::unordered_map<std::uint32_t, const ast::StructDecl*> generic_instance_decls_;
   struct GenericFuncDecl {
     const ast::FuncDecl* declaration = nullptr;
     std::uint32_t unit = 0;
