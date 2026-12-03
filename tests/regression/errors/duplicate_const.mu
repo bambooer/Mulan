@@ -1,0 +1,6 @@
+unit duplicate_const;
+
+const int X = 1;
+const int X = 2;
+
+int main() { return X; }
