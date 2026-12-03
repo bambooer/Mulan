@@ -98,6 +98,9 @@ class HirBuilder {
                                                   const ast::Expr* init_expr, Span span,
                                                   HirExprId prebuilt_init = {});
   void check_local_initialized(LocalId local, Span span);
+  void check_const_field_write(const hir::HirPlace& place, Span span);
+  [[nodiscard]] std::vector<HirStmtId> build_member_initializers(
+      const ast::FuncDecl* function, TypeId owner);
   [[nodiscard]] HirStmtId build_match(const ast::MatchStmt& match_stmt);
   [[nodiscard]] HirStmtId build_variant_guarded_match(
       const ast::MatchStmt& match_stmt, HirExprId scrutinee, TypeId type);

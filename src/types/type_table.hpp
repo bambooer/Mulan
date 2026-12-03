@@ -64,6 +64,7 @@ struct StructFieldSpec {
   TypeId type;
   bool is_private = false;
   bool is_weak = false;
+  bool is_const = false;
 };
 
 struct StructField {
@@ -72,6 +73,7 @@ struct StructField {
   std::uint32_t offset = 0;  // bytes from the start of the struct
   bool is_private = false;
   bool is_weak = false;
+  bool is_const = false;
 };
 
 struct EnumVariant {

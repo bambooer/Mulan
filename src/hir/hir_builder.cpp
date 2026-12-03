@@ -366,6 +366,9 @@ HirBuilder::HirBuilder(std::vector<const ast::Program*> programs,
 }
 
 hir::HirUnit HirBuilder::build() {
+  // Bodies (and generic instantiations discovered while building them) append functions; reserve
+  // up front so `current_` and other element references stay valid while building.
+  unit_.functions.reserve(static_cast<std::size_t>(programs_.size()) * 512 + 1024);
   record_builtin_extensions();
   declare_aliases();
   declare_enums();
@@ -1330,7 +1333,7 @@ void HirBuilder::declare_unions() {
         error(field.span, DiagId::SemaVoidValue, "union member cannot have type 'void'");
         type = types_.error_type();
       }
-      fields.push_back({field_name, type, field.is_private});
+      fields.push_back({field_name, type, field.is_private, false, field.is_const});
     }
     validate_layout(fields, declaration->layout, declaration->span);
     const TypeId type =
@@ -2505,7 +2508,7 @@ void HirBuilder::declare_structs() {
         error(field.span, DiagId::SemaTypeMismatch,
               "weak fields are only allowed on classes");
       }
-      fields.push_back({field_name, type, field.is_private});
+      fields.push_back({field_name, type, field.is_private, false, field.is_const});
     }
     validate_layout(fields, declaration->layout, declaration->span);
     const TypeId type =
@@ -3967,6 +3970,69 @@ void HirBuilder::declare_functions() {
   }
 }
 
+std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl* function,
+                                                                 TypeId owner) {
+  std::vector<HirStmtId> result;
+  if (function == nullptr || !function->is_constructor ||
+      function->is_copy_constructor || function->is_move_constructor) {
+    return result;
+  }
+  if (!owner.valid() || (!types_.is_struct(owner) && !types_.is_class(owner))) {
+    return result;
+  }
+  if (!current_this_.valid()) return result;
+  const std::vector<StructField> fields = types_.info(owner).fields;
+  const ast::StructDecl* declaration = nullptr;
+  for (const auto& [type, decl] : declared_structs_) {
+    if (type == owner) {
+      declaration = decl;
+      break;
+    }
+  }
+  std::unordered_map<std::string_view, const ast::FieldDecl*> field_decls;
+  if (declaration != nullptr) {
+    for (const ast::FieldDecl& field : declaration->fields) {
+      if (field.name.valid()) field_decls.emplace(interner_.view(field.name), &field);
+    }
+  }
+  std::unordered_map<std::string_view, const ast::Expr*> explicit_inits;
+  for (const ast::MemberInit& init : function->member_inits) {
+    explicit_inits[interner_.view(init.name)] = init.value;
+  }
+  for (std::size_t i = 0; i < fields.size(); ++i) {
+    const StructField& field = fields[i];
+    const std::string_view name = field.name;
+    const ast::Expr* value_expr = nullptr;
+    if (const auto it = explicit_inits.find(name); it != explicit_inits.end()) {
+      value_expr = it->second;
+    } else if (const auto it = field_decls.find(name); it != field_decls.end()) {
+      value_expr = it->second->default_init;
+    }
+    HirExprId value;
+    Span value_span = function->span;
+    if (value_expr != nullptr) {
+      value_span = value_expr->span;
+      value = build_expr(*value_expr, field.type);
+      if (!value.valid()) continue;
+    } else {
+      if (field.is_const) {
+        error(function->span, DiagId::SemaMissingInitializer,
+              "const field '" + field.name + "' must be initialized");
+        continue;
+      }
+      value = zero_expr(field.type, function->span);
+      if (!value.valid()) continue;
+    }
+    const hir::HirPlace place{
+        current_this_,
+        {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
+         hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
+                            static_cast<std::uint32_t>(i)}}};
+    result.push_back(unit_.add_stmt(value_span, hir::HirAssign{place, value}));
+  }
+  return result;
+}
+
 void HirBuilder::build_function_body(const BodyEntry& entry) {
   // Building the body may append generic instantiations and reallocate both the function
   // table and the body queue, so snapshot everything needed first.
@@ -4012,7 +4078,17 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
     scope_.emplace(local.name, local_id);
   }
   seed_parameter_origins();
-  const HirStmtId body = entry_body != nullptr ? build_block(*entry_body) : HirStmtId{};
+  std::vector<HirStmtId> member_inits =
+      build_member_initializers(entry.function, entry.owner);
+  HirStmtId body = entry_body != nullptr ? build_block(*entry_body) : HirStmtId{};
+  if (!member_inits.empty()) {
+    hir::HirBlock wrapper;
+    wrapper.stmts = std::move(member_inits);
+    if (body.valid()) wrapper.stmts.push_back(body);
+    const Span wrapper_span =
+        entry.function != nullptr ? entry.function->span : entry_body->span;
+    body = unit_.add_stmt(wrapper_span, std::move(wrapper));
+  }
   // Generic instantiation may have appended functions and reallocated the vector.
   current_ = &unit_.function(entry_id);
   current_->body = body;
@@ -5724,7 +5800,7 @@ TypeId HirBuilder::instantiate_generic_class(
     TypeId field_type = field.type != nullptr ? lower_type(*field.type)
                                               : types_.error_type();
     fields.push_back({std::string(interner_.view(field.name)), field_type,
-                      field.is_private});
+                      field.is_private, false, field.is_const});
   }
   TypeId instance;
   if (declaration->is_class) {
@@ -6775,6 +6851,8 @@ HirStmtId HirBuilder::build_block(const ast::BlockStmt& block) {
 }
 
 HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
+  // Generic instantiation may have reallocated the function table since the previous statement.
+  if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   auto saved = std::move(pending_stmts_);
   pending_stmts_.clear();
   const HirStmtId id = build_stmt_impl(statement);
@@ -6791,10 +6869,43 @@ HirStmtId HirBuilder::build_stmt(const ast::Stmt& statement) {
 
 void HirBuilder::check_local_initialized(LocalId local, Span span) {
   if (initialized_locals_.contains(local.value())) return;
+  const hir::HirFunction& function = unit_.function(current_func_id_);
+  if (local.value() >= function.locals.size()) return;
   error(span, DiagId::SemaMissingInitializer,
-        "local variable '" +
-            std::string(interner_.view(current_->locals[local.value()].name)) +
+        "local variable '" + std::string(interner_.view(function.locals[local.value()].name)) +
             "' is used before it is initialized");
+}
+
+void HirBuilder::check_const_field_write(const hir::HirPlace& place, Span span) {
+  bool has_field = false;
+  for (const hir::HirProjection& projection : place.projections) {
+    if (projection.kind == hir::HirProjection::Kind::Field) {
+      has_field = true;
+      break;
+    }
+  }
+  if (!has_field) return;
+  const hir::HirFunction& function = unit_.function(current_func_id_);
+  if (!place.local.valid() || place.local.value() >= function.locals.size()) return;
+  TypeId current = function.locals[place.local.value()].type;
+  for (const hir::HirProjection& projection : place.projections) {
+    if (projection.kind == hir::HirProjection::Kind::Deref) {
+      if (types_.is_pointer(current)) current = types_.info(current).element;
+      continue;
+    }
+    if (projection.kind != hir::HirProjection::Kind::Field) return;
+    const TypeKind kind = types_.kind(current);
+    if (kind != TypeKind::Struct && kind != TypeKind::Class && kind != TypeKind::Union) return;
+    const TypeInfo& info = types_.info(current);
+    if (projection.field >= info.fields.size()) return;
+    const StructField& field = info.fields[projection.field];
+    if (field.is_const) {
+      error(span, DiagId::SemaConstAssignment,
+            "cannot assign to const field '" + field.name + "'");
+      return;
+    }
+    current = field.type;
+  }
 }
 
 HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
@@ -7942,6 +8053,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
           "cannot modify fields in a const method");
   }
   const TypeId target_type = place_type(*place);
+  check_const_field_write(*place, assign.span);
   const hir::HirLocal& local_info = current_->locals[place->local.value()];
   if (local_info.is_const) {
     error(assign.span, DiagId::SemaConstAssignment,

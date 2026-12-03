@@ -636,6 +636,15 @@ struct FieldDecl {
   TypeExpr* type = nullptr;
   InternedString name;
   bool is_private = false;
+  bool is_const = false;
+  Expr* default_init = nullptr;  // `T x = expr;`
+};
+
+// One entry of a constructor initializer list: `: x(expr), y(expr)`.
+struct MemberInit {
+  Span span;
+  InternedString name;
+  Expr* value = nullptr;
 };
 
 struct FuncDecl;  // defined below; struct methods reference it
@@ -879,6 +888,7 @@ struct FuncDecl final : Node {
   TypeExpr* return_type = nullptr;
   InternedString name;
   std::vector<Param> params;
+  std::vector<MemberInit> member_inits;
   std::vector<InternedString> type_params;
   std::vector<ConstraintExpr*> type_constraints;
   // Parallel to type_params: `true` for `<N: isize>` value parameters (S10.3.R10).

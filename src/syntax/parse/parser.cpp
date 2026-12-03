@@ -1024,6 +1024,24 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         continue;
       }
       const bool ctor_noexcept = match(TokenKind::KwNoexcept);
+      std::vector<ast::MemberInit> member_inits;
+      if (match(TokenKind::Colon)) {
+        do {
+          if (!at(TokenKind::Identifier)) {
+            error(peek(), DiagId::ParseExpectedToken,
+                  "expected a field name in the initializer list");
+            break;
+          }
+          ast::MemberInit init;
+          init.span = peek().span;
+          init.name = intern(advance());
+          if (!expect(TokenKind::LParen, "'('")) break;
+          init.value = parse_expression();
+          if (init.value == nullptr) break;
+          if (!expect(TokenKind::RParen, "')'")) break;
+          member_inits.push_back(init);
+        } while (match(TokenKind::Comma));
+      }
       if (!at(TokenKind::LBrace)) {
         error_expected("'{' for a constructor body");
         skip_statement();
@@ -1044,6 +1062,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         }
       }
       ctor->is_noexcept = ctor_noexcept;
+      ctor->member_inits = std::move(member_inits);
       ctor->is_private = section_private;
       methods.push_back(ctor);
       continue;
@@ -1060,6 +1079,10 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       member_returns_ref = true;
       member_returns_const_ref = true;
     }
+    // `const T field;` marks the field itself const; const return types are unsupported.
+    const bool member_is_const =
+        at(TokenKind::KwConst) && peek(1).kind != TokenKind::KwRef;
+    if (member_is_const) advance();
     ast::TypeExpr* type = parse_type();
     if (type == nullptr) {
       skip_statement();
@@ -1073,6 +1096,12 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       continue;
     }
     if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
+      if (member_is_const) {
+        error(peek(), DiagId::SemaUnsupported,
+              "const return types are not implemented yet");
+        skip_statement();
+        continue;
+      }
       std::string symbol;
       std::size_t symbol_tokens = 0;
       if (peek(1).kind == TokenKind::LBracket && peek(2).kind == TokenKind::RBracket) {
@@ -1158,6 +1187,12 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       continue;
     }
     if (peek(1).kind == TokenKind::LParen || peek(1).kind == TokenKind::Less) {
+      if (member_is_const) {
+        error(peek(), DiagId::SemaUnsupported,
+              "const return types are not implemented yet");
+        skip_statement();
+        continue;
+      }
       const InternedString method_name = intern(advance());
       std::vector<InternedString> method_type_params;
       std::vector<ast::ConstraintExpr*> method_type_constraints;
@@ -1243,6 +1278,11 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       field.type = type;
       field.name = intern(field_name);
       field.is_private = section_private;
+      field.is_const = member_is_const;
+      if (match(TokenKind::Equal)) {
+        field.default_init = parse_expression();
+        if (field.default_init == nullptr) break;
+      }
       fields.push_back(field);
     } while (match(TokenKind::Comma));
     if (!expect(TokenKind::Semicolon, "';'")) {

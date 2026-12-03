@@ -169,7 +169,7 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
     const std::uint32_t placement = packed ? 1 : field_align;
     offset = (offset + placement - 1) / placement * placement;
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
-                           spec.is_private, spec.is_weak});
+                           spec.is_private, spec.is_weak, spec.is_const});
     offset += (field.bits + 7) / 8;
     if (field_align > natural_align) natural_align = field_align;
   }
@@ -214,7 +214,8 @@ TypeId TypeTable::union_type(std::string key, std::string display_name,
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
-    info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak});
+    info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
+                           spec.is_const});
     max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
     natural_align = std::max(natural_align, field.align == 0 ? 1u : field.align);
   }
@@ -370,7 +371,7 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     offset = (offset + field_align - 1) / field_align * field_align;
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
-                           spec.is_private, spec.is_weak});
+                           spec.is_private, spec.is_weak, spec.is_const});
     offset += (field.bits + 7) / 8;
     object_align = std::max(object_align, field_align);
   }

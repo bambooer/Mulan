@@ -3335,3 +3335,17 @@ Implement definite initialization for locals.
 - Reading a possibly-uninitialized local reports E_SEMA_MISSING_INITIALIZER.
 - Port uninit_flow and definite_init_terminating_arm regression cases; update the HIR unit test.
 - Full CTest 294/294.
+
+#### build 593 — 2026-12-03
+
+Support const fields and constructor member initializers.
+
+- `const T field;` marks a field read-only outside its constructor; writes are rejected with
+  E_SEMA_CONST_ASSIGNMENT.
+- Parse constructor initializer lists (`: x(a), y(b)`) and default member initializers
+  (`T x = expr;`); constructors apply explicit entries in declaration order, then defaults,
+  then zero values, before the body.
+- Reserve the function table and pass member-initializer inputs by value so generic
+  instantiation cannot leave stale element references.
+- Port const_field and const_field_default regression cases.
+- Full CTest 294/294.
