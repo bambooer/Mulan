@@ -3714,3 +3714,4 @@ Match interface subscript contracts with implicit receivers.
 - Port class_iface_index.
 - Full CTest 294/294.
 - Port class_stress1 and class_stress2.
+- Port struct_iface_default.
