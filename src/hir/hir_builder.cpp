@@ -8166,6 +8166,40 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
   return std::nullopt;
 }
 
+hir::HirPlace HirBuilder::compound_write_place(hir::HirPlace* place, Span span) {
+  hir::HirPlace write = *place;
+  const auto materialize = [&](HirExprId& read_index, HirExprId& write_index) {
+    if (!read_index.valid()) return;
+    const TypeId index_type = unit_.expr(read_index).type;
+    const LocalId temp =
+        add_local(interner_.intern("$idx"), index_type, false, false, span, false);
+    pending_stmts_.push_back(unit_.add_stmt(
+        span, hir::HirAssign{hir::HirPlace{temp, {}}, read_index}));
+    const auto read = [&]() {
+      return unit_.add_expr(index_type, span,
+                            hir::HirPlaceRead{hir::HirPlace{temp, {}}});
+    };
+    read_index = read();
+    write_index = read();
+  };
+  for (std::size_t i = 0; i < place->projections.size(); ++i) {
+    hir::HirProjection& projection = place->projections[i];
+    if (projection.kind != hir::HirProjection::Kind::Index &&
+        projection.kind != hir::HirProjection::Kind::PtrIndex) {
+      continue;
+    }
+    materialize(projection.index, write.projections[i].index);
+    const std::size_t count =
+        std::min(projection.extra_indices.size(),
+                 write.projections[i].extra_indices.size());
+    for (std::size_t j = 0; j < count; ++j) {
+      materialize(projection.extra_indices[j],
+                  write.projections[i].extra_indices[j]);
+    }
+  }
+  return write;
+}
+
 HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   if (assign.target == nullptr) return {};
   if (assign.target->kind == ast::NodeKind::Identifier &&
@@ -8267,6 +8301,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   }
 
   if (assign.op == ast::AssignOp::Add && target_type == types_.string_type()) {
+    hir::HirPlace write_place = compound_write_place(&*place, assign.span);
     const HirExprId lhs = unit_.add_expr(
         target_type, assign.target->span, hir::HirPlaceRead{*place});
     HirExprId rhs = build_expr(*assign.value, types_.string_type());
@@ -8278,13 +8313,14 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     const HirExprId combined =
         unit_.add_expr(types_.string_type(), assign.span,
                        hir::HirStringConcat{lhs, rhs});
-    return unit_.add_stmt(assign.span, hir::HirAssign{*place, combined});
+    return unit_.add_stmt(assign.span, hir::HirAssign{write_place, combined});
   }
   if (assign.op != ast::AssignOp::Assign &&
       (types_.is_struct(target_type) || types_.is_class(target_type))) {
     const char* symbol = assign_symbol(assign.op);
     const std::optional<BinaryOp> base = assign_binary(assign.op);
     if (symbol != nullptr && base.has_value()) {
+      hir::HirPlace write_place = compound_write_place(&*place, assign.span);
       const HirExprId value = build_expr(*assign.value, TypeId{});
       const TypeId value_type = unit_.expr(value).type;
       const std::vector<FuncId> direct = matching_operators(
@@ -8316,14 +8352,14 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         }
         if (const auto hook = hook_for(target_type, false, true)) {
           const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type),
-                                                assign.span, hir::HirAddressOf{*place});
+                                                assign.span, hir::HirAddressOf{write_place});
           const HirExprId argument = ref_argument(combined, *hook, assign.span);
           const HirExprId call = unit_.add_expr(
               types_.void_type(), assign.span, hir::HirCall{*hook, {slot, argument}});
           note_call_arguments(*hook, 0, {slot, argument}, assign.span);
           return unit_.add_stmt(assign.span, hir::HirExprStmt{call});
         }
-        return unit_.add_stmt(assign.span, hir::HirAssign{*place, combined});
+        return unit_.add_stmt(assign.span, hir::HirAssign{write_place, combined});
       }
       error(assign.span, DiagId::SemaTypeMismatch,
             "no matching operator '" + std::string(symbol) + "' for '" +
@@ -8385,27 +8421,8 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   }
 
   // A compound assignment reads and writes the place, and HIR is a tree: index expressions
-  // must be evaluated once into a temp and then referenced by two distinct read nodes.
-  hir::HirPlace write_place = *place;
-  for (std::size_t i = 0; i < place->projections.size(); ++i) {
-    hir::HirProjection& projection = place->projections[i];
-    if (projection.kind != hir::HirProjection::Kind::Index &&
-        projection.kind != hir::HirProjection::Kind::PtrIndex) {
-      continue;
-    }
-    const TypeId index_type = unit_.expr(projection.index).type;
-    const LocalId index_temp =
-        add_local(interner_.intern("$idx"), index_type, false, false, assign.span, false);
-    pending_stmts_.push_back(unit_.add_stmt(
-        assign.span,
-        hir::HirAssign{hir::HirPlace{index_temp, {}}, projection.index}));
-    const auto read_index = [&]() {
-      return unit_.add_expr(
-          index_type, assign.span, hir::HirPlaceRead{hir::HirPlace{index_temp, {}}});
-    };
-    projection.index = read_index();
-    write_place.projections[i].index = read_index();
-  }
+  // are materialized once, then referenced by two distinct read nodes.
+  hir::HirPlace write_place = compound_write_place(&*place, assign.span);
 
   const BinaryOp op = *compound_op(assign.op);
   HirExprId lhs = unit_.add_expr(target_type, assign.target->span, hir::HirPlaceRead{*place});
@@ -9561,13 +9578,17 @@ HirStmtId HirBuilder::build_match_arm_body(const ast::MatchArmAst& arm,
   return unit_.add_stmt(arm.span, std::move(block));
 }
 
-HirExprId HirBuilder::build_match_expression(const ast::MatchExpr& expr) {
-  TypeId result_type{};
-  for (const ast::MatchArmAst& arm : expr.arms) {
-    if (arm.value == nullptr) continue;
-    if (const auto type = guess_expr_type(*arm.value); type.has_value()) {
-      result_type = *type;
-      break;
+HirExprId HirBuilder::build_match_expression(const ast::MatchExpr& expr,
+                                             TypeId expected) {
+  TypeId result_type = expected;
+  if (!result_type.valid() || types_.is_error(result_type) || types_.is_void(result_type)) {
+    result_type = TypeId{};
+    for (const ast::MatchArmAst& arm : expr.arms) {
+      if (arm.value == nullptr) continue;
+      if (const auto type = guess_expr_type(*arm.value); type.has_value()) {
+        result_type = *type;
+        break;
+      }
     }
   }
   if (!result_type.valid() || types_.is_error(result_type) || types_.is_void(result_type)) {
@@ -11694,7 +11715,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       return finish(add(types_.isize_type(), hir::HirIntLiteral{value}));
     }
     case ast::NodeKind::MatchExpr:
-      return finish(build_match_expression(static_cast<const ast::MatchExpr&>(expr)));
+      return finish(build_match_expression(static_cast<const ast::MatchExpr&>(expr), expected));
     case ast::NodeKind::Offsetof: {
       const auto& offsetof_expr = static_cast<const ast::OffsetofExpr&>(expr);
       const TypeId struct_type =

@@ -104,6 +104,9 @@ class HirBuilder {
   // Statements emitted while lowering an expression (rvalue materialization).
   std::vector<HirStmtId> pending_stmts_;
   [[nodiscard]] HirStmtId build_assignment(const ast::AssignStmt& assign);
+  // Compound assignments read and write one place; materialize each index once and return a
+  // write-only copy whose projections reference distinct read nodes.
+  [[nodiscard]] hir::HirPlace compound_write_place(hir::HirPlace* place, Span span);
   [[nodiscard]] HirStmtId build_local_declaration(TypeId type, bool is_const,
                                                   InternedString name,
                                                   const ast::Expr* init_expr, Span span,
@@ -118,7 +121,8 @@ class HirBuilder {
                                       TypeId result_type = {});
   [[nodiscard]] HirStmtId build_match_arm_body(const ast::MatchArmAst& arm,
                                                LocalId result_local, TypeId result_type);
-  [[nodiscard]] HirExprId build_match_expression(const ast::MatchExpr& expr);
+  [[nodiscard]] HirExprId build_match_expression(const ast::MatchExpr& expr,
+                                                 TypeId expected = TypeId{});
   [[nodiscard]] HirStmtId build_variant_guarded_match(
       const ast::Expr* scrutinee_expr, const std::vector<ast::MatchArmAst>& arms, Span span,
       HirExprId scrutinee, TypeId type, LocalId result_local, TypeId result_type);

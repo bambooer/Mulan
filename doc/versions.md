@@ -3500,3 +3500,15 @@ Make the nesting limit configurable and raise its default.
   510 nested levels parse and over-limit input reports E_PARSE_NESTING_TOO_DEEP.
 - Parser unit tests cover 200-level acceptance, over-limit rejection, and a custom limit.
 - Full CTest 294/294.
+
+#### build 608 — 2026-12-03
+
+Port more regression cases and fix two HIR lowering bugs.
+
+- Match expressions use the destination's expected type, so bare `Ok`/`Err`/`Some`/`None`
+  arms infer without qualifiers.
+- Compound assignment through an indexed place materializes the index once for the read and
+  the write, fixing `expression referenced twice` for operator-overloaded targets.
+- Port const_method, ternary, exception_basic, option_basic, result_basic, fnptr (the
+  supported subset), and compound_assign.
+- Full CTest 294/294.
