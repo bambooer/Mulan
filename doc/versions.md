@@ -3844,3 +3844,4 @@ Initialize char arrays from string literals.
 - Port charpad.
 - Full CTest 294/294.
 - Port inc and dbgvars.
+- Port lambda (void target delegate, pointer casts, qsort callback).
