@@ -3678,3 +3678,4 @@ Drop struct fields after a user destructor and port two value cases.
 - Full CTest 294/294.
 - Port string_methods (adapted to the current std.string API).
 - Port generic_func, generic_methods, and generic_layout.
+- Port generic_struct and sizeof_generic.
