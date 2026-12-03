@@ -3761,3 +3761,4 @@ Reject assignments to const value parameters.
 - Add negative cases private_access, duplicate_field, and missing_interface_member.
 - Add negative cases copy_nocopy and move_use_after.
 - Add negative cases generic_constraint and ref_local_return.
+- Add negative cases ref_param_value, move_twice, duplicate_param, and private_field.
