@@ -6,6 +6,7 @@ use cstd.stdio;
 // A client struct implementing the library's generic interface.
 struct Client<T> : IVal<T> {
     T v;
+    Client() { }
     T get() { return v; }
 }
 

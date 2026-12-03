@@ -16,7 +16,6 @@ public struct Val : IOrder {
     }
 }
 
-public type ValArray = Val[];
 
 public T smallest<T: IOrder>(T[] s) {
     T best = s[0];

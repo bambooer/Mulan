@@ -29,7 +29,8 @@ class StringInterner;
 class Parser {
  public:
   Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
-         DiagnosticSink& diag, std::uint32_t max_nesting = 256);
+         DiagnosticSink& diag, std::uint32_t max_nesting = 256,
+         const std::vector<std::string>& imported_types = {});
 
   // Always returns a Program; failures are reported to the sink and the offending construct is
   // skipped so parsing can continue.

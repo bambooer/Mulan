@@ -131,6 +131,31 @@ class Loader {
     return std::nullopt;
   }
 
+  // Top-level type names of a loaded unit, used by the parser to disambiguate declarations.
+  void collect_type_names(const ast::Program& program, std::vector<std::string>& out) const {
+    const auto add = [&](InternedString name) {
+      if (name.valid()) out.emplace_back(interner_.view(name));
+    };
+    for (const ast::StructDecl* declaration : program.structs) {
+      if (declaration != nullptr) add(declaration->name);
+    }
+    for (const ast::EnumDecl* declaration : program.enums) {
+      if (declaration != nullptr) add(declaration->name);
+    }
+    for (const ast::UnionDecl* declaration : program.unions) {
+      if (declaration != nullptr) add(declaration->name);
+    }
+    for (const ast::VariantDecl* declaration : program.variants) {
+      if (declaration != nullptr) add(declaration->name);
+    }
+    for (const ast::InterfaceDecl* declaration : program.interfaces) {
+      if (declaration != nullptr) add(declaration->name);
+    }
+    for (const ast::TypeAliasDecl* declaration : program.type_aliases) {
+      if (declaration != nullptr) add(declaration->name);
+    }
+  }
+
   // Evaluates the simple integer/bool initializers a library exports to `#if` conditions.
   [[nodiscard]] UnitConstTable collect_unit_consts(const ast::Program& program) {
     UnitConstTable table;
@@ -314,16 +339,18 @@ class Loader {
     // Conditions only see a unit's constants after its `use` line (handled by the splicer).
     const std::filesystem::path from_dir = std::filesystem::absolute(path).parent_path();
     UnitConstMap unit_consts;
+    std::vector<std::string> imported_types;
     for (const std::string& use : scanned_uses) {
       if (use == "std.comptime") continue;
       const auto resolved = resolve_use(use, from_dir);
       if (!resolved.has_value()) continue;
       if (const auto index = load(*resolved, false); index.has_value()) {
         unit_consts[use] = collect_unit_consts(units_[*index].program);
+        collect_type_names(units_[*index].program, imported_types);
       }
     }
     tokens = splice_directives(tokens, sources_, target_, build_, defines_, unit_consts, diag_);
-    Parser parser(tokens, sources_, interner_, diag_, max_nesting_);
+    Parser parser(tokens, sources_, interner_, diag_, max_nesting_, imported_types);
     ast::Program program = parser.parse_program();
     if (diag_.has_errors()) return std::nullopt;
     if (entry) entry_token_count_ = tokens.tokens.empty() ? 0 : tokens.tokens.size() - 1;

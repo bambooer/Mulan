@@ -3567,3 +3567,13 @@ Support generic interface conformance and cross-unit bounds.
   between the value and its address (HIR verifier).
 - Port generic_iface_xunit and generic_bound_xunit.
 - Full CTest 294/294.
+
+#### build 613 — 2026-12-04
+
+Fix imported-type declarators and generic struct constructors.
+
+- The parser receives the type names of used units, so `Val[] xs` / `Val* p` are
+  recognized as declarations instead of expressions.
+- Generic struct constructors are lowered and registered per instance (destructors remain
+  unsupported).
+- Full CTest 294/294.

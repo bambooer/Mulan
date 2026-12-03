@@ -8,5 +8,6 @@ public interface IVal<T> {
 
 public struct Wrap<T> : IVal<T> {
     T v;
+    Wrap() { }
     T get() { return v; }
 }

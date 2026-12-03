@@ -110,10 +110,13 @@ bool binary_operator_symbol(std::string_view symbol) {
 }  // namespace
 
 Parser::Parser(const TokenStream& tokens, const SourceManager& sources, StringInterner& interner,
-               DiagnosticSink& diag, std::uint32_t max_nesting)
+               DiagnosticSink& diag, std::uint32_t max_nesting,
+               const std::vector<std::string>& imported_types)
     : max_nesting_(max_nesting == 0 ? 1 : max_nesting), tokens_(tokens), sources_(sources),
       interner_(interner), diag_(diag) {
   program_.file = tokens.file;
+  // Imported type names disambiguate `T[] x` / `T* p` from expressions at statement start.
+  declared_types_.insert(imported_types.begin(), imported_types.end());
 }
 
 bool Parser::enter_nesting() {
@@ -2375,6 +2378,11 @@ bool Parser::at_decl_statement() const {
     }
     if (look > 1 && peek(look).kind == TokenKind::Less) {
       return generic_decl_ahead(look);
+    }
+    if (look > 1 && declared_types_.contains(std::string(token_text(peek(look))))) {
+      const TokenKind after = peek(look + 1).kind;
+      return after == TokenKind::Identifier || after == TokenKind::LBracket ||
+             after == TokenKind::Star;
     }
     return look > 1 && peek(look).kind == TokenKind::Identifier;
   }
