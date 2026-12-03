@@ -3676,3 +3676,4 @@ Drop struct fields after a user destructor and port two value cases.
   never run on an uninitialized temporary.
 - Port nocopy_ctorless_expr and move_ctor_rc_field.
 - Full CTest 294/294.
+- Port string_methods (adapted to the current std.string API).
