@@ -3700,3 +3700,4 @@ Evaluate floating-point literals in directive conditions.
 - Port option_move and option_nomove.
 - Port varargs.
 - Port multi_index_op.
+- Port stringeq and str_struct.
