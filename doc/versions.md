@@ -3802,3 +3802,4 @@ Release for-in value bindings at loop end.
 - Port dtor_temp_arg.
 - Port derive_compare and compound_wrap_uint.
 - Port control (else-if spelling; no `elif` keyword in 0.1).
+- Port cast_class_interface and deep_recursion.
