@@ -3804,3 +3804,12 @@ Release for-in value bindings at loop end.
 - Port control (else-if spelling; no `elif` keyword in 0.1).
 - Port cast_class_interface and deep_recursion.
 - Port advanced (pointer difference checks use a byte-difference cast; fixed-to-dynamic conversion removed).
+
+#### build 633 — 2026-12-04
+
+Support pointer subtraction.
+
+- `p2 - p0` yields the element-count difference as isize; HIR/MIR verifiers and
+  arithmetic checks account for pointer operands.
+- advanced uses the native pointer difference again.
+- Full CTest 294/294.

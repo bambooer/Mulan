@@ -2016,6 +2016,18 @@ class Generator {
 
   llvm::Value* lower_binary(llvm::IRBuilder<>& builder, BinaryOp op, llvm::Value* lhs,
                             llvm::Value* rhs, TypeId lhs_type, TypeId rhs_type) {
+    if (op == BinaryOp::Subtract && types_.is_pointer(lhs_type) &&
+        types_.is_pointer(rhs_type)) {
+      llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+      llvm::Value* left = builder.CreatePtrToInt(lhs, i64);
+      llvm::Value* right = builder.CreatePtrToInt(rhs, i64);
+      const std::uint64_t element_bits = types_.info(types_.info(lhs_type).element).bits;
+      const std::uint64_t element_size = element_bits == 0 ? 1 : (element_bits + 7) / 8;
+      llvm::Value* bytes = builder.CreateSub(left, right);
+      llvm::Value* count = builder.CreateSDiv(
+          bytes, llvm::ConstantInt::get(i64, element_size));
+      return builder.CreateIntCast(count, type(types_.isize_type()), true);
+    }
     if ((op == BinaryOp::Add || op == BinaryOp::Subtract) && types_.is_pointer(lhs_type) &&
         types_.is_integer(rhs_type)) {
       const TypeId element = types_.info(lhs_type).element;

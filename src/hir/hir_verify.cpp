@@ -943,6 +943,14 @@ class Verifier {
                   if (expr.type != rhs) fail("pointer arithmetic: result is not the pointer");
                   break;
                 }
+                if (data.op == BinaryOp::Subtract && types_.is_pointer(lhs) &&
+                    types_.is_pointer(rhs)) {
+                  if (lhs != rhs) fail("pointer subtraction: operand types differ");
+                  if (expr.type != types_.isize_type()) {
+                    fail("pointer subtraction: result is not isize");
+                  }
+                  break;
+                }
                 if (lhs != rhs || expr.type != lhs || !types_.is_numeric(lhs)) {
                   fail("arithmetic: operand/result type mismatch");
                 }

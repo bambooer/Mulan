@@ -32,8 +32,8 @@ int main() {
         int[3] arr = {1, 2, 3};
         int* p0 = &arr[0];
         int* p2 = &arr[2];
-        usize d = (p2 as usize) - (p0 as usize);
-        if d == (2 * sizeof(int)) as usize { puts(c"ptr diff ok"); }
+        isize d = p2 - p0;
+        if d == 2 { puts(c"ptr diff ok"); }
 
         String s2 = "a\tb";
         if s2.length() == 3 and s2.at(1) == (9 as byte) { puts(c"escape ok"); }

@@ -266,6 +266,14 @@ class Verifier {
               *out = rhs;
               return true;
             }
+            if (value.op == BinaryOp::Subtract && types_.is_pointer(lhs) &&
+                types_.is_pointer(rhs)) {
+              if (lhs != rhs) {
+                return fail(std::string(where) + ": binary operands have different types");
+              }
+              *out = types_.isize_type();
+              return true;
+            }
             if (lhs != rhs) {
               return fail(std::string(where) + ": binary operands have different types");
             }

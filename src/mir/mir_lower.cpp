@@ -1200,7 +1200,9 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
                 (signed_type && (data.op == BinaryOp::Add ||
                                  data.op == BinaryOp::Subtract ||
                                  data.op == BinaryOp::Multiply));
-            if (checked) {
+            const bool pointer_operands =
+                types_.is_pointer(lhs.type) && types_.is_pointer(rhs.type);
+            if (checked && !pointer_operands) {
               mir::CheckArithmeticStmt check;
               check.op = data.op;
               check.lhs = lhs;

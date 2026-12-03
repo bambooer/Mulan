@@ -12612,6 +12612,18 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         return finish(result);
       }
+      if (binary.op == BinaryOp::Subtract && types_.is_pointer(raw_lhs) &&
+          types_.is_pointer(raw_rhs)) {
+        if (unsafe_depth_ == 0) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "pointer arithmetic requires an 'unsafe' block");
+        }
+        if (raw_lhs != raw_rhs) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "pointer subtraction requires operands of the same type");
+        }
+        return finish(add(types_.isize_type(), hir::HirBinary{binary.op, lhs, rhs}));
+      }
       if ((binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract) &&
           types_.is_pointer(raw_lhs) && types_.is_integer(raw_rhs)) {
         if (unsafe_depth_ == 0) {
