@@ -1686,6 +1686,11 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
   exception_targets_.pop_back();
   if (current_block_.valid()) set_terminator(mir::GotoTerminator{end_block});
 
+  // An exception that no catch in this try matches continues unwinding to the enclosing try
+  // (or to the function's uncaught handler).
+  const BlockId unmatched_target =
+      exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
+
   std::vector<BlockId> tests;
   std::vector<BlockId> handlers;
   tests.reserve(try_stmt.catches.size());
@@ -1696,7 +1701,7 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
   }
 
   current_block_ = catch_entry;
-  set_terminator(mir::GotoTerminator{tests.empty() ? end_block : tests[0]});
+  set_terminator(mir::GotoTerminator{tests.empty() ? unmatched_target : tests[0]});
 
   for (std::size_t i = 0; i < try_stmt.catches.size(); ++i) {
     const hir::HirCatch& clause = try_stmt.catches[i];
@@ -1708,7 +1713,7 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
     emit(mir::Stmt{span, std::move(match)});
     set_terminator(mir::BranchTerminator{
         mir::Operand{types_.bool_type(), mir::Place{flag, {}}}, handlers[i],
-        i + 1 < tests.size() ? tests[i + 1] : end_block});
+        i + 1 < tests.size() ? tests[i + 1] : unmatched_target});
 
     current_block_ = handlers[i];
     block(current_block_).stmts.push_back(

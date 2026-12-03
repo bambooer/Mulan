@@ -3443,3 +3443,13 @@ Evaluate user constants in directive conditions and align.
 - `align(N)` accepts an integer literal or a preceding top-level integer constant.
 - Port if_int_wrap and if_long_wrap; restore const_positions' `align(AL)`.
 - Full CTest 294/294.
+
+#### build 603 — 2026-12-03
+
+Propagate unmatched exceptions to the enclosing try.
+
+- When no catch in a try matches, the exception continues unwinding to the enclosing try's
+  dispatch (or the function's uncaught handler) instead of falling through to the code after
+  the try.
+- Port the exception_nested regression case.
+- Full CTest 294/294.
