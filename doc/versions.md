@@ -3698,3 +3698,4 @@ Evaluate floating-point literals in directive conditions.
 - Port if_float32_literal, if_generic_arm, and if_user_const_scope.
 - Full CTest 294/294.
 - Port option_move and option_nomove.
+- Port varargs.
