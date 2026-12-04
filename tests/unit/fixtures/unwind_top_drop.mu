@@ -15,7 +15,7 @@ class E : Error {
 
 int fail(int* flag) {
     Guard g = {flag};
-    throw E(0);
+    throw new E(0);
 }
 
 int main() {

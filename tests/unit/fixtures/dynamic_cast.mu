@@ -15,7 +15,7 @@ class B : I, Exception {
 }
 
 int main() {
-    A a = A(5);
+    A a = new A(5);
     dynamic I d = a;
     int r = 0;
     if (d is A) {

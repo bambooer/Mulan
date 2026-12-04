@@ -25,7 +25,7 @@ int apply(dynamic Shape shape) {
 }
 
 int main() {
-    Rect r = Rect(2, 3);
-    Square q = Square(2);
+    Rect r = new Rect(2, 3);
+    Square q = new Square(2);
     return apply(r) - 24 + apply(q) - 16;
 }

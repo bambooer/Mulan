@@ -18,7 +18,7 @@ int main() {
     try {
         {
             Guard g = {&flag};
-            throw E(0);
+            throw new E(0);
         }
     } catch (E e) {
     }

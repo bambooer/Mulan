@@ -6,7 +6,7 @@ class Counter {
     }
 
     Counter next() {
-        return Counter(this.value + 1);
+        return new Counter(this.value + 1);
     }
 
     int get() {
@@ -15,7 +15,7 @@ class Counter {
 }
 
 Counter base() {
-    return Counter(4);
+    return new Counter(4);
 }
 
 int main() {

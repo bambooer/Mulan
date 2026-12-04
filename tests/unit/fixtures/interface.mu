@@ -12,7 +12,7 @@ class Rect : Shape {
 }
 
 int main() {
-    Rect r = Rect(2, 3);
+    Rect r = new Rect(2, 3);
     r.scale(2);
     return r.area() - 24;
 }

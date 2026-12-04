@@ -94,7 +94,7 @@ int main() {
     p.shift(3);
     if (p.sum() != 6) { return 1; }
 
-    Counter c = Counter(20);
+    Counter c = new Counter(20);
     c.bump();
     if (c.doubled() != 42) { return 2; }
 

@@ -52,19 +52,19 @@ int read_iface(IShowAlias s) {
 }
 
 int main() {
-    Showable s = Num(5);
+    Showable s = new Num(5);
     if (read_showable(s) != 5) { return 1; }
-    if (read_iface(Other()) != 7) { return 2; }
-    IShowAlias raw = Other();
+    if (read_iface(new Other()) != 7) { return 2; }
+    IShowAlias raw = new Other();
     if (raw.get() != 7) { return 3; }
 
-    dynamic IShow plain = Num(4);
+    dynamic IShow plain = new Num(4);
     Showable upcast = plain;
     if (upcast.get() != 4) { return 4; }
 
-    IntBox b = Num(6);
+    IntBox b = new Num(6);
     if (b.value() != 12) { return 5; }
-    DynamicBox db = Num(3);
+    DynamicBox db = new Num(3);
     if (db.value() != 6) { return 6; }
 
     Fn f = triple;

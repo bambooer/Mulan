@@ -13,12 +13,12 @@ class C {
 }
 
 int helper(Flag f) {
-    C c = C(f);
+    C c = new C(f);
     return 0;
 }
 
 int main() {
-    Flag f = Flag();
+    Flag f = new Flag();
     helper(f);
     return f.v - 1;
 }

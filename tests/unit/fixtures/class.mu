@@ -16,7 +16,7 @@ class Point {
 }
 
 int main() {
-    Point p = Point(3, 4);
+    Point p = new Point(3, 4);
     int s = p.sum();
     p.x = 10;
     p.setX(11);

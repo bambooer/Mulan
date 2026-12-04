@@ -19,7 +19,7 @@ class Wrap<T: Ident> {
 }
 
 int main() {
-    Good g = Good(1);
+    Good g = new Good(1);
     Good h = pass(g);
     Wrap<Good> w = Wrap<Good>(g);
     Good t = w.get();

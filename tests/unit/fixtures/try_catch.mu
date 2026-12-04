@@ -8,7 +8,7 @@ class E : Error {
 int g(int x) {
     try {
         if (x < 0) {
-            throw E(x);
+            throw new E(x);
         }
         return x;
     } catch (E e) {

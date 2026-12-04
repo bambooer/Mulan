@@ -7,7 +7,7 @@ class E : Error {
 }
 
 int may_throw() {
-    throw E();
+    throw new E();
 }
 
 void f(ref S b) {

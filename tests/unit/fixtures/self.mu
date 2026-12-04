@@ -16,13 +16,13 @@ interface Clone {
 class C : Clone {
     int v;
     C(int x) { v = x; }
-    C clone() const { return C(v); }
+    C clone() const { return new C(v); }
 }
 
 int main() {
-    Node n = Node(3);
+    Node n = new Node(3);
     Node m = n.identity();
-    C c = C(2);
+    C c = new C(2);
     C d = c.twice();
     return m.v - 3 + d.v - 2;
 }

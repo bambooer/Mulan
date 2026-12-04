@@ -19,13 +19,13 @@ class C : I {
 }
 
 int helper(Flag f) {
-    C c = C(f);
+    C c = new C(f);
     dynamic I d = c;
     return d.get();
 }
 
 int main() {
-    Flag f = Flag();
+    Flag f = new Flag();
     int a = helper(f);
     return f.get() - 1 + a;
 }

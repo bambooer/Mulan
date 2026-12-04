@@ -6,13 +6,13 @@ class C {
 }
 
 C make(int v) {
-    return C(v);
+    return new C(v);
 }
 
 int main() {
-    C a = C(1);
+    C a = new C(1);
     C b = a;
-    b = C(2);
+    b = new C(2);
     C c = make(3);
     return a.get() + b.get() + c.get() - 6;
 }

@@ -19,7 +19,7 @@ int read(dynamic Getter<int> g) {
 }
 
 int main() {
-    IntBox b = IntBox(9);
+    IntBox b = new IntBox(9);
     dynamic Getter<int> g = b;
     return read(g) - 9;
 }

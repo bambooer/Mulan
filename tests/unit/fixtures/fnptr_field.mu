@@ -16,6 +16,6 @@ class Box {
 
 int main() {
     Ops ops = {triple};
-    Box box = Box(triple);
+    Box box = new Box(triple);
     return ops.apply(2) - 6 + box.apply(3) - 9;
 }
