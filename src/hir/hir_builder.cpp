@@ -9223,6 +9223,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     allow_moved_place_ = saved_allow_moved;
     if (!place) return {};
   }
+  if (place->projections.empty() && current_func_id_.valid() &&
+      readonly_locals_[current_func_id_.value()].contains(place->local.value())) {
+    error(assign.span, DiagId::SemaConstAssignment, "the for-in index is read-only");
+    return {};
+  }
   if (assign.op != ast::AssignOp::Assign) check_moved_place(*place, assign.span);
   if (current_method_is_const_ && place->local == current_this_) {
     error(assign.span, DiagId::SemaConstMethod,
@@ -9695,6 +9700,7 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   LocalId index_local;
   if (for_in.index_name.valid()) {
     index_local = add_local(for_in.index_name, isize, false, false, span);
+    readonly_locals_[current_func_id_.value()].insert(index_local.value());
     scope_[for_in.index_name] = index_local;
   }
 
@@ -9899,6 +9905,7 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
   LocalId counter_local;
   if (for_in.index_name.valid()) {
     index_local = add_local(for_in.index_name, types_.isize_type(), false, false, span);
+    readonly_locals_[current_func_id_.value()].insert(index_local.value());
     counter_local = add_local(interner_.intern(hidden_name + "n"),
                                types_.isize_type(), false, false, span);
     scope_[for_in.index_name] = index_local;
@@ -10073,6 +10080,7 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   LocalId index_local;
   if (for_in.index_name.valid()) {
     index_local = add_local(for_in.index_name, isize, false, false, span);
+    readonly_locals_[current_func_id_.value()].insert(index_local.value());
     scope_[for_in.index_name] = index_local;
   }
 

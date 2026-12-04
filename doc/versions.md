@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 679 — 2026-12-05
+
+Make the for-in index read-only.
+
+- The index bound by `for i, x in seq` is an `isize` read-only ordinal (S05.2.R04.9); assigning
+  to it is now a compile error, while a user local that shadows the name in the body stays
+  writable. The check is per function so reused LocalIds across bodies do not interfere.
+- Negative regression: `forin_idx_const`.
+
 #### build 678 — 2026-12-05
 
 Complete the move legality checks.

@@ -421,6 +421,9 @@ class HirBuilder {
   // exceptions cannot escape the region (S07.4.R02.7 guard relaxation).
   int exhaustive_try_depth_ = 0;
   bool allow_moved_place_ = false;
+  // Per-function locals that are user-visible names but not assignable (for-in indices,
+  // S05.2.R04.9). Keyed by function because LocalId is per function.
+  std::unordered_map<std::uint32_t, std::unordered_set<std::uint32_t>> readonly_locals_;
   [[nodiscard]] std::string place_key(const hir::HirPlace& place) const;
   [[nodiscard]] bool place_has_dynamic_projection(const hir::HirPlace& place) const;
   [[nodiscard]] bool constant_index_value(HirExprId id, std::uint64_t& out) const;
