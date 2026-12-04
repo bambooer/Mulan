@@ -3948,3 +3948,12 @@ Release method-container and cursor loop bindings at loop end.
   managed contents are released at loop end.
 - Port cursor_rc_release.
 - Full CTest 294/294; regression 290/290.
+
+#### build 645 — 2026-12-04
+
+Use ref-returning calls as method receivers.
+
+- A method call on `expr.method()` where the call returns `ref T` borrows the
+  returned place instead of a materialized copy.
+- Port generic_ref_ret.
+- Full CTest 294/294; regression 291/291.

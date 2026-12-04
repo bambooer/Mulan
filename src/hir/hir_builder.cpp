@@ -13237,7 +13237,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           receiver = pointer_place;
           receiver_type = types_.info(pointer_type).element;
         } else {
-          receiver = materialize_place(*member.base);
+          if (member.base->kind == ast::NodeKind::Call) {
+            bool ref_handled = false;
+            std::optional<hir::HirPlace> ref_receiver = resolve_ref_assignment_place(
+                *member.base, expr.span, &ref_handled, false);
+            if (ref_handled) receiver = std::move(ref_receiver);
+          }
+          if (!receiver.has_value()) receiver = materialize_place(*member.base);
           if (!receiver) return make_error(expr.span);
           check_moved_place(*receiver, expr.span);
           receiver_type = place_type(*receiver);
