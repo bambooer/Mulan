@@ -3867,3 +3867,4 @@ Initialize char arrays from string literals.
 - Add negative cases missing_return_method, duplicate_conformance, and use_uninitialized.
 - Add negative cases duplicate_const_overload and const_global_write.
 - Add negative cases static_op_arity and member_binary_op.
+- Add negative cases static_subscript and iface_binary_nonstatic.
