@@ -35,6 +35,8 @@ class MirLowering {
   [[nodiscard]] bool managed_value(TypeId type) const;
   void lower_stmt(const hir::HirStmt& statement);
   void emit_struct_drop(LocalId local, Span span);
+  // Releases expression temporaries created since `mark` and truncates the list.
+  void emit_statement_temp_releases(std::size_t mark, Span span);
   std::vector<bool> top_level_locals_;
   std::vector<MirLocalId> statement_temps_;
   std::vector<std::vector<LocalId>> block_scopes_;

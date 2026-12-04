@@ -592,6 +592,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
               }
             }
           }
+          emit_statement_temp_releases(temp_mark, statement.span);
           emit_scope_drops(0, statement.span);
           set_terminator(std::move(terminator));
           current_block_ = BlockId{};
@@ -846,27 +847,30 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
       statement.data);
 
   // Release owned temporaries created by this statement's expressions.
-  if (current_block_.valid()) {
-    for (std::size_t i = statement_temps_.size(); i > temp_mark; --i) {
-      const MirLocalId id = statement_temps_[i - 1];
-      if (!id.valid() || id.value() >= function_->locals.size()) continue;
-      const TypeId type = function_->locals[id.value()].type;
-      if (!managed_value(type)) continue;
-      mir::Place place{id, {}};
-      emit(mir::Stmt{statement.span, mir::ReleaseStmt{mir::Operand{type, place}}});
-      if (types_.is_variant(type) || types_.kind(type) == TypeKind::Array) {
-        // ClearStmt accepts only handle-like locals; zero a variant bitwise without RC.
-        mir::AssignStmt zero;
-        zero.place = place;
-        zero.rvalue = mir::ZeroRvalue{type};
-        zero.moves = true;
-        emit(mir::Stmt{statement.span, std::move(zero)});
-      } else {
-        emit(mir::Stmt{statement.span, mir::ClearStmt{place, type}});
-      }
+  emit_statement_temp_releases(temp_mark, statement.span);
+}
+
+void MirLowering::emit_statement_temp_releases(std::size_t mark, Span span) {
+  if (!current_block_.valid()) return;
+  for (std::size_t i = statement_temps_.size(); i > mark; --i) {
+    const MirLocalId id = statement_temps_[i - 1];
+    if (!id.valid() || id.value() >= function_->locals.size()) continue;
+    const TypeId type = function_->locals[id.value()].type;
+    if (!managed_value(type)) continue;
+    mir::Place place{id, {}};
+    emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
+    if (types_.is_variant(type) || types_.kind(type) == TypeKind::Array) {
+      // ClearStmt accepts only handle-like locals; zero a variant bitwise without RC.
+      mir::AssignStmt zero;
+      zero.place = place;
+      zero.rvalue = mir::ZeroRvalue{type};
+      zero.moves = true;
+      emit(mir::Stmt{span, std::move(zero)});
+    } else {
+      emit(mir::Stmt{span, mir::ClearStmt{place, type}});
     }
   }
-  statement_temps_.resize(temp_mark);
+  statement_temps_.resize(mark);
 }
 
 mir::Operand MirLowering::lower_expr(HirExprId id) {
@@ -987,6 +991,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirMakeDynamic>) {
           const MirLocalId destination = new_temp(expr.type);
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           mir::MakeDynamicStmt make;
           make.destination = destination;
           make.value = lower_expr(data.value);
@@ -1000,11 +1006,15 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirDynamicUpcast>) {
           mir::Operand receiver_value = lower_expr(data.value);
           const MirLocalId receiver = new_temp(receiver_value.type);
+          function_->locals[receiver.value()].block_scoped = true;
+          statement_temps_.push_back(receiver);
           mir::AssignStmt store;
           store.place = mir::Place{receiver, {}};
           store.rvalue = std::move(receiver_value);
           emit(mir::Stmt{expr.span, std::move(store)});
           const MirLocalId destination = new_temp(expr.type);
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           mir::DynamicUpcastStmt upcast;
           upcast.receiver = receiver;
           upcast.destination = destination;
@@ -1014,6 +1024,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
           mir::Operand receiver_value = lower_expr(data.value);
           const MirLocalId receiver = new_temp(receiver_value.type);
+          function_->locals[receiver.value()].block_scoped = true;
+          statement_temps_.push_back(receiver);
           mir::AssignStmt store;
           store.place = mir::Place{receiver, {}};
           store.rvalue = std::move(receiver_value);
@@ -1028,11 +1040,15 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirDynamicCast>) {
           mir::Operand receiver_value = lower_expr(data.value);
           const MirLocalId receiver = new_temp(receiver_value.type);
+          function_->locals[receiver.value()].block_scoped = true;
+          statement_temps_.push_back(receiver);
           mir::AssignStmt store;
           store.place = mir::Place{receiver, {}};
           store.rvalue = std::move(receiver_value);
           emit(mir::Stmt{expr.span, std::move(store)});
           const MirLocalId destination = new_temp(expr.type);
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           mir::DynamicCastStmt cast;
           cast.receiver = receiver;
           cast.concrete = data.concrete;
@@ -1044,6 +1060,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           // The receiver has its own dynamic type, not the call return type.
           mir::Operand receiver_value = lower_expr(data.receiver);
           const MirLocalId receiver = new_temp(receiver_value.type);
+          function_->locals[receiver.value()].block_scoped = true;
+          statement_temps_.push_back(receiver);
           mir::AssignStmt store;
           store.place = mir::Place{receiver, {}};
           store.rvalue = std::move(receiver_value);
@@ -1067,6 +1085,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             return void_operand(expr.type);
           }
           const MirLocalId destination = new_temp(expr.type);
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           call.has_destination = true;
           call.destination = destination;
           emit(mir::Stmt{expr.span, std::move(call)});
@@ -1434,6 +1454,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, types_.isize_type());
         } else if constexpr (std::is_same_v<T, hir::HirMakeCapturingDelegate>) {
           const MirLocalId destination = new_temp(expr.type);
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           mir::MakeCapturingDelegateStmt make;
           make.function = data.function;
           make.env_type = data.env_type;
@@ -1513,6 +1535,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
           const MirLocalId destination = new_temp(expr.type);
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           mir::MakeDelegateStmt make;
           make.value = lower_expr(data.value);
           make.destination = destination;

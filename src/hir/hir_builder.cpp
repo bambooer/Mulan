@@ -10208,7 +10208,7 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
                 " payload value(s), got " + std::to_string(is_expr.bindings.size()));
     }
     const LocalId temp = add_local(
-        interner_.intern("$is" + std::to_string(match_counter_++)), from, false, false,
+        interner_.intern("$tmp_is" + std::to_string(match_counter_++)), from, false, false,
         statement.condition->span, false);
     pending_stmts_.push_back(unit_.add_stmt(statement.condition->span,
                                             hir::HirLocalDecl{temp, value}));
@@ -10224,6 +10224,7 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
         hir::HirBinary{BinaryOp::Equal, tag, alt_value});
     hir::HirBlock then_block;
     const auto saved_scope = scope_;
+    std::vector<std::pair<LocalId, TypeId>> owned_bindings;
     for (std::size_t b = 0;
          b < is_expr.bindings.size() && b < alt.payload.size(); ++b) {
       if (!is_expr.bindings[b].valid()) continue;
@@ -10231,6 +10232,7 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
       const LocalId local = add_local(is_expr.bindings[b], payload_type, false, false,
                                       statement.condition->span, false);
       scope_[is_expr.bindings[b]] = local;
+      owned_bindings.emplace_back(local, payload_type);
       const auto payload_place = hir::HirPlace{
           temp, {hir::HirProjection{hir::HirProjection::Kind::VariantPayload,
                                     HirExprId{}, *alternative,
@@ -10248,6 +10250,12 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
       }
     }
     --control_depth_;
+    // The bound payload owns a reference for the duration of the branch.
+    for (const auto& [local, type] : owned_bindings) {
+      then_block.stmts.push_back(unit_.add_stmt(
+          statement.condition->span,
+          hir::HirAssign{hir::HirPlace{local, {}}, zero_expr(type, statement.condition->span)}));
+    }
     scope_ = saved_scope;
     const HirStmtId then_id =
         unit_.add_stmt(statement.condition->span, std::move(then_block));
@@ -10267,7 +10275,7 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
       (types_.is_class(target) || types_.is_interface(target))) {
     // The value feeds both the test and the binding: materialize it once.
     const LocalId temp = add_local(
-        interner_.intern("$is" + std::to_string(match_counter_++)), from, false, false,
+        interner_.intern("$tmp_is" + std::to_string(match_counter_++)), from, false, false,
         statement.condition->span, false);
     pending_stmts_.push_back(unit_.add_stmt(statement.condition->span,
                                             hir::HirLocalDecl{temp, value}));
@@ -10280,9 +10288,11 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
                        hir::HirDynamicIs{read_value(), target});
     hir::HirBlock then_block;
     const auto saved_scope = scope_;
+    LocalId bound_local{};
     if (!is_expr.bindings.empty() && is_expr.bindings.front().valid()) {
       const LocalId local = add_local(is_expr.bindings.front(), target, false, false,
                                       statement.condition->span, false);
+      bound_local = local;
       scope_[is_expr.bindings.front()] = local;
       const HirExprId bound =
           types_.is_class(target)
@@ -10300,6 +10310,13 @@ HirStmtId HirBuilder::build_is_pattern_if(const ast::IfStmt& statement) {
       }
     }
     --control_depth_;
+    if (bound_local.valid()) {
+      // The narrowed view owns a reference for the duration of the branch.
+      then_block.stmts.push_back(unit_.add_stmt(
+          statement.condition->span,
+          hir::HirAssign{hir::HirPlace{bound_local, {}},
+                         zero_expr(target, statement.condition->span)}));
+    }
     scope_ = saved_scope;
     const HirStmtId then_id =
         unit_.add_stmt(statement.condition->span, std::move(then_block));

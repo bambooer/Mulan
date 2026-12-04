@@ -3975,6 +3975,18 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 660 — 2026-12-04
+
+Release interface and delegate temporaries, and is-bindings, at statement end.
+
+- Expression temporaries produced by dynamic upcast/cast/is, dynamic calls, `MakeDynamic`,
+  and make-delegate were only released at function teardown; a call argument or an `is`
+  test kept the object alive past the statement. They are now statement temporaries.
+- `if x is C c` releases the narrowed binding at branch end; the scrutinee temporary is
+  statement-scoped (`$tmp_is...`). `return new C()` converting to an interface now releases
+  the construction temporary before the return.
+- Regression: `is_rvalue_release`, `class_iface_return`, `iface_return_paths`.
+
 #### build 659 — 2026-12-04
 
 Release variant-construction temporaries at statement end.
