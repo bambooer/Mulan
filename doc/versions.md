@@ -3880,3 +3880,14 @@ Require initializers for const fields in literals.
 - Add negative cases byte_literal_range, float_to_int, and bool_to_int.
 - Add negative cases const_string_write and ref_literal_arg.
 - Add negative cases lambda_return_type and const_ref_temporary.
+
+#### build 638 — 2026-12-04
+
+Resolve additional discovered issues.
+
+- `&rvalue`, assignment to non-place/call results now report type errors.
+- Dotted unit names follow the spec (unit header is the file stem).
+- Range for-in supports negative steps; array/struct range-fill expands.
+- align(N)/packed field offsets use TypeTable byte offsets for struct and class fields.
+- Port layout, layout2, struct_iface_default_xunit and the diagnostic negatives.
+- Full CTest 294/294; regression 282/282.

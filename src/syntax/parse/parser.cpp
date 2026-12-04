@@ -3613,6 +3613,14 @@ ast::Expr* Parser::parse_primary() {
             element = parse_expression();
           }
           if (element == nullptr) break;
+          if (at(TokenKind::DotDot) || at(TokenKind::DotDotEqual)) {
+            const bool inclusive = at(TokenKind::DotDotEqual);
+            advance();
+            ast::Expr* range_end = parse_or();
+            if (range_end == nullptr) break;
+            element = program_.make<ast::RangePatternExpr>(
+                element->span, element, range_end, inclusive);
+          }
           elements.push_back(element);
         } while (match(TokenKind::Comma) && !at(TokenKind::RBrace));
       }

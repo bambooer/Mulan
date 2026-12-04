@@ -8675,6 +8675,12 @@ hir::HirPlace HirBuilder::compound_write_place(hir::HirPlace* place, Span span) 
 
 HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   if (assign.target == nullptr) return {};
+  if (!place_capable_expr(*assign.target) &&
+      assign.target->kind != ast::NodeKind::Call) {
+    error(assign.span, DiagId::SemaTypeMismatch,
+          "left side of assignment is not an assignable place");
+    return {};
+  }
   if (assign.target->kind == ast::NodeKind::Identifier &&
       assign.op != ast::AssignOp::Assign) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(*assign.target);
@@ -8744,6 +8750,11 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
                                          &ref_target_handled);
   }
   if (ref_target_handled && !place) return {};
+  if (!ref_target_handled && assign.target->kind == ast::NodeKind::Call) {
+    error(assign.span, DiagId::SemaTypeMismatch,
+          "cannot assign to a call that does not return a ref");
+    return {};
+  }
   if (!place) {
     const bool simple_local_assign =
         assign.op == ast::AssignOp::Assign &&
@@ -9375,6 +9386,22 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
           "range step must match the bound type");
     return {};
   }
+  std::int64_t step_value = 1;
+  if (for_in.step != nullptr) {
+    const auto constant = eval_manifest(*for_in.step);
+    if (!constant.has_value() || constant->kind != ManifestConstant::Kind::Integer) {
+      error(for_in.step->span, DiagId::SemaTypeMismatch,
+            "range step must be an integer constant");
+      return {};
+    }
+    step_value = constant->integer;
+    if (step_value == 0) {
+      error(for_in.step->span, DiagId::SemaLiteralRange,
+            "range step must be non-zero");
+      return {};
+    }
+  }
+  const bool reverse = step_value < 0;
   const auto read = [&](LocalId local) {
     return unit_.add_expr(value_type, span, hir::HirPlaceRead{hir::HirPlace{local, {}}});
   };
@@ -9442,8 +9469,10 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
   }
   const HirExprId condition = unit_.add_expr(
       types_.bool_type(), span,
-      hir::HirBinary{for_in.range_inclusive ? BinaryOp::LessEqual : BinaryOp::Less,
-                     read(hidden), end});
+      hir::HirBinary{
+          reverse ? (for_in.range_inclusive ? BinaryOp::GreaterEqual : BinaryOp::Greater)
+                  : (for_in.range_inclusive ? BinaryOp::LessEqual : BinaryOp::Less),
+          read(hidden), end});
   const HirExprId next = unit_.add_expr(
       value_type, span, hir::HirBinary{BinaryOp::Add, read(hidden), stride});
   HirStmtId step = unit_.add_stmt(
@@ -12354,6 +12383,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
       }
       if (unary.op == UnaryOp::AddressOf) {
+        if (!place_capable_expr(*unary.operand) &&
+            unary.operand->kind != ast::NodeKind::Paren &&
+            unary.operand->kind != ast::NodeKind::Call) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "cannot take the address of a temporary value");
+          return make_error(expr.span);
+        }
         if (auto global = build_global_place(*unary.operand, expr.span);
             global.has_value()) {
           return finish(add(types_.pointer_to(place_type(*global)),
@@ -14011,7 +14047,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       }
       if (!callee) {
         if (find_local(callee_name)) {
-          error(expr.span, DiagId::SemaUnsupported, "calling a local value is not implemented yet");
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "called value is not a function or delegate");
         } else {
           error(expr.span, DiagId::SemaUnknownName,
                 "unknown function '" + std::string(interner_.view(callee_name)) + "'");
@@ -14368,21 +14405,39 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       }
       if (types_.valid(expected) && types_.kind(expected) == TypeKind::Array) {
         const TypeInfo& array = types_.info(expected);
-        if (literal.elements.size() > array.length) {
+        std::vector<HirExprId> elements;
+        elements.reserve(static_cast<std::size_t>(array.length));
+        for (const ast::Expr* element : literal.elements) {
+          if (element->kind == ast::NodeKind::RangePatternExpr) {
+            const auto& range = static_cast<const ast::RangePatternExpr&>(*element);
+            const auto begin = eval_manifest(*range.begin);
+            const auto end = eval_manifest(*range.end);
+            if (!begin.has_value() || begin->kind != ManifestConstant::Kind::Integer ||
+                !end.has_value() || end->kind != ManifestConstant::Kind::Integer) {
+              error(element->span, DiagId::SemaTypeMismatch,
+                    "a range fill requires integer constants");
+              continue;
+            }
+            const std::int64_t last = end->integer + (range.inclusive ? 1 : 0);
+            for (std::int64_t value = begin->integer; value < last; ++value) {
+              elements.push_back(unit_.add_expr(
+                  array.element, element->span,
+                  hir::HirIntLiteral{static_cast<std::uint64_t>(value)}));
+            }
+            continue;
+          }
+          elements.push_back(build_expr(*element, array.element));
+        }
+        if (elements.size() > array.length) {
           error(expr.span, DiagId::SemaTypeMismatch,
-                "array initializer has " + std::to_string(literal.elements.size()) +
+                "array initializer has " + std::to_string(elements.size()) +
                     " element(s), but '" + std::string(array.name) + "' has " +
                     std::to_string(array.length));
         }
-        std::vector<HirExprId> elements;
-        elements.reserve(static_cast<std::size_t>(array.length));
-        for (std::uint64_t i = 0; i < array.length; ++i) {
-          if (i < literal.elements.size()) {
-            elements.push_back(build_expr(*literal.elements[i], array.element));
-          } else {
-            elements.push_back(zero_expr(array.element, expr.span));
-          }
+        while (elements.size() < array.length) {
+          elements.push_back(zero_expr(array.element, expr.span));
         }
+        if (elements.size() > array.length) elements.resize(array.length);
         return add(expected, hir::HirArrayLiteral{std::move(elements)});
       }
       error(expr.span, DiagId::SemaUnsupported,

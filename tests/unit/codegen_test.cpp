@@ -311,7 +311,7 @@ MU_TEST(codegen, lowers_classes) {
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
-  CHECK(emitted.result.ir.find("{ i64, i32") != std::string::npos);
+  CHECK(emitted.result.ir.find("call ptr @calloc(i64 1, i64 24)") != std::string::npos);
 }
 
 MU_TEST(codegen, emits_class_reference_counting_hooks) {

@@ -377,11 +377,11 @@ class Generator {
         current = types_.info(current).element;
       } else if (projection.kind == mir::Projection::Kind::Field) {
         if (types_.kind(current) == TypeKind::Struct) {
-          address = builder.CreateStructGEP(type(current), address, projection.field);
+          address = struct_field_address(builder, current, address, projection.field, false);
         } else if (types_.kind(current) == TypeKind::Class) {
           // Object layout starts with the refcount header, hence field + 1.
           address =
-              builder.CreateStructGEP(object_type(current), address, projection.field + 1);
+              object_address(builder, current, address, projection.field);
         }
         // Union members all start at offset 0, so the address is unchanged.
         current = types_.info(current).fields.at(projection.field).type;
@@ -513,7 +513,7 @@ class Generator {
     for (std::size_t i = 0; i < types_.info(id).fields.size(); ++i) {
       const TypeId field_type = types_.info(id).fields[i].type;
       llvm::Value* field_address =
-          builder.CreateStructGEP(object_type(id), object, i + 1);
+          object_address(builder, id, object, static_cast<std::uint32_t>(i));
       emit_release_at(builder, field_type, field_address);
     }
     builder.CreateCondBr(
@@ -716,7 +716,8 @@ class Generator {
         return function;
       }
       for (std::size_t i = 0; i < info.fields.size(); ++i) {
-        step(builder, info.fields[i].type, builder.CreateStructGEP(type(id), base, i));
+        step(builder, info.fields[i].type,
+             struct_field_address(builder, id, base, static_cast<std::uint32_t>(i), false));
       }
       builder.CreateRetVoid();
       return function;
@@ -786,6 +787,21 @@ class Generator {
     builder.SetInsertPoint(exit_block);
     builder.CreateRetVoid();
     return function;
+  }
+
+  llvm::Value* struct_field_address(llvm::IRBuilder<>& builder, TypeId id,
+                                    llvm::Value* base, std::uint32_t index,
+                                    bool object) {
+    const std::uint64_t offset =
+        types_.info(id).fields.at(index).offset;
+    return builder.CreateGEP(llvm::Type::getInt8Ty(context_), base,
+                             llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
+                                                    offset));
+  }
+
+  llvm::Value* object_address(llvm::IRBuilder<>& builder, TypeId id, llvm::Value* base,
+                              std::uint32_t index) {
+    return struct_field_address(builder, id, base, index, true);
   }
 
   llvm::Type* object_type(TypeId id) {
