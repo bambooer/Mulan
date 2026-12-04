@@ -3975,6 +3975,14 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 664 — 2026-12-04
+
+Accept a delegate type in `sizeof`/`alignof`.
+
+- `sizeof(delegate (T) => R)` was parsed as an expression operand and failed on the
+  parameter list. A contextual `delegate (…)` operand is now recognized as a type.
+- Regression: `sizeof_delegate` (size 16: code + environment pointers).
+
 #### build 663 — 2026-12-04
 
 Release abandoned expression temporaries on exception paths.

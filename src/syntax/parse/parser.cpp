@@ -3581,6 +3581,12 @@ ast::Expr* Parser::parse_primary() {
             case TokenKind::KwVoid: type_operand = true; break;
             default: break;
           }
+          // `sizeof(delegate (T) => R)`: a contextual delegate type operand.
+          if (!type_operand && peek().kind == TokenKind::Identifier &&
+              token_text(peek()) == "delegate" &&
+              peek(1).kind == TokenKind::LParen) {
+            type_operand = true;
+          }
           // `sizeof(Buf<3>)`: a generic type operand closes with `>` right before `)`.
           if (!type_operand && peek().kind == TokenKind::Identifier &&
               peek(1).kind == TokenKind::Less) {
