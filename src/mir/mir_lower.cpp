@@ -2202,7 +2202,30 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
     bind.dynamic_binding = clause.dynamic_binding;
     emit(mir::Stmt{span, std::move(bind)});
     lower_stmt(hir_.stmt(clause.body));
-    if (current_block_.valid()) set_terminator(mir::GotoTerminator{end_block});
+    if (current_block_.valid()) {
+      // The handler owns the caught reference; release it on normal completion so the
+      // object is not kept alive until function teardown.
+      if (clause.binding.valid()) {
+        const TypeId binding_type =
+            function_->locals[clause.binding.value()].type;
+        if (managed_value(binding_type)) {
+          mir::Place place{MirLocalId{clause.binding.value()}, {}};
+          emit(mir::Stmt{span,
+                         mir::ReleaseStmt{mir::Operand{binding_type, place}}});
+          if (types_.is_variant(binding_type) ||
+              types_.kind(binding_type) == TypeKind::Array) {
+            mir::AssignStmt zero;
+            zero.place = place;
+            zero.rvalue = mir::ZeroRvalue{binding_type};
+            zero.moves = true;
+            emit(mir::Stmt{span, std::move(zero)});
+          } else {
+            emit(mir::Stmt{span, mir::ClearStmt{place, binding_type}});
+          }
+        }
+      }
+      set_terminator(mir::GotoTerminator{end_block});
+    }
   }
 
   current_block_ = end_block;

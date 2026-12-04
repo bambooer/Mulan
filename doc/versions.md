@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 661 — 2026-12-04
+
+Release a caught exception binding at handler end.
+
+- `catch (E e)` took over the runtime exception reference but the binding was only released
+  at function teardown, so a caught object stayed alive after the handler (`out 1`). The
+  handler now releases the binding on normal completion.
+- Regression: `exception_owner`.
+
 #### build 660 — 2026-12-04
 
 Release interface and delegate temporaries, and is-bindings, at statement end.
