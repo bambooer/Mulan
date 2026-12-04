@@ -3975,6 +3975,14 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 674 — 2026-12-05
+
+Reject `auto` inference from `null`.
+
+- `null` is a literal, not a type (S02.3.R08); `auto x = null;` (and a void initializer) is
+  now a compile error instead of binding the null type.
+- Negative regression: `auto_null`.
+
 #### build 673 — 2026-12-05
 
 Reject `this` assignment and non-returning lambdas.

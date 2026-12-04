@@ -8357,6 +8357,16 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         }
         const HirExprId init = build_expr(*decl.init, TypeId{});
         const TypeId type = unit_.expr(init).type;
+        if (types_.is_error(type)) return {};
+        // `auto` needs one concrete type: `null` is a literal, not a type (S02.3.R08).
+        if (types_.is_null(type)) {
+          error(decl.span, DiagId::SemaUnknownType, "cannot infer a type from 'null'");
+          return {};
+        }
+        if (types_.is_void(type)) {
+          error(decl.span, DiagId::SemaUnknownType, "cannot infer a type from a void value");
+          return {};
+        }
         return build_local_declaration(type, decl.is_const, decl.name, nullptr,
                                        decl.span, init);
       }
