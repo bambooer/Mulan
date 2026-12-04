@@ -3931,3 +3931,11 @@ Support variant or-patterns.
   the arm body and guard.
 - Port match_or.
 - Full CTest 294/294; regression 288/288.
+
+#### build 643 — 2026-12-04
+
+Index `this` through the receiver's subscript operator.
+
+- `this[i]` resolves the member `operator[]` in methods and interface defaults.
+- Port contract_default_this.
+- Full CTest 294/294; regression 289/289.

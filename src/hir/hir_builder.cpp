@@ -14236,7 +14236,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                           hir::HirPlaceRead{*global}));
       }
       const auto& index_expr = static_cast<const ast::IndexExpr&>(expr);
-      const auto base_guess = guess_expr_type(*index_expr.base);
+      auto base_guess = guess_expr_type(*index_expr.base);
+      // `this[i]` in a method/default body indexes the receiver through its
+      // operator[]; the receiver's pointer type is internal to value methods.
+      if (index_expr.base->kind == ast::NodeKind::This &&
+          current_method_owner_.valid()) {
+        base_guess = current_method_owner_;
+      }
       if (base_guess.has_value() && types_.is_interface_value(*base_guess)) {
         std::optional<hir::HirPlace> receiver = materialize_place(*index_expr.base);
         if (!receiver) return make_error(expr.span);
