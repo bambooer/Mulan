@@ -32,7 +32,8 @@ runtime safety errors (`bounds_error`, `null_reference`, `numeric_edge_check`,
 `div_zero_check`), variants (`variant_match`), unit features (`use_list`,
 `utf8_bom`, `global_unit_precedence`, `stringiter`, `member_visibility`),
 unary operators (`op_neg`), interface defaults (`struct_iface_default`,
-`struct_iface_default_xunit`), and `#if` inside bodies (`if_ctor_body`).
+`struct_iface_default_xunit`), a linked list of self-referential class handles
+with weak links (`class_list_node`), and `#if` inside bodies (`if_ctor_body`).
 
 ## Adaptation rules
 
