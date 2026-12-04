@@ -496,7 +496,10 @@ class Verifier {
             verify_expr(function, data.value);
             if (!error_.empty()) return;
             if (unit_.expr(data.value).type != *place ||
-                expr.type != types_.pointer_to(*place)) {
+                (expr.type != types_.pointer_to(*place) &&
+                 !(types_.is_pointer(expr.type) &&
+                   types_.unqualified(types_.info(expr.type).element) ==
+                       types_.unqualified(*place)))) {
               fail("ref arg: expected a place read of the address type");
             }
           } else if constexpr (std::is_same_v<T, hir::HirStructLiteral>) {
@@ -878,7 +881,12 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
             const std::optional<TypeId> type = verify_place(function, data.place, "address-of");
             if (!type) return;
-            if (expr.type != types_.pointer_to(*type)) fail("address-of: type mismatch");
+            if (expr.type != types_.pointer_to(*type) &&
+                !(types_.is_pointer(expr.type) &&
+                  types_.unqualified(types_.info(expr.type).element) ==
+                      types_.unqualified(*type))) {
+              fail("address-of: type mismatch");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirDeref>) {
             const TypeId pointer = operand_type(data.pointer);
             if (!error_.empty()) return;

@@ -1155,11 +1155,25 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirAddressOf>) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);
-          const MirLocalId destination = new_temp(expr.type);
+          const TypeId address_type = types_.pointer_to(place_type);
+          const MirLocalId destination = new_temp(address_type);
           mir::AssignStmt assign;
           assign.place = mir::Place{destination, {}};
           assign.rvalue = mir::AddressRvalue{std::move(place)};
           emit(mir::Stmt{expr.span, std::move(assign)});
+          if (address_type != expr.type) {
+            if (types_.const_compatible(address_type, expr.type)) {
+              return mir::Operand{expr.type, mir::Place{destination, {}}};
+            }
+            const MirLocalId converted = new_temp(expr.type);
+            mir::AssignStmt convert;
+            convert.place = mir::Place{converted, {}};
+            convert.rvalue = mir::CastRvalue{
+                mir::Operand{address_type, mir::Place{destination, {}}}, expr.type,
+                true};
+            emit(mir::Stmt{expr.span, std::move(convert)});
+            return copy_of(converted, expr.type);
+          }
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirDeref>) {
           mir::Operand pointer = lower_expr(data.pointer);
@@ -1774,11 +1788,25 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
         } else if constexpr (std::is_same_v<T, hir::HirAddressOfRead>) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);
-          const MirLocalId destination = new_temp(expr.type);
+          const TypeId address_type = types_.pointer_to(place_type);
+          const MirLocalId destination = new_temp(address_type);
           mir::AssignStmt assign;
           assign.place = mir::Place{destination, {}};
           assign.rvalue = mir::AddressRvalue{std::move(place)};
           emit(mir::Stmt{expr.span, std::move(assign)});
+          if (address_type != expr.type) {
+            if (types_.const_compatible(address_type, expr.type)) {
+              return mir::Operand{expr.type, mir::Place{destination, {}}};
+            }
+            const MirLocalId converted = new_temp(expr.type);
+            mir::AssignStmt convert;
+            convert.place = mir::Place{converted, {}};
+            convert.rvalue = mir::CastRvalue{
+                mir::Operand{address_type, mir::Place{destination, {}}}, expr.type,
+                true};
+            emit(mir::Stmt{expr.span, std::move(convert)});
+            return copy_of(converted, expr.type);
+          }
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConvert>) {
           mir::Operand operand = lower_expr(data.value);

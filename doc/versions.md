@@ -3912,3 +3912,13 @@ Fix array construction/temporaries and ref-return diagnostics.
 - A ref return of a global variable reports an explicit error.
 - Port class_array_return, struct_dtor_elem, ref_global_return.
 - Full CTest 294/294; regression 286/286.
+
+#### build 641 — 2026-12-04
+
+Support const-ref arguments through address-of views.
+
+- Address-of reads use the place's pointer type and add a representation-preserving
+  const view before passing const-ref parameters.
+- HIR address-of verification accepts const-qualified pointees.
+- Port ref_method.
+- Full CTest 294/294; regression 287/287.
