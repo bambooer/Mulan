@@ -470,14 +470,26 @@ void TypeTable::complete_class(TypeId id, const std::vector<StructFieldSpec>& fi
   info.is_complete = true;
 }
 
-TypeId TypeTable::variant_type(std::string key, std::string display_name,
-                                const std::vector<VariantAlt>& alternatives) const {
+TypeId TypeTable::declare_variant(std::string key, std::string display_name) const {
   const auto found = named_types_.find(key);
   if (found != named_types_.end()) return found->second;
-
   TypeInfo info;
   info.kind = TypeKind::Variant;
-  info.name = display_name;
+  info.name = std::move(display_name);
+  info.bits = 32;
+  info.align = 4;
+  info.is_complete = false;
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
+void TypeTable::complete_variant(TypeId id,
+                                 const std::vector<VariantAlt>& alternatives) const {
+  TypeInfo& info = types_[id.value()];
+  info.kind = TypeKind::Variant;
+  info.alternatives.clear();
   std::uint64_t max_payload_size = 0;
   std::uint32_t max_payload_align = 1;
   for (const VariantAlt& alt : alternatives) {
@@ -503,10 +515,16 @@ TypeId TypeTable::variant_type(std::string key, std::string display_name,
       (info.payload_offset + max_payload_size + align - 1) / align * align;
   info.bits = size * 8;
   info.align = align;
+  info.is_complete = true;
+}
 
-  const TypeId id{static_cast<std::uint32_t>(types_.size())};
-  types_.push_back(std::move(info));
-  named_types_.emplace(std::move(key), id);
+TypeId TypeTable::variant_type(std::string key, std::string display_name,
+                                const std::vector<VariantAlt>& alternatives) const {
+  if (const auto found = named_types_.find(key); found != named_types_.end()) {
+    return found->second;
+  }
+  const TypeId id = declare_variant(key, display_name);
+  complete_variant(id, alternatives);
   return id;
 }
 

@@ -381,9 +381,10 @@ hir::HirUnit HirBuilder::build() {
   declare_aliases();
   declare_enums();
   declare_unions();
+  declare_struct_names();
   declare_variants();
   declare_interfaces();
-  declare_structs();
+  declare_struct_bodies();
   declare_extensions();
   declare_extern_vars();
   declare_export_vars();
@@ -1399,6 +1400,12 @@ void HirBuilder::declare_variants() {
         TypeId type = payload != nullptr ? lower_type(*payload) : types_.error_type();
         if (types_.is_void(type)) {
           error(alt.span, DiagId::SemaVoidValue, "variant payload cannot have type 'void'");
+          type = types_.error_type();
+        }
+        if (!storage_type_complete(type)) {
+          error(alt.span, DiagId::SemaTypeMismatch,
+                "variant payload has incomplete type '" +
+                    std::string(types_.name(types_.unqualified(type))) + "'");
           type = types_.error_type();
         }
         lowered.payload.push_back(type);
@@ -2519,16 +2526,11 @@ HirBuilder::GenericMethodResolution HirBuilder::resolve_generic_method_decl(
   return resolution;
 }
 
-void HirBuilder::declare_structs() {
-  struct PendingAggregate {
-    const ast::StructDecl* declaration = nullptr;
-    std::uint32_t unit = 0;
-    TypeId type = {};
-  };
-  std::vector<PendingAggregate> pending;
-
-  // Pass 1: register every named aggregate as an incomplete placeholder so fields can
+void HirBuilder::declare_struct_names() {
+  pending_aggregates_.clear();
+  // Register every named aggregate as an incomplete placeholder so fields/payloads can
   // reference the enclosing type (or a later sibling) through pointers/weak/dynamic arrays.
+  // Bodies are laid out in declare_struct_bodies() after variants are declared.
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
@@ -2539,10 +2541,6 @@ void HirBuilder::declare_structs() {
           error(declaration->span, DiagId::SemaDuplicateName,
                 "duplicate generic type '" + name + "'");
           continue;
-        }
-        if (!declaration->is_class && !declaration->methods.empty()) {
-          // Instantiation declares the per-instance methods; keep the declaration registered
-          // so `Name<T>` can reach them through instantiate_generic_class.
         }
         generic_decls_.emplace(name, GenericDecl{declaration, current_unit_});
         continue;
@@ -2561,12 +2559,13 @@ void HirBuilder::declare_structs() {
       const TypeId type = types_.declare_aggregate_type(
           type_key(current_unit_, name, visibility), name, declaration->is_class);
       type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
-      pending.push_back({declaration, current_unit_, type});
+      pending_aggregates_.push_back({declaration, current_unit_, type});
     }
   }
+}
 
-  // Pass 2: lay out the fields now that every name resolves.
-  for (const PendingAggregate& entry : pending) {
+void HirBuilder::declare_struct_bodies() {
+  for (const PendingAggregate& entry : pending_aggregates_) {
     const ast::StructDecl* declaration = entry.declaration;
     current_unit_ = entry.unit;
     const std::string name(interner_.view(declaration->name));
@@ -2607,6 +2606,7 @@ void HirBuilder::declare_structs() {
     }
     declared_structs_.emplace_back(entry.type, declaration);
   }
+  pending_aggregates_.clear();
 }
 
 void HirBuilder::record_builtin_extensions() {
@@ -6612,6 +6612,12 @@ TypeId HirBuilder::instantiate_generic_variant(
                               : nullptr);
   }
   check_type_constraints(param_names, constraints, arguments, span);
+  // Register an empty instance first so a payload can point at the variant being defined
+  // (`Node Tree<T>*`).
+  const TypeId instance = types_.declare_variant(instance_key, display);
+  generic_instances_[instance_key] = instance;
+  generic_instance_args_[instance.value()] = {
+      std::string(interner_.view(declaration->name)), arguments};
   std::vector<VariantAlt> alternatives;
   std::unordered_map<std::string, bool> seen;
   for (const ast::VariantAltDecl& alt : declaration->alternatives) {
@@ -6638,11 +6644,7 @@ TypeId HirBuilder::instantiate_generic_variant(
     error(declaration->span, DiagId::SemaTypeMismatch,
           "a variant needs at least two alternatives");
   }
-  const TypeId instance =
-      types_.variant_type(instance_key, display, alternatives);
-  generic_instances_[instance_key] = instance;
-  generic_instance_args_[instance.value()] = {
-      std::string(interner_.view(declaration->name)), arguments};
+  types_.complete_variant(instance, alternatives);
   generic_in_progress_.erase(instance_key);
   type_bindings_ = saved_bindings;
   return instance;

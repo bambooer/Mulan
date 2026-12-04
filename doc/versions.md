@@ -3975,6 +3975,18 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 656 — 2026-12-04
+
+Declare struct/class names before variants and placeholder generic variants.
+
+- `declare_struct_names` registers every named aggregate before `declare_variants`, so a
+  variant payload can name a class or struct declared later (`variant Holder { Obj Box; }`);
+  `declare_struct_bodies` lays the fields out after variants are complete.
+- Generic variants register an empty instance before lowering payloads, so
+  `variant Tree<T> { Node Tree<T>*; }` resolves the recursive pointer.
+- A payload/field that stores an incomplete aggregate by value reports a diagnostic.
+- Regression: `rec_indirect_ok`, `generic_recursive`, `sum_basic`.
+
 #### build 655 — 2026-12-04
 
 Register generic instances before lowering their fields.

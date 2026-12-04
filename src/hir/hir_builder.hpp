@@ -85,13 +85,14 @@ class HirBuilder {
 
   void declare_enums();
   void declare_unions();
+  void declare_struct_names();
   void declare_variants();
   void declare_interfaces();
   void declare_extern_vars();
   void declare_export_vars();
   void declare_global_vars();
   void declare_global_consts();
-  void declare_structs();
+  void declare_struct_bodies();
   void declare_extensions();
   void validate_manual_lifecycle();
   void check_conformance();
@@ -327,6 +328,13 @@ class HirBuilder {
   // True when a field of this type can be laid out by value (indirection does not need the
   // pointee's layout).
   [[nodiscard]] bool storage_type_complete(TypeId type) const;
+  // Named aggregates registered as incomplete placeholders, completed after all type names
+  // (including variants) are known.
+  struct PendingAggregate {
+    const ast::StructDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+    TypeId type = {};
+  };
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   // Builds one concrete->interface method table from the registered method ids.
@@ -690,6 +698,7 @@ class HirBuilder {
   [[nodiscard]] bool unit_imported(std::uint32_t unit) const;
   std::vector<BodyEntry> bodies_;
   std::vector<std::pair<TypeId, const ast::StructDecl*>> declared_structs_;
+  std::vector<PendingAggregate> pending_aggregates_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {
     return (static_cast<std::uint64_t>(owner.value()) << 32) | name.value();

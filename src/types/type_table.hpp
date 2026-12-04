@@ -157,6 +157,10 @@ class TypeTable {
                        std::uint32_t explicit_align, bool is_nocopy = false,
                        bool is_nomove = false) const;
   void complete_class(TypeId id, const std::vector<StructFieldSpec>& fields) const;
+  // Variant counterpart: register an empty placeholder so a payload can refer to the
+  // variant being declared, then fill the alternatives.
+  TypeId declare_variant(std::string key, std::string display_name) const;
+  void complete_variant(TypeId id, const std::vector<VariantAlt>& alternatives) const;
   [[nodiscard]] bool is_complete(TypeId id) const {
     return valid(id) && types_[id.value()].is_complete;
   }
