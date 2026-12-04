@@ -12709,8 +12709,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         check_local_initialized(*local, expr.span);
       }
       if (types_.valid(expected) && types_.is_variant(expected) &&
-          interner_.view(identifier.name) == "None") {
-        if (const auto alt = variant_alt(expected, "None"); alt.has_value()) {
+          !find_local(identifier.name)) {
+        // S03.4.R02.3: a target-known variant accepts a bare zero-payload alternative.
+        if (const auto alt = variant_alt(expected, interner_.view(identifier.name));
+            alt.has_value() &&
+            types_.info(expected).alternatives[*alt].payload.empty()) {
           return finish(add(expected, hir::HirVariantConstruct{*alt, {}}));
         }
       }
@@ -13403,23 +13406,17 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           types_.is_variant(expected)) {
         const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
         const std::string_view callee_name = interner_.view(callee.name);
-        if (callee_name == "Some" || callee_name == "Ok" || callee_name == "Err") {
-          if (const auto alt = variant_alt(expected, callee_name);
-              alt.has_value() &&
-              types_.info(expected).alternatives[*alt].payload.size() == 1) {
-            const TypeId payload_type =
-                types_.info(expected).alternatives[*alt].payload[0];
-            std::vector<HirExprId> args;
-            if (call.args.size() != 1) {
-              error(expr.span, DiagId::SemaArgumentCount,
-                    "'" + std::string(callee_name) + "' expects one value");
-            }
-            for (const ast::Expr* argument : call.args) {
-              args.push_back(build_expr(*argument, payload_type));
-            }
-            return finish(add(expected,
-                              hir::HirVariantConstruct{*alt, std::move(args)}));
+        // S03.4.R02.3: the target type is known, so any alternative may be written bare.
+        if (const auto alt = variant_alt(expected, callee_name); alt.has_value() &&
+            types_.info(expected).alternatives[*alt].payload.size() == call.args.size()) {
+          std::vector<HirExprId> args;
+          for (std::size_t i = 0; i < call.args.size(); ++i) {
+            args.push_back(build_expr(
+                *call.args[i],
+                types_.info(expected).alternatives[*alt].payload[i]));
           }
+          return finish(
+              add(expected, hir::HirVariantConstruct{*alt, std::move(args)}));
         }
       }
       if (call.callee->kind == ast::NodeKind::Field) {

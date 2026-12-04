@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 670 — 2026-12-05
+
+Allow bare alternative names for every user variant.
+
+- Bare alternative construction was limited to the builtin `Some`/`Ok`/`Err`/`None` names.
+  With a known target variant type, any alternative now constructs bare (`V v = A(7);`,
+  `return B;`, `f(A(3))`), per S03.4.R02.3. Match-expression arms with a semicolon were
+  already supported and now compose with the user variants.
+- Regression: `bare_alt_non_generic`.
+
 #### build 669 — 2026-12-05
 
 Fix the type of address-of and allow dereferencing an rvalue pointer.
