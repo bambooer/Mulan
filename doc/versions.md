@@ -3975,6 +3975,18 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 655 — 2026-12-04
+
+Register generic instances before lowering their fields.
+
+- A generic instance is declared as an incomplete aggregate, registered in
+  `generic_instances_`/`generic_instance_decls_`, and completed after the fields are lowered.
+  `Node<T>* next` (and weak/class-handle/dynamic-array self references) therefore resolve to
+  the instance being defined instead of triggering a recursive instantiation.
+- `storage_type_complete` is shared by named aggregates and generic instances; a by-value
+  field of an incomplete type still reports a diagnostic.
+- Regression: `generic_selfref`.
+
 #### build 654 — 2026-12-04
 
 Materialize a diamond interface's shared default once.

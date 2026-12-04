@@ -1208,6 +1208,16 @@ void HirBuilder::declare_enums() {
   }
 }
 
+bool HirBuilder::storage_type_complete(TypeId type) const {
+  if (types_.is_const(type)) return storage_type_complete(types_.unqualified(type));
+  switch (types_.kind(type)) {
+    case TypeKind::Array: return storage_type_complete(types_.info(type).element);
+    case TypeKind::Struct:
+    case TypeKind::Union: return types_.is_complete(type);
+    default: return true;
+  }
+}
+
 bool HirBuilder::validate_layout(const std::vector<StructFieldSpec>& fields,
                                  ast::LayoutSpec layout, Span span) {
   if (layout.align == 0) return true;
@@ -2556,18 +2566,6 @@ void HirBuilder::declare_structs() {
   }
 
   // Pass 2: lay out the fields now that every name resolves.
-  const std::function<bool(TypeId)> storage_complete = [&](TypeId type) -> bool {
-    if (types_.is_const(type)) return storage_complete(types_.unqualified(type));
-    switch (types_.kind(type)) {
-      case TypeKind::Array:
-        return storage_complete(types_.info(type).element);
-      case TypeKind::Struct:
-      case TypeKind::Union:
-        return types_.is_complete(type);
-      default:
-        return true;
-    }
-  };
   for (const PendingAggregate& entry : pending) {
     const ast::StructDecl* declaration = entry.declaration;
     current_unit_ = entry.unit;
@@ -2591,7 +2589,7 @@ void HirBuilder::declare_structs() {
         error(field.span, DiagId::SemaTypeMismatch,
               "weak fields are only allowed on classes");
       }
-      if (!storage_complete(type)) {
+      if (!storage_type_complete(type)) {
         error(field.span, DiagId::SemaTypeMismatch,
               "field '" + field_name + "' has incomplete type '" +
                   std::string(types_.name(types_.unqualified(type))) + "'");
@@ -6374,28 +6372,41 @@ TypeId HirBuilder::instantiate_generic_class(
     }
   }
   check_type_constraints(type_param_names, type_constraints, arguments, span);
+  // Register an incomplete instance before lowering fields so a pointer, class handle, or
+  // dynamic array element can refer to the instance being defined.
+  const TypeId instance =
+      types_.declare_aggregate_type(instance_key, display, declaration->is_class);
+  generic_instances_[instance_key] = instance;
+  generic_instance_args_[instance.value()] = {
+      std::string(interner_.view(declaration->name)), arguments};
+  generic_instance_decls_[instance.value()] = declaration;
   std::vector<StructFieldSpec> fields;
   for (const ast::FieldDecl& field : declaration->fields) {
     if (!field.name.valid()) continue;
     TypeId field_type = field.type != nullptr ? lower_type(*field.type)
                                               : types_.error_type();
+    if (types_.is_void(field_type)) {
+      error(field.span, DiagId::SemaVoidValue, "struct field cannot have type 'void'");
+      field_type = types_.error_type();
+    }
+    if (!storage_type_complete(field_type)) {
+      error(field.span, DiagId::SemaTypeMismatch,
+            "field '" + std::string(interner_.view(field.name)) +
+                "' has incomplete type '" +
+                std::string(types_.name(types_.unqualified(field_type))) + "'");
+      field_type = types_.error_type();
+    }
     fields.push_back({std::string(interner_.view(field.name)), field_type,
                       field.is_private, false, field.is_const});
   }
-  TypeId instance;
   if (declaration->is_class) {
-    instance = types_.class_type(instance_key, display, fields);
+    types_.complete_class(instance, fields);
   } else {
     validate_layout(fields, declaration->layout, declaration->span);
-    instance = types_.struct_type(instance_key, display, fields,
-                                  declaration->layout.packed,
-                                  declaration->layout.align, declaration->is_nocopy,
-                                  declaration->is_nomove);
+    types_.complete_struct(instance, fields, declaration->layout.packed,
+                           declaration->layout.align, declaration->is_nocopy,
+                           declaration->is_nomove);
   }
-  generic_instances_[instance_key] = instance;
-  generic_instance_args_[instance.value()] = {
-      std::string(interner_.view(declaration->name)), arguments};
-  generic_instance_decls_[instance.value()] = declaration;
   for (const ast::FuncDecl* method : declaration->methods) {
     const bool is_static = method->is_static_method;
     if (!method->type_params.empty()) {

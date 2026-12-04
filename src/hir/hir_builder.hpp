@@ -324,6 +324,9 @@ class HirBuilder {
   // True when some bit patterns of the type are not valid values (S03.4.R02).
   bool validate_layout(const std::vector<StructFieldSpec>& fields, ast::LayoutSpec layout,
                        Span span);
+  // True when a field of this type can be laid out by value (indirection does not need the
+  // pointee's layout).
+  [[nodiscard]] bool storage_type_complete(TypeId type) const;
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   // Builds one concrete->interface method table from the registered method ids.
