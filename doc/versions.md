@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 658 — 2026-12-04
+
+Assign a temporary of a manual-lifecycle struct through its move assignment.
+
+- `dst = Buf(n)` where `Buf` declares assignment hooks previously fell through to a plain
+  byte store: the old value was not released and the temporary's storage leaked. A prvalue
+  of the destination type is materialized once and assigned from that place, preferring the
+  move assignment hook (falling back to copy assignment).
+- Regression: `move_assign_prvalue`, `ref_param_write`, `ref_slot_ub` (ref parameter slots,
+  `for ref`, move constructor slots).
+
 #### build 657 — 2026-12-04
 
 Bind ref-returning calls as ref arguments.

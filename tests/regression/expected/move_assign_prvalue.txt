@@ -1,0 +1,2 @@
+a.p[0]=3
+allocs=3 frees=3

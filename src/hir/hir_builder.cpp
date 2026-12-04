@@ -9069,7 +9069,7 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   }
 
   if (assign.op == ast::AssignOp::Assign) {
-    const HirExprId value = build_expr(*assign.value, target_type);
+    HirExprId value = build_expr(*assign.value, target_type);
     if (const auto* move = std::get_if<hir::HirMove>(&unit_.expr(value).data);
         move != nullptr && same_place(move->place, *place)) {
       error(assign.span, DiagId::SemaUnsupported, "cannot move a value into itself");
@@ -9106,8 +9106,25 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
         std::holds_alternative<hir::HirPlaceRead>(unit_.expr(value).data);
     clear_moved_place(place_key(*place));
     if (place->projections.empty()) initialized_locals_.insert(place->local.value());
-    if (types_.is_struct(target_type) && from_lvalue && unit_.expr(value).type == target_type) {
-      const bool moving = move_exprs_.contains(value.value());
+    bool value_from_place = from_lvalue;
+    bool moving = from_lvalue && move_exprs_.contains(value.value());
+    if (types_.is_struct(target_type) && !from_lvalue &&
+        unit_.expr(value).type == target_type &&
+        (hook_for(target_type, true, true).has_value() ||
+         hook_for(target_type, false, true).has_value())) {
+      // A prvalue of the destination type is a temporary: materialize it once and assign
+      // from that place, preferring the move hook so the old value is released exactly once.
+      const LocalId temp = add_local(interner_.intern("$assign_value"), target_type, false,
+                                     false, assign.span, false);
+      pending_stmts_.push_back(
+          unit_.add_stmt(assign.span, hir::HirLocalDecl{temp, value}));
+      value = unit_.add_expr(target_type, assign.span,
+                             hir::HirPlaceRead{hir::HirPlace{temp, {}}});
+      value_from_place = true;
+      moving = hook_for(target_type, true, true).has_value();
+    }
+    if (types_.is_struct(target_type) && value_from_place &&
+        unit_.expr(value).type == target_type) {
       if (const auto hook = hook_for(target_type, moving, true)) {
         const HirExprId slot = unit_.add_expr(types_.pointer_to(target_type), assign.span,
                                               hir::HirAddressOf{*place});
