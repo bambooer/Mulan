@@ -554,6 +554,8 @@ class HirBuilder {
   };
   std::unordered_map<std::string, std::vector<AliasSymbol>> aliases_;
   void declare_aliases();
+  // An alias and a type name cannot denote the same name in the same unit.
+  void check_type_name_conflicts();
   [[nodiscard]] std::optional<AliasSymbol> find_alias(std::string_view name, Span span);
   // Transparent expansion (S10.3.R06): binds the alias parameters and lowers its target.
   [[nodiscard]] TypeId expand_alias(const AliasSymbol& alias,

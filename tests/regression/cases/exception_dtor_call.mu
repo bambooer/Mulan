@@ -5,7 +5,7 @@ use cstd.stdio;
 unsafe int live;
 
 class Err : Exception {
-    Err() : Exception(c"e") { }
+    Err() { }
 }
 
 class Guard {

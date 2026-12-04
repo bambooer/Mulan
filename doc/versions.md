@@ -3975,6 +3975,20 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 676 — 2026-12-05
+
+Validate constructor initializer names, method/field conflicts, alias/type conflicts, and
+generic exports.
+
+- A constructor member-init entry must name a field (or the type for delegation); unknown
+  names and a delegation combined with field initializers are errors (S07.2.R03.4).
+- A method and a field of the same type cannot share a name (S03.2).
+- An alias and a type declaration cannot denote the same name in one unit.
+- A generic declaration cannot be `export`ed.
+- Negative regressions: `ctor_unknown_initializer`, `ctor_delegate_and_field`,
+  `method_field_conflict`, `type_alias_conflict`, `generic_export_fn`.
+- `exception_dtor_call` dropped the removed `: Exception(message)` spelling.
+
 #### build 675 — 2026-12-05
 
 Enforce declaration-time initialization and the `main` signature.

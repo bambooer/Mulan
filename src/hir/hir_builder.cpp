@@ -384,6 +384,7 @@ hir::HirUnit HirBuilder::build() {
   declare_struct_names();
   declare_variants();
   declare_interfaces();
+  check_type_name_conflicts();
   declare_struct_bodies();
   declare_extensions();
   declare_extern_vars();
@@ -2825,6 +2826,21 @@ void HirBuilder::declare_aliases() {
   }
 }
 
+void HirBuilder::check_type_name_conflicts() {
+  for (const auto& [name, symbols] : aliases_) {
+    const auto found = type_symbols_.find(interner_.intern(name));
+    if (found == type_symbols_.end()) continue;
+    for (const AliasSymbol& alias : symbols) {
+      for (const TypeSymbol& type : found->second) {
+        if (type.unit != alias.unit) continue;
+        error(alias.declaration->span, DiagId::SemaDuplicateName,
+              "type '" + name + "' is declared more than once in the same unit");
+        break;
+      }
+    }
+  }
+}
+
 std::optional<HirBuilder::AliasSymbol> HirBuilder::find_alias(std::string_view name,
                                                              Span span) {
   const auto found = aliases_.find(std::string(name));
@@ -3615,6 +3631,11 @@ void HirBuilder::declare_functions() {
     const std::string name(interner_.view(function->name));
     const ast::Visibility visibility = effective_visibility(function->visibility);
     if (!function->type_params.empty()) {
+      if (function->is_export) {
+        error(function->span, DiagId::SemaUnsupported,
+              "a generic declaration cannot be 'export'ed");
+        continue;
+      }
       (void)validate_default_arguments(function->params, false, function->span);
       std::vector<GenericFuncDecl>& symbols = generic_funcs_[name];
       bool duplicate_in_unit = false;
@@ -3783,6 +3804,18 @@ void HirBuilder::declare_functions() {
       const TypeId owner_type = entry.owner;
       const ast::FuncDecl* method = entry.method;
       const std::string owner_name(types_.name(owner_type));
+      // S03.2.R? : a method and a field of the same type cannot share a name.
+      if (!method->is_constructor && !method->is_destructor && !method->is_operator) {
+        const std::string_view method_name = interner_.view(method->name);
+        for (const StructField& field : types_.info(owner_type).fields) {
+          if (field.name == method_name) {
+            error(method->span, DiagId::SemaDuplicateName,
+                  "method '" + std::string(method_name) + "' in '" + owner_name +
+                      "' has the same name as a field");
+            break;
+          }
+        }
+      }
       const TypeId this_base =
           method->is_const_method ? types_.const_type(owner_type) : owner_type;
       const TypeId this_type =
@@ -4222,6 +4255,34 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
   if (!synthesized) {
     for (const ast::MemberInit& init : function->member_inits) {
       explicit_inits[interner_.view(init.name)] = init.value;
+    }
+    // S07.2.R03.4: every entry names a field (or the type for delegation).
+    const std::string_view owner_name =
+        declaration != nullptr ? interner_.view(declaration->name)
+                               : types_.name(owner);
+    bool has_delegation = false;
+    for (const ast::MemberInit& init : function->member_inits) {
+      const std::string_view name = interner_.view(init.name);
+      if (name == owner_name || name == types_.name(owner)) {
+        has_delegation = true;
+        continue;
+      }
+      bool is_field = false;
+      for (const StructField& field : fields) {
+        if (field.name == std::string(name)) {
+          is_field = true;
+          break;
+        }
+      }
+      if (!is_field) {
+        error(init.span, DiagId::SemaUnknownName,
+              "constructor initializer names an unknown field '" +
+                  std::string(name) + "'");
+      }
+    }
+    if (has_delegation && function->member_inits.size() > 1) {
+      error(function->member_inits.front().span, DiagId::SemaUnsupported,
+            "a delegating constructor cannot initialize fields");
     }
   }
   // `T(...) : T(args)` delegates to another constructor: run it instead of field initializers.
