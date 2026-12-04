@@ -3852,3 +3852,4 @@ Initialize char arrays from string literals.
 - Add negative cases unknown_method, too_many_initializers, private_ctor, and const_method_write.
 - Add negative cases bad_downcast, duplicate_enum, and move_nomove.
 - Add negative cases interface_const_mismatch, unknown_unit, and duplicate_variant_alt.
+- Port postfix_tail and range_ext (inclusive/step/empty/index; reverse step and array fill recorded as gaps).

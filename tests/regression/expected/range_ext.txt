@@ -1,0 +1,4 @@
+inclusive ok
+step ok
+empty ok
+index ok
