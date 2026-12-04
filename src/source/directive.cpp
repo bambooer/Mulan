@@ -810,7 +810,11 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
 
     if (token.kind != TokenKind::Hash) {
       if (all_active_now()) note_use_units(index, end);
-      if (stack.empty() && content_depth == 0) record_user_const(index, end);
+      // A selected arm's top-level `const` is visible to later directives (S18.4.R05).
+      const bool const_position =
+          stack.empty() ? content_depth == 0
+                        : stack.back().in_arm && stack.back().depth == 1;
+      if (const_position && all_active_now()) record_user_const(index, end);
       bool closed_here = false;
       for (std::size_t i = index; i < end; ++i) {
         const Token& content = tokens.tokens[i];

@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 672 — 2026-12-05
+
+Expose manifest constants from selected `#if` arms to later directives.
+
+- The splicer only recorded `const` declarations at the unit's top brace level, so a constant
+  declared inside a selected `#if` arm was invisible to later `#if`/`#elif` conditions. Arm
+  top-level declarations are now recorded when the arm is active (dead arms still do not
+  leak), including nested arms (S18.4.R05).
+- Regression: `if_arm_const`.
+
 #### build 671 — 2026-12-05
 
 Mark fields constructed by constructor-body assignments for unwind cleanup.
