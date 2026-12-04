@@ -3975,6 +3975,22 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 653 — 2026-12-04
+
+Synthesize zero-argument constructors with default member initializers.
+
+- A class without a user constructor gets a synthesized zero-argument constructor
+  (S07.3.R02.8); a struct with default member initializers gets one too (S11.2.R01.8).
+  The body is built in the declaring unit, so default expressions resolve there; generic
+  instances synthesize it while their type bindings are active.
+- `new C`, `C()` (class), `S()` and a declaration `S s;` use the synthesized constructor;
+  a const field without a default reports `E_SEMA_MISSING_INITIALIZER` at the
+  construction site.
+- `build_member_initializers` takes an explicit `synthesized` flag: body-only entries
+  (materialized interface defaults) also pass a null AST function.
+- Regression: `ctor_declaration`, `ctor_default_synthesized`; `class_no_ctor` now checks
+  that a synthesized constructor rejects arguments.
+
 #### build 652 — 2026-12-04
 
 Allow implicit interface-to-interface upcasts.

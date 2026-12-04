@@ -1,0 +1,2 @@
+a.x=7 ctors=1
+b.x=7 ctors=2

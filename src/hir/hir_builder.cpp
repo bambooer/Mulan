@@ -390,6 +390,7 @@ hir::HirUnit HirBuilder::build() {
   declare_global_vars();
   declare_global_consts();
   declare_functions();
+  synthesize_default_constructors();
   validate_manual_lifecycle();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
@@ -2685,19 +2686,82 @@ FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span) {
   lowered.name =
       interner_.intern(std::string(types_.name(class_type)) + ".__ctor");
   lowered.return_type = types_.void_type();
-  lowered.is_class_method = true;
+  lowered.is_class_method = !types_.is_struct(class_type);
   const LocalId this_local{0};
+  const TypeId this_type = types_.is_class(class_type)
+                               ? class_type
+                               : types_.pointer_to(class_type);
   lowered.locals.push_back(
-      {interner_.intern("this"), class_type, true, false, span, false});
+      {interner_.intern("this"), this_type, true, false, span, false});
   lowered.params.push_back(this_local);
   const FuncId id = unit_.add_function(std::move(lowered));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
-  unit_.function(id).body = unit_.add_stmt(span, hir::HirBlock{});
   ctor_lists_[class_type.value()].push_back(id);
   constructor_functions_.insert(id.value());
   ctor_private_by_id_[id.value()] = false;
   ctor_ids_.emplace(class_type.value(), id);
   ctor_private_.emplace(class_type.value(), false);
+
+  // Build the body in the declaring unit so default member initializers resolve there
+  // (S11.2.R01.8). The object storage is already zeroed before the constructor runs.
+  const ast::StructDecl* declaration = nullptr;
+  std::uint32_t declaration_unit = current_unit_;
+  for (const auto& [type, decl] : declared_structs_) {
+    if (type == class_type) {
+      declaration = decl;
+      break;
+    }
+  }
+  if (declaration == nullptr) {
+    if (const auto found = generic_instance_decls_.find(class_type.value());
+        found != generic_instance_decls_.end()) {
+      declaration = found->second;
+    }
+  }
+  if (declaration != nullptr) {
+    for (std::size_t unit_index = 0; unit_index < programs_.size(); ++unit_index) {
+      for (const ast::StructDecl* candidate : programs_[unit_index]->structs) {
+        if (candidate == declaration) {
+          declaration_unit = static_cast<std::uint32_t>(unit_index);
+        }
+      }
+    }
+  }
+  const std::uint32_t saved_unit = current_unit_;
+  const FuncId saved_function = current_func_id_;
+  const LocalId saved_this = current_this_;
+  const TypeId saved_owner = current_method_owner_;
+  const bool saved_const = current_method_is_const_;
+  const bool saved_static = current_method_is_static_;
+  const auto saved_scope = scope_;
+  const auto saved_initialized = initialized_locals_;
+
+  current_unit_ = declaration_unit;
+  current_func_id_ = id;
+  current_ = &unit_.function(id);
+  current_this_ = this_local;
+  current_method_owner_ = class_type;
+  current_method_is_const_ = false;
+  current_method_is_static_ = false;
+  scope_.clear();
+  scope_[interner_.intern("this")] = this_local;
+  initialized_locals_.clear();
+  initialized_locals_.insert(this_local.value());
+  std::vector<HirStmtId> inits = build_member_initializers(nullptr, class_type, true);
+  hir::HirBlock body;
+  body.stmts = std::move(inits);
+  const HirStmtId body_id = unit_.add_stmt(span, std::move(body));
+  unit_.function(id).body = body_id;
+
+  current_unit_ = saved_unit;
+  current_func_id_ = saved_function;
+  current_ = saved_function.valid() ? &unit_.function(saved_function) : nullptr;
+  current_this_ = saved_this;
+  current_method_owner_ = saved_owner;
+  current_method_is_const_ = saved_const;
+  current_method_is_static_ = saved_static;
+  scope_ = saved_scope;
+  initialized_locals_ = saved_initialized;
   return id;
 }
 
@@ -4086,10 +4150,14 @@ void HirBuilder::declare_functions() {
 }
 
 std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl* function,
-                                                                 TypeId owner) {
+                                                                 TypeId owner,
+                                                                 bool synthesized) {
   std::vector<HirStmtId> result;
-  if (function == nullptr || !function->is_constructor ||
-      function->is_copy_constructor || function->is_move_constructor) {
+  // A synthesized zero-argument constructor has no AST function; body-only entries (such
+  // as materialized interface defaults) pass a null function too, so the flag is explicit.
+  if (!synthesized &&
+      (function == nullptr || !function->is_constructor ||
+       function->is_copy_constructor || function->is_move_constructor)) {
     return result;
   }
   if (!owner.valid() || (!types_.is_struct(owner) && !types_.is_class(owner))) {
@@ -4117,11 +4185,13 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
     }
   }
   std::unordered_map<std::string_view, const ast::Expr*> explicit_inits;
-  for (const ast::MemberInit& init : function->member_inits) {
-    explicit_inits[interner_.view(init.name)] = init.value;
+  if (!synthesized) {
+    for (const ast::MemberInit& init : function->member_inits) {
+      explicit_inits[interner_.view(init.name)] = init.value;
+    }
   }
   // `T(...) : T(args)` delegates to another constructor: run it instead of field initializers.
-  if (declaration != nullptr) {
+  if (!synthesized && declaration != nullptr) {
     const std::string_view owner_name = interner_.view(declaration->name);
     for (const ast::MemberInit& init : function->member_inits) {
       if (interner_.view(init.name) != owner_name) continue;
@@ -4159,18 +4229,20 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
       value_expr = it->second->default_init;
     }
     HirExprId value;
-    Span value_span = function->span;
+    Span value_span = function != nullptr
+                          ? function->span
+                          : declaration != nullptr ? declaration->span : Span{};
     if (value_expr != nullptr) {
       value_span = value_expr->span;
       value = build_expr(*value_expr, field.type);
       if (!value.valid()) continue;
     } else {
       if (field.is_const) {
-        error(function->span, DiagId::SemaMissingInitializer,
+        error(value_span, DiagId::SemaMissingInitializer,
               "const field '" + field.name + "' must be initialized");
         continue;
       }
-      value = zero_expr(field.type, function->span);
+      value = zero_expr(field.type, value_span);
       if (!value.valid()) continue;
     }
     const hir::HirPlace place{
@@ -4181,6 +4253,27 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
     result.push_back(unit_.add_stmt(value_span, hir::HirAssign{place, value}));
   }
   return result;
+}
+
+void HirBuilder::synthesize_default_constructors() {
+  for (const auto& [type, declaration] : declared_structs_) {
+    if (ctor_lists_.contains(type.value())) continue;
+    bool has_default = false;
+    bool missing_const = false;
+    for (const ast::FieldDecl& field : declaration->fields) {
+      if (!field.name.valid()) continue;
+      if (field.default_init != nullptr) {
+        has_default = true;
+      } else if (field.is_const) {
+        missing_const = true;
+      }
+    }
+    // A const field without a default has no zero-argument constructor; the error is
+    // reported at the construction site.
+    if (missing_const) continue;
+    if (types_.is_struct(type) && !has_default) continue;
+    ensure_default_constructor(type, declaration->span);
+  }
 }
 
 void HirBuilder::build_function_body(const BodyEntry& entry) {
@@ -6400,6 +6493,21 @@ TypeId HirBuilder::instantiate_generic_class(
     bodies_.push_back({id, method, nullptr, instance, this_local,
                        method->is_const_method, generic.unit, bindings, {}, is_static});
   }
+  if (!ctor_lists_.contains(instance.value())) {
+    bool has_default = false;
+    bool missing_const = false;
+    for (const ast::FieldDecl& field : declaration->fields) {
+      if (!field.name.valid()) continue;
+      if (field.default_init != nullptr) {
+        has_default = true;
+      } else if (field.is_const) {
+        missing_const = true;
+      }
+    }
+    if (!missing_const && (declaration->is_class || has_default)) {
+      (void)ensure_default_constructor(instance, declaration->span);
+    }
+  }
   if (!declaration->interfaces.empty()) {
     const std::uint32_t saved_unit = current_unit_;
     current_unit_ = generic.unit;
@@ -7620,11 +7728,20 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
     }
   }
   HirExprId init = prebuilt_init;
-  const bool has_initializer = init.valid() || init_expr != nullptr;
+  bool has_initializer = init.valid() || init_expr != nullptr;
   if (!init.valid()) {
     if (init_expr != nullptr) {
       init = build_expr(*init_expr, type);
-    } else {
+    } else if (types_.is_struct(type) && ctor_lists_.contains(type.value())) {
+      // S07.3.R01.4: a struct with a zero-argument constructor is constructed by the
+      // declaration itself (`S s;`).
+      if (const auto ctor = select_constructor(type, {}, {}, false, span);
+          ctor.has_value()) {
+        init = unit_.add_expr(type, span, hir::HirConstruct{*ctor, {}});
+        has_initializer = true;
+      }
+    }
+    if (!init.valid()) {
       // Zero the storage; definite-initialization analysis still treats it as uninitialized.
       init = zero_expr(type, span);
     }
@@ -12098,10 +12215,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
               "named arguments cannot be mixed with positional arguments");
       }
       if (!ctor_lists_.contains(class_type.value())) {
-        error(expr.span, DiagId::SemaUnsupported,
-              "class '" + std::string(types_.name(class_type)) +
-                  "' must declare a constructor before construction");
-        return make_error(expr.span);
+        // S07.3.R02.8: a class without a user constructor gets a synthesized zero-arg
+        // constructor that applies the const default member initializers.
+        (void)ensure_default_constructor(class_type, expr.span);
       }
       const std::optional<FuncId> ctor_id =
           select_constructor(class_type, new_expr.args, new_expr.arg_names,
@@ -13711,15 +13827,9 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         const TypeInfo& info = types_.info(struct_type);
         bool has_ctor = ctor_lists_.contains(struct_type.value());
         if (!has_ctor && types_.is_class(struct_type)) {
-          if (builtin_error_class(interner_.view(callee_name)).has_value()) {
-            (void)ensure_default_constructor(struct_type, expr.span);
-            has_ctor = true;
-          } else {
-            error(expr.span, DiagId::SemaUnsupported,
-                  "class '" + std::string(info.name) +
-                      "' must declare a constructor before construction");
-            return make_error(expr.span);
-          }
+          // S07.3.R02.8: synthesized zero-arg constructor with default initializers.
+          (void)ensure_default_constructor(struct_type, expr.span);
+          has_ctor = true;
         }
         bool any_named = false;
         bool any_positional = false;
@@ -14747,3 +14857,8 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
 }
 
 }  // namespace muc
+
+
+
+
+

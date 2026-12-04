@@ -96,6 +96,7 @@ class HirBuilder {
   void validate_manual_lifecycle();
   void check_conformance();
   void declare_functions();
+  void synthesize_default_constructors();
   void build_function_body(const BodyEntry& entry);
 
   [[nodiscard]] HirStmtId build_block(const ast::BlockStmt& block);
@@ -114,7 +115,7 @@ class HirBuilder {
   void check_local_initialized(LocalId local, Span span);
   void check_const_field_write(const hir::HirPlace& place, Span span);
   [[nodiscard]] std::vector<HirStmtId> build_member_initializers(
-      const ast::FuncDecl* function, TypeId owner);
+      const ast::FuncDecl* function, TypeId owner, bool synthesized = false);
   [[nodiscard]] HirStmtId build_match(const ast::Expr* scrutinee,
                                       const std::vector<ast::MatchArmAst>& arms, Span span,
                                       LocalId result_local = {},

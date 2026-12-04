@@ -2907,9 +2907,16 @@ MU_TEST(hir, lowers_class_destructors) {
   CHECK(lowered.dump().find("C.__dtor") != std::string::npos);
 }
 
-MU_TEST(hir, rejects_class_construction_without_a_constructor) {
-  CHECK(Lowered("class C { int x; }\nint f() { C c = C(); return 0; }\n")
-            .reports(muc::DiagId::SemaUnsupported));
+MU_TEST(hir, synthesizes_class_default_constructor) {
+  // A class without a user constructor gets a synthesized zero-argument constructor.
+  {
+    Lowered lowered("class C { int x; }\nint f() { C c = new C(); return c.x; }\n");
+    CHECK(!lowered.diag.has_errors());
+    CHECK(!lowered.verify().has_value());
+  }
+  // A const field without a default has no zero-argument constructor.
+  CHECK(Lowered("class C { const int x; }\nint f() { C c = new C(); return 0; }\n")
+            .reports(muc::DiagId::SemaMissingInitializer));
 }
 
 MU_TEST(hir, lowers_variant_match_with_bindings) {
