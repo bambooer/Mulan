@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 669 — 2026-12-05
+
+Fix the type of address-of and allow dereferencing an rvalue pointer.
+
+- `guess_expr_type` treated every unary operator as returning its operand's type, so
+  `sizeof(&x)` reported the pointee size. `&expr` now yields `T*`, and `not` yields `bool`.
+- `*(&p)` (and any deref of an rvalue pointer) can now be used as a place: the pointer is
+  materialized into a temporary before the deref projection. `sizeof(*(&p))` and
+  `(*(&p)).field` work.
+- Regression: `sizeof_operand`.
+
 #### build 668 — 2026-12-05
 
 Preserve the in-flight exception across a destructor that catches its own exception.

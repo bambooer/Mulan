@@ -8738,11 +8738,26 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       error(target.span, DiagId::SemaUnsafeRequired,
             "dereferencing a pointer requires an 'unsafe' block");
     }
-    std::optional<hir::HirPlace> pointer = resolve_place(*unary.operand);
+    std::optional<hir::HirPlace> pointer;
+    if (place_capable_expr(*unary.operand)) {
+      pointer = resolve_place(*unary.operand);
+    }
     if (!pointer) {
-      error(target.span, DiagId::SemaUnsupported,
-            "this pointer expression is not a supported assignment target");
-      return std::nullopt;
+      // An rvalue pointer (`*(&p)`, `*f()`): materialize it into a temporary place.
+      const HirExprId value = build_expr(*unary.operand, TypeId{});
+      if (!value.valid()) return std::nullopt;
+      const TypeId pointer_type = unit_.expr(value).type;
+      if (!types_.is_pointer(pointer_type) &&
+          types_.kind(pointer_type) != TypeKind::Array) {
+        error(target.span, DiagId::SemaTypeMismatch, "'*' requires a pointer operand");
+        return std::nullopt;
+      }
+      const LocalId temp = add_local(
+          interner_.intern("$tmp_deref" + std::to_string(match_counter_++)),
+          pointer_type, false, true, target.span, false);
+      pending_stmts_.push_back(
+          unit_.add_stmt(target.span, hir::HirLocalDecl{temp, value}));
+      pointer = hir::HirPlace{temp, {}};
     }
     const TypeId pointer_type = place_type(*pointer);
     if (!types_.is_pointer(pointer_type)) {
@@ -11356,6 +11371,8 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
                    ? std::optional<TypeId>(types_.info(*operand).element)
                    : std::nullopt;
       }
+      if (unary.op == UnaryOp::AddressOf) return types_.pointer_to(*operand);
+      if (unary.op == UnaryOp::LogicalNot) return types_.bool_type();
       return operand;
     }
     case ast::NodeKind::Binary: {
