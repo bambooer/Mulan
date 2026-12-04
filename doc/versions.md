@@ -3856,3 +3856,4 @@ Initialize char arrays from string literals.
 - Port ref_param_rc_generic.
 - Add negative cases deref_non_pointer and unknown_enum_variant.
 - Add negative cases multidim_index_arity, unknown_interface, and array_index_float.
+- Add negative cases member_on_non_struct, arrow_non_pointer, and ctor_arg_count.
