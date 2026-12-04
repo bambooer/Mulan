@@ -3861,3 +3861,4 @@ Initialize char arrays from string literals.
 - Add negative cases too_many_args, field_init_type, and bitwise_float.
 - Add negative cases duplicate_class_field and zero_length_array.
 - Add negative cases duplicate_method and iface_missing_method.
+- Add negative cases duplicate_interface_method and struct_as_interface.
