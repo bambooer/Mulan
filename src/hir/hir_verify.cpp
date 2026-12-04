@@ -486,6 +486,20 @@ class Verifier {
             if (!types_.is_weak(source) || expr.type != types_.info(source).element) {
               fail("weak upgrade: expected a weak value of the result type");
             }
+          } else if constexpr (std::is_same_v<T, hir::HirWeakUpgradeOption>) {
+            verify_expr(function, data.value);
+            if (!error_.empty()) return;
+            const TypeId source = unit_.expr(data.value).type;
+            if (!types_.is_weak(source)) {
+              fail("weak upgrade option: expected a weak value");
+            }
+            if (!types_.is_variant(expr.type) ||
+                types_.info(expr.type).alternatives.size() != 2 ||
+                types_.info(expr.type).alternatives[0].payload.size() != 1 ||
+                types_.info(expr.type).alternatives[0].payload[0] !=
+                    types_.info(source).element) {
+              fail("weak upgrade option: result is not Option<element>");
+            }
           } else if constexpr (std::is_same_v<T, hir::HirMove>) {
             const std::optional<TypeId> type = verify_place(function, data.place, "move");
             if (!type) return;

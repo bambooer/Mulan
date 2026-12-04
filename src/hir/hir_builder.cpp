@@ -13315,28 +13315,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             const TypeId element = types_.info(receiver_type).element;
             const HirExprId weak_value = unit_.add_expr(
                 receiver_type, expr.span, hir::HirPlaceRead{*receiver});
-            const HirExprId upgraded = add(element, hir::HirWeakUpgrade{weak_value});
-            const LocalId temp = add_local(interner_.intern("$weak_upgrade"), element,
-                                           false, false, expr.span, false);
-            pending_stmts_.push_back(unit_.add_stmt(
-                expr.span, hir::HirLocalDecl{temp, upgraded}));
-            const HirExprId read_for_check =
-                add(element, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
-            const HirExprId read_for_payload =
-                add(element, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
-            const HirExprId null_value = add(element, hir::HirNullLiteral{});
-            const HirExprId is_null = add(
-                types_.bool_type(), hir::HirBinary{BinaryOp::Equal, read_for_check, null_value});
             std::vector<VariantAlt> alternatives;
             alternatives.push_back({"Some", {element}, {}});
             alternatives.push_back({"None", {}, {}});
             const TypeId option = types_.variant_type(
                 "Option<" + std::to_string(element.value()) + ">",
                 "Option<" + type_name(element) + ">", alternatives);
-            const HirExprId some =
-                add(option, hir::HirVariantConstruct{0, {read_for_payload}});
-            const HirExprId none = add(option, hir::HirVariantConstruct{1, {}});
-            return finish(add(option, hir::HirConditional{is_null, none, some}));
+            return finish(add(option, hir::HirWeakUpgradeOption{weak_value}));
           }
           error(expr.span, DiagId::SemaUnknownName,
                 "weak references only support 'upgrade()'");

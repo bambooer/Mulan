@@ -1781,6 +1781,77 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           upgrade.throwing = false;
           emit(mir::Stmt{expr.span, std::move(upgrade)});
           return copy_of(destination, expr.type);
+        } else if constexpr (std::is_same_v<T, hir::HirWeakUpgradeOption>) {
+          const TypeId element = types_.info(expr.type).alternatives[0].payload[0];
+          const MirLocalId upgraded = new_temp(element);
+          mir::WeakUpgradeStmt upgrade;
+          upgrade.destination = upgraded;
+          upgrade.weak = lower_expr(data.value);
+          upgrade.fail = BlockId{};
+          upgrade.throwing = false;
+          emit(mir::Stmt{expr.span, std::move(upgrade)});
+
+          const MirLocalId destination = new_temp(expr.type);
+          // The Option is an expression temporary: drop it at statement end.
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
+          mir::AssignStmt zero;
+          zero.place = mir::Place{destination, {}};
+          zero.rvalue = mir::ZeroRvalue{expr.type};
+          emit(mir::Stmt{expr.span, std::move(zero)});
+
+          const MirLocalId is_null = new_temp(types_.bool_type());
+          mir::AssignStmt compare;
+          compare.place = mir::Place{is_null, {}};
+          compare.rvalue = mir::BinaryRvalue{
+              BinaryOp::Equal, mir::Operand{element, mir::Place{upgraded, {}}},
+              mir::Operand{element, mir::NullConstant{}}};
+          emit(mir::Stmt{expr.span, std::move(compare)});
+
+          const BlockId none_block = new_block();
+          const BlockId some_block = new_block();
+          const BlockId join_block = new_block();
+          mir::BranchTerminator branch;
+          branch.condition = mir::Operand{types_.bool_type(), mir::Place{is_null, {}}};
+          branch.then_block = none_block;
+          branch.else_block = some_block;
+          set_terminator(std::move(branch));
+
+          current_block_ = none_block;
+          {
+            mir::AssignStmt tag;
+            tag.place = mir::Place{
+                destination,
+                {mir::Projection{mir::Projection::Kind::VariantTag, MirLocalId{}, 1, 0}}};
+            tag.rvalue = mir::Operand{types_.int_type(), mir::IntConstant{1}};
+            emit(mir::Stmt{expr.span, std::move(tag)});
+          }
+          set_terminator(mir::GotoTerminator{join_block});
+
+          current_block_ = some_block;
+          {
+            mir::AssignStmt tag;
+            tag.place = mir::Place{
+                destination,
+                {mir::Projection{mir::Projection::Kind::VariantTag, MirLocalId{}, 0, 0}}};
+            tag.rvalue = mir::Operand{types_.int_type(), mir::IntConstant{0}};
+            emit(mir::Stmt{expr.span, std::move(tag)});
+            mir::AssignStmt payload;
+            payload.place = mir::Place{
+                destination,
+                {mir::Projection{mir::Projection::Kind::VariantPayload, MirLocalId{}, 0, 0}}};
+            payload.rvalue = mir::Operand{element, mir::Place{upgraded, {}}};
+            payload.moves = true;  // transfer the upgraded reference into the payload
+            emit(mir::Stmt{expr.span, std::move(payload)});
+            mir::ClearStmt clear;
+            clear.place = mir::Place{upgraded, {}};
+            clear.type = element;
+            emit(mir::Stmt{expr.span, std::move(clear)});
+          }
+          set_terminator(mir::GotoTerminator{join_block});
+
+          current_block_ = join_block;
+          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirMove>) {
           TypeId place_type = types_.error_type();
           mir::Place place = lower_place(data.place, &place_type, expr.span);

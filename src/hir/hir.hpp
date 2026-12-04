@@ -75,6 +75,13 @@ struct HirWeakUpgrade {
   HirExprId value;
 };
 
+// `weak.upgrade()` as an `Option<T>`: `None` when the target has been destroyed,
+// `Some(handle)` otherwise. Kept as one node so the upgraded reference is transferred
+// into the variant payload without a copy.
+struct HirWeakUpgradeOption {
+  HirExprId value;
+};
+
 // A consuming read used by `move`: ownership transfers without an extra retain.
 struct HirMove {
   HirPlace place;
@@ -331,7 +338,7 @@ struct HirGlobalAddress {
 
 using HirExprData =
     std::variant<HirError, HirIntLiteral, HirFloatLiteral, HirCharLiteral, HirBoolLiteral,
-                 HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirMove, HirAddressOfRead,
+                 HirNullLiteral, HirPlaceRead, HirWeakUpgrade, HirWeakUpgradeOption, HirMove, HirAddressOfRead,
                  HirArrayLiteral, HirStructLiteral,
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,

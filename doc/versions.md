@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 651 — 2026-12-04
+
+Lower `weak.upgrade()` directly to an `Option` without extra temporaries.
+
+- New HIR node `HirWeakUpgradeOption`; MIR does the upgrade, branches on null to pick the
+  `None`/`Some` tag, and moves the upgraded reference straight into the payload.
+- Previously the upgrade was expanded into a temporary plus a conditional over two
+  `Option` constructions; the payload retained the upgraded reference one extra time until
+  function teardown, so `match w.upgrade()` kept the target alive after the statement.
+- Regression: `weak_upgrade_match` (direct `match` on `upgrade()` releases the reference).
+
 #### build 650 — 2026-12-04
 
 Keep match arm bindings scoped to their arm.

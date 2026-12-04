@@ -277,6 +277,8 @@ class Printer {
             return "(read " + place(*current_function_, data.place) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirWeakUpgrade>) {
             return "(weak-upgrade " + expr(data.value) + suffix;
+          } else if constexpr (std::is_same_v<T, hir::HirWeakUpgradeOption>) {
+            return "(weak-upgrade-option " + expr(data.value) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirMove>) {
             return "(move " + place(*current_function_, data.place) + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirAddressOfRead>) {
