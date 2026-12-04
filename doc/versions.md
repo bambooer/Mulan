@@ -3864,3 +3864,4 @@ Initialize char arrays from string literals.
 - Add negative cases duplicate_interface_method and struct_as_interface.
 - Add negative cases enum_from_int and unknown_new_type.
 - Add negative cases class_no_ctor, private_field_init, and private_method_call.
+- Add negative cases missing_return_method, duplicate_conformance, and use_uninitialized.
