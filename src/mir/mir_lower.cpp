@@ -907,6 +907,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirVariantConstruct>) {
           const MirLocalId destination = new_temp(expr.type);
+          // A constructed variant used as a temporary is released at statement end; storing
+          // it elsewhere leaves a retained reference (same rule as call results).
+          function_->locals[destination.value()].block_scoped = true;
+          statement_temps_.push_back(destination);
           mir::AssignStmt zero;
           zero.place = mir::Place{destination, {}};
           zero.rvalue = mir::ZeroRvalue{expr.type};

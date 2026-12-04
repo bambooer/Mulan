@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 659 — 2026-12-04
+
+Release variant-construction temporaries at statement end.
+
+- A `HirVariantConstruct` used as a temporary (assignment RHS, call argument) is registered
+  like a call result: released when the statement ends. Previously the temporary kept the
+  payload's reference until function teardown, so `h = Holder.Holds(new Obj(2))` left an
+  extra reference and a later `h = Holder.Empty` appeared not to release.
+- Regression: `sum_assign_release`, `sum_match`.
+
 #### build 658 — 2026-12-04
 
 Assign a temporary of a manual-lifecycle struct through its move assignment.
