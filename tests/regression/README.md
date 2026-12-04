@@ -42,6 +42,12 @@ prologue order (`ctor_prologue_order`), ref returns (`ref_return`), and cross-un
 `export` ABI (`export_basic`, `export_abi_mutual`, `diamond_default`,
 `iface_diamond_default`, `class_eqmix`, `weak_upgrade_match`).
 
+A fourth batch covers arrays without decay (`arrays`), a grab-bag of enum,
+`sizeof`, pointer arithmetic and `while true` (`extras`), unit-name shadowing
+(`unit_name_var`), uncaught exceptions (`exception_uncaught`), variant
+assignment/self-assignment (`sum_assign_release`, `sum_match`), and ref
+parameter slots (`ref_param_write`, `ref_slot_ub`, `move_assign_prvalue`).
+
 ## Adaptation rules
 
 Only cases that are still valid under the current spec and are not already

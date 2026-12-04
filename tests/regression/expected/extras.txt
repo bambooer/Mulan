@@ -1,0 +1,6 @@
+enum ok
+array view ok
+sizeof ok
+ptr arith ok
+ptr struct ok
+while true ok
