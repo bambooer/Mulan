@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 677 — 2026-12-05
+
+Reject overflowing and ill-formed constant expressions.
+
+- The constant evaluator performs checked signed arithmetic (negate/add/subtract/multiply,
+  division and remainder overflow), rejects negative or ≥64 shift counts, and evaluates
+  left shifts on the 64-bit pattern so `1ul << 63` remains valid. A unit-level integer
+  constant must fit its declared type (S02.5.R07.5).
+- Negative regressions: `const_neg_overflow`, `div_overflow_int`, `shift_count_negative`,
+  `shift_count_overflow`.
+
 #### build 676 — 2026-12-05
 
 Validate constructor initializer names, method/field conflicts, alias/type conflicts, and

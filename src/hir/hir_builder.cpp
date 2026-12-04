@@ -205,6 +205,10 @@ std::optional<ConstValue> eval_const_expression(
         if (value->kind == ConstValue::Kind::Float) {
           return ConstValue{ConstValue::Kind::Float, 0, -value->floating};
         }
+        // S02.5.R07.5: a constant expression cannot overflow.
+        if (value->integer == std::numeric_limits<std::int64_t>::min()) {
+          return std::nullopt;
+        }
         return ConstValue{ConstValue::Kind::Integer, -value->integer, 0.0};
       case UnaryOp::Positive: return value;
       case UnaryOp::BitNot:
@@ -229,35 +233,65 @@ std::optional<ConstValue> eval_const_expression(
                  : value.integer;
     };
     switch (binary.op) {
-      case BinaryOp::Add:
-        return floating ? ConstValue{ConstValue::Kind::Float, 0, left + right}
-                        : ConstValue{ConstValue::Kind::Integer,
-                                     as_int(*lhs) + as_int(*rhs), 0.0};
-      case BinaryOp::Subtract:
-        return floating ? ConstValue{ConstValue::Kind::Float, 0, left - right}
-                        : ConstValue{ConstValue::Kind::Integer,
-                                     as_int(*lhs) - as_int(*rhs), 0.0};
-      case BinaryOp::Multiply:
-        return floating ? ConstValue{ConstValue::Kind::Float, 0, left * right}
-                        : ConstValue{ConstValue::Kind::Integer,
-                                     as_int(*lhs) * as_int(*rhs), 0.0};
-      case BinaryOp::Divide:
+      case BinaryOp::Add: {
+        if (floating) return ConstValue{ConstValue::Kind::Float, 0, left + right};
+        std::int64_t result = 0;
+        if (__builtin_add_overflow(as_int(*lhs), as_int(*rhs), &result)) {
+          return std::nullopt;
+        }
+        return ConstValue{ConstValue::Kind::Integer, result, 0.0};
+      }
+      case BinaryOp::Subtract: {
+        if (floating) return ConstValue{ConstValue::Kind::Float, 0, left - right};
+        std::int64_t result = 0;
+        if (__builtin_sub_overflow(as_int(*lhs), as_int(*rhs), &result)) {
+          return std::nullopt;
+        }
+        return ConstValue{ConstValue::Kind::Integer, result, 0.0};
+      }
+      case BinaryOp::Multiply: {
+        if (floating) return ConstValue{ConstValue::Kind::Float, 0, left * right};
+        std::int64_t result = 0;
+        if (__builtin_mul_overflow(as_int(*lhs), as_int(*rhs), &result)) {
+          return std::nullopt;
+        }
+        return ConstValue{ConstValue::Kind::Integer, result, 0.0};
+      }
+      case BinaryOp::Divide: {
         if ((floating ? right : static_cast<double>(as_int(*rhs))) == 0.0) {
+          return std::nullopt;
+        }
+        if (!floating && as_int(*lhs) == std::numeric_limits<std::int64_t>::min() &&
+            as_int(*rhs) == -1) {
           return std::nullopt;
         }
         return floating ? ConstValue{ConstValue::Kind::Float, 0, left / right}
                         : ConstValue{ConstValue::Kind::Integer,
                                      as_int(*lhs) / as_int(*rhs), 0.0};
+      }
       case BinaryOp::Remainder:
         if (as_int(*rhs) == 0) return std::nullopt;
+        if (as_int(*lhs) == std::numeric_limits<std::int64_t>::min() &&
+            as_int(*rhs) == -1) {
+          return std::nullopt;
+        }
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) % as_int(*rhs), 0.0};
-      case BinaryOp::ShiftLeft:
+      case BinaryOp::ShiftLeft: {
+        const std::int64_t count = as_int(*rhs);
+        if (count < 0 || count >= 64) return std::nullopt;
+        // Bit operations keep the 64-bit pattern: `1ul << 63` is representable for `ulong`.
+        const std::uint64_t result =
+            static_cast<std::uint64_t>(as_int(*lhs)) << count;
         return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) << as_int(*rhs), 0.0};
-      case BinaryOp::ShiftRight:
+                          static_cast<std::int64_t>(result), 0.0};
+      }
+      case BinaryOp::ShiftRight: {
+        const std::int64_t count = as_int(*rhs);
+        if (count < 0 || count >= 64) return std::nullopt;
         return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) >> as_int(*rhs), 0.0};
+                          as_int(*lhs) >> count, 0.0};
+      }
       case BinaryOp::BitAnd:
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) & as_int(*rhs), 0.0};
@@ -3544,6 +3578,31 @@ void HirBuilder::declare_global_consts() {
         error(declaration->init->span, DiagId::SemaTypeMismatch,
               "constant initializer type does not match its declared type");
         continue;
+      }
+      if (integer && value->kind == ManifestConstant::Kind::Integer) {
+        // S02.5.R07.5: the constant must fit its declared type.
+        const std::uint64_t bits = types_.info(type).bits;
+        const bool signed_integer = types_.is_signed_integer(type);
+        bool fits = true;
+        if (bits < 64) {
+          if (signed_integer) {
+            const std::int64_t min = -(std::int64_t{1} << (bits - 1));
+            const std::int64_t max = (std::int64_t{1} << (bits - 1)) - 1;
+            fits = value->integer >= min && value->integer <= max;
+          } else {
+            fits = value->integer >= 0 &&
+                   static_cast<std::uint64_t>(value->integer) <
+                       (std::uint64_t{1} << bits);
+          }
+        } else if (!signed_integer) {
+          // A 64-bit unsigned type can hold any 64-bit pattern.
+          fits = true;
+        }
+        if (!fits) {
+          error(declaration->init->span, DiagId::SemaNotConstant,
+                "integer constant is out of range for its declared type");
+          continue;
+        }
       }
       value->type = type;
       manifest_symbols_[declaration->name].push_back(
