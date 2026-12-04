@@ -3848,3 +3848,4 @@ Initialize char arrays from string literals.
 - Port contract_self_nominal and for_ref_member_index.
 - Port initlist_class_field.
 - Port cursor_basic.
+- Add negative cases duplicate_local, non_bool_condition, range_type_mismatch, and void_return_value.
