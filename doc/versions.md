@@ -3922,3 +3922,12 @@ Support const-ref arguments through address-of views.
 - HIR address-of verification accepts const-qualified pointees.
 - Port ref_method.
 - Full CTest 294/294; regression 287/287.
+
+#### build 642 — 2026-12-04
+
+Support variant or-patterns.
+
+- `A(x) | B(x)` arms are expanded into one matching arm per alternative, sharing
+  the arm body and guard.
+- Port match_or.
+- Full CTest 294/294; regression 288/288.

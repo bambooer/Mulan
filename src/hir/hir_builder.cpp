@@ -10145,7 +10145,7 @@ HirExprId HirBuilder::build_match_expression(const ast::MatchExpr& expr,
 }
 
 HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
-                                  const std::vector<ast::MatchArmAst>& arms, Span span,
+                                  const std::vector<ast::MatchArmAst>& input_arms, Span span,
                                   LocalId result_local, TypeId result_type) {
   HirExprId scrutinee;
   if (scrutinee_expr->kind == ast::NodeKind::This && current_this_.valid()) {
@@ -10160,13 +10160,40 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   }
   const TypeId type = unit_.expr(scrutinee).type;
   const bool variant_match = types_.is_variant(type);
+  std::vector<ast::MatchArmAst> expanded_arms;
+  bool any_or_pattern = false;
+  for (const ast::MatchArmAst& arm : input_arms) {
+    if (arm.pattern == nullptr) {
+      expanded_arms.push_back(arm);
+      continue;
+    }
+    std::vector<const ast::Expr*> alternatives;
+    std::function<void(const ast::Expr*)> flatten = [&](const ast::Expr* pattern) {
+      if (pattern->kind == ast::NodeKind::Binary &&
+          static_cast<const ast::BinaryExpr&>(*pattern).op == BinaryOp::BitOr) {
+        flatten(static_cast<const ast::BinaryExpr&>(*pattern).lhs);
+        flatten(static_cast<const ast::BinaryExpr&>(*pattern).rhs);
+      } else {
+        alternatives.push_back(pattern);
+      }
+    };
+    flatten(arm.pattern);
+    if (alternatives.size() > 1) any_or_pattern = true;
+    for (const ast::Expr* alternative : alternatives) {
+      ast::MatchArmAst copy = arm;
+      copy.pattern = const_cast<ast::Expr*>(alternative);
+      expanded_arms.push_back(copy);
+    }
+  }
+  const std::vector<ast::MatchArmAst>& arm_list =
+      any_or_pattern ? expanded_arms : input_arms;
   // Sealed-family coverage for class/interface scrutinees (S05.3, S09.3.R01.6).
   std::vector<TypeId> covered_classes;
   bool family_covered = false;
   bool saw_unguarded_null = false;
   bool has_range_pattern = false;
   bool has_guard = false;
-  for (const ast::MatchArmAst& arm : arms) {
+  for (const ast::MatchArmAst& arm : arm_list) {
     if (arm.pattern != nullptr &&
         arm.pattern->kind == ast::NodeKind::RangePatternExpr) {
       has_range_pattern = true;
@@ -10174,7 +10201,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
     if (arm.guard != nullptr) has_guard = true;
   }
   if (has_guard && variant_match) {
-    return build_variant_guarded_match(scrutinee_expr, arms, span, scrutinee, type, result_local, result_type);
+    return build_variant_guarded_match(scrutinee_expr, arm_list, span, scrutinee, type, result_local, result_type);
   }
   const bool nullable_match = !types_.is_error(type) &&
                               (types_.is_class(type) || types_.is_interface_value(type));
@@ -10193,7 +10220,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
                             hir::HirPlaceRead{hir::HirPlace{range_temp, {}}});
     };
     HirStmtId tail{};
-    for (auto arm = arms.rbegin(); arm != arms.rend(); ++arm) {
+    for (auto arm = arm_list.rbegin(); arm != arm_list.rend(); ++arm) {
       const bool type_pattern_arm =
           arm->pattern != nullptr &&
           arm->pattern->kind == ast::NodeKind::TypePatternExpr;
@@ -10290,7 +10317,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
           hir::HirAssign{hir::HirPlace{done_local, {}}, false_value}));
     }
     bool saw_else = false;
-    for (const ast::MatchArmAst& arm : arms) {
+    for (const ast::MatchArmAst& arm : arm_list) {
       if (arm.pattern == nullptr) {
         if (saw_else) {
           error(arm.span, DiagId::SemaDuplicateName, "duplicate match fallback arm");
@@ -10517,7 +10544,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   merge_origins(temp, expr_origins(scrutinee));
   bool has_ref_payload = false;
   if (variant_match) {
-    for (const ast::MatchArmAst& arm : arms) {
+    for (const ast::MatchArmAst& arm : arm_list) {
       if (arm.pattern == nullptr || arm.pattern->kind != ast::NodeKind::Call) continue;
       const auto& call = static_cast<const ast::CallExpr&>(*arm.pattern);
       for (const ast::Expr* argument : call.args) {
@@ -10539,17 +10566,17 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   std::vector<HirStmtId> bodies;
   std::vector<HirExprId> patterns;               // constant patterns
   std::vector<std::optional<std::uint64_t>> variant_keys;  // alternative index
-  bodies.reserve(arms.size());
-  patterns.reserve(arms.size());
-  variant_keys.reserve(arms.size());
+  bodies.reserve(arm_list.size());
+  patterns.reserve(arm_list.size());
+  variant_keys.reserve(arm_list.size());
   std::optional<std::size_t> wildcard;
   std::unordered_set<std::uint64_t> seen;
   std::unordered_set<std::string> seen_enum_variants;
   const auto initial_moved = moved_places_;
   std::vector<std::unordered_set<std::string>> arm_moved;
 
-  for (std::size_t i = 0; i < arms.size(); ++i) {
-    const ast::MatchArmAst& arm = arms[i];
+  for (std::size_t i = 0; i < arm_list.size(); ++i) {
+    const ast::MatchArmAst& arm = arm_list[i];
     if (arm.pattern == nullptr) {
       if (wildcard.has_value()) {
         error(arm.span, DiagId::SemaDuplicateName, "duplicate '_' match arm");
@@ -10765,8 +10792,8 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
     moved_places_.insert(arm.begin(), arm.end());
   }
 
-  if (wildcard.has_value() && *wildcard + 1 != arms.size()) {
-    error(arms[*wildcard].span, DiagId::SemaUnsupported,
+  if (wildcard.has_value() && *wildcard + 1 != arm_list.size()) {
+    error(arm_list[*wildcard].span, DiagId::SemaUnsupported,
           "the '_' match arm must be last");
   }
 
@@ -10797,10 +10824,10 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
               "match on '" + info.name + "' is missing: " + missing);
       }
     } else if (types_.is_bool(type)) {
-      // Unguarded `true` and `false` arms cover the whole bool domain.
+      // Unguarded `true` and `false` arm_list cover the whole bool domain.
       bool has_true = false;
       bool has_false = false;
-      for (const ast::MatchArmAst& arm : arms) {
+      for (const ast::MatchArmAst& arm : arm_list) {
         if (arm.guard != nullptr || arm.pattern == nullptr) continue;
         if (arm.pattern->kind != ast::NodeKind::BoolLiteral) continue;
         if (static_cast<const ast::BoolLiteral&>(*arm.pattern).value) {
@@ -10823,27 +10850,27 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
                         ? bodies[*wildcard]
                         : unit_.add_stmt(span, hir::HirUnreachable{});
 
-  for (std::size_t i = arms.size(); i-- > 0;) {
-    if (arms[i].pattern == nullptr) continue;
+  for (std::size_t i = arm_list.size(); i-- > 0;) {
+    if (arm_list[i].pattern == nullptr) continue;
     HirExprId lhs;
     HirExprId rhs;
     if (variant_keys[i].has_value()) {
       lhs = unit_.add_expr(
-          types_.int_type(), arms[i].span,
+          types_.int_type(), arm_list[i].span,
           hir::HirPlaceRead{hir::HirPlace{
               temp, {hir::HirProjection{hir::HirProjection::Kind::VariantTag,
                                         HirExprId{}, 0, 0}}}});
-      rhs = unit_.add_expr(types_.int_type(), arms[i].span,
+      rhs = unit_.add_expr(types_.int_type(), arm_list[i].span,
                            hir::HirIntLiteral{*variant_keys[i]});
     } else {
       lhs = unit_.add_expr(
-          type, arms[i].span, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
+          type, arm_list[i].span, hir::HirPlaceRead{hir::HirPlace{temp, {}}});
       rhs = patterns[i];
     }
     const HirExprId equal =
-        unit_.add_expr(types_.bool_type(), arms[i].span,
+        unit_.add_expr(types_.bool_type(), arm_list[i].span,
                        hir::HirBinary{BinaryOp::Equal, lhs, rhs});
-    chain = unit_.add_stmt(arms[i].span,
+    chain = unit_.add_stmt(arm_list[i].span,
                            hir::HirIf{equal, bodies[i], chain});
   }
 
