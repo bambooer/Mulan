@@ -3849,3 +3849,4 @@ Initialize char arrays from string literals.
 - Port initlist_class_field.
 - Port cursor_basic.
 - Add negative cases duplicate_local, non_bool_condition, range_type_mismatch, and void_return_value.
+- Add negative cases unknown_method, too_many_initializers, private_ctor, and const_method_write.
