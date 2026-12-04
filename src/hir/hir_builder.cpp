@@ -4307,6 +4307,7 @@ LocalId HirBuilder::add_local(InternedString name, TypeId type, bool is_param, b
   const LocalId id{static_cast<std::uint32_t>(current_->locals.size())};
   current_->locals.push_back({name, type, is_param, is_const, span, is_ref});
   scope_[name] = id;
+  if (!scope_declared_.empty()) scope_declared_.back().insert(name);
   local_control_depth_[id.value()] = control_depth_;
   initialized_locals_.insert(id.value());
   return id;
@@ -7462,12 +7463,14 @@ HirExprId HirBuilder::coerce(HirExprId value, TypeId expected, Span span) {
 HirStmtId HirBuilder::build_block(const ast::BlockStmt& block) {
   auto saved_scope = scope_;
   scope_marks_.push_back(static_cast<std::uint32_t>(current_->locals.size()));
+  scope_declared_.push_back({});
   hir::HirBlock lowered;
   for (const ast::Stmt* statement : block.stmts) {
     const HirStmtId id = build_stmt(*statement);
     if (id.valid()) lowered.stmts.push_back(id);
   }
   scope_marks_.pop_back();
+  scope_declared_.pop_back();
   scope_ = std::move(saved_scope);
   return unit_.add_stmt(block.span, std::move(lowered));
 }
@@ -7554,7 +7557,7 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
   const std::string name_text(interner_.view(name));
   if (const auto existing = find_local(name); existing.has_value()) {
     // Shadowing an outer binding is legal; reusing a name in the same scope is not.
-    if (scope_marks_.empty() || existing->value() >= scope_marks_.back()) {
+    if (scope_declared_.empty() || scope_declared_.back().contains(name)) {
       error(span, DiagId::SemaDuplicateName,
             "duplicate local variable '" + name_text + "'");
     }
@@ -7788,6 +7791,7 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       const auto& for_statement = static_cast<const ast::ForStmt&>(statement);
       auto saved_scope = scope_;
       scope_marks_.push_back(static_cast<std::uint32_t>(current_->locals.size()));
+      scope_declared_.push_back({});
       const bool initial_term = flow_terminated_;
       HirStmtId init;
       if (for_statement.init != nullptr) init = build_stmt(*for_statement.init);
@@ -7813,7 +7817,8 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
       --control_depth_;
       --loop_depth_;
       scope_marks_.pop_back();
-      scope_ = std::move(saved_scope);
+  scope_declared_.pop_back();
+  scope_ = std::move(saved_scope);
       initialized_locals_ = std::move(after_init);
       flow_terminated_ = initial_term;
       return unit_.add_stmt(for_statement.span,
@@ -10623,6 +10628,8 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
         }
         std::vector<std::pair<InternedString, LocalId>> bindings;
         std::vector<HirStmtId> initializers;
+        const bool scoped_bindings = binding_count > 0;
+        if (scoped_bindings) scope_declared_.push_back({});
         for (std::size_t b = 0; b < binding_count && b < alt.payload.size(); ++b) {
           const ast::Expr* argument = call_pattern->args[b];
           InternedString binding_name{};
@@ -10683,6 +10690,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
         if (!seen.insert(*alternative).second) {
           error(arm.span, DiagId::SemaDuplicateName, "duplicate match alternative");
         }
+        if (scoped_bindings) scope_declared_.pop_back();
       } else {
         moved_places_ = initial_moved;
         body = build_match_arm_body(arm, result_local, result_type);
@@ -10831,6 +10839,10 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   const HirStmtId init = unit_.add_stmt(
       span, hir::HirAssign{hir::HirPlace{temp, {}}, scrutinee});
   hir::HirBlock block;
+  // Declaring the scrutinee temporary in the match block lets every exit path
+  // (including continue/break/return from an arm) release it through scope drops.
+  block.stmts.push_back(unit_.add_stmt(
+      span, hir::HirLocalDecl{temp, zero_expr(type, span)}));
   block.stmts.push_back(init);
   block.stmts.push_back(chain);
   return unit_.add_stmt(span, std::move(block));

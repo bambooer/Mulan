@@ -392,6 +392,8 @@ class HirBuilder {
   // Local count at each active lexical scope entry; a duplicate declaration is only an error
   // when the previous binding belongs to the same scope (ids at or after the mark).
   std::vector<std::uint32_t> scope_marks_;
+  // Names declared in each active lexical scope (parallel to scope_marks_).
+  std::vector<std::unordered_set<InternedString>> scope_declared_;
   // Locals definitely initialized on every path reaching the current point.
   std::unordered_set<std::uint32_t> initialized_locals_;
   // Set when the current path ends in return/throw/break/continue.

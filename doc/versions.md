@@ -3891,3 +3891,14 @@ Resolve additional discovered issues.
 - align(N)/packed field offsets use TypeTable byte offsets for struct and class fields.
 - Port layout, layout2, struct_iface_default_xunit and the diagnostic negatives.
 - Full CTest 294/294; regression 282/282.
+
+#### build 639 — 2026-12-04
+
+Fix match arm bindings and scope tracking.
+
+- Per-scope declared-name sets allow shadowing after closed scopes and scope match bindings.
+- Match scrutinee temporaries are declared in the match block and released on
+  continue/break/return.
+- Returning block-scoped managed locals transfers ownership before cleanup.
+- Port match_jump_cleanup.
+- Full CTest 294/294; regression 283/283.

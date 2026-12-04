@@ -541,7 +541,8 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
                     place != nullptr && place->projections.empty() &&
                     place->local.valid() &&
                     place->local.value() < function_->locals.size() &&
-                    function_->locals[place->local.value()].is_temp &&
+                    (function_->locals[place->local.value()].is_temp ||
+                     function_->locals[place->local.value()].block_scoped) &&
                     (types_.is_class(value.type) ||
                      types_.is_interface_value(value.type) ||
                      types_.is_delegate(value.type) ||
