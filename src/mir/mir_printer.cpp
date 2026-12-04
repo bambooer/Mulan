@@ -245,6 +245,8 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = alloc " +
                         std::to_string(data.bytes));
+          } else if constexpr (std::is_same_v<T, mir::FreeObjectStmt>) {
+            line(3, "free_object " + operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = dynamic " +
                         operand(function, data.value));
@@ -277,6 +279,8 @@ class Printer {
             line(3, place(function, mir::Place{data.destination, {}}) + " = exc_pending");
           } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt>) {
             line(3, std::string("exc_pending = ") + (data.pending ? "true" : "false"));
+          } else if constexpr (std::is_same_v<T, mir::RestoreExceptionPendingStmt>) {
+            line(3, "exc_pending = " + place(function, mir::Place{data.source, {}}));
           } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
             line(3, "check_uncaught");
           } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {

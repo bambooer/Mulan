@@ -2556,6 +2556,10 @@ class Generator {
                 llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_),
                                        data.pending ? 1 : 0),
                 exc_pending_);
+          } else if constexpr (std::is_same_v<T, mir::RestoreExceptionPendingStmt>) {
+            llvm::Value* saved =
+                builder.CreateLoad(llvm::Type::getInt8Ty(context_), slot(data.source));
+            builder.CreateStore(saved, exc_pending_);
           } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
             llvm::Value* pending =
                 builder.CreateLoad(llvm::Type::getInt8Ty(context_), exc_pending_);
@@ -3192,6 +3196,9 @@ class Generator {
             builder.CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
                                 raw);
             builder.CreateStore(raw, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::FreeObjectStmt>) {
+            // A constructor that threw leaves no constructed object: only the storage goes.
+            builder.CreateCall(free_, {operand(builder, data.value)});
           } else {
             const mir::MirFunction& callee = unit_.functions.at(data.callee.value());
             const bool c_abi = callee.is_extern || callee.is_export;

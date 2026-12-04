@@ -22,6 +22,10 @@
 
 namespace muc::hir {
 
+// A member-init delegation statement constructs every field of the object, so the
+// delegating constructor's unwind cleanup treats all fields as constructed once it returns.
+inline constexpr std::uint32_t kAllFieldsConstructed = 0xFFFFFFFFu;
+
 struct HirError {};
 
 struct HirIntLiteral {
@@ -506,6 +510,8 @@ struct HirFunction {
   bool is_const_method = false;
   bool is_static_method = false;
   bool is_class_method = false;
+  bool is_constructor = false;
+  TypeId constructor_owner;
   bool is_operator = false;
   InternedString operator_symbol;  // e.g. "+", "+=", "[]"
   std::vector<LocalId> params;  // indices into `locals`, params first
@@ -545,6 +551,9 @@ class HirUnit {
   std::vector<HirFunction> functions;
   std::vector<Conformance> conformances;
   std::unordered_map<std::uint32_t, FuncId> destructors;
+  // Member-init statements that construct fields in place: statement id -> field index
+  // (kAllFieldsConstructed for a delegation). Only marked fields are destroyed on unwind.
+  std::unordered_map<std::uint32_t, std::uint32_t> constructed_field_marks;
   std::unordered_map<std::uint32_t, FuncId> copy_constructors;
   std::unordered_map<std::uint32_t, FuncId> move_constructors;
   std::unordered_map<std::uint32_t, FuncId> copy_assignments;

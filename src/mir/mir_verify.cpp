@@ -668,6 +668,11 @@ class Verifier {
               if (!types_.is_class(data.tag)) {
                 fail("raise: tag is not a class");
               }
+            } else if constexpr (std::is_same_v<T, mir::FreeObjectStmt>) {
+              if (!check_operand(function, data.value, "free object")) return;
+              if (!types_.is_class(data.value.type)) {
+                fail("free object: operand is not a class handle");
+              }
             } else if constexpr (std::is_same_v<T, mir::AllocateStmt>) {
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size()) {
@@ -780,6 +785,14 @@ class Verifier {
               }
             } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt>) {
               // no operands
+            } else if constexpr (std::is_same_v<T, mir::RestoreExceptionPendingStmt>) {
+              if (!data.source.valid() || data.source.value() >= function.locals.size()) {
+                fail("restore exception pending: source out of range");
+                return;
+              }
+              if (function.locals[data.source.value()].type != types_.bool_type()) {
+                fail("restore exception pending: source is not bool");
+              }
             } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
               // terminal check inserted in the unwind block
             } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
@@ -1316,6 +1329,9 @@ class Verifier {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
+              } else if constexpr (std::is_same_v<T, mir::FreeObjectStmt>) {
+                check_operand_initialized(function, function_index, b, data.value,
+                                          initialized);
               } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
@@ -1366,6 +1382,8 @@ class Verifier {
               } else if constexpr (std::is_same_v<T, mir::SetExceptionPendingStmt> ||
                                    std::is_same_v<T, mir::UncaughtCheckStmt>) {
                 // No local effects.
+              } else if constexpr (std::is_same_v<T, mir::RestoreExceptionPendingStmt>) {
+                // Reads the saved bool; no local effects.
               } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
                 if (!data.rethrow) {
                   check_operand_initialized(function, function_index, b, data.value,

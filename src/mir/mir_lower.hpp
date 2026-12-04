@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "base/string_interner.hpp"
@@ -30,6 +32,13 @@ class MirLowering {
   [[nodiscard]] mir::MirFunction lower_function(const hir::HirFunction& function,
                                                 std::size_t index);
   void insert_class_rc(mir::MirUnit& unit);
+  // Destructors run during unwinding with the pending flag cleared and restore it on return.
+  void protect_destructors(mir::MirUnit& unit);
+  // True when the struct (at any depth) has a field with a user destructor.
+  [[nodiscard]] bool has_destructor_field(TypeId type) const;
+  // Constructor unwind: drop the fields that finished construction, in reverse order.
+  void fill_ctor_cleanup(const hir::HirFunction& function);
+  void emit_raw_drop(const mir::Place& place, TypeId type, Span span);
   // Whole values that transitively own managed handles (including variant payloads and
   // struct fields); struct-with-user-destructor is excluded because its destructor owns them.
   [[nodiscard]] bool managed_value(TypeId type) const;
@@ -50,6 +59,12 @@ class MirLowering {
   // Marks of the statement-temp list for each active `lower_stmt` invocation; the exception
   // edge releases everything evaluated so far in the innermost statement.
   std::vector<std::size_t> statement_temp_marks_;
+  // Locals whose initializer is in flight; an exception edge must not drop them yet.
+  std::unordered_set<std::uint32_t> pending_init_locals_;
+  // Constructor unwind target and per-field "construction finished" flags (only for struct
+  // fields that need a destructor).
+  BlockId ctor_cleanup_;
+  std::unordered_map<std::uint32_t, MirLocalId> field_flags_;
   std::vector<std::vector<LocalId>> block_scopes_;
   std::vector<std::size_t> loop_scope_depths_;
   std::vector<std::size_t> try_scope_depths_;
@@ -64,7 +79,7 @@ class MirLowering {
   [[nodiscard]] mir::Operand copy_of(MirLocalId local, TypeId type) const;
   void emit(mir::Stmt statement);
   void set_terminator(mir::Terminator terminator);
-  void emit_exception_check();
+  void emit_exception_check(MirLocalId free_on_failure = {});
   [[nodiscard]] BlockId ensure_unwind();
   void lower_try(const hir::HirTry& try_stmt, Span span);
   [[nodiscard]] BlockId emit_raise(TypeId tag, Span span);

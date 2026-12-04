@@ -321,6 +321,11 @@ struct AllocateStmt {
   MirLocalId destination;
   std::uint32_t bytes = 0;
 };
+// Frees a class object without running its destructor: a constructor that threw leaves an
+// unconstructed object whose memory the allocating `new` still owns (S07.3.R02).
+struct FreeObjectStmt {
+  Operand value;  // class handle
+};
 
 // Builds a dynamic interface value: data handle plus an itable of method pointers.
 struct MakeDynamicStmt {
@@ -375,6 +380,11 @@ struct ExceptionPendingStmt {
 struct SetExceptionPendingStmt {
   bool pending = false;
 };
+// Restores the saved pending byte. Destructors save the flag on entry and clear it while
+// they run (their calls must not observe the in-flight exception) and put it back on return.
+struct RestoreExceptionPendingStmt {
+  MirLocalId source;  // bool
+};
 struct ThrowStmt {
   Operand value;  // invalid for `throw;`
   TypeId tag;
@@ -405,7 +415,7 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               CheckFloatToIntStmt,
                               WeakUpgradeStmt, BorrowAcquireStmt, BorrowReleaseStmt,
                               BorrowCheckStmt, TagCheckStmt,
-                              AllocateStmt, MakeDynamicStmt, MakeStringStmt,
+                              AllocateStmt, FreeObjectStmt, MakeDynamicStmt, MakeStringStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
                               DynamicCallStmt, ExternStoreStmt, PadStringStmt, StringCstrStmt, StringEqualsStmt, StringCompareStmt,
@@ -422,6 +432,7 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               IndirectCallStmt,
                               RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
+                              RestoreExceptionPendingStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
                               RaiseExceptionStmt>;
 

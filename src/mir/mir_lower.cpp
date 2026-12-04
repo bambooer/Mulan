@@ -12,6 +12,7 @@
 #include <functional>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -34,6 +35,7 @@ mir::MirUnit MirLowering::lower() {
     unit.functions.push_back(lower_function(hir_.function(FuncId{static_cast<std::uint32_t>(i)}), i));
   }
   insert_class_rc(unit);
+  protect_destructors(unit);
   unit.destructors = hir_.destructors;
   for (const hir::DefinedGlobal& global : hir_.defined_globals) {
     mir::MirDefinedGlobal lowered_global;
@@ -172,6 +174,37 @@ void MirLowering::insert_class_rc(mir::MirUnit& unit) {
   }
 }
 
+void MirLowering::protect_destructors(mir::MirUnit& unit) {
+  std::unordered_set<std::uint32_t> destructor_ids;
+  destructor_ids.reserve(hir_.destructors.size());
+  for (const auto& [type, id] : hir_.destructors) {
+    (void)type;
+    destructor_ids.insert(id.value());
+  }
+  if (destructor_ids.empty()) return;
+  for (mir::MirFunction& function : unit.functions) {
+    if (!function.entry.valid() || !destructor_ids.contains(function.id.value())) continue;
+    // A destructor can run while an exception is in flight (unwinding). Its own calls must
+    // not observe that pending flag as a failure, so the destructor saves it, runs with the
+    // flag cleared, and restores it before returning (S07.2.R04.5).
+    const MirLocalId saved{static_cast<std::uint32_t>(function.locals.size())};
+    function.locals.push_back(
+        {InternedString{}, types_.bool_type(), false, true, false, false});
+    mir::BasicBlock& entry = function.blocks[function.entry.value()];
+    entry.stmts.insert(entry.stmts.begin(),
+                       mir::Stmt{function.span, mir::SetExceptionPendingStmt{false}});
+    entry.stmts.insert(
+        entry.stmts.begin(),
+        mir::Stmt{function.span, mir::ExceptionPendingStmt{saved}});
+    for (mir::BasicBlock& block : function.blocks) {
+      if (!block.terminator) continue;
+      if (!std::holds_alternative<mir::ReturnTerminator>(*block.terminator)) continue;
+      block.stmts.push_back(
+          mir::Stmt{function.span, mir::RestoreExceptionPendingStmt{saved}});
+    }
+  }
+}
+
 mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, std::size_t index) {
   mir::MirFunction lowered;
   lowered.id = FuncId{static_cast<std::uint32_t>(index)};
@@ -196,6 +229,8 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   current_block_ = BlockId{};
   function_unwind_ = BlockId{};
   exception_targets_.clear();
+  ctor_cleanup_ = BlockId{};
+  field_flags_.clear();
   if (function.body.valid()) {
     lowered.entry = new_block();
     current_block_ = lowered.entry;
@@ -211,6 +246,35 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
     };
     top_level_locals_.assign(lowered.locals.size(), false);
     std::vector<bool>& top_level = top_level_locals_;
+    if (function.is_constructor && types_.valid(function.constructor_owner)) {
+      // Fields that are structs with destructors need a "construction finished" flag so an
+      // unwind drops only the fields whose constructor returned (S07.2.R04.3/R04.4).
+      bool needs_cleanup = false;
+      for (const StructField& field : types_.info(function.constructor_owner).fields) {
+        if (types_.is_struct(field.type) ? has_destructor_field(field.type)
+                                         : managed_value(field.type)) {
+          needs_cleanup = true;
+          break;
+        }
+      }
+      if (needs_cleanup) {
+        ctor_cleanup_ = new_block();
+        if (!function_unwind_.valid()) function_unwind_ = new_block();
+        const auto& fields = types_.info(function.constructor_owner).fields;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+          if (!types_.is_struct(fields[i].type) ||
+              !has_destructor_field(fields[i].type)) {
+            continue;
+          }
+          const MirLocalId flag = new_temp(types_.bool_type());
+          field_flags_[static_cast<std::uint32_t>(i)] = flag;
+          mir::AssignStmt zero;
+          zero.place = mir::Place{flag, {}};
+          zero.rvalue = mir::Operand{types_.bool_type(), mir::BoolConstant{false}};
+          emit(mir::Stmt{lowered.span, std::move(zero)});
+        }
+      }
+    }
     if (const auto* body = std::get_if<hir::HirBlock>(&hir_.stmt(function.body).data)) {
       for (HirStmtId child : body->stmts) {
         if (const auto* decl = std::get_if<hir::HirLocalDecl>(&hir_.stmt(child).data)) {
@@ -351,10 +415,20 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
         bb.stmts.push_back(mir::Stmt{lowered.span, std::move(call)});
       }
     }
+    fill_ctor_cleanup(function);
   }
 
   function_ = nullptr;
   return lowered;
+}
+
+bool MirLowering::has_destructor_field(TypeId type) const {
+  if (!types_.is_struct(type)) return false;
+  if (hir_.destructors.contains(type.value())) return true;
+  for (const StructField& field : types_.info(type).fields) {
+    if (has_destructor_field(field.type)) return true;
+  }
+  return false;
 }
 
 bool MirLowering::emit_struct_drop(LocalId local, Span span) {
@@ -364,15 +438,7 @@ bool MirLowering::emit_struct_drop(LocalId local, Span span) {
   // A struct with no user destructor still destroys its fields: recurse into fields that
   // have a user destructor (directly or nested). Managed fields without a destructor are
   // released by the recursive walk as well.
-  const std::function<bool(TypeId)> has_dtor_field = [&](TypeId candidate) -> bool {
-    if (!types_.is_struct(candidate)) return false;
-    if (hir_.destructors.contains(candidate.value())) return true;
-    for (const StructField& field : types_.info(candidate).fields) {
-      if (has_dtor_field(field.type)) return true;
-    }
-    return false;
-  };
-  if (!has_dtor_field(type)) return false;
+  if (!has_destructor_field(type)) return false;
   const auto drop_place = [&](const auto& self, const mir::Place& place,
                               TypeId place_type) -> void {
     if (types_.is_struct(place_type)) {
@@ -401,7 +467,7 @@ bool MirLowering::emit_struct_drop(LocalId local, Span span) {
             mir::Projection::Kind::Field, MirLocalId{},
             static_cast<std::uint32_t>(i)});
         if (types_.is_struct(field_type)) {
-          if (has_dtor_field(field_type)) self(self, field_place, field_type);
+          if (this->has_destructor_field(field_type)) self(self, field_place, field_type);
         } else if (managed_value(field_type)) {
           emit(mir::Stmt{span,
                          mir::ReleaseStmt{mir::Operand{field_type, field_place}}});
@@ -419,6 +485,91 @@ bool MirLowering::emit_struct_drop(LocalId local, Span span) {
   return true;
 }
 
+void MirLowering::emit_raw_drop(const mir::Place& place, TypeId type, Span span) {
+  mir::BasicBlock& bb = block(current_block_);
+  if (types_.is_struct(type)) {
+    const TypeInfo& info = types_.info(type);
+    if (const auto dtor = hir_.destructors.find(type.value());
+        dtor != hir_.destructors.end()) {
+      const TypeId pointer_type = types_.pointer_to(type);
+      const MirLocalId pointer = new_temp(pointer_type);
+      mir::AssignStmt address;
+      address.place = mir::Place{pointer, {}};
+      address.rvalue = mir::AddressRvalue{place};
+      bb.stmts.push_back(mir::Stmt{span, std::move(address)});
+      mir::CallStmt call;
+      call.callee = dtor->second;
+      call.args.push_back(mir::Operand{pointer_type, mir::Place{pointer, {}}});
+      bb.stmts.push_back(mir::Stmt{span, std::move(call)});
+    }
+    for (std::size_t i = info.fields.size(); i-- > 0;) {
+      const TypeId field_type = info.fields[i].type;
+      mir::Place field_place = place;
+      field_place.projections.push_back(mir::Projection{
+          mir::Projection::Kind::Field, MirLocalId{}, static_cast<std::uint32_t>(i)});
+      if (types_.is_struct(field_type)) {
+        if (has_destructor_field(field_type)) emit_raw_drop(field_place, field_type, span);
+      } else if (managed_value(field_type)) {
+        block(current_block_).stmts.push_back(
+            mir::Stmt{span, mir::ReleaseStmt{mir::Operand{field_type, field_place}}});
+        block(current_block_).stmts.push_back(
+            mir::Stmt{span, mir::ClearStmt{field_place, field_type}});
+      }
+    }
+    // Leave the storage zeroed so a second cleanup (delegating constructors) is a no-op.
+    mir::AssignStmt zero;
+    zero.place = place;
+    zero.rvalue = mir::ZeroRvalue{type};
+    block(current_block_).stmts.push_back(mir::Stmt{span, std::move(zero)});
+    return;
+  }
+  if (managed_value(type)) {
+    block(current_block_).stmts.push_back(
+        mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
+    block(current_block_).stmts.push_back(mir::Stmt{span, mir::ClearStmt{place, type}});
+  }
+}
+
+void MirLowering::fill_ctor_cleanup(const hir::HirFunction& function) {
+  if (!ctor_cleanup_.valid()) return;
+  const TypeId owner = function.constructor_owner;
+  if (!types_.valid(owner) || function.params.empty()) return;
+  current_block_ = ctor_cleanup_;
+  const auto& info = types_.info(owner);
+  const MirLocalId self{function.params.front().value()};
+  for (std::size_t i = info.fields.size(); i-- > 0;) {
+    const TypeId field_type = info.fields[i].type;
+    mir::Place field_place{
+        self, {mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0},
+               mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
+                               static_cast<std::uint32_t>(i)}}};
+    if (types_.is_struct(field_type) && has_destructor_field(field_type)) {
+      const auto found = field_flags_.find(static_cast<std::uint32_t>(i));
+      if (found == field_flags_.end()) continue;
+      const BlockId drop_block = new_block();
+      const BlockId cont_block = new_block();
+      set_terminator(mir::BranchTerminator{
+          mir::Operand{types_.bool_type(), mir::Place{found->second, {}}}, drop_block,
+          cont_block});
+      current_block_ = drop_block;
+      emit_raw_drop(field_place, field_type, function.body.valid()
+                                                 ? hir_.stmt(function.body).span
+                                                 : Span{});
+      set_terminator(mir::GotoTerminator{cont_block});
+      current_block_ = cont_block;
+      continue;
+    }
+    if (managed_value(field_type)) {
+      const Span span = function.body.valid() ? hir_.stmt(function.body).span : Span{};
+      block(current_block_).stmts.push_back(
+          mir::Stmt{span, mir::ReleaseStmt{mir::Operand{field_type, field_place}}});
+      block(current_block_).stmts.push_back(
+          mir::Stmt{span, mir::ClearStmt{field_place, field_type}});
+    }
+  }
+  set_terminator(mir::GotoTerminator{function_unwind_});
+}
+
 void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
                                    bool include_top_level) {
   if (!current_block_.valid()) return;
@@ -428,6 +579,7 @@ void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
       if (!it->valid() || it->value() >= function_->locals.size()) continue;
       if (include_top_level || it->value() >= top_level_locals_.size() ||
           !top_level_locals_[it->value()]) {
+        if (pending_init_locals_.contains(it->value())) continue;
         const TypeId type = function_->locals[it->value()].type;
         const bool dropped_fields = emit_struct_drop(*it, span);
         if (!dropped_fields && managed_value(type)) {
@@ -640,6 +792,14 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
         } else if constexpr (std::is_same_v<T, hir::HirExprStmt>) {
           (void)lower_expr(data.expr);
         } else if constexpr (std::is_same_v<T, hir::HirLocalDecl>) {
+          // The local does not exist until its initializer finishes: an exception raised
+          // while evaluating the initializer must not drop (or run the destructor of) it.
+          struct PendingInit {
+            std::unordered_set<std::uint32_t>& set;
+            std::uint32_t id;
+            ~PendingInit() { set.erase(id); }
+          } pending_init_guard{pending_init_locals_, data.local.value()};
+          pending_init_locals_.insert(data.local.value());
           const hir::HirExpr& init_expr = hir_.expr(data.init);
           if (const auto* move = std::get_if<hir::HirMove>(&init_expr.data);
               move != nullptr && managed_value(init_expr.type)) {
@@ -894,6 +1054,27 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
   statement_temp_marks_.pop_back();
   // Release owned temporaries created by this statement's expressions.
   emit_statement_temp_releases(temp_mark, statement.span);
+  // Record that a member-init step finished constructing its field (unwind drops it).
+  if (current_block_.valid()) {
+    const auto mark = hir_.constructed_field_marks.find(statement.id.value());
+    if (mark != hir_.constructed_field_marks.end()) {
+      const auto set_flag = [&](MirLocalId flag) {
+        mir::AssignStmt set;
+        set.place = mir::Place{flag, {}};
+        set.rvalue = mir::Operand{types_.bool_type(), mir::BoolConstant{true}};
+        emit(mir::Stmt{statement.span, std::move(set)});
+      };
+      if (mark->second == hir::kAllFieldsConstructed) {
+        for (const auto& [index, flag] : field_flags_) {
+          (void)index;
+          set_flag(flag);
+        }
+      } else {
+        const auto flag = field_flags_.find(mark->second);
+        if (flag != field_flags_.end()) set_flag(flag->second);
+      }
+    }
+  }
 }
 
 void MirLowering::emit_statement_temp_releases(std::size_t mark, Span span) {
@@ -1151,20 +1332,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirConstruct>) {
           if (types_.is_class(expr.type)) {
-            const MirLocalId destination = new_temp(expr.type);
-            // A constructed object used as a temporary is released at the end of the
-            // statement; storing it elsewhere leaves a retained reference.
-            function_->locals[destination.value()].block_scoped = true;
-            statement_temps_.push_back(destination);
-            mir::AllocateStmt allocate;
-            allocate.destination = destination;
-            allocate.bytes = (types_.info(expr.type).object_bits + 7) / 8;
-            emit(mir::Stmt{expr.span, std::move(allocate)});
-
-            constructing_temps_.push_back(destination);
+            // Evaluate the arguments first: an argument that throws must not leak the
+            // object that has not been allocated yet.
             std::vector<mir::Operand> args;
             args.reserve(data.args.size() + 1);
-            args.push_back(copy_of(destination, expr.type));
             std::vector<std::pair<mir::Place, TypeId>> move_sources;
             for (HirExprId arg : data.args) {
               if (const auto* move = std::get_if<hir::HirMove>(&hir_.expr(arg).data)) {
@@ -1176,13 +1347,27 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
                 args.push_back(lower_expr(arg));
               }
             }
+            const MirLocalId destination = new_temp(expr.type);
+            // A constructed object used as a temporary is released at the end of the
+            // statement; storing it elsewhere leaves a retained reference.
+            function_->locals[destination.value()].block_scoped = true;
+            statement_temps_.push_back(destination);
+            mir::AllocateStmt allocate;
+            allocate.destination = destination;
+            allocate.bytes = (types_.info(expr.type).object_bits + 7) / 8;
+            emit(mir::Stmt{expr.span, std::move(allocate)});
+
+            constructing_temps_.push_back(destination);
+            args.insert(args.begin(), copy_of(destination, expr.type));
 
             mir::CallStmt call;
             call.callee = data.ctor;
             call.args = std::move(args);
             block(current_block_).stmts.push_back(
                 mir::Stmt{expr.span, std::move(call)});
-            emit_exception_check();
+            // The constructor threw: the object is not constructed, so do not run its
+            // destructor, but the allocating `new` still owns the memory (S07.3.R02).
+            emit_exception_check(destination);
             constructing_temps_.pop_back();
             for (auto& [source, source_type] : move_sources) {
               mir::AssignStmt clear;
@@ -2166,7 +2351,7 @@ void MirLowering::emit(mir::Stmt statement) {
   if (is_call) emit_exception_check();
 }
 
-void MirLowering::emit_exception_check() {
+void MirLowering::emit_exception_check(MirLocalId free_on_failure) {
   const MirLocalId flag = new_temp(types_.bool_type());
   mir::ExceptionPendingStmt pending;
   pending.destination = flag;
@@ -2182,6 +2367,14 @@ void MirLowering::emit_exception_check() {
   branch.else_block = cont;
   set_terminator(std::move(branch));
   current_block_ = failure;
+  if (free_on_failure.valid()) {
+    // The constructor of an allocated object threw: free the storage, no destructor.
+    mir::FreeObjectStmt release;
+    release.value =
+        mir::Operand{function_->locals[free_on_failure.value()].type,
+                     mir::Place{free_on_failure, {}}};
+    block(current_block_).stmts.push_back(mir::Stmt{function_->span, std::move(release)});
+  }
   if (!emitting_drop_) {
     // Abandoned expression temporaries are released on the exception edge; the normal
     // statement-end release still covers the success path.
@@ -2202,6 +2395,7 @@ void MirLowering::emit_exception_check() {
 }
 
 BlockId MirLowering::ensure_unwind() {
+  if (ctor_cleanup_.valid()) return ctor_cleanup_;
   if (!function_unwind_.valid()) function_unwind_ = new_block();
   return function_unwind_;
 }

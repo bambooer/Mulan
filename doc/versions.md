@@ -3975,6 +3975,21 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 667 — 2026-12-05
+
+Clean up after a throwing constructor and protect destructors during unwinding.
+
+- A destructor invoked while an exception is in flight now saves the pending flag, runs with
+  it cleared, and restores it on return, so calls inside the destructor body behave normally
+  (previously they saw the in-flight exception and the destructor aborted).
+- A constructor that throws drops the fields that finished construction (reverse declaration
+  order; member-init marks; a completed delegation marks every field), never runs the
+  object's own destructor, and zeroes released fields so a delegating constructor's cleanup
+  is a no-op. `new C` frees the unconstructed object's storage on the failure edge.
+- A local whose initializer throws no longer drops the local being declared (no destructor
+  on a never-constructed object).
+- Regression: `ctor_throw_cleanup`.
+
 #### build 666 — 2026-12-04
 
 Reject `C(...)` as class construction.

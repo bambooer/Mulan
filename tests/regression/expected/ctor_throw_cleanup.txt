@@ -1,0 +1,7 @@
+plain 1 1
+target 2 2
+body 3 3
+struct 3
+class 3
+unwind 1
+ctor throw cleanup ok

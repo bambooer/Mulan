@@ -4100,6 +4100,8 @@ void HirBuilder::declare_functions() {
 
       lowered.is_noexcept = method->is_noexcept || method->is_destructor;
       lowered.is_class_method = !is_static && types_.is_class(owner_type);
+      lowered.is_constructor = method->is_constructor;
+      if (method->is_constructor) lowered.constructor_owner = owner_type;
       if (lowered.is_const_method && lowered.returns_ref &&
           !lowered.returns_const_ref) {
         error(method->span, DiagId::SemaConstAssignment,
@@ -4218,7 +4220,12 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
       note_call_arguments(*target, 1, call_args, init.span);
       const HirExprId call = unit_.add_expr(
           types_.void_type(), init.span, hir::HirCall{*target, std::move(call_args)});
-      result.push_back(unit_.add_stmt(init.span, hir::HirExprStmt{call}));
+      const HirStmtId delegated =
+          unit_.add_stmt(init.span, hir::HirExprStmt{call});
+      // After a completed delegation every field is constructed (by the target).
+      unit_.constructed_field_marks[unit_.stmt(delegated).id.value()] =
+          hir::kAllFieldsConstructed;
+      result.push_back(delegated);
       return result;
     }
   }
@@ -4272,7 +4279,11 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
                   types_.void_type(), value_span,
                   hir::HirCall{candidate, {slot, argument}});
               note_call_arguments(candidate, 0, {slot, argument}, value_span);
-              result.push_back(unit_.add_stmt(value_span, hir::HirExprStmt{call}));
+              const HirStmtId statement =
+                  unit_.add_stmt(value_span, hir::HirExprStmt{call});
+              unit_.constructed_field_marks[unit_.stmt(statement).id.value()] =
+                  static_cast<std::uint32_t>(i);
+              result.push_back(statement);
               constructed = true;
               break;
             }
