@@ -1,0 +1,8 @@
+handle is null
+call caught
+read caught
+write caught
+interface caught
+bark
+meow
+normal path ok

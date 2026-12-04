@@ -25,6 +25,15 @@ Expressions and literals (`arith`, `bitwise`, `bool_ops`, `deep_parens`,
 (`unsigned_wrap`, `unsigned_range`, `shift_unsigned`), enums (`enum_cmp`),
 pointers (`addr_rules`), and `main` arguments (`main_args`).
 
+Later batches added struct value semantics and member operators (`struct_value`,
+`struct_methods`, `member_op`), raw pointer helpers and allocation (`ptr`,
+`arrow_basic`), static/dynamic rectangles and jagged arrays (`multidim`),
+runtime safety errors (`bounds_error`, `null_reference`, `numeric_edge_check`,
+`div_zero_check`), variants (`variant_match`), unit features (`use_list`,
+`utf8_bom`, `global_unit_precedence`, `stringiter`, `member_visibility`),
+unary operators (`op_neg`), interface defaults (`struct_iface_default`,
+`struct_iface_default_xunit`), and `#if` inside bodies (`if_ctor_body`).
+
 ## Adaptation rules
 
 Only cases that are still valid under the current spec and are not already
@@ -37,7 +46,10 @@ the port:
 - string literals passed to C APIs use the `c"..."` form;
 - locals are initialized (the current spec requires a definite initializer);
 - user binary operators are `static` with two explicit parameters;
+- unary operators stay member declarations (`int operator-() const`);
 - `catch (T)` binds a name: `catch (T e)`;
+- `use` may name several units in one statement (`use a, b,;`);
+- member visibility uses the `public`/`private` prefix or section labels;
 - enum and match patterns are qualified (`Color.Red`);
 - signed/unsigned and integer/float mixes use explicit `as` or suffixed
   literals.
