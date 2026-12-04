@@ -241,6 +241,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   exception_targets_.clear();
   ctor_cleanup_ = BlockId{};
   field_flags_.clear();
+  ctor_this_ = LocalId{};
   if (function.body.valid()) {
     lowered.entry = new_block();
     current_block_ = lowered.entry;
@@ -270,6 +271,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
       if (needs_cleanup) {
         ctor_cleanup_ = new_block();
         if (!function_unwind_.valid()) function_unwind_ = new_block();
+        if (!function.params.empty()) ctor_this_ = function.params.front();
         const auto& fields = types_.info(function.constructor_owner).fields;
         for (std::size_t i = 0; i < fields.size(); ++i) {
           if (!types_.is_struct(fields[i].type) ||
@@ -1082,6 +1084,23 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
       } else {
         const auto flag = field_flags_.find(mark->second);
         if (flag != field_flags_.end()) set_flag(flag->second);
+      }
+    }
+    // A body assignment directly constructs a struct field through its assignment hook:
+    // treat the field as constructed once the assignment completed.
+    if (ctor_this_.valid()) {
+      if (const auto* assign = std::get_if<hir::HirAssign>(&statement.data);
+          assign != nullptr && assign->place.local == ctor_this_ &&
+          assign->place.projections.size() == 2 &&
+          assign->place.projections[0].kind == hir::HirProjection::Kind::Deref &&
+          assign->place.projections[1].kind == hir::HirProjection::Kind::Field) {
+        const auto flag = field_flags_.find(assign->place.projections[1].field);
+        if (flag != field_flags_.end()) {
+          mir::AssignStmt set;
+          set.place = mir::Place{flag->second, {}};
+          set.rvalue = mir::Operand{types_.bool_type(), mir::BoolConstant{true}};
+          emit(mir::Stmt{statement.span, std::move(set)});
+        }
       }
     }
   }

@@ -65,6 +65,7 @@ class MirLowering {
   // fields that need a destructor).
   BlockId ctor_cleanup_;
   std::unordered_map<std::uint32_t, MirLocalId> field_flags_;
+  LocalId ctor_this_;
   std::vector<std::vector<LocalId>> block_scopes_;
   std::vector<std::size_t> loop_scope_depths_;
   std::vector<std::size_t> try_scope_depths_;

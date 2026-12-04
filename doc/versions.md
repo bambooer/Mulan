@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 671 — 2026-12-05
+
+Mark fields constructed by constructor-body assignments for unwind cleanup.
+
+- Constructor unwind cleanup only dropped fields recorded by the member-initializer list, so
+  `this.field = T(...)` followed by a throw leaked the field's destructor. Assignments to a
+  field of the object being constructed now set the field's construction flag once the
+  assignment completes.
+- Regression: `ctor_body_field_cleanup`.
+
 #### build 670 — 2026-12-05
 
 Allow bare alternative names for every user variant.
