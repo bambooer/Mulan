@@ -3866,3 +3866,4 @@ Initialize char arrays from string literals.
 - Add negative cases class_no_ctor, private_field_init, and private_method_call.
 - Add negative cases missing_return_method, duplicate_conformance, and use_uninitialized.
 - Add negative cases duplicate_const_overload and const_global_write.
+- Add negative cases static_op_arity and member_binary_op.
