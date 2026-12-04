@@ -10740,6 +10740,15 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
         hir::HirBlock wrapped;
         wrapped.stmts = std::move(initializers);
         if (arm_body.valid()) wrapped.stmts.push_back(arm_body);
+        // A normally completed arm releases its bindings before the scope exit.
+        for (const auto& [binding_name, binding_local] : bindings) {
+          (void)binding_name;
+          const TypeId binding_type = current_->locals[binding_local.value()].type;
+          wrapped.stmts.push_back(unit_.add_stmt(
+              arm.span,
+              hir::HirAssign{hir::HirPlace{binding_local, {}},
+                             zero_expr(binding_type, arm.span)}));
+        }
         body = unit_.add_stmt(arm.span, std::move(wrapped));
 
         if (!seen.insert(*alternative).second) {

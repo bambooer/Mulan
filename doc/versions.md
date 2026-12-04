@@ -3966,3 +3966,11 @@ Register generic-instance member operators for interface conformance.
   explicit `Self` receivers are skipped when matching a member `operator[]`.
 - Port generic_struct_iface.
 - Full CTest 294/294; regression 292/292.
+
+#### build 647 — 2026-12-04
+
+Release match bindings on normal arm completion and port weak cases.
+
+- Variant match arms clear their bindings after the body, so normal completion releases them.
+- Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
+- Full CTest 294/294; regression 295/295.
