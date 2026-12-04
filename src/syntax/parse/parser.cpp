@@ -77,6 +77,7 @@ const char* operator_symbol_text(TokenKind kind) {
     case TokenKind::Ampersand: return "&";
     case TokenKind::Pipe: return "|";
     case TokenKind::Caret: return "^";
+    case TokenKind::Tilde: return "~";
     case TokenKind::ShiftLeft: return "<<";
     case TokenKind::ShiftRight: return ">>";
     case TokenKind::EqualEqual: return "==";
@@ -543,19 +544,47 @@ void Parser::parse_top_item() {
         advance();
       }
     }
+    if (is_use) {
+      program_.uses.push_back(std::move(name));
+      // `use a.b, c.d, ...;` — a comma list with an accepted trailing comma (S15.3.R02.1).
+      while (match(TokenKind::Comma)) {
+        if (at(TokenKind::Semicolon)) break;
+        match(TokenKind::Dot);  // `use .relative;`-style relative entry
+        if (!at(TokenKind::Identifier)) {
+          error(peek(), DiagId::ParseExpectedToken,
+                "expected a unit name after ','");
+          skip_top_item();
+          return;
+        }
+        std::string next(token_text(peek()));
+        advance();
+        while (match(TokenKind::Dot)) {
+          if (!at(TokenKind::Identifier)) {
+            error(peek(), DiagId::ParseExpectedToken,
+                  "expected a unit name segment after '.'");
+            skip_top_item();
+            return;
+          }
+          next += ".";
+          next += std::string(token_text(peek()));
+          advance();
+        }
+        program_.uses.push_back(std::move(next));
+      }
+      if (!expect(TokenKind::Semicolon, "';'")) {
+        skip_top_item();
+      }
+      return;
+    }
     if (!expect(TokenKind::Semicolon, "';'")) {
       skip_top_item();
       return;
     }
-    if (is_use) {
-      program_.uses.push_back(std::move(name));
-    } else {
-      program_.unit_name = std::move(name);
-      if (visibility == ast::Visibility::Public) {
-        program_.unit_visibility = ast::Visibility::Public;
-      } else if (visibility == ast::Visibility::Private) {
-        program_.unit_visibility = ast::Visibility::Private;
-      }
+    program_.unit_name = std::move(name);
+    if (visibility == ast::Visibility::Public) {
+      program_.unit_visibility = ast::Visibility::Public;
+    } else if (visibility == ast::Visibility::Private) {
+      program_.unit_visibility = ast::Visibility::Private;
     }
     return;
   }
@@ -1019,6 +1048,13 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       advance();
       continue;
     }
+    // Member-level visibility prefix (`private int x;`, `public int f() {}`, S06/07).
+    bool member_private = section_private;
+    if ((at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) &&
+        peek(1).kind != TokenKind::Colon) {
+      member_private = at(TokenKind::KwPrivate);
+      advance();
+    }
     bool member_is_static = false;
     Span member_static_start;
     if (match(TokenKind::KwStatic)) {
@@ -1074,7 +1110,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           std::vector<ast::Param>{}, body);
       dtor->is_destructor = true;
       dtor->is_noexcept = dtor_noexcept;
-      dtor->is_private = section_private;
+      dtor->is_private = member_private;
       methods.push_back(dtor);
       continue;
     }
@@ -1132,7 +1168,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       }
       ctor->is_noexcept = ctor_noexcept;
       ctor->member_inits = std::move(member_inits);
-      ctor->is_private = section_private;
+      ctor->is_private = member_private;
       methods.push_back(ctor);
       continue;
     }
@@ -1245,7 +1281,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         op->returns_ref = member_returns_ref;
         op->returns_const_ref = member_returns_const_ref;
         op->is_noexcept = op_noexcept;
-        op->is_private = section_private;
+        op->is_private = member_private;
         methods.push_back(op);
         continue;
       }
@@ -1329,7 +1365,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       method->returns_ref = member_returns_ref;
       method->returns_const_ref = member_returns_const_ref;
       method->is_noexcept = method_noexcept;
-      method->is_private = section_private;
+      method->is_private = member_private;
       methods.push_back(method);
       continue;
     }
@@ -1346,7 +1382,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       field.span = field_name.span;
       field.type = type;
       field.name = intern(field_name);
-      field.is_private = section_private;
+      field.is_private = member_private;
       field.is_const = member_is_const;
       if (match(TokenKind::Equal)) {
         field.default_init = parse_expression();

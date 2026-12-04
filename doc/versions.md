@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 649 — 2026-12-04
+
+Accept `use` lists, member visibility prefixes, and unary `~` operators.
+
+- `use a.b, c.d, ...;` accepts a comma list with an optional trailing comma (S15.3.R02.1).
+- `public`/`private` prefixes are accepted on individual fields, constructors, destructors,
+  methods, and operators; `public:` / `private:` sections keep working.
+- A member `operator~()` declaration parses as a unary operator.
+- Regression: `use_list`, `op_neg`, `member_visibility`; `struct_iface_default_xunit` now
+  implements its interface method with a private method.
+
 #### build 648 — 2026-12-04
 
 Register aggregate placeholders before lowering fields.
