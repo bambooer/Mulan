@@ -3939,3 +3939,12 @@ Index `this` through the receiver's subscript operator.
 - `this[i]` resolves the member `operator[]` in methods and interface defaults.
 - Port contract_default_this.
 - Full CTest 294/294; regression 289/289.
+
+#### build 644 — 2026-12-04
+
+Release method-container and cursor loop bindings at loop end.
+
+- for-in container/cursor value bindings are declared in the loop block, so their
+  managed contents are released at loop end.
+- Port cursor_rc_release.
+- Full CTest 294/294; regression 290/290.

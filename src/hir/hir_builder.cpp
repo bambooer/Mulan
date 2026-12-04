@@ -9155,6 +9155,9 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
   if (hooked_move.has_value()) {
     outer.stmts.push_back(unit_.add_stmt(
         span, hir::HirLocalDecl{value_local, zero_expr(element, span)}));
+  } else {
+    outer.stmts.push_back(unit_.add_stmt(
+        span, hir::HirLocalDecl{value_local, zero_expr(value_type, span)}));
   }
   if (cursor_init.valid()) outer.stmts.push_back(cursor_init);
   if (outer.stmts.empty()) {
@@ -9369,6 +9372,9 @@ HirStmtId HirBuilder::build_for_in_container(const ast::ForInStmt& for_in,
   if (hooked_move.has_value()) {
     outer.stmts.push_back(unit_.add_stmt(
         span, hir::HirLocalDecl{value_local, zero_expr(element, span)}));
+  } else {
+    outer.stmts.push_back(unit_.add_stmt(
+        span, hir::HirLocalDecl{value_local, zero_expr(value_type, span)}));
   }
   outer.stmts.push_back(unit_.add_stmt(
       span, hir::HirFor{init, condition, step, body}));
