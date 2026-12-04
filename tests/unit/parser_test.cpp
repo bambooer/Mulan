@@ -195,7 +195,7 @@ MU_TEST(parser, parses_dynamic_interface_types) {
       "interface Shape { int area() const; }\n"
       "class R : Shape { int area() const { return 1; } }\n"
       "int apply(dynamic Shape s) { return s.area(); }\n"
-      "int main() { R r = R(); return apply(r); }\n");
+      "int main() { R r = new R(); return apply(r); }\n");
   CHECK(!parsed.diag.has_errors());
 }
 
@@ -372,7 +372,7 @@ MU_TEST(parser, parses_class_declarations) {
   Parsed parsed(
       "class Point { int x, y; Point(int a, int b) { x = a; y = b; } "
       "int sum() const { return x + y; } }\n"
-      "int main() { Point p = Point(1, 2); return p.sum(); }\n");
+      "int main() { Point p = new Point(1, 2); return p.sum(); }\n");
   CHECK(!parsed.diag.has_errors());
   CHECK_EQ(parsed.program.structs.size(), 1u);
   CHECK(parsed.program.structs[0]->is_class);
@@ -382,7 +382,7 @@ MU_TEST(parser, parses_class_declarations) {
 MU_TEST(parser, parses_destructors) {
   Parsed parsed(
       "class C { int x; C() { x = 0; } ~C() { x = 1; } }\n"
-      "int main() { C c = C(); return 0; }\n");
+      "int main() { C c = new C(); return 0; }\n");
   CHECK(!parsed.diag.has_errors());
   CHECK_EQ(parsed.program.structs[0]->methods.size(), 2u);
   bool saw_destructor = false;
@@ -632,7 +632,7 @@ MU_TEST(parser, parses_extern_declarations) {
 MU_TEST(parser, parses_try_and_throw) {
   Parsed parsed(
       "class E : Error { int v; E() { v = 0; } }\n"
-      "int f() { try { throw E(); } catch (E e) { throw; } return 0; }\n"
+      "int f() { try { throw new E(); } catch (E e) { throw; } return 0; }\n"
       "int main() { try { return f(); } catch (E e) { return 1; } }\n");
   CHECK(!parsed.diag.has_errors());
 

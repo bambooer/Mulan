@@ -239,7 +239,7 @@ MU_TEST(codegen, lowers_dynamic_upcasts) {
       "interface J : I { int size() const; }\n"
       "class Box : J { int v; Box(int x) { v = x; } int id() const { return v; } "
       "int size() const { return 1; } }\n"
-      "int main() { Box b = Box(6); dynamic J j = b; dynamic I i = j; "
+      "int main() { Box b = new Box(6); dynamic J j = b; dynamic I i = j; "
       "return i.id() - 6; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
@@ -250,7 +250,7 @@ MU_TEST(codegen, lowers_dynamic_is_and_as) {
   Emitted emitted(
       "interface I { int get() const; }\n"
       "class A : I, Exception { int v; A(int x) { v = x; } int get() const { return v; } }\n"
-      "int main() { A a = A(5); dynamic I d = a; A e = d as A; "
+      "int main() { A a = new A(5); dynamic I d = a; A e = d as A; "
       "return 1 if d is A else 0; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
@@ -262,7 +262,7 @@ MU_TEST(codegen, builds_interface_tables_for_interface_catch) {
   Emitted emitted(
       "interface I { int get() const; }\n"
       "class C : I, Exception { int v; C(int x) { v = x; } int get() const { return v; } }\n"
-      "int main() { try { throw C(9); } catch (I e) { return e.get() - 9; } }\n");
+      "int main() { try { throw new C(9); } catch (I e) { return e.get() - 9; } }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("muc_iface_") != std::string::npos);
@@ -272,7 +272,7 @@ MU_TEST(codegen, builds_interface_tables_for_interface_catch) {
 MU_TEST(codegen, lowers_exceptions_without_setjmp) {
   Emitted emitted(
       "class E : Error { int v; E(int x) { v = x; } int get() const { return v; } }\n"
-      "int f(int x) { try { throw E(x); } catch (E e) { return e.get(); } }\n"
+      "int f(int x) { try { throw new E(x); } catch (E e) { return e.get(); } }\n"
       "int main() { return f(-2); }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
@@ -285,7 +285,7 @@ MU_TEST(codegen, lowers_dynamic_interface_dispatch) {
       "interface Shape { int area() const; }\n"
       "class R : Shape { int v; R(int x) { v = x; } int area() const { return v; } }\n"
       "int apply(dynamic Shape s) { return s.area(); }\n"
-      "int main() { R r = R(7); return apply(r) - 7; }\n");
+      "int main() { R r = new R(7); return apply(r) - 7; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find(".vtable") != std::string::npos);
@@ -296,7 +296,7 @@ MU_TEST(codegen, releases_dynamic_interface_values) {
   Emitted emitted(
       "interface I { int get() const; }\n"
       "class C : I, Exception { int v; C(int x) { v = x; } int get() const { return v; } }\n"
-      "int helper() { C c = C(1); dynamic I d = c; return d.get(); }\n"
+      "int helper() { C c = new C(1); dynamic I d = c; return d.get(); }\n"
       "int main() { return helper(); }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
@@ -307,7 +307,7 @@ MU_TEST(codegen, releases_dynamic_interface_values) {
 MU_TEST(codegen, lowers_classes) {
   Emitted emitted(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"
-      "int f() { C c = C(5); return c.get(); }\n");
+      "int f() { C c = new C(5); return c.get(); }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
@@ -317,7 +317,7 @@ MU_TEST(codegen, lowers_classes) {
 MU_TEST(codegen, emits_class_reference_counting_hooks) {
   Emitted emitted(
       "class C { int x; C(int v) { x = v; } }\n"
-      "int f() { C a = C(1); C b = a; b = C(2); return 0; }\n");
+      "int f() { C a = new C(1); C b = a; b = new C(2); return 0; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("@muc_rt_retain") != std::string::npos);
@@ -339,7 +339,7 @@ MU_TEST(codegen, calls_class_destructors_and_drops_fields) {
   Emitted emitted(
       "class Flag { int v; Flag() { v = 0; } void bump() { v = v + 1; } }\n"
       "class C { Flag f; C(Flag p) { f = p; } ~C() { f.bump(); } }\n"
-      "int f() { Flag x = Flag(); C c = C(x); return 0; }\n");
+      "int f() { Flag x = new Flag(); C c = new C(x); return 0; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
   CHECK(emitted.result.ir.find("@C.__dtor") != std::string::npos);

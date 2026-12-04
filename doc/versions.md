@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 666 — 2026-12-04
+
+Reject `C(...)` as class construction.
+
+- S04.1.R02.1: class objects are created with `new C` / `new C(...)` only. A class type
+  name in a constructor expression is now `E_SEMA_UNSUPPORTED`; language-provided error
+  classes keep their internal construction path used by `throw`. Compiler fixtures and unit
+  snippets were updated to the `new` spelling.
+- Regression: negative `class_construct_expr`.
+
 #### build 665 — 2026-12-04
 
 Direct-initialize member-init fields and destroy nested destructor fields.

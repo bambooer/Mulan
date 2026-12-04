@@ -352,7 +352,7 @@ MU_TEST(mir, lowers_dynamic_interface_dispatch) {
       "interface Shape { int area() const; }\n"
       "class R : Shape { int v; R(int x) { v = x; } int area() const { return v; } }\n"
       "int apply(dynamic Shape s) { return s.area(); }\n"
-      "int main() { R r = R(7); return apply(r) - 7; }\n");
+      "int main() { R r = new R(7); return apply(r) - 7; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
   const std::string dump = lowered.dump();
@@ -383,7 +383,7 @@ MU_TEST(mir, lowers_safety_checks_to_raises) {
 MU_TEST(mir, lowers_exceptions_to_pending_checks) {
   LoweredMir lowered(
       "class E : Error { int v; E(int x) { v = x; } int get() const { return v; } }\n"
-      "int f(int x) { try { throw E(x); } catch (E e) { return e.get(); } }\n"
+      "int f(int x) { try { throw new E(x); } catch (E e) { return e.get(); } }\n"
       "int main() { return f(-2); }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
@@ -397,7 +397,7 @@ MU_TEST(mir, reference_counts_dynamic_interface_values) {
   LoweredMir lowered(
       "interface I { int get() const; }\n"
       "class C : I, Exception { int v; C(int x) { v = x; } int get() const { return v; } }\n"
-      "int helper() { C c = C(1); dynamic I d = c; return d.get(); }\n"
+      "int helper() { C c = new C(1); dynamic I d = c; return d.get(); }\n"
       "int main() { return helper(); }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
@@ -410,7 +410,7 @@ MU_TEST(mir, lowers_dynamic_is_and_as) {
   LoweredMir lowered(
       "interface I { int get() const; }\n"
       "class A : I, Exception { int v; A(int x) { v = x; } int get() const { return v; } }\n"
-      "int main() { A a = A(5); dynamic I d = a; A e = d as A; "
+      "int main() { A a = new A(5); dynamic I d = a; A e = d as A; "
       "return 1 if d is A else 0; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
@@ -422,7 +422,7 @@ MU_TEST(mir, lowers_dynamic_is_and_as) {
 MU_TEST(mir, lowers_class_construction_to_allocation) {
   LoweredMir lowered(
       "class C { int x; C(int v) { x = v; } int get() const { return x; } }\n"
-      "int f() { C c = C(5); return c.get(); }\n");
+      "int f() { C c = new C(5); return c.get(); }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 
@@ -439,8 +439,8 @@ MU_TEST(mir, lowers_class_construction_to_allocation) {
 MU_TEST(mir, inserts_class_reference_counting) {
   LoweredMir lowered(
       "class C { int x; C(int v) { x = v; } }\n"
-      "C make() { return C(1); }\n"
-      "int f() { C a = C(1); C b = a; b = C(2); C c = make(); return 0; }\n");
+      "C make() { return new C(1); }\n"
+      "int f() { C a = new C(1); C b = a; b = new C(2); C c = make(); return 0; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 

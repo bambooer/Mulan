@@ -13933,6 +13933,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (named.has_value() &&
           (types_.is_struct(*named) || types_.is_class(*named))) {
         const TypeId struct_type = *named;
+        if (types_.is_class(struct_type) &&
+            !builtin_error_class(interner_.view(callee_name)).has_value()) {
+          // S04.1.R02.1: class objects are created only with `new C` / `new C(...)`.
+          error(expr.span, DiagId::SemaUnsupported,
+                "class '" + type_name(struct_type) +
+                    "' cannot be constructed with '" + type_name(struct_type) +
+                    "(...)'; use 'new " + type_name(struct_type) + "'");
+          return make_error(expr.span);
+        }
         const TypeInfo& info = types_.info(struct_type);
         bool has_ctor = ctor_lists_.contains(struct_type.value());
         if (!has_ctor && types_.is_class(struct_type)) {
