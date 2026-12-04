@@ -3877,3 +3877,4 @@ Require initializers for const fields in literals.
 - Add the const_field_uninit negative case.
 - Full CTest 294/294.
 - Add negative cases array_init_too_many, array_init_type, and cast_float_pointer.
+- Add negative cases byte_literal_range, float_to_int, and bool_to_int.
