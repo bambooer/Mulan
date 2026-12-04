@@ -7263,13 +7263,21 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
     }
     return value;
   }
-  if (!place_capable_expr(argument)) {
+  std::optional<hir::HirPlace> place;
+  if (place_capable_expr(argument)) {
+    place = resolve_place(argument);
+  } else if (argument.kind == ast::NodeKind::Call) {
+    // A ref-returning call is a place; bind the parameter to the returned storage.
+    bool handled = false;
+    place = resolve_ref_assignment_place(argument, span, &handled,
+                                         parameter.mode != hir::ParamMode::ConstRef);
+    if (!handled) place.reset();
+  }
+  if (!place) {
     error(span, DiagId::SemaTypeMismatch,
           "a ref argument must be an addressable lvalue");
     return make_error(span);
   }
-  std::optional<hir::HirPlace> place = resolve_place(argument);
-  if (!place) return make_error(span);
   check_moved_place(*place, span);
   if ((parameter.mode == hir::ParamMode::Ref ||
        parameter.mode == hir::ParamMode::MoveRef) &&

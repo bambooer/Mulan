@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 657 — 2026-12-04
+
+Bind ref-returning calls as ref arguments.
+
+- `f(obj.at(i))` where the call returns `ref T` now resolves the returned storage as the
+  place for a `ref`/`const ref` parameter instead of requiring a syntactic lvalue.
+- Regression: `ref_return` (borrowed indexing, borrowed receiver, `for ref`, struct
+  elements).
+
 #### build 656 — 2026-12-04
 
 Declare struct/class names before variants and placeholder generic variants.
