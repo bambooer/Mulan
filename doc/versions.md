@@ -3876,3 +3876,4 @@ Require initializers for const fields in literals.
 - Empty/partial struct literals reject const fields without a default member initializer.
 - Add the const_field_uninit negative case.
 - Full CTest 294/294.
+- Add negative cases array_init_too_many, array_init_type, and cast_float_pointer.
