@@ -33,6 +33,9 @@ int main() {
         }
         int after = match v { Value.Int(n): n; Value.Pair(a, b): a + b; Value.None: -1; };
         printf(c"%d\n", after);
+        // A match expression without an expected type still infers its result in a
+        // variadic argument, even after an arm-binding match on the same scrutinee.
+        printf(c"%d\n", match v { Value.Int(n): n; Value.Pair(a, b): a + b; Value.None: -1; });
 
         Value m = Value.Pair(3, 4);
         int q = match move m {

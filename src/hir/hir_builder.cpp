@@ -10722,6 +10722,9 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
         std::vector<std::pair<InternedString, LocalId>> bindings;
         std::vector<HirStmtId> initializers;
         const bool scoped_bindings = binding_count > 0;
+        // Capture the enclosing scope before `add_local` inserts the bindings into it.
+        const auto saved_scope = scope_;
+        const auto saved_checked = checked_ref_bindings_;
         if (scoped_bindings) scope_declared_.push_back({});
         for (std::size_t b = 0; b < binding_count && b < alt.payload.size(); ++b) {
           const ast::Expr* argument = call_pattern->args[b];
@@ -10765,12 +10768,13 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
               argument->span, hir::HirLocalDecl{local, value}));
         }
 
-        const auto saved_scope = scope_;
-        const auto saved_checked = checked_ref_bindings_;
-        for (const auto& [name, local] : bindings) scope_[name] = local;
+        const auto saved_scope_inner = scope_;
+        const auto saved_checked_inner = checked_ref_bindings_;
         moved_places_ = initial_moved;
         const HirStmtId arm_body =
             build_match_arm_body(arm, result_local, result_type);
+        scope_ = saved_scope_inner;
+        checked_ref_bindings_ = saved_checked_inner;
         scope_ = saved_scope;
         checked_ref_bindings_ = saved_checked;
         arm_moved.push_back(moved_places_);

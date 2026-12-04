@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 650 — 2026-12-04
+
+Keep match arm bindings scoped to their arm.
+
+- `build_match` captured the scope after `add_local` had already inserted the arm bindings,
+  so value/ref bindings stayed visible after the match (and could poison later type
+  inference, e.g. a `match` expression used as a variadic argument). The enclosing scope is
+  now captured before the bindings are declared.
+- Regression: negative `match_binding_scope`; `variant_match` prints an inline match
+  expression in a variadic argument.
+
 #### build 649 — 2026-12-04
 
 Accept `use` lists, member visibility prefixes, and unary `~` operators.
