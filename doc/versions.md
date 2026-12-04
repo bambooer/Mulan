@@ -3987,6 +3987,11 @@ Register generic instances before lowering their fields.
   field of an incomplete type still reports a diagnostic.
 - Regression: `generic_selfref`.
 
+`std.mem` also gains `fill<T>`, `copy<T>`, and `align_up` (library code; no compiler
+change): `fill`/`copy` assign element by element so managed elements keep their RC,
+copying into a short destination raises `IndexError`, and `align_up` requires a positive
+power-of-two alignment. Regression: `mem_helpers`.
+
 #### build 654 — 2026-12-04
 
 Materialize a diamond interface's shared default once.
