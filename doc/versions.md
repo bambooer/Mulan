@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 654 — 2026-12-04
+
+Materialize a diamond interface's shared default once.
+
+- When a type conforms to two sub-interfaces of one ancestor, the ancestor's default method
+  is collected through both paths. The second path now recognises the already-materialized
+  method and continues instead of reporting "does not implement interface method".
+- Regression: `diamond_default`, `iface_diamond_default`.
+
 #### build 653 — 2026-12-04
 
 Synthesize zero-argument constructors with default member initializers.

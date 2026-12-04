@@ -1992,7 +1992,12 @@ void HirBuilder::check_conformance() {
               already_synthesized =
                   method_ids_.contains(key) && !is_extension_method(key);
             }
-            if (has_default && !types_.is_error(owner_type) && !already_synthesized) {
+            if (has_default) {
+              if (types_.is_error(owner_type)) continue;
+              if (already_synthesized) {
+                // A shared ancestor's default was already materialized through another path.
+                continue;
+              }
               {
                 hir::HirFunction synthesized;
                 if (required.is_operator) {
