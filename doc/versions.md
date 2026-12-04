@@ -3975,6 +3975,21 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 663 — 2026-12-04
+
+Release abandoned expression temporaries on exception paths.
+
+- A throwing call abandoned the temporaries already evaluated in the statement (for example
+  an earlier argument's handle), leaking them. The exception edge now releases the
+  innermost statement's temporaries (all of them when unwinding out of the function); the
+  normal statement end still releases on the success path.
+- `throw` releases the temporaries of the throwing statement after the runtime has retained
+  the exception value.
+- A class construction whose constructor (or argument) throws is marked as in progress, so
+  its destructor does not run on the exception edge (partial construction). The allocation
+  itself is currently left to the process (see TODO).
+- Regression: `arg_eval_unwind`; `exception_ctor`/`exception_owner` keep their semantics.
+
 #### build 662 — 2026-12-04
 
 Register generic-instance lifecycle hooks.

@@ -37,8 +37,17 @@ class MirLowering {
   void emit_struct_drop(LocalId local, Span span);
   // Releases expression temporaries created since `mark` and truncates the list.
   void emit_statement_temp_releases(std::size_t mark, Span span);
+  // Releases (without truncating) expression temporaries created since `mark`; used on
+  // exception edges so the normal statement-end release still runs on the success path.
+  void emit_temp_releases_from(std::size_t mark, Span span);
   std::vector<bool> top_level_locals_;
   std::vector<MirLocalId> statement_temps_;
+  // Class-construction temps whose constructor has not completed; their destructor must not
+  // run if the constructor (or an argument) throws.
+  std::vector<MirLocalId> constructing_temps_;
+  // Marks of the statement-temp list for each active `lower_stmt` invocation; the exception
+  // edge releases everything evaluated so far in the innermost statement.
+  std::vector<std::size_t> statement_temp_marks_;
   std::vector<std::vector<LocalId>> block_scopes_;
   std::vector<std::size_t> loop_scope_depths_;
   std::vector<std::size_t> try_scope_depths_;

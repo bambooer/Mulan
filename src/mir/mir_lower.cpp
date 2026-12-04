@@ -408,6 +408,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
   if (!current_block_.valid()) return;  // dead code after a return
 
   const std::size_t temp_mark = statement_temps_.size();
+  statement_temp_marks_.push_back(temp_mark);
   std::visit(
       [&](const auto& data) {
         using T = std::decay_t<decltype(data)>;
@@ -816,6 +817,11 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
               try_scope_depths_.empty() ? 0 : try_scope_depths_.back(),
               statement.span);
           emit(mir::Stmt{statement.span, std::move(thrown)});
+          // The runtime retained the exception value; abandon the statement's temporaries
+          // (including the thrown value expression) on this path.
+          if (!statement_temp_marks_.empty()) {
+            emit_temp_releases_from(statement_temp_marks_.back(), statement.span);
+          }
           const BlockId target =
               exception_targets_.empty() ? ensure_unwind() : exception_targets_.back();
           set_terminator(mir::GotoTerminator{target});
@@ -843,18 +849,31 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           set_terminator(mir::GotoTerminator{loop_stack_.back().continue_target});
           current_block_ = BlockId{};
         }
-      },
-      statement.data);
+      }, statement.data);
 
+  statement_temp_marks_.pop_back();
   // Release owned temporaries created by this statement's expressions.
   emit_statement_temp_releases(temp_mark, statement.span);
 }
 
 void MirLowering::emit_statement_temp_releases(std::size_t mark, Span span) {
+  emit_temp_releases_from(mark, span);
+  if (statement_temps_.size() > mark) statement_temps_.resize(mark);
+}
+
+void MirLowering::emit_temp_releases_from(std::size_t mark, Span span) {
   if (!current_block_.valid()) return;
   for (std::size_t i = statement_temps_.size(); i > mark; --i) {
     const MirLocalId id = statement_temps_[i - 1];
     if (!id.valid() || id.value() >= function_->locals.size()) continue;
+    bool constructing = false;
+    for (MirLocalId candidate : constructing_temps_) {
+      if (candidate.value() == id.value()) {
+        constructing = true;
+        break;
+      }
+    }
+    if (constructing) continue;  // partially constructed: the destructor must not run
     const TypeId type = function_->locals[id.value()].type;
     if (!managed_value(type)) continue;
     mir::Place place{id, {}};
@@ -870,7 +889,6 @@ void MirLowering::emit_statement_temp_releases(std::size_t mark, Span span) {
       emit(mir::Stmt{span, mir::ClearStmt{place, type}});
     }
   }
-  statement_temps_.resize(mark);
 }
 
 mir::Operand MirLowering::lower_expr(HirExprId id) {
@@ -1103,6 +1121,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             allocate.bytes = (types_.info(expr.type).object_bits + 7) / 8;
             emit(mir::Stmt{expr.span, std::move(allocate)});
 
+            constructing_temps_.push_back(destination);
             std::vector<mir::Operand> args;
             args.reserve(data.args.size() + 1);
             args.push_back(copy_of(destination, expr.type));
@@ -1121,7 +1140,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             mir::CallStmt call;
             call.callee = data.ctor;
             call.args = std::move(args);
-            emit(mir::Stmt{expr.span, std::move(call)});
+            block(current_block_).stmts.push_back(
+                mir::Stmt{expr.span, std::move(call)});
+            emit_exception_check();
+            constructing_temps_.pop_back();
             for (auto& [source, source_type] : move_sources) {
               mir::AssignStmt clear;
               clear.place = std::move(source);
@@ -2121,6 +2143,14 @@ void MirLowering::emit_exception_check() {
   set_terminator(std::move(branch));
   current_block_ = failure;
   if (!emitting_drop_) {
+    // Abandoned expression temporaries are released on the exception edge; the normal
+    // statement-end release still covers the success path.
+    if (!statement_temp_marks_.empty()) {
+      const std::size_t from = exception_targets_.empty()
+                                   ? 0
+                                   : statement_temp_marks_.back();
+      emit_temp_releases_from(from, function_->span);
+    }
     if (try_scope_depths_.empty()) {
       emit_scope_drops(0, function_->span, true);
     } else {
