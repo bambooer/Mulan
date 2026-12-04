@@ -3868,3 +3868,11 @@ Initialize char arrays from string literals.
 - Add negative cases duplicate_const_overload and const_global_write.
 - Add negative cases static_op_arity and member_binary_op.
 - Add negative cases static_subscript and iface_binary_nonstatic.
+
+#### build 637 — 2026-12-04
+
+Require initializers for const fields in literals.
+
+- Empty/partial struct literals reject const fields without a default member initializer.
+- Add the const_field_uninit negative case.
+- Full CTest 294/294.

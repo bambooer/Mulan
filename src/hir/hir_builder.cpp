@@ -13670,6 +13670,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
           return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
         }
+        const ast::StructDecl* declaration = nullptr;
+        for (const auto& [type, decl] : declared_structs_) {
+          if (type == struct_type) {
+            declaration = decl;
+            break;
+          }
+        }
+        if (declaration == nullptr) {
+          if (const auto found = generic_instance_decls_.find(struct_type.value());
+              found != generic_instance_decls_.end()) {
+            declaration = found->second;
+          }
+        }
         for (std::size_t i = 0; i < info.fields.size(); ++i) {
           if (info.fields[i].is_private && current_method_owner_ != struct_type) {
             error(expr.span, DiagId::SemaPrivateAccess,
@@ -13679,6 +13692,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           if (i < call.args.size()) {
             values.push_back(build_expr(*call.args[i], field_type));
           } else {
+            const bool has_default =
+                declaration != nullptr && i < declaration->fields.size() &&
+                declaration->fields[i].default_init != nullptr;
+            if (info.fields[i].is_const && !has_default) {
+              error(expr.span, DiagId::SemaMissingInitializer,
+                    "const field '" + info.fields[i].name + "' must be initialized");
+            }
             values.push_back(zero_expr(field_type, expr.span));
           }
         }
@@ -14312,6 +14332,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         std::vector<HirExprId> values;
         values.reserve(info.fields.size());
+        const ast::StructDecl* declaration = nullptr;
+        for (const auto& [type, decl] : declared_structs_) {
+          if (type == expected) {
+            declaration = decl;
+            break;
+          }
+        }
+        if (declaration == nullptr) {
+          if (const auto found = generic_instance_decls_.find(expected.value());
+              found != generic_instance_decls_.end()) {
+            declaration = found->second;
+          }
+        }
         for (std::size_t i = 0; i < info.fields.size(); ++i) {
           if (info.fields[i].is_private && current_method_owner_ != expected) {
             error(expr.span, DiagId::SemaPrivateAccess,
@@ -14321,6 +14354,13 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           if (i < literal.elements.size()) {
             values.push_back(build_expr(*literal.elements[i], field_type));
           } else {
+            const bool has_default =
+                declaration != nullptr && i < declaration->fields.size() &&
+                declaration->fields[i].default_init != nullptr;
+            if (info.fields[i].is_const && !has_default) {
+              error(expr.span, DiagId::SemaMissingInitializer,
+                    "const field '" + info.fields[i].name + "' must be initialized");
+            }
             values.push_back(zero_expr(field_type, expr.span));
           }
         }
