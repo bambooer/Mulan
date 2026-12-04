@@ -3859,3 +3859,4 @@ Initialize char arrays from string literals.
 - Add negative cases member_on_non_struct, arrow_non_pointer, and ctor_arg_count.
 - Add negative cases while_non_bool, const_array_element_write, and iface_conformance_missing.
 - Add negative cases too_many_args, field_init_type, and bitwise_float.
+- Add negative cases duplicate_class_field and zero_length_array.
