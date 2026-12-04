@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 680 — 2026-12-05
+
+Reject a mutable `ref` return rooted in a readonly location.
+
+- A `ref T` return whose root is a `const ref` parameter (or a `const` method's `this`)
+  would hand out a mutable borrow of a readonly location; it is now a compile error
+  (S11.2/S06.7), while `const ref T` returns remain valid.
+- Negative regression: `ref_return_const`.
+
 #### build 679 — 2026-12-05
 
 Make the for-in index read-only.

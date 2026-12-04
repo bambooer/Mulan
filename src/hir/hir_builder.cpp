@@ -8054,8 +8054,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         } else if (std::optional<hir::HirPlace> place = resolve_place(*ret.value)) {
           check_moved_place(*place, ret.span);
           bool rooted = false;
+          bool readonly_root = false;
           if (current_this_.valid()) {
             rooted = place->local == current_this_;
+            readonly_root = current_method_is_const_;
           } else {
             LocalId ref_param{};
             int ref_params = 0;
@@ -8064,6 +8066,7 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
               if (mode == hir::ParamMode::Ref || mode == hir::ParamMode::ConstRef) {
                 ++ref_params;
                 ref_param = param;
+                readonly_root = mode == hir::ParamMode::ConstRef;
               }
             }
             rooted = ref_params == 1 && place->local == ref_param;
@@ -8071,6 +8074,10 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
           if (!rooted) {
             error(ret.span, DiagId::SemaUnsupported,
                   "a ref return must borrow 'this' (method) or the unique ref parameter");
+          } else if (readonly_root && !current_->returns_const_ref) {
+            // S11.2.R? / S06.7: a readonly root cannot yield a mutable borrow.
+            error(ret.span, DiagId::SemaConstAssignment,
+                  "cannot return a mutable ref to a readonly (const) location");
           } else if (!types_.is_pointer(current_->return_type) ||
                      place_type(*place) != types_.info(current_->return_type).element) {
             error(ret.span, DiagId::SemaTypeMismatch,
