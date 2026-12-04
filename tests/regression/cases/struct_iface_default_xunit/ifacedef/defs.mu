@@ -1,4 +1,6 @@
-public unit defs;
+// Helper unit: the default body names a unit-private struct, so a struct in another unit can
+// only be satisfied by resolving the body in this unit.
+public unit;
 
 struct Tag { int v; }
 
