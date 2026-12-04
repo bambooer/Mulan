@@ -16,12 +16,12 @@ class Box : I, Exception {
 int main() {
     int r = 0;
     try {
-        throw MyError(1);
+        throw new MyError(1);
     } catch (Error e) {
         r = r + 1;
     }
     try {
-        throw Box(7);
+        throw new Box(7);
     } catch (I e) {
         r = r + e.get();
     }
@@ -33,3 +33,4 @@ int main() {
     }
     return r - 10;
 }
+

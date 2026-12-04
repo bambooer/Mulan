@@ -22,7 +22,7 @@ class B : I {
 }
 
 int main() {
-    A a = A(3);
+    A a = new A(3);
     dynamic I i = a;
     int r = 0;
     if (i is J) {
@@ -32,10 +32,11 @@ int main() {
     if (i is I) {
         r = r + 1;
     }
-    B b = B(4);
+    B b = new B(4);
     dynamic I ib = b;
     if (ib is J) {
         r = r + 100;
     }
     return r - 6;
 }
+

@@ -9,7 +9,7 @@ int f() noexcept {
 
 int g() {
     try {
-        throw E();
+        throw new E();
     } catch (E e) {
         return 1;
     }
@@ -18,3 +18,4 @@ int g() {
 int main() {
     return f() - 3 + g() - 1;
 }
+

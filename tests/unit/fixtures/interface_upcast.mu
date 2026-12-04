@@ -19,8 +19,9 @@ int use_i(dynamic I i) {
 }
 
 int main() {
-    Box b = Box(6);
+    Box b = new Box(6);
     dynamic J j = b;
     dynamic I i = j;
     return use_i(i) - 6;
 }
+

@@ -19,6 +19,7 @@ int apply(dynamic Named n) {
 }
 
 int main() {
-    Box b = Box(4);
+    Box b = new Box(4);
     return apply(b) - 4;
 }
+

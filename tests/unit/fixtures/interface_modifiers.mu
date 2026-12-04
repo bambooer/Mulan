@@ -20,7 +20,8 @@ class D : K {
 }
 
 int main() {
-    C c = C();
-    D d = D();
+    C c = new C();
+    D d = new D();
     return c.f() + d.f() - 3;
 }
+

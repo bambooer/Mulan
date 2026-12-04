@@ -15,6 +15,7 @@ int apply(dynamic Base b) {
 }
 
 int main() {
-    Box b = Box(4);
+    Box b = new Box(4);
     return apply(b) - 8;
 }
+

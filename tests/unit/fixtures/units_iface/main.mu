@@ -12,6 +12,7 @@ int apply(dynamic Shape x) {
 }
 
 int main() {
-    Square q = Square(3);
+    Square q = new Square(3);
     return apply(q) - 9;
 }
+
