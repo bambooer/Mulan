@@ -3682,6 +3682,35 @@ void HirBuilder::declare_functions() {
       lowered.params.push_back(local);
     }
 
+    if (name == "main" && !function->is_extern && !function->is_export) {
+      // S06.6.R01: `int main()` or `int main(int argc, char** argv)`.
+      if (lowered.return_type != types_.int_type()) {
+        error(function->span, DiagId::SemaTypeMismatch, "`main` must return `int`");
+      }
+      if (!function->params.empty() && function->params.size() != 2) {
+        error(function->span, DiagId::SemaArgumentCount,
+              "`main` must have either no parameters or exactly 2");
+      } else if (function->params.size() == 2) {
+        const TypeId first = function->params[0].type != nullptr
+                                 ? lower_type(*function->params[0].type)
+                                 : types_.error_type();
+        const TypeId second = function->params[1].type != nullptr
+                                  ? lower_type(*function->params[1].type)
+                                  : types_.error_type();
+        if (first != types_.int_type()) {
+          error(function->params[0].span, DiagId::SemaTypeMismatch,
+                "`main`'s first parameter must be `int`");
+        }
+        const bool argv_ok =
+            types_.is_pointer(second) && types_.is_pointer(types_.info(second).element) &&
+            types_.info(types_.info(second).element).element == types_.char_type();
+        if (!argv_ok) {
+          error(function->params[1].span, DiagId::SemaTypeMismatch,
+                "`main`'s second parameter must be `char**`");
+        }
+      }
+    }
+
     if (function->is_extern || function->is_export) {
       
       if (!c_abi_compatible(lowered.return_type)) {
@@ -7828,7 +7857,10 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
       }
     }
     if (!init.valid()) {
-      // Zero the storage; definite-initialization analysis still treats it as uninitialized.
+      // S07.3.R01: a local must be initialized at its declaration (or by a zero-argument
+      // constructor, handled above).
+      error(span, DiagId::SemaMissingInitializer,
+            "local variable '" + name_text + "' must be initialized");
       init = zero_expr(type, span);
     }
   }

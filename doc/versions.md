@@ -3975,6 +3975,20 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 675 — 2026-12-05
+
+Enforce declaration-time initialization and the `main` signature.
+
+- A local declaration must have an initializer or a zero-argument constructor; `int x;`,
+  `Point p;`, `Dog d;`, and `T[N] a;` are now errors (S07.3.R01), instead of silently
+  borrowing zeroed storage.
+- `main` must be `int main()` or `int main(int argc, char** argv)`; other parameter lists
+  and non-`int` returns are rejected (S06.6.R01).
+- Regression updates: `layout`, `layout2`, `if_body_cond`, `if_nested_cond` now use `= {}`;
+  `definite_init_terminating_arm` and `uninit_flow` were removed (flow-sensitive definite
+  initialization is not part of the language). New negative cases: `class_local_no_init`,
+  `main_bad_signature`, `main_void`.
+
 #### build 674 — 2026-12-05
 
 Reject `auto` inference from `null`.

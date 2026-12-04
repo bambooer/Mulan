@@ -29,7 +29,7 @@ T twice<T>(T x) {
 int main() {
     // SAFETY: the test driver only writes to stdout through C stdio.
     unsafe {
-        S s;
+        S s = {};
         s.a = 1;
         s.b = 2;
         s.c = 3;
