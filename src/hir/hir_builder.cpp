@@ -430,6 +430,7 @@ hir::HirUnit HirBuilder::build() {
   validate_manual_lifecycle();
   check_conformance();
   for (std::size_t i = 0; i < bodies_.size(); ++i) build_function_body(bodies_[i]);
+  validate_generic_manual_lifecycle();
   resolve_param_escapes();
   for (const auto& [type, dtor] : dtor_ids_) {
     unit_.destructors.emplace(type, dtor);
@@ -3165,14 +3166,15 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
   current_unit_ = saved_unit;
 }
 
-void HirBuilder::validate_manual_lifecycle() {
-  for (const auto& [type, declaration] : declared_structs_) {
-    if (declaration->is_class) continue;
+void HirBuilder::validate_manual_lifecycle_for(TypeId type,
+                                               const ast::StructDecl* declaration) {
+  {
+    if (declaration->is_class) return;
     const bool has_hooks =
         dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
         move_ctor_ids_.contains(type.value()) || copy_assign_ids_.contains(type.value()) ||
         move_assign_ids_.contains(type.value());
-    if (!has_hooks) continue;
+    if (!has_hooks) return;
     if (!dtor_ids_.contains(type.value())) {
       error(declaration->span, DiagId::SemaUnsupported,
             "a manual-lifecycle struct requires a destructor");
@@ -3209,6 +3211,18 @@ void HirBuilder::validate_manual_lifecycle() {
               "a manual-lifecycle struct requires a move assignment (or declare nomove)");
       }
     }
+  }
+}
+
+void HirBuilder::validate_manual_lifecycle() {
+  for (const auto& [type, declaration] : declared_structs_) {
+    validate_manual_lifecycle_for(TypeId{type}, declaration);
+  }
+}
+
+void HirBuilder::validate_generic_manual_lifecycle() {
+  for (const auto& [type, declaration] : generic_instance_decls_) {
+    validate_manual_lifecycle_for(TypeId{type}, declaration);
   }
 }
 

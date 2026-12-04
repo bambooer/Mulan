@@ -12,6 +12,10 @@ struct M<T> {
         // SAFETY: test counter.
         unsafe { copies += 1; }
     }
+    M(move M<T> o) { v = o.v; }
+    ~M() { }
+    void operator=(const ref M<T> o) { v = o.v; }
+    void operator=(move M<T> o) { v = o.v; }
 }
 
 int main() {

@@ -95,6 +95,9 @@ class HirBuilder {
   void declare_struct_bodies();
   void declare_extensions();
   void validate_manual_lifecycle();
+  void validate_manual_lifecycle_for(TypeId type, const ast::StructDecl* declaration);
+  // Generic instances appear while building bodies, so they are validated afterwards.
+  void validate_generic_manual_lifecycle();
   void check_conformance();
   void declare_functions();
   void synthesize_default_constructors();

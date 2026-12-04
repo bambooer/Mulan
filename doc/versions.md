@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 681 — 2026-12-05
+
+Validate manual-lifecycle rules for generic instances.
+
+- Generic instances are created while building bodies, after the earlier lifecycle pass; they
+  are now validated too, so a generic `nocopy`/manual-lifecycle struct with a partial or
+  contradictory hook set is rejected like a non-generic one.
+- `generic_instance_hooks` now declares the full manual-lifecycle hook set the spec requires.
+- Negative regression: `generic_nocopy_ctor`.
+
 #### build 680 — 2026-12-05
 
 Reject a mutable `ref` return rooted in a readonly location.
