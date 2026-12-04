@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 673 — 2026-12-05
+
+Reject `this` assignment and non-returning lambdas.
+
+- `this = ...` is a rebinding of the implicit receiver and is now rejected (S06.2.R01.1).
+- A block-bodied lambda whose inferred return type is non-void must return on every path
+  (S06.1.R03.1); previously the fall-through path silently produced an arbitrary value.
+- Negative regressions: `assign_this`, `lambda_missing_return`.
+
 #### build 672 — 2026-12-05
 
 Expose manifest constants from selected `#if` arms to later directives.

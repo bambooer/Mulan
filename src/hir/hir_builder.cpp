@@ -8966,6 +8966,11 @@ hir::HirPlace HirBuilder::compound_write_place(hir::HirPlace* place, Span span) 
 
 HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
   if (assign.target == nullptr) return {};
+  // S06.2.R01.1: `this` is the implicit receiver and cannot be rebound.
+  if (assign.target->kind == ast::NodeKind::This) {
+    error(assign.span, DiagId::SemaUnsupported, "cannot assign to 'this'");
+    return {};
+  }
   if (!place_capable_expr(*assign.target) &&
       assign.target->kind != ast::NodeKind::Call) {
     error(assign.span, DiagId::SemaTypeMismatch,
@@ -11952,6 +11957,10 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
       }
     } else {
       return_type = *inferred;
+      // S06.1.R03.1 applies to a lambda's inferred type as well: every path must return.
+      if (!types_.is_void(return_type) && !always_returns(block_id)) {
+        error(lambda.span, DiagId::SemaReturnType, "not all paths return a value");
+      }
     }
   } else {
     const HirExprId body = build_expr(*lambda.body, TypeId{});
