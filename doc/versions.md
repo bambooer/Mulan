@@ -3975,6 +3975,18 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 665 — 2026-12-04
+
+Direct-initialize member-init fields and destroy nested destructor fields.
+
+- `Pair(int x) : a(x), b(x + 1)` directly initializes a struct field with its constructor
+  (in place, `&this.field`) instead of treating the argument as an assignment.
+- A struct without a user destructor now destroys fields that have user destructors
+  (nested for any depth, reverse declaration order) at scope exit/return; such locals are
+  zero-initialized first so every path can drop them safely.
+- Regression: `ctor_member_init` (direct init, one construction per field, partial
+  construction on throw).
+
 #### build 664 — 2026-12-04
 
 Accept a delegate type in `sizeof`/`alignof`.

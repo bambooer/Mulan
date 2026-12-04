@@ -34,7 +34,9 @@ class MirLowering {
   // struct fields); struct-with-user-destructor is excluded because its destructor owns them.
   [[nodiscard]] bool managed_value(TypeId type) const;
   void lower_stmt(const hir::HirStmt& statement);
-  void emit_struct_drop(LocalId local, Span span);
+  // Destroys a struct local (user destructor and nested destructor fields); returns true
+  // when it handled the cleanup so the caller does not also release the whole value.
+  bool emit_struct_drop(LocalId local, Span span);
   // Releases expression temporaries created since `mark` and truncates the list.
   void emit_statement_temp_releases(std::size_t mark, Span span);
   // Releases (without truncating) expression temporaries created since `mark`; used on

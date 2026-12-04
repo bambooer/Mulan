@@ -4235,10 +4235,54 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
     Span value_span = function != nullptr
                           ? function->span
                           : declaration != nullptr ? declaration->span : Span{};
+    const hir::HirPlace field_place{
+        current_this_,
+        {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
+         hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
+                            static_cast<std::uint32_t>(i)}}};
+    bool constructed = false;
     if (value_expr != nullptr) {
       value_span = value_expr->span;
-      value = build_expr(*value_expr, field.type);
-      if (!value.valid()) continue;
+      // S07.2.R04: an initializer-list entry directly initializes the field; for a struct
+      // field with a constructor this is an in-place constructor call, not an assignment.
+      if (types_.is_struct(field.type)) {
+        const auto argument_type = guess_expr_type(*value_expr);
+        if (argument_type.has_value() && *argument_type != field.type &&
+            !types_.implicitly_convertible(*argument_type, field.type)) {
+          if (const auto found = ctor_lists_.find(field.type.value());
+              found != ctor_lists_.end()) {
+            for (FuncId candidate : found->second) {
+              const hir::HirFunction& constructor = unit_.function(candidate);
+              if (constructor.params.size() != 2) continue;
+              const hir::HirLocal& parameter =
+                  constructor.locals[constructor.params[1].value()];
+              const TypeId parameter_type =
+                  parameter.is_ref && types_.is_pointer(parameter.type)
+                      ? types_.info(parameter.type).element
+                      : parameter.type;
+              if (!types_.implicitly_convertible(*argument_type, parameter_type)) {
+                continue;
+              }
+              const HirExprId slot = unit_.add_expr(types_.pointer_to(field.type),
+                                                    value_span,
+                                                    hir::HirAddressOf{field_place});
+              const HirExprId argument = materialize_copy(
+                  build_expr(*value_expr, parameter_type), value_span);
+              const HirExprId call = unit_.add_expr(
+                  types_.void_type(), value_span,
+                  hir::HirCall{candidate, {slot, argument}});
+              note_call_arguments(candidate, 0, {slot, argument}, value_span);
+              result.push_back(unit_.add_stmt(value_span, hir::HirExprStmt{call}));
+              constructed = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!constructed) {
+        value = build_expr(*value_expr, field.type);
+        if (!value.valid()) continue;
+      }
     } else {
       if (field.is_const) {
         error(value_span, DiagId::SemaMissingInitializer,
@@ -4248,12 +4292,8 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
       value = zero_expr(field.type, value_span);
       if (!value.valid()) continue;
     }
-    const hir::HirPlace place{
-        current_this_,
-        {hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0},
-         hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
-                            static_cast<std::uint32_t>(i)}}};
-    result.push_back(unit_.add_stmt(value_span, hir::HirAssign{place, value}));
+    if (constructed) continue;
+    result.push_back(unit_.add_stmt(value_span, hir::HirAssign{field_place, value}));
   }
   return result;
 }
