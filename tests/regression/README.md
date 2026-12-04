@@ -48,6 +48,10 @@ A fourth batch covers arrays without decay (`arrays`), a grab-bag of enum,
 assignment/self-assignment (`sum_assign_release`, `sum_match`), and ref
 parameter slots (`ref_param_write`, `ref_slot_ub`, `move_assign_prvalue`).
 
+A fifth batch covers interface temporaries and exceptions (`is_rvalue_release`,
+`class_iface_return`, `iface_return_paths`, `exception_owner`, `return_lifetime`)
+and generic-instance lifecycle hooks (`generic_instance_hooks`).
+
 ## Adaptation rules
 
 Only cases that are still valid under the current spec and are not already
