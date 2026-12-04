@@ -99,6 +99,7 @@ struct TypeInfo {
   std::uint32_t object_bits = 0;         // Class only: heap object size
   std::uint32_t object_align = 1;        // Class only: heap object alignment
   std::uint32_t borrow_offset = 0;       // Class only: active-borrow word offset (bytes)
+  bool is_complete = true;               // false while an aggregate placeholder awaits fields
   bool is_unsafe = false;                // FunctionPointer only
   bool is_noexcept = false;              // FunctionPointer only
 };
@@ -147,6 +148,18 @@ class TypeTable {
   TypeId array_of(TypeId element, std::uint64_t length) const;
   // `T[]` (rank 1), `T[,]` (rank 2), `T[,,]` (rank 3); the rank is part of the type.
   TypeId dynamic_array_of(TypeId element, std::uint32_t rank = 1) const;
+
+  // Registers an aggregate placeholder so self-referential pointer/weak/array fields can
+  // resolve the enclosing type name before its layout exists. `complete_struct` /
+  // `complete_class` fill in the fields and layout afterwards.
+  TypeId declare_aggregate_type(std::string key, std::string display_name, bool is_class) const;
+  void complete_struct(TypeId id, const std::vector<StructFieldSpec>& fields, bool packed,
+                       std::uint32_t explicit_align, bool is_nocopy = false,
+                       bool is_nomove = false) const;
+  void complete_class(TypeId id, const std::vector<StructFieldSpec>& fields) const;
+  [[nodiscard]] bool is_complete(TypeId id) const {
+    return valid(id) && types_[id.value()].is_complete;
+  }
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
   // Re-declaring the same name returns the existing type.

@@ -3974,3 +3974,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Variant match arms clear their bindings after the body, so normal completion releases them.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
+
+#### build 648 — 2026-12-04
+
+Register aggregate placeholders before lowering fields.
+
+- `TypeTable::declare_aggregate_type` / `complete_struct` / `complete_class` split an
+  aggregate's registration from its layout, so a struct/class may refer to itself through a
+  pointer, a class handle, a `weak` field, or a dynamic-array element.
+- `HirBuilder::declare_structs` now declares every named aggregate first and lays out fields
+  afterwards; a field that stores an incomplete aggregate by value is a diagnostic instead of
+  a zero-sized layout.
+- Regression: `arrow_basic` (pointer chains through `->`) and `self_ref_field`
+  (`weak Node` / `Link*` self reference).

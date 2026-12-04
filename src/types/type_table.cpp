@@ -392,6 +392,84 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
   return id;
 }
 
+TypeId TypeTable::declare_aggregate_type(std::string key, std::string display_name,
+                                         bool is_class) const {
+  const auto found = named_types_.find(key);
+  if (found != named_types_.end()) return found->second;
+
+  TypeInfo info;
+  info.kind = is_class ? TypeKind::Class : TypeKind::Struct;
+  info.name = std::move(display_name);
+  info.is_complete = false;
+  if (is_class) {
+    // Handle layout: the heap object is { refcount: i64, ..., active borrows: i64 }.
+    info.bits = pointer_bits_;
+    info.align = pointer_align_;
+    info.object_bits = 16 * 8;
+    info.object_align = pointer_align_;
+    info.borrow_offset = 8;
+  }
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
+void TypeTable::complete_struct(TypeId id, const std::vector<StructFieldSpec>& fields,
+                                bool packed, std::uint32_t explicit_align, bool is_nocopy,
+                                bool is_nomove) const {
+  TypeInfo& info = types_[id.value()];
+  info.kind = TypeKind::Struct;
+  info.packed = packed;
+  info.is_nocopy = is_nocopy;
+  info.is_nomove = is_nomove;
+  info.fields.clear();
+  std::uint64_t offset = 0;
+  std::uint32_t natural_align = 1;
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types_[spec.type.value()];
+    const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
+    const std::uint32_t placement = packed ? 1 : field_align;
+    offset = (offset + placement - 1) / placement * placement;
+    info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
+                           spec.is_private, spec.is_weak, spec.is_const});
+    offset += (field.bits + 7) / 8;
+    if (field_align > natural_align) natural_align = field_align;
+  }
+  const std::uint32_t align =
+      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
+  offset = (offset + align - 1) / align * align;
+  info.bits = offset * 8;
+  info.align = align;
+  info.is_complete = true;
+}
+
+void TypeTable::complete_class(TypeId id, const std::vector<StructFieldSpec>& fields) const {
+  TypeInfo& info = types_[id.value()];
+  info.kind = TypeKind::Class;
+  info.fields.clear();
+  std::uint64_t offset = 8;
+  std::uint32_t object_align = pointer_align_;
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types_[spec.type.value()];
+    const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
+    offset = (offset + field_align - 1) / field_align * field_align;
+    info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
+                           spec.is_private, spec.is_weak, spec.is_const});
+    offset += (field.bits + 7) / 8;
+    object_align = std::max(object_align, field_align);
+  }
+  offset = (offset + object_align - 1) / object_align * object_align;
+  info.borrow_offset = static_cast<std::uint32_t>(offset);
+  offset += 8;
+  offset = (offset + object_align - 1) / object_align * object_align;
+  info.object_bits = static_cast<std::uint32_t>(offset * 8);
+  info.object_align = object_align;
+  info.bits = pointer_bits_;
+  info.align = pointer_align_;
+  info.is_complete = true;
+}
+
 TypeId TypeTable::variant_type(std::string key, std::string display_name,
                                 const std::vector<VariantAlt>& alternatives) const {
   const auto found = named_types_.find(key);

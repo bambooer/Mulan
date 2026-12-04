@@ -2504,35 +2504,68 @@ HirBuilder::GenericMethodResolution HirBuilder::resolve_generic_method_decl(
 }
 
 void HirBuilder::declare_structs() {
+  struct PendingAggregate {
+    const ast::StructDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+    TypeId type = {};
+  };
+  std::vector<PendingAggregate> pending;
+
+  // Pass 1: register every named aggregate as an incomplete placeholder so fields can
+  // reference the enclosing type (or a later sibling) through pointers/weak/dynamic arrays.
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::StructDecl* declaration : programs_[unit]->structs) {
-    const std::string name(interner_.view(declaration->name));
-    const ast::Visibility visibility = effective_visibility(declaration->visibility);
-    if (!declaration->type_params.empty()) {
-      if (generic_decls_.contains(name)) {
-        error(declaration->span, DiagId::SemaDuplicateName,
-              "duplicate generic type '" + name + "'");
+      const std::string name(interner_.view(declaration->name));
+      const ast::Visibility visibility = effective_visibility(declaration->visibility);
+      if (!declaration->type_params.empty()) {
+        if (generic_decls_.contains(name)) {
+          error(declaration->span, DiagId::SemaDuplicateName,
+                "duplicate generic type '" + name + "'");
+          continue;
+        }
+        if (!declaration->is_class && !declaration->methods.empty()) {
+          // Instantiation declares the per-instance methods; keep the declaration registered
+          // so `Name<T>` can reach them through instantiate_generic_class.
+        }
+        generic_decls_.emplace(name, GenericDecl{declaration, current_unit_});
         continue;
       }
-      if (!declaration->is_class && !declaration->methods.empty()) {
-        // Instantiation declares the per-instance methods; keep the declaration registered
-        // so `Name<T>` can reach them through instantiate_generic_class.
+      bool duplicate = false;
+      if (const auto found = type_symbols_.find(declaration->name);
+          found != type_symbols_.end()) {
+        for (const TypeSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_) duplicate = true;
+        }
       }
-      generic_decls_.emplace(name, GenericDecl{declaration, current_unit_});
-      continue;
-    }
-    bool duplicate = false;
-    if (const auto found = type_symbols_.find(declaration->name);
-        found != type_symbols_.end()) {
-      for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_) duplicate = true;
+      if (duplicate) {
+        error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
+        continue;
       }
+      const TypeId type = types_.declare_aggregate_type(
+          type_key(current_unit_, name, visibility), name, declaration->is_class);
+      type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+      pending.push_back({declaration, current_unit_, type});
     }
-    if (duplicate) {
-      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
-      continue;
+  }
+
+  // Pass 2: lay out the fields now that every name resolves.
+  const std::function<bool(TypeId)> storage_complete = [&](TypeId type) -> bool {
+    if (types_.is_const(type)) return storage_complete(types_.unqualified(type));
+    switch (types_.kind(type)) {
+      case TypeKind::Array:
+        return storage_complete(types_.info(type).element);
+      case TypeKind::Struct:
+      case TypeKind::Union:
+        return types_.is_complete(type);
+      default:
+        return true;
     }
+  };
+  for (const PendingAggregate& entry : pending) {
+    const ast::StructDecl* declaration = entry.declaration;
+    current_unit_ = entry.unit;
+    const std::string name(interner_.view(declaration->name));
     std::vector<StructFieldSpec> fields;
     std::unordered_map<std::string, bool> seen;
     for (const ast::FieldDecl& field : declaration->fields) {
@@ -2552,18 +2585,23 @@ void HirBuilder::declare_structs() {
         error(field.span, DiagId::SemaTypeMismatch,
               "weak fields are only allowed on classes");
       }
+      if (!storage_complete(type)) {
+        error(field.span, DiagId::SemaTypeMismatch,
+              "field '" + field_name + "' has incomplete type '" +
+                  std::string(types_.name(types_.unqualified(type))) + "'");
+        type = types_.error_type();
+      }
       fields.push_back({field_name, type, field.is_private, false, field.is_const});
     }
     validate_layout(fields, declaration->layout, declaration->span);
-    const TypeId type =
-        declaration->is_class
-            ? types_.class_type(type_key(current_unit_, name, visibility), name, fields)
-            : types_.struct_type(type_key(current_unit_, name, visibility), name, fields,
-                                 declaration->layout.packed, declaration->layout.align,
-                                 declaration->is_nocopy, declaration->is_nomove);
-    declared_structs_.emplace_back(type, declaration);
-    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+    if (declaration->is_class) {
+      types_.complete_class(entry.type, fields);
+    } else {
+      types_.complete_struct(entry.type, fields, declaration->layout.packed,
+                             declaration->layout.align, declaration->is_nocopy,
+                             declaration->is_nomove);
     }
+    declared_structs_.emplace_back(entry.type, declaration);
   }
 }
 
