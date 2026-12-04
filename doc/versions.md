@@ -3902,3 +3902,13 @@ Fix match arm bindings and scope tracking.
 - Returning block-scoped managed locals transfers ownership before cleanup.
 - Port match_jump_cleanup.
 - Full CTest 294/294; regression 283/283.
+
+#### build 640 — 2026-12-04
+
+Fix array construction/temporaries and ref-return diagnostics.
+
+- `new S[n]` default-constructs each struct element.
+- Fixed-array call-result temporaries are statement-scoped and release managed elements.
+- A ref return of a global variable reports an explicit error.
+- Port class_array_return, struct_dtor_elem, ref_global_return.
+- Full CTest 294/294; regression 286/286.

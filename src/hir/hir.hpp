@@ -132,6 +132,7 @@ struct HirDynamicLength {
 struct HirNewArray {
   TypeId element;
   std::vector<HirExprId> lengths;
+  FuncId element_ctor;  // default constructor run for each struct element, if any
 };
 
 // Pad a formatted String to a minimum width with a fill character.

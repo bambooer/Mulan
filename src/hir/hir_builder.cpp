@@ -7628,6 +7628,17 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
         } else if (!place_capable_expr(*ret.value)) {
           error(ret.span, DiagId::SemaTypeMismatch,
                 "a ref return must name an addressable place");
+        } else if (ret.value->kind == ast::NodeKind::Identifier &&
+                   !find_local(static_cast<const ast::IdentifierExpr&>(*ret.value).name) &&
+                   find_extern_var(
+                       static_cast<const ast::IdentifierExpr&>(*ret.value).name,
+                       ret.span)
+                       .has_value()) {
+          error(ret.span, DiagId::SemaUnsupported,
+                "a ref return cannot borrow a global variable");
+        } else if (build_global_place(*ret.value, ret.span).has_value()) {
+          error(ret.span, DiagId::SemaUnsupported,
+                "a ref return cannot borrow a global variable");
         } else if (std::optional<hir::HirPlace> place = resolve_place(*ret.value)) {
           check_moved_place(*place, ret.span);
           bool rooted = false;
@@ -11950,8 +11961,21 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           lengths.push_back(build_expr(*length_expr, types_.isize_type()));
         }
         check_ref_params_before_throw(expr.span, true);
-        return finish(
-            add(array_type, hir::HirNewArray{class_type, std::move(lengths)}));
+        FuncId element_ctor{};
+        if (types_.kind(class_type) == TypeKind::Struct) {
+          if (const auto found = ctor_lists_.find(class_type.value());
+              found != ctor_lists_.end()) {
+            for (FuncId candidate : found->second) {
+              if (unit_.function(candidate).params.size() == 1) {
+                element_ctor = candidate;
+                break;
+              }
+            }
+          }
+        }
+        return finish(add(
+            array_type,
+            hir::HirNewArray{class_type, std::move(lengths), element_ctor}));
       }
       if (!types_.is_class(class_type)) {
         error(expr.span, DiagId::SemaTypeMismatch,

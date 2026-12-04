@@ -854,7 +854,7 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
       if (!managed_value(type)) continue;
       mir::Place place{id, {}};
       emit(mir::Stmt{statement.span, mir::ReleaseStmt{mir::Operand{type, place}}});
-      if (types_.is_variant(type)) {
+      if (types_.is_variant(type) || types_.kind(type) == TypeKind::Array) {
         // ClearStmt accepts only handle-like locals; zero a variant bitwise without RC.
         mir::AssignStmt zero;
         zero.place = place;
@@ -1347,7 +1347,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           const MirLocalId destination = new_temp(expr.type);
           call.has_destination = true;
           call.destination = mir::Place{destination, {}};
-          if (types_.is_class(expr.type) || types_.is_variant(expr.type) || types_.is_delegate(expr.type)) {
+          if (types_.is_class(expr.type) || types_.is_variant(expr.type) ||
+              types_.is_delegate(expr.type) ||
+              (types_.kind(expr.type) == TypeKind::Array &&
+               types_.needs_lifecycle(expr.type))) {
             // A returned handle used as a temporary is released at statement end.
             function_->locals[destination.value()].block_scoped = true;
             statement_temps_.push_back(destination);
@@ -1430,7 +1433,65 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             allocate.lengths.push_back(lower_expr(length));
           }
           allocate.destination = destination;
+          mir::Operand element_count =
+              allocate.lengths.empty() ? mir::Operand{} : allocate.lengths.front();
           emit(mir::Stmt{expr.span, std::move(allocate)});
+          if (data.element_ctor.valid() && types_.is_struct(data.element) &&
+              element_count.type.valid()) {
+            const MirLocalId index = new_temp(types_.isize_type());
+            mir::AssignStmt index_init;
+            index_init.place = mir::Place{index, {}};
+            index_init.rvalue = mir::Operand{types_.isize_type(), mir::IntConstant{0}};
+            emit(mir::Stmt{expr.span, std::move(index_init)});
+            const BlockId header = new_block();
+            const BlockId body = new_block();
+            const BlockId done = new_block();
+            set_terminator(mir::GotoTerminator{header});
+            current_block_ = header;
+            const MirLocalId keep = new_temp(types_.bool_type());
+            mir::AssignStmt test;
+            test.place = mir::Place{keep, {}};
+            test.rvalue = mir::BinaryRvalue{
+                BinaryOp::Less,
+                mir::Operand{types_.isize_type(), mir::Place{index, {}}},
+                element_count};
+            emit(mir::Stmt{expr.span, std::move(test)});
+            mir::BranchTerminator branch;
+            branch.condition = mir::Operand{types_.bool_type(), mir::Place{keep, {}}};
+            branch.then_block = body;
+            branch.else_block = done;
+            set_terminator(std::move(branch));
+            current_block_ = body;
+            mir::Place element{destination,
+                               {mir::Projection{mir::Projection::Kind::DynamicIndex, index, 0}}};
+            const TypeId pointer_type = types_.pointer_to(data.element);
+            const MirLocalId address = new_temp(pointer_type);
+            mir::AssignStmt take;
+            take.place = mir::Place{address, {}};
+            take.rvalue = mir::AddressRvalue{element};
+            emit(mir::Stmt{expr.span, std::move(take)});
+            mir::CallStmt construct;
+            construct.callee = data.element_ctor;
+            construct.args.push_back(
+                mir::Operand{pointer_type, mir::Place{address, {}}});
+            emit(mir::Stmt{expr.span, std::move(construct)});
+            emit_exception_check();
+            const MirLocalId next = new_temp(types_.isize_type());
+            mir::AssignStmt increment;
+            increment.place = mir::Place{next, {}};
+            increment.rvalue = mir::BinaryRvalue{
+                BinaryOp::Add,
+                mir::Operand{types_.isize_type(), mir::Place{index, {}}},
+                mir::Operand{types_.isize_type(), mir::IntConstant{1}}};
+            emit(mir::Stmt{expr.span, std::move(increment)});
+            mir::AssignStmt store_index;
+            store_index.place = mir::Place{index, {}};
+            store_index.rvalue =
+                mir::Operand{types_.isize_type(), mir::Place{next, {}}};
+            emit(mir::Stmt{expr.span, std::move(store_index)});
+            set_terminator(mir::GotoTerminator{header});
+            current_block_ = done;
+          }
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
           const MirLocalId destination = new_temp(expr.type);
