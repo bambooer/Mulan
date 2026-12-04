@@ -3855,3 +3855,4 @@ Initialize char arrays from string literals.
 - Port postfix_tail and range_ext (inclusive/step/empty/index; reverse step and array fill recorded as gaps).
 - Port ref_param_rc_generic.
 - Add negative cases deref_non_pointer and unknown_enum_variant.
+- Add negative cases multidim_index_arity, unknown_interface, and array_index_float.
