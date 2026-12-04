@@ -6480,8 +6480,17 @@ TypeId HirBuilder::instantiate_generic_class(
       ctor_private_by_id_[id.value()] = method->is_private;
       ctor_ids_.emplace(instance.value(), id);
       ctor_private_.emplace(instance.value(), method->is_private);
+      if (method->is_copy_constructor) {
+        copy_ctor_ids_.emplace(instance.value(), id);
+      } else if (method->is_move_constructor) {
+        move_ctor_ids_.emplace(instance.value(), id);
+      }
     } else if (method->is_destructor) {
       dtor_ids_.emplace(instance.value(), id);
+    } else if (method->is_copy_assignment) {
+      copy_assign_ids_.emplace(instance.value(), id);
+    } else if (method->is_move_assignment) {
+      move_assign_ids_.emplace(instance.value(), id);
     } else {
       const std::uint64_t key = method_key(instance, method->name);
       if (is_static) {

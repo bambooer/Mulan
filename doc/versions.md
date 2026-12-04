@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 662 — 2026-12-04
+
+Register generic-instance lifecycle hooks.
+
+- Copy/move constructors and assignment operators declared on a generic type were lowered
+  per instance but not added to the hook tables, so `M<int> b = a` used the aggregate copy
+  instead of the user hook. Instances now register `copy_ctor_ids_` / `move_ctor_ids_` /
+  `copy_assign_ids_` / `move_assign_ids_` like named types.
+- Regression: `generic_instance_hooks`.
+
 #### build 661 — 2026-12-04
 
 Release a caught exception binding at handler end.
