@@ -3957,3 +3957,12 @@ Use ref-returning calls as method receivers.
   returned place instead of a materialized copy.
 - Port generic_ref_ret.
 - Full CTest 294/294; regression 291/291.
+
+#### build 646 — 2026-12-04
+
+Register generic-instance member operators for interface conformance.
+
+- Member operators on a generic instance are added to the operator table, and
+  explicit `Self` receivers are skipped when matching a member `operator[]`.
+- Port generic_struct_iface.
+- Full CTest 294/294; regression 292/292.

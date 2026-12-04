@@ -6049,12 +6049,18 @@ void HirBuilder::synthesize_interface_defaults(
       if (signature.is_operator) {
         const std::uint64_t key =
             method_key(instance, signature.operator_symbol);
+        const bool implicit_receiver =
+            interner_.view(signature.operator_symbol) == "[]" &&
+            !signature.params.empty() &&
+            (signature.params[0] == types_.self_type() ||
+             signature.params[0] == instance);
+        const std::size_t receiver_offset = implicit_receiver ? 1 : 0;
         bool already = false;
         for (FuncId candidate : operator_ids_[key]) {
           const hir::HirFunction& function = unit_.function(candidate);
           if (function.params.size() != signature.params.size()) continue;
           bool same = function.is_const_method == signature.is_const;
-          for (std::size_t i = 0; same && i < signature.params.size(); ++i) {
+          for (std::size_t i = receiver_offset; same && i < signature.params.size(); ++i) {
             same = function.locals[function.params[i].value()].type ==
                    required_type(signature.params[i]);
           }
@@ -6343,6 +6349,11 @@ TypeId HirBuilder::instantiate_generic_class(
         error(method->span, DiagId::SemaDuplicateName,
               "duplicate method '" + method_display + "'");
         continue;
+      } else if (method->is_operator) {
+        const std::uint64_t operator_key =
+            method_key(instance, method->operator_symbol);
+        operator_ids_[operator_key].push_back(id);
+        operator_types_.insert(instance.value());
       } else {
         method_ids_.emplace(key, id);
         method_private_.emplace(key, method->is_private);
