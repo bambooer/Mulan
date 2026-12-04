@@ -35,6 +35,13 @@ unary operators (`op_neg`), interface defaults (`struct_iface_default`,
 `struct_iface_default_xunit`), a linked list of self-referential class handles
 with weak links (`class_list_node`), and `#if` inside bodies (`if_ctor_body`).
 
+A third batch covers aggregate/variant recursion (`rec_indirect_ok`,
+`generic_recursive`, `generic_selfref`), generic variants and weak fields
+(`sum_basic`, `sum_generic`, `generic_sum_switch`, `generic_weak`), constructor
+prologue order (`ctor_prologue_order`), ref returns (`ref_return`), and cross-unit
+`export` ABI (`export_basic`, `export_abi_mutual`, `diamond_default`,
+`iface_diamond_default`, `class_eqmix`, `weak_upgrade_match`).
+
 ## Adaptation rules
 
 Only cases that are still valid under the current spec and are not already
