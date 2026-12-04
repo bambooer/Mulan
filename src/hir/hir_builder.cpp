@@ -11951,6 +11951,8 @@ HirExprId HirBuilder::build_lambda_expression(const ast::LambdaExpr& lambda,
                     "' is not in the enclosing scope");
           continue;
         }
+        // A moved-from local cannot be captured (it is no longer a value).
+        check_moved_place(hir::HirPlace{*local, {}}, lambda.span);
         local_id = *local;
       }
       const TypeId type = current_->locals[local_id.value()].type;
@@ -13008,10 +13010,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           error(expr.span, DiagId::SemaConstAssignment, "cannot move a const value");
           return make_error(expr.span);
         }
-        if (types_.kind(moved_type) == TypeKind::Struct &&
-            types_.info(moved_type).is_nomove) {
-          error(expr.span, DiagId::SemaUnsupported,
-                "cannot move a value of a nomove type");
+        if (types_.kind(moved_type) == TypeKind::Struct ||
+            types_.kind(moved_type) == TypeKind::Variant ||
+            types_.kind(moved_type) == TypeKind::Union) {
+          std::unordered_set<std::uint32_t> seen;
+          if (!type_movable(moved_type, seen)) {
+            error(expr.span, DiagId::SemaUnsupported,
+                  "cannot move a value of a nomove type");
+          }
         }
         // Dynamic indices are not tracked; safe code cannot prove which element moved.
         const bool dynamic_place = place_has_dynamic_projection(*place);

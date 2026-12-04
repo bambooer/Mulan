@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 678 — 2026-12-05
+
+Complete the move legality checks.
+
+- `move` on a variant/union whose payload is not movable is rejected (movability is derived
+  from payloads, S03.5); previously only struct-level `nomove` was checked.
+- Capturing a moved-from local in a lambda is rejected as a use of a moved value (S07.3.R01.6).
+- Negative regressions: `option_nomove_move`, `lambda_capture_moved`.
+
 #### build 677 — 2026-12-05
 
 Reject overflowing and ill-formed constant expressions.
