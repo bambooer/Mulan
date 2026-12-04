@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 652 — 2026-12-04
+
+Allow implicit interface-to-interface upcasts.
+
+- `dynamic IA` (and a plain interface value) converts to `IB` when `IA` inherits `IB`
+  (S09.4.R09.2); the conversion rebuilds the target itable from the runtime tag.
+- HIR/MIR verifiers accept interface values (not only `dynamic I`) as the upcast source
+  and destination.
+- Regression: `class_eqmix` (interface inheritance plus identity comparison).
+
 #### build 651 — 2026-12-04
 
 Lower `weak.upgrade()` directly to an `Option` without extra temporaries.

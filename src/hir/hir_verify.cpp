@@ -786,8 +786,9 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, hir::HirDynamicUpcast>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;
-            if (types_.kind(expr.type) != TypeKind::DynamicInterface) {
-              fail("dynamic upcast: result is not a dynamic interface");
+            if (types_.kind(expr.type) != TypeKind::DynamicInterface &&
+                types_.kind(expr.type) != TypeKind::Interface) {
+              fail("dynamic upcast: result is not an interface value");
             }
           } else if constexpr (std::is_same_v<T, hir::HirDynamicIs>) {
             verify_expr(function, data.value);

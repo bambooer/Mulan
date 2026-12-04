@@ -7003,9 +7003,17 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
     node.data = hir::HirArrayLiteral{std::move(elements)};
     return true;
   }
-  if (types_.is_dynamic_interface(expected) && types_.is_dynamic_interface(actual)) {
-    const TypeId target = types_.info(expected).element;
-    const TypeId source = types_.info(actual).element;
+  if ((types_.is_dynamic_interface(expected) || types_.is_interface(expected)) &&
+      (types_.is_dynamic_interface(actual) || types_.is_interface(actual))) {
+    const TypeId target_base = types_.unqualified(expected);
+    const TypeId source_base = types_.unqualified(actual);
+    const TypeId target = types_.is_dynamic_interface(target_base)
+                              ? types_.info(target_base).element
+                              : target_base;
+    const TypeId source = types_.is_dynamic_interface(source_base)
+                              ? types_.info(source_base).element
+                              : source_base;
+    if (actual == expected) return true;
     std::vector<TypeId> supers;
     collect_supers(source, supers);
     if (source != target &&

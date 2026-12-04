@@ -600,14 +600,14 @@ class Verifier {
             } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
               if (!data.receiver.valid() ||
                   data.receiver.value() >= function.locals.size() ||
-                  !types_.is_dynamic_interface(
+                  !types_.is_interface_value(
                       function.locals[data.receiver.value()].type)) {
                 fail("dynamic upcast: invalid receiver");
                 return;
               }
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
-                  !types_.is_dynamic_interface(
+                  !types_.is_interface_value(
                       function.locals[data.destination.value()].type)) {
                 fail("dynamic upcast: invalid destination");
               }
