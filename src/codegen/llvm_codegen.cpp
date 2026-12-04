@@ -2560,6 +2560,21 @@ class Generator {
             llvm::Value* saved =
                 builder.CreateLoad(llvm::Type::getInt8Ty(context_), slot(data.source));
             builder.CreateStore(saved, exc_pending_);
+          } else if constexpr (std::is_same_v<T, mir::ExceptionStateStmt>) {
+            builder.CreateStore(
+                builder.CreateLoad(llvm::PointerType::getUnqual(context_), exc_value_),
+                slot(data.value));
+            builder.CreateStore(
+                builder.CreateLoad(llvm::Type::getInt64Ty(context_), exc_tag_),
+                slot(data.tag));
+          } else if constexpr (std::is_same_v<T, mir::RestoreExceptionStateStmt>) {
+            builder.CreateStore(
+                builder.CreateLoad(llvm::PointerType::getUnqual(context_),
+                                   slot(data.value)),
+                exc_value_);
+            builder.CreateStore(
+                builder.CreateLoad(llvm::Type::getInt64Ty(context_), slot(data.tag)),
+                exc_tag_);
           } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
             llvm::Value* pending =
                 builder.CreateLoad(llvm::Type::getInt8Ty(context_), exc_pending_);

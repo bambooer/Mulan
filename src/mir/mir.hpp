@@ -385,6 +385,16 @@ struct SetExceptionPendingStmt {
 struct RestoreExceptionPendingStmt {
   MirLocalId source;  // bool
 };
+// Saves/restores the in-flight exception value and tag: a destructor that throws and catches
+// its own exception must not lose the exception it is unwinding (S07.2.R04.5).
+struct ExceptionStateStmt {
+  MirLocalId value;  // byte pointer (class handle)
+  MirLocalId tag;    // ulong
+};
+struct RestoreExceptionStateStmt {
+  MirLocalId value;
+  MirLocalId tag;
+};
 struct ThrowStmt {
   Operand value;  // invalid for `throw;`
   TypeId tag;
@@ -432,7 +442,8 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               IndirectCallStmt,
                               RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,
-                              RestoreExceptionPendingStmt,
+                              RestoreExceptionPendingStmt, ExceptionStateStmt,
+                              RestoreExceptionStateStmt,
                               ThrowStmt, UncaughtCheckStmt, CatchMatchStmt, CatchBindStmt,
                               RaiseExceptionStmt>;
 

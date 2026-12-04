@@ -3975,6 +3975,18 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 668 — 2026-12-05
+
+Preserve the in-flight exception across a destructor that catches its own exception.
+
+- A destructor now saves the exception value and tag in addition to the pending flag, runs
+  with the flag cleared, and restores the full state on return. A destructor that throws
+  and catches its own exception no longer leaves the outer exception's globals pointing at
+  the inner object (previously the outer catch rebound a freed exception and corrupted the
+  heap), and the exception being unwound still reaches its handler.
+- Regression: `exception_dtor_catch`, plus migrated `exception_dtor_call`,
+  `exception_maythrow`, `exception_member_op`.
+
 #### build 667 — 2026-12-05
 
 Clean up after a throwing constructor and protect destructors during unwinding.

@@ -5,29 +5,31 @@ use cstd.stdio;
 unsafe int live;
 
 class Err : Exception {
-    Err() { }
+    Err() : Exception(c"e") { }
 }
 
 class Guard {
     Guard() {
-        // SAFETY: the test driver owns this counter.
+        // SAFETY: test counter.
         unsafe { live += 1; }
     }
-    ~Guard() {
-        // SAFETY: the test driver owns this counter.
+    void bump() {
+        // SAFETY: test counter.
         unsafe { live -= 1; }
+    }
+    ~Guard() {
+        bump();
     }
 }
 
-int boom() {
+void boom() {
     Guard g = new Guard();
-    // SAFETY: the test deliberately throws through a destructor-carrying frame.
+    // SAFETY: the test deliberately throws while a local is live.
     unsafe { throw new Err(); }
-    return 0;
 }
 
 int main() {
-    // SAFETY: the test driver only writes to stdout through C stdio.
+    // SAFETY: the test uses stdout.
     unsafe {
         try {
             boom();

@@ -185,20 +185,30 @@ void MirLowering::protect_destructors(mir::MirUnit& unit) {
   for (mir::MirFunction& function : unit.functions) {
     if (!function.entry.valid() || !destructor_ids.contains(function.id.value())) continue;
     // A destructor can run while an exception is in flight (unwinding). Its own calls must
-    // not observe that pending flag as a failure, so the destructor saves it, runs with the
-    // flag cleared, and restores it before returning (S07.2.R04.5).
-    const MirLocalId saved{static_cast<std::uint32_t>(function.locals.size())};
-    function.locals.push_back(
-        {InternedString{}, types_.bool_type(), false, true, false, false});
+    // not observe that pending flag as a failure, so the destructor saves the exception
+    // state, runs with the flag cleared, and restores it before returning (S07.2.R04.5).
+    const auto add_local = [&](TypeId type) {
+      const MirLocalId id{static_cast<std::uint32_t>(function.locals.size())};
+      function.locals.push_back({InternedString{}, type, false, true, false, false});
+      return id;
+    };
+    const MirLocalId saved = add_local(types_.bool_type());
+    const MirLocalId saved_value = add_local(types_.pointer_to(types_.byte_type()));
+    const MirLocalId saved_tag = add_local(types_.ulong_type());
     mir::BasicBlock& entry = function.blocks[function.entry.value()];
     entry.stmts.insert(entry.stmts.begin(),
                        mir::Stmt{function.span, mir::SetExceptionPendingStmt{false}});
+    entry.stmts.insert(entry.stmts.begin(),
+                       mir::Stmt{function.span,
+                                 mir::ExceptionStateStmt{saved_value, saved_tag}});
     entry.stmts.insert(
         entry.stmts.begin(),
         mir::Stmt{function.span, mir::ExceptionPendingStmt{saved}});
     for (mir::BasicBlock& block : function.blocks) {
       if (!block.terminator) continue;
       if (!std::holds_alternative<mir::ReturnTerminator>(*block.terminator)) continue;
+      block.stmts.push_back(
+          mir::Stmt{function.span, mir::RestoreExceptionStateStmt{saved_value, saved_tag}});
       block.stmts.push_back(
           mir::Stmt{function.span, mir::RestoreExceptionPendingStmt{saved}});
     }

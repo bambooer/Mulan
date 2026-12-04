@@ -793,6 +793,13 @@ class Verifier {
               if (function.locals[data.source.value()].type != types_.bool_type()) {
                 fail("restore exception pending: source is not bool");
               }
+            } else if constexpr (std::is_same_v<T, mir::ExceptionStateStmt> ||
+                                 std::is_same_v<T, mir::RestoreExceptionStateStmt>) {
+              if (!data.value.valid() || data.value.value() >= function.locals.size() ||
+                  !data.tag.valid() || data.tag.value() >= function.locals.size()) {
+                fail("exception state: slot out of range");
+                return;
+              }
             } else if constexpr (std::is_same_v<T, mir::UncaughtCheckStmt>) {
               // terminal check inserted in the unwind block
             } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
@@ -1384,6 +1391,11 @@ class Verifier {
                 // No local effects.
               } else if constexpr (std::is_same_v<T, mir::RestoreExceptionPendingStmt>) {
                 // Reads the saved bool; no local effects.
+              } else if constexpr (std::is_same_v<T, mir::ExceptionStateStmt>) {
+                if (data.value.valid()) initialized[data.value.value()] = true;
+                if (data.tag.valid()) initialized[data.tag.value()] = true;
+              } else if constexpr (std::is_same_v<T, mir::RestoreExceptionStateStmt>) {
+                // Reads the saved slots; no local effects.
               } else if constexpr (std::is_same_v<T, mir::ThrowStmt>) {
                 if (!data.rethrow) {
                   check_operand_initialized(function, function_index, b, data.value,
