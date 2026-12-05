@@ -2716,9 +2716,15 @@ std::optional<TypeId> HirBuilder::builtin_error_class(std::string_view name) con
   return std::nullopt;
 }
 
-FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span) {
-  if (const auto found = ctor_lists_.find(class_type.value());
-      found != ctor_lists_.end() && !found->second.empty()) {
+FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span,
+                                               bool implicit) {
+  if (implicit) {
+    if (const auto found = implicit_default_ctors_.find(class_type.value());
+        found != implicit_default_ctors_.end()) {
+      return found->second;
+    }
+  } else if (const auto found = ctor_lists_.find(class_type.value());
+             found != ctor_lists_.end() && !found->second.empty()) {
     return found->second.front();
   }
   hir::HirFunction lowered;
@@ -2735,11 +2741,16 @@ FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span) {
   lowered.params.push_back(this_local);
   const FuncId id = unit_.add_function(std::move(lowered));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
-  ctor_lists_[class_type.value()].push_back(id);
+  if (implicit) {
+    implicit_default_ctors_[class_type.value()] = id;
+    implicit_ctor_ids_.insert(id.value());
+  } else {
+    ctor_lists_[class_type.value()].push_back(id);
+    ctor_ids_.emplace(class_type.value(), id);
+    ctor_private_.emplace(class_type.value(), false);
+  }
   constructor_functions_.insert(id.value());
   ctor_private_by_id_[id.value()] = false;
-  ctor_ids_.emplace(class_type.value(), id);
-  ctor_private_.emplace(class_type.value(), false);
 
   // Build the body in the declaring unit so default member initializers resolve there
   // (S11.2.R01.8). The object storage is already zeroed before the constructor runs.
@@ -2801,6 +2812,58 @@ FuncId HirBuilder::ensure_default_constructor(TypeId class_type, Span span) {
   current_method_is_static_ = saved_static;
   scope_ = saved_scope;
   initialized_locals_ = saved_initialized;
+  return id;
+}
+
+bool HirBuilder::type_needs_default_construction(
+    TypeId type, std::unordered_set<std::uint32_t>& seen) {
+  if (!types_.valid(type) || types_.is_error(type) || !types_.is_struct(type)) {
+    return false;
+  }
+  if (!seen.insert(type.value()).second) return false;
+  if (implicit_default_ctors_.contains(type.value())) return true;
+  if (const auto found = ctor_lists_.find(type.value()); found != ctor_lists_.end()) {
+    bool any_user = false;
+    for (FuncId id : found->second) {
+      if (implicit_ctor_ids_.contains(id.value())) continue;
+      any_user = true;
+      if (unit_.function(id).params.size() == 1) return true;
+    }
+    // A user-provided constructor suppresses the C++ implicit default constructor.
+    if (any_user) return false;
+  }
+  for (const StructField& field : types_.info(type).fields) {
+    if (type_needs_default_construction(field.type, seen)) return true;
+  }
+  return false;
+}
+
+std::optional<FuncId> HirBuilder::default_constructor_for(TypeId type, Span span) {
+  if (!types_.valid(type) || types_.is_error(type) || !types_.is_struct(type)) {
+    return std::nullopt;
+  }
+  // A user zero-argument constructor (or the constructor synthesized from default member
+  // initializers) wins over an implicit one.
+  if (const auto found = ctor_lists_.find(type.value()); found != ctor_lists_.end()) {
+    bool any_user = false;
+    for (FuncId id : found->second) {
+      if (implicit_ctor_ids_.contains(id.value())) continue;
+      any_user = true;
+      if (unit_.function(id).params.size() == 1) return id;
+    }
+    // User constructors that all require arguments suppress the implicit default constructor.
+    if (any_user) return std::nullopt;
+  }
+  if (const auto found = implicit_default_ctors_.find(type.value());
+      found != implicit_default_ctors_.end()) {
+    return found->second;
+  }
+  std::unordered_set<std::uint32_t> seen;
+  if (!type_needs_default_construction(type, seen)) return std::nullopt;
+  // A by-value cycle cannot be completed anyway; stop if a synthesis is already in flight.
+  if (!synthesizing_default_ctors_.insert(type.value()).second) return std::nullopt;
+  const FuncId id = ensure_default_constructor(type, span, /*implicit=*/true);
+  synthesizing_default_ctors_.erase(type.value());
   return id;
 }
 
@@ -4396,8 +4459,10 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
     const StructField& field = fields[i];
     const std::string_view name = field.name;
     const ast::Expr* value_expr = nullptr;
+    bool explicit_empty = false;
     if (const auto it = explicit_inits.find(name); it != explicit_inits.end()) {
       value_expr = it->second;
+      explicit_empty = value_expr == nullptr;
     } else if (const auto it = field_decls.find(name); it != field_decls.end()) {
       value_expr = it->second->default_init;
     }
@@ -4411,6 +4476,26 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
          hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{},
                             static_cast<std::uint32_t>(i)}}};
     bool constructed = false;
+    if (explicit_empty) {
+      // C++ spelling `field()`: zero-argument in-place construction.
+      if (const auto ctor = default_constructor_for(field.type, value_span);
+          ctor.has_value()) {
+        const HirExprId slot = unit_.add_expr(types_.pointer_to(field.type), value_span,
+                                              hir::HirAddressOf{field_place});
+        const HirExprId call = unit_.add_expr(
+            types_.void_type(), value_span, hir::HirCall{*ctor, {slot}});
+        note_call_arguments(*ctor, 0, {slot}, value_span);
+        const HirStmtId statement =
+            unit_.add_stmt(value_span, hir::HirExprStmt{call});
+        unit_.constructed_field_marks[unit_.stmt(statement).id.value()] =
+            static_cast<std::uint32_t>(i);
+        result.push_back(statement);
+        continue;
+      }
+      error(value_span, DiagId::SemaArgumentCount,
+            "field '" + field.name + "' has no zero-argument constructor");
+      continue;
+    }
     if (value_expr != nullptr) {
       value_span = value_expr->span;
       // S07.2.R04: an initializer-list entry directly initializes the field; for a struct
@@ -4461,6 +4546,22 @@ std::vector<HirStmtId> HirBuilder::build_member_initializers(const ast::FuncDecl
       if (field.is_const) {
         error(value_span, DiagId::SemaMissingInitializer,
               "const field '" + field.name + "' must be initialized");
+        continue;
+      }
+      // C++ default member construction: a field whose type has a zero-argument constructor
+      // is constructed in place instead of being zeroed.
+      if (const auto field_ctor = default_constructor_for(field.type, value_span);
+          field_ctor.has_value()) {
+        const HirExprId slot = unit_.add_expr(types_.pointer_to(field.type), value_span,
+                                              hir::HirAddressOf{field_place});
+        const HirExprId call = unit_.add_expr(
+            types_.void_type(), value_span, hir::HirCall{*field_ctor, {slot}});
+        note_call_arguments(*field_ctor, 0, {slot}, value_span);
+        const HirStmtId statement =
+            unit_.add_stmt(value_span, hir::HirExprStmt{call});
+        unit_.constructed_field_marks[unit_.stmt(statement).id.value()] =
+            static_cast<std::uint32_t>(i);
+        result.push_back(statement);
         continue;
       }
       value = zero_expr(field.type, value_span);
@@ -7305,6 +7406,13 @@ HirExprId HirBuilder::make_error(Span span) {
   return unit_.add_expr(types_.error_type(), span, hir::HirError{});
 }
 
+HirExprId HirBuilder::default_field_value(TypeId type, Span span) {
+  if (const auto ctor = default_constructor_for(type, span); ctor.has_value()) {
+    return unit_.add_expr(type, span, hir::HirConstruct{*ctor, {}});
+  }
+  return zero_expr(type, span);
+}
+
 HirExprId HirBuilder::zero_expr(TypeId type, Span span) {
   if (type == types_.string_type()) {
     // The zero value of String is the empty string, never a null handle.
@@ -7981,11 +8089,16 @@ HirStmtId HirBuilder::build_local_declaration(TypeId type, bool is_const,
   if (!init.valid()) {
     if (init_expr != nullptr) {
       init = build_expr(*init_expr, type);
-    } else if (types_.is_struct(type) && ctor_lists_.contains(type.value())) {
-      // S07.3.R01.4: a struct with a zero-argument constructor is constructed by the
-      // declaration itself (`S s;`).
-      if (const auto ctor = select_constructor(type, {}, {}, false, span);
-          ctor.has_value()) {
+    } else if (types_.is_struct(type)) {
+      // S07.3.R01.4: a zero-argument constructor constructs the declaration itself
+      // (`S s;`); otherwise C++ implicit default construction applies when every field
+      // can be default-constructed.
+      std::optional<FuncId> ctor;
+      if (ctor_lists_.contains(type.value())) {
+        ctor = select_constructor(type, {}, {}, false, span);
+      }
+      if (!ctor.has_value()) ctor = default_constructor_for(type, span);
+      if (ctor.has_value()) {
         init = unit_.add_expr(type, span, hir::HirConstruct{*ctor, {}});
         has_initializer = true;
       }
@@ -13556,7 +13669,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                     if (i < call.args.size()) {
                       values.push_back(build_expr(*call.args[i], field_type));
                     } else {
-                      values.push_back(zero_expr(field_type, expr.span));
+                      values.push_back(default_field_value(field_type, expr.span));
                     }
                   }
                   return finish(
@@ -14324,7 +14437,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
               error(expr.span, DiagId::SemaMissingInitializer,
                     "const field '" + info.fields[i].name + "' must be initialized");
             }
-            values.push_back(zero_expr(field_type, expr.span));
+            values.push_back(default_field_value(field_type, expr.span));
           }
         }
         return finish(add(struct_type, hir::HirStructLiteral{std::move(values)}));
@@ -14993,7 +15106,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
               error(expr.span, DiagId::SemaMissingInitializer,
                     "const field '" + info.fields[i].name + "' must be initialized");
             }
-            values.push_back(zero_expr(field_type, expr.span));
+            values.push_back(default_field_value(field_type, expr.span));
           }
         }
         return add(expected, hir::HirStructLiteral{std::move(values)});

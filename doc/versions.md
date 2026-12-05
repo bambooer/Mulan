@@ -3975,6 +3975,20 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 684 — 2026-12-05
+
+C++ default member construction and the `field()` member-initializer spelling.
+
+- A field whose type has a zero-argument constructor (user, default-member-initializer
+  synthesized, or implicit) is now constructed in place when it is not explicitly
+  initialized: omitted fields of user constructors, synthesized class constructors,
+  aggregate `{}` initializers, and `S s;` declarations.
+- A struct with no user constructor has an implicit default constructor when all its fields
+  are default-constructible; any user constructor suppresses it (user decision).
+- `S(...) : field()` with an empty argument list parses as zero-argument in-place
+  construction.
+- Regression: `ctor_implicit`, `ctor_member_empty`.
+
 #### build 683 — 2026-12-05
 
 Add `std.mem.take` / `take_or_default` / `replace`.

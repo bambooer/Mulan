@@ -223,6 +223,9 @@ class HirBuilder {
   bool convert_to(HirExprId& value, TypeId expected);
   [[nodiscard]] HirExprId make_error(Span span);
   [[nodiscard]] HirExprId zero_expr(TypeId type, Span span);
+  // The value used where an initializer omits a field: construct it when its type has a
+  // zero-argument constructor, otherwise zero it (C++ default member construction).
+  [[nodiscard]] HirExprId default_field_value(TypeId type, Span span);
 
   TypeId lower_type(const ast::TypeExpr& type);
   TypeId lower_type_impl(const ast::TypeExpr& type);
@@ -323,7 +326,19 @@ class HirBuilder {
   // Language-provided error classes (`IndexError`, `InvalidOperationError`, ...).
   [[nodiscard]] std::optional<TypeId> builtin_error_class(std::string_view name) const;
   // Synthesizes a zero-argument constructor for a fieldless builtin error class.
-  [[nodiscard]] FuncId ensure_default_constructor(TypeId class_type, Span span);
+  [[nodiscard]] FuncId ensure_default_constructor(TypeId class_type, Span span,
+                                                 bool implicit = false);
+  // The zero-argument constructor used to default-construct a value: a user constructor, a
+  // synthesized default-member-initializer constructor, or an on-demand implicit constructor
+  // that constructs fields with constructors (C++ semantics).
+  [[nodiscard]] std::optional<FuncId> default_constructor_for(TypeId type, Span span);
+  [[nodiscard]] bool type_needs_default_construction(TypeId type,
+                                                     std::unordered_set<std::uint32_t>& seen);
+  // Synthesized implicit default constructors are not user constructors: aggregate/`S(...)`
+  // construction must not see them.
+  std::unordered_map<std::uint32_t, FuncId> implicit_default_ctors_;
+  std::unordered_set<std::uint32_t> implicit_ctor_ids_;
+  std::unordered_set<std::uint32_t> synthesizing_default_ctors_;
   [[nodiscard]] bool can_see(std::uint32_t unit, ast::Visibility visibility) const;
   // True when some bit patterns of the type are not valid values (S03.4.R02).
   bool validate_layout(const std::vector<StructFieldSpec>& fields, ast::LayoutSpec layout,

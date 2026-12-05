@@ -1141,8 +1141,11 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           init.span = peek().span;
           init.name = intern(advance());
           if (!expect(TokenKind::LParen, "'('")) break;
-          init.value = parse_expression();
-          if (init.value == nullptr) break;
+          // `field()` is the C++ zero-argument in-place construction spelling.
+          if (!at(TokenKind::RParen)) {
+            init.value = parse_expression();
+            if (init.value == nullptr) break;
+          }
           if (!expect(TokenKind::RParen, "')'")) break;
           member_inits.push_back(init);
         } while (match(TokenKind::Comma));
