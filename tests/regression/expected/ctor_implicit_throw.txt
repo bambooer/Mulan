@@ -1,0 +1,2 @@
+brace inner=0 outer=0
+decl inner=0 outer=0
