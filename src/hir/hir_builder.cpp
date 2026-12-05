@@ -922,6 +922,7 @@ void HirBuilder::lower_static_operator(
   lowered.return_type = method->return_type != nullptr
                             ? lower_type(*method->return_type)
                             : types_.error_type();
+  check_ref_return_type(lowered, method->span);
   if (comparison && !types_.is_error(lowered.return_type) &&
       !types_.is_bool(lowered.return_type)) {
     error(method->span, DiagId::SemaTypeMismatch,
@@ -3293,6 +3294,7 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
         method->return_type ? lower_type(*method->return_type) : types_.error_type();
     lowered.returns_ref = method->returns_ref;
     lowered.returns_const_ref = method->returns_const_ref;
+    check_ref_return_type(lowered, method->span);
     lowered.is_noexcept = method->is_noexcept;
     lowered.is_const_method = method->is_const_method;
     lowered.is_class_method = types_.is_class(instance);
@@ -3943,6 +3945,7 @@ void HirBuilder::declare_functions() {
     }
     lowered.returns_ref = function->returns_ref;
     lowered.returns_const_ref = function->returns_const_ref;
+    check_ref_return_type(lowered, function->span);
     lowered.is_extern = function->is_extern;
     lowered.is_export = function->is_export;
     lowered.is_unsafe = function->is_unsafe;
@@ -4192,6 +4195,7 @@ void HirBuilder::declare_functions() {
             method->return_type ? lower_type(*method->return_type) : types_.error_type();
         lowered.returns_ref = method->returns_ref;
         lowered.returns_const_ref = method->returns_const_ref;
+        check_ref_return_type(lowered, method->span);
         lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
         lowered.is_operator = true;
@@ -4213,6 +4217,7 @@ void HirBuilder::declare_functions() {
             method->return_type ? lower_type(*method->return_type) : types_.error_type();
         lowered.returns_ref = method->returns_ref;
         lowered.returns_const_ref = method->returns_const_ref;
+        check_ref_return_type(lowered, method->span);
         lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
         lowered.is_static_method = is_static;
@@ -6928,6 +6933,7 @@ TypeId HirBuilder::instantiate_generic_class(
                                 : types_.error_type();
       lowered.returns_ref = method->returns_ref;
         lowered.returns_const_ref = method->returns_const_ref;
+      check_ref_return_type(lowered, method->span);
     }
     const LocalId this_local = is_static ? LocalId{} : LocalId{0};
     const TypeId this_base =
@@ -7820,8 +7826,13 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
   return unit_.add_expr(parameter.type, span, hir::HirAddressOf{*place});
 }
 
-hir::HirFunction& HirBuilder::apply_returns_ref(hir::HirFunction& function) {
-  if (function.returns_ref && !types_.is_void(function.return_type) &&
+void HirBuilder::check_ref_return_type(const hir::HirFunction& function, Span span) {
+  if (function.returns_ref && types_.is_void(function.return_type)) {
+    error(span, DiagId::SemaTypeMismatch, "a ref return type cannot be 'void'");
+  }
+}
+
+hir::HirFunction& HirBuilder::apply_returns_ref(hir::HirFunction& function) {  if (function.returns_ref && !types_.is_void(function.return_type) &&
       !types_.is_error(function.return_type)) {
     function.return_type = types_.pointer_to(function.return_type);
   }
@@ -10319,6 +10330,17 @@ HirStmtId HirBuilder::build_for_in(const ast::ForInStmt& for_in) {
   check_moved_place(*iterable, for_in.span);
   const TypeId array_type = place_type(*iterable);
   const bool dynamic = types_.is_dynamic_array(array_type);
+  const bool const_sequence =
+      types_.is_const(array_type) ||
+      ((dynamic || types_.kind(array_type) == TypeKind::Array) &&
+       types_.is_const(types_.info(array_type).element)) ||
+      (iterable->projections.empty() && iterable->local.valid() &&
+       current_->locals[iterable->local.value()].is_const);
+  if (for_in.by_reference && !for_in.is_const_ref && const_sequence) {
+    // A const sequence binds only through `for const ref` (05 S05.2.R04.4).
+    error(for_in.iterable->span, DiagId::SemaConstAssignment,
+          "'for ref' cannot bind a const sequence; use 'for const ref'");
+  }
   if (types_.kind(array_type) != TypeKind::Array && !dynamic) {
     if (types_.is_struct(array_type) || types_.is_class(array_type)) {
       const bool has_next =
@@ -15229,6 +15251,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         return zero_expr(expected, expr.span);
       }
       if (types_.valid(expected) && types_.is_dynamic_array(expected)) {
+        for (const ast::Expr* element_expr : literal.elements) {
+          if (element_expr->kind == ast::NodeKind::RangePatternExpr) {
+            // Range fill is a fixed-size array feature; an RC array has no fixed length
+            // at compile time (S02.2.R06).
+            error(element_expr->span, DiagId::SemaUnsupported,
+                  "range fill ('a..b') is only allowed in fixed-size array initializers");
+            return make_error(expr.span);
+          }
+        }
         const TypeId element = types_.info(expected).element;
         const TypeId isize = types_.isize_type();
         // The literal holds whole elements; the allocation constructs leaf objects.

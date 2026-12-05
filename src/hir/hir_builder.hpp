@@ -202,6 +202,8 @@ class HirBuilder {
   [[nodiscard]] HirExprId build_argument(const ast::Expr& argument,
                                          const hir::HirLocal& parameter, Span span);
   [[nodiscard]] hir::HirFunction& apply_returns_ref(hir::HirFunction& function);
+  // A borrow return needs a referent: `ref void` is meaningless (06 S06.1.R03.3).
+  void check_ref_return_type(const hir::HirFunction& function, Span span);
   [[nodiscard]] HirExprId read_ref_result(HirExprId call, Span span);
   [[nodiscard]] HirExprId ref_argument(HirExprId value, FuncId callee, Span span);
   [[nodiscard]] HirExprId ref_argument_for(HirExprId value,

@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 690 — 2026-12-05
+
+Reject ref-returned void and const for-ref bindings; diagnose range fill in RC array literals.
+
+- A `ref`/`const ref` return type of `void` is rejected at the declaration (06 S06.1.R03.3).
+- `for ref x in seq` over a const sequence is rejected; use `for const ref` (05 S05.2.R04.4).
+- A range fill (`{a..b}`) in a dynamic-array literal is a diagnostic instead of an internal error; range fill remains a fixed-size array feature.
+- Regression: `readonly_ref_loop`, `ref_return_void`, `init_range_slice`.
+
 #### build 689 — 2026-12-05
 
 Complete aggregate bodies in source order and reject over-aligned packed fields.
