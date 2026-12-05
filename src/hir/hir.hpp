@@ -424,8 +424,11 @@ struct HirUnsafeBlock {
 struct HirUnreachable {};
 
 struct HirThrow {
-  HirExprId value;  // invalid for `throw;`
+  HirExprId value;  // invalid for a plain `throw;`
   bool rethrow = false;
+  // For a concrete class catch, `throw;` rethrows the captured raw handle and tag.
+  LocalId value_binding;  // invalid: fall back to the runtime exception globals
+  LocalId tag_binding;
 };
 
 struct HirCatch {
@@ -433,6 +436,8 @@ struct HirCatch {
   LocalId binding;
   HirStmtId body;
   bool dynamic_binding = false;  // interface catch binds a `dynamic I` value
+  LocalId value_binding;         // raw exception handle captured for `throw;`
+  LocalId tag_binding;           // concrete exception tag captured for `throw;`
 };
 
 struct HirTry {

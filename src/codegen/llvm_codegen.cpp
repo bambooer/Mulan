@@ -2604,9 +2604,19 @@ class Generator {
             } else {
               // The runtime takes a fresh reference for the propagated exception; the catch
               // binding releases its own reference when the handler unwinds.
-              llvm::Value* value = builder.CreateLoad(
-                  llvm::PointerType::getUnqual(context_), exc_value_);
-              builder.CreateCall(retain_hook_, {value});
+              if (data.raw_value.valid()) {
+                llvm::Value* value = builder.CreateLoad(
+                    llvm::PointerType::getUnqual(context_), slot(data.raw_value));
+                builder.CreateCall(retain_hook_, {value});
+                builder.CreateStore(value, exc_value_);
+                llvm::Value* tag = builder.CreateLoad(
+                    llvm::Type::getInt64Ty(context_), slot(data.tag_local));
+                builder.CreateStore(tag, exc_tag_);
+              } else {
+                llvm::Value* value = builder.CreateLoad(
+                    llvm::PointerType::getUnqual(context_), exc_value_);
+                builder.CreateCall(retain_hook_, {value});
+              }
             }
             builder.CreateStore(
                 llvm::ConstantInt::get(llvm::Type::getInt8Ty(context_), 1),
@@ -2655,6 +2665,14 @@ class Generator {
                   tag, builder.CreateStructGEP(type(dynamic_type), address, 2));
             } else {
               builder.CreateStore(value, slot(data.destination));
+            }
+            if (data.value_destination.valid()) {
+              builder.CreateStore(value, slot(data.value_destination));
+            }
+            if (data.tag_destination.valid()) {
+              llvm::Value* tag = builder.CreateLoad(
+                  llvm::Type::getInt64Ty(context_), exc_tag_);
+              builder.CreateStore(tag, slot(data.tag_destination));
             }
           } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
             llvm::Type* ptr = llvm::PointerType::getUnqual(context_);

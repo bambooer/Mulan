@@ -8420,7 +8420,16 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
           error(thrown.span, DiagId::SemaUnsupported,
                 "'throw;' is only valid inside a catch block");
         }
-        return unit_.add_stmt(thrown.span, hir::HirThrow{HirExprId{}, true});
+        hir::HirThrow result{HirExprId{}, true};
+        if (!catch_scopes_.empty()) {
+          // Rethrow the exact captured handle and tag; this stays correct even if a nested
+          // catch overwrites the runtime globals. Interface catches work because the raw
+          // handle is captured alongside the dynamic binding.
+          const CatchScope& scope = catch_scopes_.back();
+          result.value_binding = scope.value;
+          result.tag_binding = scope.tag;
+        }
+        return unit_.add_stmt(thrown.span, result);
       }
       const HirExprId value = build_expr(*thrown.value, TypeId{});
       const TypeId type = unit_.expr(value).type;
@@ -8571,6 +8580,14 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
 
             add_local(clause.name, binding_type, false, false, clause.span);
 
+        const LocalId exception_value = add_local(
+            interner_.intern("$exc_value" + std::to_string(match_counter_++)),
+            types_.pointer_to(types_.byte_type()), false, false, clause.span);
+
+        const LocalId exception_tag = add_local(
+            interner_.intern("$exc_tag" + std::to_string(match_counter_++)),
+            types_.ulong_type(), false, false, clause.span);
+
         const auto saved_scope = scope_;
 
         scope_[clause.name] = binding;
@@ -8583,9 +8600,14 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
 
         ++move_barrier_depth_;
 
+        catch_scopes_.push_back({type, binding, exception_value, exception_tag,
+                                 dynamic_binding});
+
         const HirStmtId body =
 
             clause.body != nullptr ? build_block(*clause.body) : HirStmtId{};
+
+        catch_scopes_.pop_back();
 
         --move_barrier_depth_;
 
@@ -8597,7 +8619,8 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
 
         catch_moved.push_back(std::move(moved_places_));
 
-        lowered.catches.push_back({type, binding, body, dynamic_binding});
+        lowered.catches.push_back(
+            {type, binding, body, dynamic_binding, exception_value, exception_tag});
 
       }
 

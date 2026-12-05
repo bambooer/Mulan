@@ -1036,6 +1036,11 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           if (!data.rethrow) {
             thrown.value = lower_expr(data.value);
             thrown.tag = thrown.value.type;
+          } else if (data.value_binding.valid() && data.tag_binding.valid()) {
+            // Concrete-class `throw;`: rethrow the captured handle with its captured tag.
+            thrown.raw_value = MirLocalId{data.value_binding.value()};
+            thrown.tag_from_local = true;
+            thrown.tag_local = MirLocalId{data.tag_binding.value()};
           }
           emit_scope_drops(
               try_scope_depths_.empty() ? 0 : try_scope_depths_.back(),
@@ -2542,6 +2547,12 @@ void MirLowering::lower_try(const hir::HirTry& try_stmt, Span span) {
     bind.destination = MirLocalId{clause.binding.value()};
     bind.type = clause.type;
     bind.dynamic_binding = clause.dynamic_binding;
+    if (clause.value_binding.valid()) {
+      bind.value_destination = MirLocalId{clause.value_binding.value()};
+    }
+    if (clause.tag_binding.valid()) {
+      bind.tag_destination = MirLocalId{clause.tag_binding.value()};
+    }
     emit(mir::Stmt{span, std::move(bind)});
     lower_stmt(hir_.stmt(clause.body));
     if (current_block_.valid()) {

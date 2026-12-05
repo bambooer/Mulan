@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 685 — 2026-12-05
+
+Rethrow the captured exception for `throw;`.
+
+- Every catch captures the raw exception handle and the concrete tag; `throw;` (from a class
+  or interface catch) now rethrows that exact pair, so a nested handler that throws and
+  catches another exception no longer changes what the outer `throw;` propagates.
+- Regression: `rethrow_nested` (concrete, plain, and interface catch).
+
 #### build 684 — 2026-12-05
 
 C++ default member construction and the `field()` member-initializer spelling.

@@ -466,6 +466,14 @@ class HirBuilder {
   int loop_depth_ = 0;
   int unsafe_depth_ = 0;
   int catch_depth_ = 0;
+  struct CatchScope {
+    TypeId type;
+    LocalId binding;
+    LocalId value;
+    LocalId tag;
+    bool dynamic = false;
+  };
+  std::vector<CatchScope> catch_scopes_;
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
   std::unordered_map<std::uint64_t, FuncId> static_method_ids_;

@@ -399,6 +399,10 @@ struct ThrowStmt {
   Operand value;  // invalid for `throw;`
   TypeId tag;
   bool rethrow = false;
+  // `throw;` from a concrete class catch: the raw handle and tag captured with the binding.
+  MirLocalId raw_value;
+  bool tag_from_local = false;
+  MirLocalId tag_local;
 };
 // Terminates with an uncaught-exception report when the pending flag is set.
 struct UncaughtCheckStmt {};
@@ -410,6 +414,9 @@ struct CatchBindStmt {
   MirLocalId destination;  // class handle, or a dynamic interface value
   TypeId type;
   bool dynamic_binding = false;
+  // Raw exception handle and concrete tag captured for `throw;` (optional).
+  MirLocalId value_destination;
+  MirLocalId tag_destination;
 };
 
 // Class reference counting; operands are handles (null is a no-op).

@@ -298,7 +298,12 @@ class Verifier {
       return;
     }
     if (const auto* thrown = std::get_if<hir::HirThrow>(&statement.data)) {
-      if (thrown->rethrow) return;
+      if (thrown->rethrow) {
+        if (thrown->value_binding.valid() && !thrown->tag_binding.valid()) {
+          fail("rethrow: missing tag binding");
+        }
+        return;
+      }
       verify_expr(function, thrown->value);
       if (!error_.empty()) return;
       if (!types_.is_class(unit_.expr(thrown->value).type) &&

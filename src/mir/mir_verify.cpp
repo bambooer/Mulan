@@ -809,6 +809,17 @@ class Verifier {
                     !types_.is_dynamic_interface(data.value.type)) {
                   fail("throw: value is not a class handle");
                 }
+              } else if (data.raw_value.valid()) {
+                if (data.raw_value.value() >= function.locals.size() ||
+                    !types_.is_pointer(
+                        function.locals[data.raw_value.value()].type)) {
+                  fail("rethrow: raw value slot is not a pointer");
+                }
+                if (!data.tag_from_local || !data.tag_local.valid() ||
+                    data.tag_local.value() >= function.locals.size() ||
+                    function.locals[data.tag_local.value()].type != types_.ulong_type()) {
+                  fail("rethrow: tag slot is not ulong");
+                }
               }
             } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt>) {
               if (!data.destination.valid() ||
@@ -836,6 +847,20 @@ class Verifier {
                 }
               } else if (destination_type != data.type) {
                 fail("catch bind: destination type mismatch");
+              }
+              if (data.value_destination.valid()) {
+                if (data.value_destination.value() >= function.locals.size() ||
+                    !types_.is_pointer(
+                        function.locals[data.value_destination.value()].type)) {
+                  fail("catch bind: value slot is not a pointer");
+                }
+              }
+              if (data.tag_destination.valid()) {
+                if (data.tag_destination.value() >= function.locals.size() ||
+                    function.locals[data.tag_destination.value()].type !=
+                        types_.ulong_type()) {
+                  fail("catch bind: tag slot is not ulong");
+                }
               }
             } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
               if (!check_operand(function, data.value, "int to string")) return;
@@ -1289,6 +1314,14 @@ class Verifier {
                   if (data.destination.valid()) {
                     out[data.destination.value()] = true;
                   }
+                  if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
+                    if (data.value_destination.valid()) {
+                      out[data.value_destination.value()] = true;
+                    }
+                    if (data.tag_destination.valid()) {
+                      out[data.tag_destination.value()] = true;
+                    }
+                  }
                 }},
               statement.data);
         }
@@ -1400,11 +1433,29 @@ class Verifier {
                 if (!data.rethrow) {
                   check_operand_initialized(function, function_index, b, data.value,
                                             initialized);
+                } else if (data.raw_value.valid()) {
+                  if (data.raw_value.value() < initialized.size() &&
+                      !initialized[data.raw_value.value()]) {
+                    fail("rethrow: raw value slot is uninitialized");
+                  }
+                  if (data.tag_from_local && data.tag_local.valid() &&
+                      data.tag_local.value() < initialized.size() &&
+                      !initialized[data.tag_local.value()]) {
+                    fail("rethrow: tag slot is uninitialized");
+                  }
                 }
               } else if constexpr (std::is_same_v<T, mir::CatchMatchStmt> ||
                                    std::is_same_v<T, mir::CatchBindStmt>) {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
+                }
+                if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
+                  if (data.value_destination.valid()) {
+                    initialized[data.value_destination.value()] = true;
+                  }
+                  if (data.tag_destination.valid()) {
+                    initialized[data.tag_destination.value()] = true;
+                  }
                 }
               } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
