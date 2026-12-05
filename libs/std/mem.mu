@@ -43,3 +43,30 @@ public isize align_up(isize value, isize alignment) {
     }
     return (value + alignment - 1) & ~(alignment - 1);
 }
+
+// Moves the value out of a slot; the caller's place becomes moved-from on every exit path,
+// including exceptional ones (S13.3.R04.4). `nothrow_moveable(T)` keeps the safe signature.
+public T take<T: nothrow_moveable(T)>(move ref T slot) {
+    return move slot;
+}
+
+// Moves the old value out and refills the slot with `T()`; the caller stays initialized.
+public T take_or_default<T: has_default(T) & nothrow_default(T) & nothrow_moveable(T)>(
+    ref T slot) {
+    // SAFETY: the predicates guarantee the move and the refill cannot throw.
+    unsafe {
+        T old = move slot;
+        slot = T();
+        return move old;
+    }
+}
+
+// Writes `value` into the slot and returns what the slot held.
+public T replace<T: nothrow_assignable(T)>(ref T slot, T value) {
+    // SAFETY: nothrow_assignable(T) guarantees the write cannot throw.
+    unsafe {
+        T old = move slot;
+        slot = move value;
+        return move old;
+    }
+}

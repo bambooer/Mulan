@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 683 — 2026-12-05
+
+Add `std.mem.take` / `take_or_default` / `replace`.
+
+- Safe move-out helpers implemented on top of `move ref`/`ref` plus the `nothrow_moveable`,
+  `has_default`, `nothrow_default`, and `nothrow_assignable` predicates (S13.3.R04.4);
+  returning the old value uses `move` so no extra copy is made.
+- Migrated `mem_take` (resource-owning value and scalar cases).
+
 #### build 682 — 2026-12-05
 
 Fix conditional copies and return values that read through dropped locals.
