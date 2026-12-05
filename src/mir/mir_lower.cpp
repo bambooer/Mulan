@@ -695,18 +695,30 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
           block_scopes_.pop_back();
         } else if constexpr (std::is_same_v<T, hir::HirReturn>) {
           mir::ReturnTerminator terminator;
+          const auto is_lifecycle_hook = [&](const auto& hooks) {
+            for (const auto& [type, id] : hooks) {
+              (void)type;
+              if (id == function_->id) return true;
+            }
+            return false;
+          };
+          const bool in_lifecycle_hook =
+              is_lifecycle_hook(hir_.copy_constructors) ||
+              is_lifecycle_hook(hir_.move_constructors) ||
+              is_lifecycle_hook(hir_.copy_assignments) ||
+              is_lifecycle_hook(hir_.move_assignments);
+          // Locals that a return path drops before the `return` terminator, and by-value
+          // struct parameters (also dropped there): a return value that reads through them
+          // must be evaluated first.
           bool drops_before_return = false;
-          for (std::size_t depth = block_scopes_.size();
-               depth > 0 && !drops_before_return; --depth) {
-            for (LocalId local : block_scopes_[depth - 1]) {
-              const TypeId type = function_->locals[local.value()].type;
-              const bool top = local.value() < top_level_locals_.size() &&
-                               top_level_locals_[local.value()];
-              if (!top && types_.is_struct(type) &&
-                  hir_.destructors.contains(type.value())) {
-                drops_before_return = true;
-                break;
-              }
+          for (const mir::MirLocal& local : function_->locals) {
+            if (local.is_param && in_lifecycle_hook) continue;
+            const bool struct_dtor =
+                types_.is_struct(local.type) &&
+                hir_.destructors.contains(local.type.value());
+            if (struct_dtor || (!local.is_param && managed_value(local.type))) {
+              drops_before_return = true;
+              break;
             }
           }
           if (data.value.valid()) {
@@ -1584,16 +1596,53 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           branch.else_block = else_block;
           set_terminator(std::move(branch));
 
+          // A struct with a user copy constructor cannot be bit-copied: an lvalue branch is
+          // materialized through the copy hook; a fresh temporary transfers its bits.
+          const auto copy_hook = hir_.copy_constructors.find(expr.type.value());
+          const bool hook_copy =
+              types_.is_struct(expr.type) && copy_hook != hir_.copy_constructors.end();
+          const auto store_branch = [&](mir::Operand value, Span span) {
+            const auto* source = std::get_if<mir::Place>(&value.value);
+            const bool source_temp =
+                source != nullptr && source->projections.empty() &&
+                function_->locals[source->local.value()].is_temp;
+            if (hook_copy && source != nullptr && !source_temp) {
+              mir::AssignStmt zero;
+              zero.place = mir::Place{destination, {}};
+              zero.rvalue = mir::ZeroRvalue{expr.type};
+              emit(mir::Stmt{span, std::move(zero)});
+              const TypeId pointer_type = types_.pointer_to(expr.type);
+              const MirLocalId self = new_temp(pointer_type);
+              mir::AssignStmt address;
+              address.place = mir::Place{self, {}};
+              address.rvalue = mir::AddressRvalue{mir::Place{destination, {}}};
+              emit(mir::Stmt{span, std::move(address)});
+              const MirLocalId source_pointer = new_temp(pointer_type);
+              mir::AssignStmt source_address;
+              source_address.place = mir::Place{source_pointer, {}};
+              source_address.rvalue = mir::AddressRvalue{*source};
+              emit(mir::Stmt{span, std::move(source_address)});
+              mir::CallStmt call;
+              call.callee = copy_hook->second;
+              call.args.push_back(
+                  mir::Operand{pointer_type, mir::Place{self, {}}});
+              call.args.push_back(
+                  mir::Operand{pointer_type, mir::Place{source_pointer, {}}});
+              block(current_block_).stmts.push_back(
+                  mir::Stmt{span, std::move(call)});
+              emit_exception_check();
+              return;
+            }
+            emit(mir::Stmt{
+                span, mir::AssignStmt{mir::Place{destination, {}}, std::move(value)}});
+          };
+
           current_block_ = then_block;
-          mir::Operand then_value = lower_expr(data.then_expr);
-          emit(mir::Stmt{expr.span,
-                         mir::AssignStmt{mir::Place{destination, {}}, std::move(then_value)}});
+          store_branch(lower_expr(data.then_expr), expr.span);
           set_terminator(mir::GotoTerminator{join_block});
 
           current_block_ = else_block;
-          mir::Operand else_value = lower_expr(data.else_expr);
-          emit(mir::Stmt{expr.span,
-                         mir::AssignStmt{mir::Place{destination, {}}, std::move(else_value)}});
+          store_branch(lower_expr(data.else_expr), expr.span);
           set_terminator(mir::GotoTerminator{join_block});
 
           current_block_ = join_block;

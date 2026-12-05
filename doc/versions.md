@@ -3975,6 +3975,19 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 682 — 2026-12-05
+
+Fix conditional copies and return values that read through dropped locals.
+
+- `cond ? a : b` for a struct with a user copy constructor bit-copied the branch, so the
+  result and the source owned the same allocation (double free). An lvalue branch is now
+  materialized through the copy hook; a fresh temporary transfers its bits.
+- A return value that reads a field through a by-value struct parameter (or any managed
+  local) was evaluated after the local's destructor/release; it is now snapshotted first.
+  `return b.p[0]` from a by-value manual-lifecycle parameter and `return c.x` through a
+  class local are correct.
+- Migrated `copy_positions` and added `return_local_field`.
+
 #### build 681 — 2026-12-05
 
 Validate manual-lifecycle rules for generic instances.
