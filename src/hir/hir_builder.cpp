@@ -9518,8 +9518,8 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
          hook_for(target_type, false, true).has_value())) {
       // A prvalue of the destination type is a temporary: materialize it once and assign
       // from that place, preferring the move hook so the old value is released exactly once.
-      const LocalId temp = add_local(interner_.intern("$assign_value"), target_type, false,
-                                     false, assign.span, false);
+      const LocalId temp = add_local(interner_.intern("$tmp_assign_value"), target_type,
+                                     false, false, assign.span, false);
       pending_stmts_.push_back(
           unit_.add_stmt(assign.span, hir::HirLocalDecl{temp, value}));
       value = unit_.add_expr(target_type, assign.span,

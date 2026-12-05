@@ -3975,6 +3975,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 686 — 2026-12-05
+
+Scope assignment materialization temporaries to the statement.
+
+- The struct prvalue assignment temp is renamed `$tmp_assign_value` so the statement group
+  owns it: its destructor runs at the end of the full expression instead of the enclosing
+  block. Block-level declared-local collection no longer double-scopes `$tmp*` group
+  temporaries, so they are destroyed exactly once.
+- Migrated `ternary_copy` (copy count and live-object count now match the expected
+  full-expression behavior).
+
 #### build 685 — 2026-12-05
 
 Rethrow the captured exception for `throw;`.

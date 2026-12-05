@@ -298,9 +298,14 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
           for (HirStmtId member : group->stmts) {
             if (const auto* decl =
                     std::get_if<hir::HirLocalDecl>(&hir_.stmt(member).data)) {
-              if (decl->local.valid() && decl->local.value() < top_level.size()) {
-                top_level[decl->local.value()] = true;
+              if (!decl->local.valid() || decl->local.value() >= top_level.size()) {
+                continue;
               }
+              const InternedString name = lowered.locals[decl->local.value()].name;
+              if (name.valid() && interner_.view(name).rfind("$tmp", 0) == 0) {
+                continue;  // group-scoped materialization temporary
+              }
+              top_level[decl->local.value()] = true;
             }
           }
         }
@@ -628,7 +633,17 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
               for (HirStmtId member : group->stmts) {
                 if (const auto* decl =
                         std::get_if<hir::HirLocalDecl>(&hir_.stmt(member).data)) {
-                  if (decl->local.valid()) declared.push_back(decl->local);
+                  if (!decl->local.valid() ||
+                      decl->local.value() >= function_->locals.size()) {
+                    continue;
+                  }
+                  // `$tmp*` locals are scoped and dropped by the group itself.
+                  const InternedString name =
+                      function_->locals[decl->local.value()].name;
+                  if (name.valid() && interner_.view(name).rfind("$tmp", 0) == 0) {
+                    continue;
+                  }
+                  declared.push_back(decl->local);
                 }
               }
             }
