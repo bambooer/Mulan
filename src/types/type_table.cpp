@@ -165,6 +165,7 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
   info.kind = TypeKind::Struct;
   info.name = display_name;
   info.packed = packed;
+  info.explicit_align = explicit_align != 0;
   info.is_nocopy = is_nocopy;
   info.is_nomove = is_nomove;
   std::uint64_t offset = 0;
@@ -206,6 +207,44 @@ TypeId TypeTable::union_type(std::string key, std::string display_name,
   return union_type(std::move(key), std::move(display_name), fields, false, 0);
 }
 
+TypeId TypeTable::declare_union(std::string key, std::string display_name) const {
+  const auto found = named_types_.find(key);
+  if (found != named_types_.end()) return found->second;
+
+  TypeInfo info;
+  info.kind = TypeKind::Union;
+  info.name = std::move(display_name);
+  info.is_complete = false;
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  named_types_.emplace(std::move(key), id);
+  return id;
+}
+
+void TypeTable::complete_union(TypeId id, const std::vector<StructFieldSpec>& fields,
+                               bool packed, std::uint32_t explicit_align) const {
+  TypeInfo& info = types_[id.value()];
+  if (info.is_complete) return;
+  info.kind = TypeKind::Union;
+  info.packed = packed;
+  info.explicit_align = explicit_align != 0;
+  info.fields.clear();
+  std::uint64_t max_size = 0;
+  std::uint32_t natural_align = 1;
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types_[spec.type.value()];
+    info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
+                           spec.is_const});
+    max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
+    natural_align = std::max(natural_align, field.align == 0 ? 1u : field.align);
+  }
+  const std::uint32_t align =
+      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
+  info.bits = (max_size + align - 1) / align * align * 8;
+  info.align = align;
+  info.is_complete = true;
+}
+
 TypeId TypeTable::union_type(std::string key, std::string display_name,
                              const std::vector<StructFieldSpec>& fields, bool packed,
                              std::uint32_t explicit_align) const {
@@ -216,6 +255,7 @@ TypeId TypeTable::union_type(std::string key, std::string display_name,
   info.kind = TypeKind::Union;
   info.name = display_name;
   info.packed = packed;
+  info.explicit_align = explicit_align != 0;
   std::uint64_t max_size = 0;
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
@@ -427,6 +467,7 @@ void TypeTable::complete_struct(TypeId id, const std::vector<StructFieldSpec>& f
   TypeInfo& info = types_[id.value()];
   info.kind = TypeKind::Struct;
   info.packed = packed;
+  info.explicit_align = explicit_align != 0;
   info.is_nocopy = is_nocopy;
   info.is_nomove = is_nomove;
   info.fields.clear();

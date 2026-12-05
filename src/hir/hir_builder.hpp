@@ -84,7 +84,7 @@ class HirBuilder {
   };
 
   void declare_enums();
-  void declare_unions();
+  void declare_union_names();
   void declare_struct_names();
   void declare_variants();
   void declare_interfaces();
@@ -361,6 +361,15 @@ class HirBuilder {
     std::uint32_t unit = 0;
     TypeId type = {};
   };
+  // Unions are named before struct/class bodies and completed afterwards, so their fields can
+  // name aggregates declared in the same unit.
+  struct PendingUnion {
+    const ast::UnionDecl* declaration = nullptr;
+    std::uint32_t unit = 0;
+    TypeId type = {};
+  };
+  void complete_union_body(const PendingUnion& entry);
+  void complete_struct_body(const PendingAggregate& entry);
   struct InterfaceSig;
   [[nodiscard]] const std::vector<InterfaceSig>* interface_signatures(TypeId interface_type);
   // Builds one concrete->interface method table from the registered method ids.
@@ -738,6 +747,7 @@ class HirBuilder {
   std::vector<BodyEntry> bodies_;
   std::vector<std::pair<TypeId, const ast::StructDecl*>> declared_structs_;
   std::vector<PendingAggregate> pending_aggregates_;
+  std::vector<PendingUnion> pending_unions_;
 
   [[nodiscard]] static std::uint64_t method_key(TypeId owner, InternedString name) {
     return (static_cast<std::uint64_t>(owner.value()) << 32) | name.value();

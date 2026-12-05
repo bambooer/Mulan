@@ -3975,6 +3975,14 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 689 — 2026-12-05
+
+Complete aggregate bodies in source order and reject over-aligned packed fields.
+
+- Struct, class, and union bodies are completed in declaration order instead of by kind, so `class C { ... } union U { C c; }` and `union V { ... } struct S { V v; }` both resolve. Forward references by value still report an incomplete type.
+- `packed_safe(T)` also rejects aggregate field types declared with an explicit `align(N) > 1` (S02.6.R03), tracked by a new `explicit_align` flag in `TypeInfo`.
+- Regression: `union_struct_member`, `packed_explicit_align_field`, `union_class_field`, `union_rc_struct_field`.
+
 #### build 688 — 2026-12-05
 
 Reject non-packed-safe fields and String where a value type is required.

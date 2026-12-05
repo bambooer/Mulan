@@ -102,6 +102,7 @@ struct TypeInfo {
   bool is_complete = true;               // false while an aggregate placeholder awaits fields
   bool is_unsafe = false;                // FunctionPointer only
   bool is_noexcept = false;              // FunctionPointer only
+  bool explicit_align = false;           // struct/union declared with align(N)
 };
 
 class TypeTable {
@@ -153,6 +154,11 @@ class TypeTable {
   // resolve the enclosing type name before its layout exists. `complete_struct` /
   // `complete_class` fill in the fields and layout afterwards.
   TypeId declare_aggregate_type(std::string key, std::string display_name, bool is_class) const;
+  // Union placeholders: registered before struct/class bodies so a union can name them, then
+  // completed once field layouts exist.
+  TypeId declare_union(std::string key, std::string display_name) const;
+  void complete_union(TypeId id, const std::vector<StructFieldSpec>& fields, bool packed,
+                      std::uint32_t explicit_align) const;
   void complete_struct(TypeId id, const std::vector<StructFieldSpec>& fields, bool packed,
                        std::uint32_t explicit_align, bool is_nocopy = false,
                        bool is_nomove = false) const;

@@ -414,12 +414,13 @@ hir::HirUnit HirBuilder::build() {
   record_builtin_extensions();
   declare_aliases();
   declare_enums();
-  declare_unions();
+  declare_union_names();
   declare_struct_names();
   declare_variants();
   declare_interfaces();
   check_type_name_conflicts();
   declare_struct_bodies();
+
   declare_extensions();
   declare_extern_vars();
   declare_export_vars();
@@ -1310,6 +1311,8 @@ bool HirBuilder::packed_safe(TypeId type) const {
     case TypeKind::Struct:
     case TypeKind::Union: {
       if (!types_.is_complete(type)) return false;
+      const TypeInfo& info = types_.info(type);
+      if (info.explicit_align && info.align > 1) return false;
       // Managed fields (RC/class/interface/delegate/weak) or user lifecycle hooks make the
       // aggregate unsafe to pack.
       if (types_.needs_lifecycle(type)) return false;
@@ -1421,49 +1424,63 @@ void HirBuilder::check_union_field_read(const hir::HirPlace& place, Span span) {
   }
 }
 
-void HirBuilder::declare_unions() {
+void HirBuilder::declare_union_names() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
     for (const ast::UnionDecl* declaration : programs_[unit]->unions) {
-    const std::string name(interner_.view(declaration->name));
-    const ast::Visibility visibility = effective_visibility(declaration->visibility);
-    bool duplicate = false;
-    if (const auto found = type_symbols_.find(declaration->name);
-        found != type_symbols_.end()) {
-      for (const TypeSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_) duplicate = true;
+      const std::string name(interner_.view(declaration->name));
+      const ast::Visibility visibility = effective_visibility(declaration->visibility);
+      bool duplicate = false;
+      if (const auto found = type_symbols_.find(declaration->name);
+          found != type_symbols_.end()) {
+        for (const TypeSymbol& symbol : found->second) {
+          if (symbol.unit == current_unit_) duplicate = true;
+        }
       }
-    }
-    if (duplicate) {
-      error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
-      continue;
-    }
-    std::vector<StructFieldSpec> fields;
-    std::unordered_map<std::string, bool> seen;
-    for (const ast::FieldDecl& field : declaration->fields) {
-      if (!field.name.valid()) continue;
-      const std::string field_name(interner_.view(field.name));
-      if (!seen.emplace(field_name, true).second) {
-        error(field.span, DiagId::SemaDuplicateName,
-              "duplicate union member '" + field_name + "' in '" + name + "'");
+      if (duplicate) {
+        error(declaration->span, DiagId::SemaDuplicateName, "duplicate type '" + name + "'");
         continue;
       }
-      TypeId type = field.type != nullptr ? lower_type(*field.type) : types_.error_type();
-      if (types_.is_void(type)) {
-        error(field.span, DiagId::SemaVoidValue, "union member cannot have type 'void'");
-        type = types_.error_type();
-      }
-      fields.push_back({field_name, type, field.is_private, false, field.is_const});
-    }
-    validate_layout(fields, declaration->layout, declaration->span);
-    validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/true,
-                           declaration->span);
-    const TypeId type =
-        types_.union_type(type_key(current_unit_, name, visibility), name, fields,
-                          declaration->layout.packed, declaration->layout.align);
-    type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+      const TypeId type =
+          types_.declare_union(type_key(current_unit_, name, visibility), name);
+      type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
+      pending_unions_.push_back({declaration, current_unit_, type});
     }
   }
+}
+
+void HirBuilder::complete_union_body(const PendingUnion& entry) {
+  const ast::UnionDecl* declaration = entry.declaration;
+  current_unit_ = entry.unit;
+  const std::string name(interner_.view(declaration->name));
+  std::vector<StructFieldSpec> fields;
+  std::unordered_map<std::string, bool> seen;
+  for (const ast::FieldDecl& field : declaration->fields) {
+    if (!field.name.valid()) continue;
+    const std::string field_name(interner_.view(field.name));
+    if (!seen.emplace(field_name, true).second) {
+      error(field.span, DiagId::SemaDuplicateName,
+            "duplicate union member '" + field_name + "' in '" + name + "'");
+      continue;
+    }
+    TypeId type = field.type != nullptr ? lower_type(*field.type) : types_.error_type();
+    if (types_.is_void(type)) {
+      error(field.span, DiagId::SemaVoidValue, "union member cannot have type 'void'");
+      type = types_.error_type();
+    }
+    if (!storage_type_complete(type)) {
+      error(field.span, DiagId::SemaTypeMismatch,
+            "union member '" + field_name + "' has incomplete type '" +
+                std::string(types_.name(types_.unqualified(type))) + "'");
+      type = types_.error_type();
+    }
+    fields.push_back({field_name, type, field.is_private, false, field.is_const});
+  }
+  validate_layout(fields, declaration->layout, declaration->span);
+  validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/true,
+                         declaration->span);
+  types_.complete_union(entry.type, fields, declaration->layout.packed,
+                        declaration->layout.align);
 }
 
 void HirBuilder::declare_variants() {
@@ -2671,53 +2688,84 @@ void HirBuilder::declare_struct_names() {
   }
 }
 
+void HirBuilder::complete_struct_body(const PendingAggregate& entry) {
+  const ast::StructDecl* declaration = entry.declaration;
+  current_unit_ = entry.unit;
+  const std::string name(interner_.view(declaration->name));
+  std::vector<StructFieldSpec> fields;
+  std::unordered_map<std::string, bool> seen;
+  for (const ast::FieldDecl& field : declaration->fields) {
+    if (!field.name.valid()) continue;
+    const std::string field_name(interner_.view(field.name));
+    if (!seen.emplace(field_name, true).second) {
+      error(field.span, DiagId::SemaDuplicateName,
+            "duplicate field '" + field_name + "' in '" + name + "'");
+      continue;
+    }
+    TypeId type = field.type != nullptr ? lower_type(*field.type) : types_.error_type();
+    if (types_.is_void(type)) {
+      error(field.span, DiagId::SemaVoidValue, "struct field cannot have type 'void'");
+      type = types_.error_type();
+    }
+    if (types_.is_weak(type) && !declaration->is_class) {
+      error(field.span, DiagId::SemaTypeMismatch,
+            "weak fields are only allowed on classes");
+    }
+    if (!storage_type_complete(type)) {
+      error(field.span, DiagId::SemaTypeMismatch,
+            "field '" + field_name + "' has incomplete type '" +
+                std::string(types_.name(types_.unqualified(type))) + "'");
+      type = types_.error_type();
+    }
+    fields.push_back({field_name, type, field.is_private, false, field.is_const});
+  }
+  validate_layout(fields, declaration->layout, declaration->span);
+  if (!declaration->is_class) {
+    validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/false,
+                           declaration->span);
+  }
+  if (declaration->is_class) {
+    types_.complete_class(entry.type, fields);
+  } else {
+    types_.complete_struct(entry.type, fields, declaration->layout.packed,
+                           declaration->layout.align, declaration->is_nocopy,
+                           declaration->is_nomove);
+  }
+  declared_structs_.emplace_back(entry.type, declaration);
+}
+
 void HirBuilder::declare_struct_bodies() {
-  for (const PendingAggregate& entry : pending_aggregates_) {
-    const ast::StructDecl* declaration = entry.declaration;
-    current_unit_ = entry.unit;
-    const std::string name(interner_.view(declaration->name));
-    std::vector<StructFieldSpec> fields;
-    std::unordered_map<std::string, bool> seen;
-    for (const ast::FieldDecl& field : declaration->fields) {
-      if (!field.name.valid()) continue;
-      const std::string field_name(interner_.view(field.name));
-      if (!seen.emplace(field_name, true).second) {
-        error(field.span, DiagId::SemaDuplicateName,
-              "duplicate field '" + field_name + "' in '" + name + "'");
-        continue;
-      }
-      TypeId type = field.type != nullptr ? lower_type(*field.type) : types_.error_type();
-      if (types_.is_void(type)) {
-        error(field.span, DiagId::SemaVoidValue, "struct field cannot have type 'void'");
-        type = types_.error_type();
-      }
-      if (types_.is_weak(type) && !declaration->is_class) {
-        error(field.span, DiagId::SemaTypeMismatch,
-              "weak fields are only allowed on classes");
-      }
-      if (!storage_type_complete(type)) {
-        error(field.span, DiagId::SemaTypeMismatch,
-              "field '" + field_name + "' has incomplete type '" +
-                  std::string(types_.name(types_.unqualified(type))) + "'");
-        type = types_.error_type();
-      }
-      fields.push_back({field_name, type, field.is_private, false, field.is_const});
-    }
-    validate_layout(fields, declaration->layout, declaration->span);
-    if (!declaration->is_class) {
-      validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/false,
-                             declaration->span);
-    }
-    if (declaration->is_class) {
-      types_.complete_class(entry.type, fields);
+  // Structs, classes, and unions are completed in source order so a field can name an
+  // aggregate declared earlier in the same unit, regardless of the declaration kind.
+  struct Work {
+    std::uint32_t unit = 0;
+    std::uint32_t begin = 0;
+    bool is_union = false;
+    std::size_t index = 0;
+  };
+  std::vector<Work> work;
+  work.reserve(pending_aggregates_.size() + pending_unions_.size());
+  for (std::size_t i = 0; i < pending_aggregates_.size(); ++i) {
+    work.push_back({pending_aggregates_[i].unit,
+                    pending_aggregates_[i].declaration->span.begin, false, i});
+  }
+  for (std::size_t i = 0; i < pending_unions_.size(); ++i) {
+    work.push_back({pending_unions_[i].unit,
+                    pending_unions_[i].declaration->span.begin, true, i});
+  }
+  std::sort(work.begin(), work.end(), [](const Work& lhs, const Work& rhs) {
+    if (lhs.unit != rhs.unit) return lhs.unit < rhs.unit;
+    return lhs.begin < rhs.begin;
+  });
+  for (const Work& item : work) {
+    if (item.is_union) {
+      complete_union_body(pending_unions_[item.index]);
     } else {
-      types_.complete_struct(entry.type, fields, declaration->layout.packed,
-                             declaration->layout.align, declaration->is_nocopy,
-                             declaration->is_nomove);
+      complete_struct_body(pending_aggregates_[item.index]);
     }
-    declared_structs_.emplace_back(entry.type, declaration);
   }
   pending_aggregates_.clear();
+  pending_unions_.clear();
 }
 
 void HirBuilder::record_builtin_extensions() {
