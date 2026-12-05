@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 688 — 2026-12-05
+
+Reject non-packed-safe fields and String where a value type is required.
+
+- `packed` struct fields must satisfy `packed_safe(T)` (S02.6.R03): scalars, enums, pointers, static arrays and POD aggregates without lifecycle hooks or managed fields. `T[]`, `String`, class/interface/variant/delegate/weak fields are rejected, including through nested aggregates and generic instances.
+- Union members must be packed-safe/POD as well (03 S03.4), packed or not.
+- `String == null` / `null == String` is a type error: `String` is a value type, not a nullable handle.
+- `match` over a `String` scrutinee is rejected; 05 S05.3 only allows variant/enum/bool/integer/class/interface/null.
+- Regression: `packed_string_field`, `packed_class_field`, `packed_rc_struct_field`, `union_string_field`, `string_eq_null`, `match_const_type`.
+
 #### build 687 — 2026-12-05
 
 Rework built-in arrays: nested static arrays plus a one-dimensional RC outer array.

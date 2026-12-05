@@ -343,6 +343,14 @@ class HirBuilder {
   // True when some bit patterns of the type are not valid values (S03.4.R02).
   bool validate_layout(const std::vector<StructFieldSpec>& fields, ast::LayoutSpec layout,
                        Span span);
+  // `packed_safe(T)` (S02.6.R03): scalars, enums, pointers, static arrays and POD aggregates
+  // without lifecycle hooks or managed fields. Conservative: incomplete/unknown types are not
+  // packed-safe.
+  [[nodiscard]] bool packed_safe(TypeId type) const;
+  // Rejects fields that cannot be packed: every field of a `packed` struct and every field of a
+  // union (S02.6.R03.1, 03 S03.4).
+  void validate_packed_fields(const std::vector<StructFieldSpec>& fields, bool packed,
+                              bool is_union, Span span);
   // True when a field of this type can be laid out by value (indirection does not need the
   // pointee's layout).
   [[nodiscard]] bool storage_type_complete(TypeId type) const;

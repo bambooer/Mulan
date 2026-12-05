@@ -1263,8 +1263,7 @@ bool HirBuilder::storage_type_complete(TypeId type) const {
 }
 
 bool HirBuilder::validate_layout(const std::vector<StructFieldSpec>& fields,
-                                 ast::LayoutSpec layout, Span span) {
-  if (layout.align == 0) return true;
+                                 ast::LayoutSpec layout, Span span) {  if (layout.align == 0) return true;
   const std::uint32_t value = layout.align;
   if (value == 0 || (value & (value - 1)) != 0 || value > 65536) {
     error(span, DiagId::SemaTypeMismatch, "'align(N)' requires a power of two up to 65536");
@@ -1282,6 +1281,69 @@ bool HirBuilder::validate_layout(const std::vector<StructFieldSpec>& fields,
     }
   }
   return true;
+}
+
+bool HirBuilder::packed_safe(TypeId type) const {
+  if (!types_.valid(type)) return false;
+  type = types_.unqualified(type);
+  switch (types_.kind(type)) {
+    case TypeKind::Error:
+    case TypeKind::Void:
+    case TypeKind::Null:
+    case TypeKind::Bool:
+    case TypeKind::Byte:
+    case TypeKind::Char:
+    case TypeKind::Short:
+    case TypeKind::UShort:
+    case TypeKind::Int:
+    case TypeKind::UInt:
+    case TypeKind::Long:
+    case TypeKind::ULong:
+    case TypeKind::Float:
+    case TypeKind::Double:
+    case TypeKind::USize:
+    case TypeKind::ISize:
+    case TypeKind::Enum:
+    case TypeKind::Pointer:
+    case TypeKind::FunctionPointer: return true;
+    case TypeKind::Array: return packed_safe(types_.info(type).element);
+    case TypeKind::Struct:
+    case TypeKind::Union: {
+      if (!types_.is_complete(type)) return false;
+      // Managed fields (RC/class/interface/delegate/weak) or user lifecycle hooks make the
+      // aggregate unsafe to pack.
+      if (types_.needs_lifecycle(type)) return false;
+      if (dtor_ids_.contains(type.value()) || copy_ctor_ids_.contains(type.value()) ||
+          move_ctor_ids_.contains(type.value()) ||
+          copy_assign_ids_.contains(type.value()) ||
+          move_assign_ids_.contains(type.value())) {
+        return false;
+      }
+      for (const StructField& field : types_.info(type).fields) {
+        if (!packed_safe(field.type)) return false;
+      }
+      return true;
+    }
+    default: return false;
+  }
+}
+
+void HirBuilder::validate_packed_fields(const std::vector<StructFieldSpec>& fields,
+                                        bool packed, bool is_union, Span span) {
+  if (!packed && !is_union) return;
+  for (const StructFieldSpec& field : fields) {
+    if (packed_safe(field.type)) continue;
+    const std::string type_name(types_.name(types_.unqualified(field.type)));
+    if (is_union) {
+      error(span, DiagId::SemaTypeMismatch,
+            "union member '" + field.name + "' has a non-packed-safe type '" + type_name +
+                "'");
+    } else {
+      error(span, DiagId::SemaTypeMismatch,
+            "packed field '" + field.name + "' has a non-packed-safe type '" + type_name +
+                "'");
+    }
+  }
 }
 
 bool HirBuilder::class_conforms(TypeId concrete, TypeId interface_type) const {
@@ -1394,6 +1456,8 @@ void HirBuilder::declare_unions() {
       fields.push_back({field_name, type, field.is_private, false, field.is_const});
     }
     validate_layout(fields, declaration->layout, declaration->span);
+    validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/true,
+                           declaration->span);
     const TypeId type =
         types_.union_type(type_key(current_unit_, name, visibility), name, fields,
                           declaration->layout.packed, declaration->layout.align);
@@ -2640,6 +2704,10 @@ void HirBuilder::declare_struct_bodies() {
       fields.push_back({field_name, type, field.is_private, false, field.is_const});
     }
     validate_layout(fields, declaration->layout, declaration->span);
+    if (!declaration->is_class) {
+      validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/false,
+                             declaration->span);
+    }
     if (declaration->is_class) {
       types_.complete_class(entry.type, fields);
     } else {
@@ -6766,6 +6834,8 @@ TypeId HirBuilder::instantiate_generic_class(
     types_.complete_class(instance, fields);
   } else {
     validate_layout(fields, declaration->layout, declaration->span);
+    validate_packed_fields(fields, declaration->layout.packed, /*is_union=*/false,
+                           declaration->span);
     types_.complete_struct(instance, fields, declaration->layout.packed,
                            declaration->layout.align, declaration->is_nocopy,
                            declaration->is_nomove);
@@ -10858,6 +10928,14 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
     scrutinee = build_expr(*scrutinee_expr, TypeId{});
   }
   const TypeId type = unit_.expr(scrutinee).type;
+  if (type == types_.string_type() && !types_.is_error(type)) {
+    // `String` is a value type, not a sum or handle: matching over it is meaningless
+    // (05 S05.3).
+    error(span, DiagId::SemaTypeMismatch,
+          "'match' requires a variant, enum, bool, integer, class, interface, or null "
+          "scrutinee; 'String' is a value type");
+    return HirStmtId{};
+  }
   const bool variant_match = types_.is_variant(type);
   std::vector<ast::MatchArmAst> expanded_arms;
   bool any_or_pattern = false;
@@ -13394,6 +13472,12 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           return finish(result);
         }
         const TypeId other_type = unit_.expr(other).type;
+        if (other_type == types_.string_type()) {
+          // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "'String' is a value type and cannot be compared with 'null'");
+          return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
+        }
         if (types_.is_class(other_type) || types_.is_interface_value(other_type) ||
             types_.is_function_pointer(other_type) || types_.is_weak(other_type)) {
           const HirExprId typed_null =
@@ -13414,6 +13498,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       }
       const TypeId raw_lhs = unit_.expr(lhs).type;
       const TypeId raw_rhs = unit_.expr(rhs).type;
+      if (is_comparison(binary.op) &&
+          ((raw_lhs == types_.string_type() && types_.is_null(raw_rhs)) ||
+           (raw_rhs == types_.string_type() && types_.is_null(raw_lhs)))) {
+        // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
+        error(expr.span, DiagId::SemaTypeMismatch,
+              "'String' is a value type and cannot be compared with 'null'");
+        return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
+      }
       const bool member_operator_path =
           (types_.is_struct(raw_lhs) || types_.is_class(raw_lhs)) &&
           operator_types_.contains(raw_lhs.value());
