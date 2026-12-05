@@ -110,11 +110,7 @@ class Printer {
           text += ".<bad>";
         }
       } else {
-        text += "[" + local_name(function, projection.index);
-        for (const MirLocalId extra : projection.extra_indices) {
-          text += "," + local_name(function, extra);
-        }
-        text += "]";
+        text += "[" + local_name(function, projection.index) + "]";
         type = types_.info(type).element;
       }
       // PtrIndex prints like Index; both use '[i]'.
@@ -311,18 +307,19 @@ class Printer {
             line(3, place(function, mir::Place{data.destination, {}}) + " = isnull " +
                         operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = dyn-length[" +
-                        std::to_string(data.axis) + "] " + operand(function, data.value));
+            line(3, place(function, mir::Place{data.destination, {}}) + " = dyn-length " +
+                        operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) +
                         " = capture-delegate");
           } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
-            std::string text =
-                place(function, mir::Place{data.destination, {}}) + " = new-array";
-            for (const mir::Operand& length : data.lengths) {
-              text += " " + operand(function, length);
-            }
-            line(3, text);
+            line(3, place(function, mir::Place{data.destination, {}}) + " = new-array " +
+                        operand(function, data.length) + " of " +
+                        std::string(types_.name(data.element)));
+          } else if constexpr (std::is_same_v<T, mir::ArrayElementAddressStmt>) {
+            line(3, place(function, mir::Place{data.destination, {}}) +
+                        " = element-addr " + operand(function, data.array) + "[" +
+                        operand(function, data.index) + "]");
           } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = delegate " +
                         operand(function, data.value));

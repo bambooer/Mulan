@@ -34,8 +34,12 @@ class MirLowering {
   void insert_class_rc(mir::MirUnit& unit);
   // Destructors run during unwinding with the pending flag cleared and restore it on return.
   void protect_destructors(mir::MirUnit& unit);
-  // True when the struct (at any depth) has a field with a user destructor.
-  [[nodiscard]] bool has_destructor_field(TypeId type) const;
+  // True when the type (at any depth, including static arrays and variant payloads) contains
+  // a struct with a user destructor.
+  [[nodiscard]] bool contains_user_destructor(TypeId type) const;
+  // Whole values that must be destroyed at scope exit: managed handles plus aggregates whose
+  // leaves declare a destructor.
+  [[nodiscard]] bool release_needed(TypeId type) const;
   // Constructor unwind: drop the fields that finished construction, in reverse order.
   void fill_ctor_cleanup(const hir::HirFunction& function);
   void emit_raw_drop(const mir::Place& place, TypeId type, Span span);
@@ -61,6 +65,9 @@ class MirLowering {
   std::vector<std::size_t> statement_temp_marks_;
   // Locals whose initializer is in flight; an exception edge must not drop them yet.
   std::unordered_set<std::uint32_t> pending_init_locals_;
+  // Locals whose declaration has finished at the current program point; scope drops on an
+  // exception edge only release these (later declarations have not run at runtime).
+  std::unordered_set<std::uint32_t> initialized_locals_;
   // Constructor unwind target and per-field "construction finished" flags (only for struct
   // fields that need a destructor).
   BlockId ctor_cleanup_;

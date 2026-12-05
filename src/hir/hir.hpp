@@ -60,9 +60,6 @@ struct HirProjection {
   HirExprId index;                 // already typed as isize (Index only)
   std::uint32_t field = 0;         // field index (Field) or alternative index
   std::uint32_t payload_index = 0; // payload position (VariantPayload only)
-  // Remaining subscripts of a multi-dimensional dynamic array (`a[i,j]`): one projection
-  // carries the whole subscript, so the place type stays a single element type.
-  std::vector<HirExprId> extra_indices;
 };
 
 struct HirPlace {
@@ -135,15 +132,15 @@ struct HirFloatToString {
 // prefix length and selects the dimension; `prefix` values are bounds-checked first.
 struct HirDynamicLength {
   HirExprId value;
-  std::uint32_t axis = 0;
-  std::vector<HirExprId> prefix;
 };
 
-// `new T[m]` / `new T[m,n]` / `new T[m,n,k]`: allocate a rectangular dynamic array.
+// `new T[n0][n1]...`: an RC array whose element is the static array `T[n1]...`.
 struct HirNewArray {
-  TypeId element;
-  std::vector<HirExprId> lengths;
-  FuncId element_ctor;  // default constructor run for each struct element, if any
+  TypeId element;      // element type (static array, or T for one dimension)
+  HirExprId length;    // runtime outer length
+  TypeId leaf;         // deepest non-array element (constructed per leaf)
+  std::uint64_t static_count = 1;  // product of the compile-time inner dimensions
+  FuncId leaf_ctor;    // zero-argument constructor run for each leaf, if any
 };
 
 // Pad a formatted String to a minimum width with a fill character.

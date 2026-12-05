@@ -43,8 +43,6 @@ struct Projection {
   MirLocalId index;              // an isize-typed local holding the index (Index only)
   std::uint32_t field = 0;       // struct field index (Field) or alternative index
   std::uint32_t payload_index = 0;  // payload position within a variant alternative
-  // Additional indices for a multi-dimensional dynamic array subscript (`a[i,j]`).
-  std::vector<MirLocalId> extra_indices;
 };
 
 struct Place {
@@ -192,12 +190,21 @@ struct PadStringStmt {
 struct DynamicLengthStmt {
   Operand value;
   MirLocalId destination;
-  std::uint32_t axis = 0;
 };
 struct NewArrayStmt {
   TypeId element;
-  std::vector<Operand> lengths;  // outermost dimension first
+  Operand length;       // runtime outer length
+  TypeId leaf;
+  std::uint64_t static_count = 1;
   MirLocalId destination;
+};
+// Address of one flat element inside a dynamic array's data area (`handle + 24 + i *
+// sizeof(leaf)`), used to construct leaf elements in place.
+struct ArrayElementAddressStmt {
+  Operand array;        // dynamic array handle
+  Operand index;        // isize flat index
+  TypeId element;       // leaf type
+  MirLocalId destination;  // pointer to element
 };
 struct MakeCapturingDelegateStmt {
   FuncId function;
@@ -440,6 +447,7 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               DelegateEqualsStmt,
                               DynamicLengthStmt,
                               NewArrayStmt,
+                              ArrayElementAddressStmt,
                               MakeCapturingDelegateStmt,
                               MakeDelegateStmt,
                               IntToStringStmt,

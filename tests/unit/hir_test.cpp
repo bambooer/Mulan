@@ -2185,8 +2185,8 @@ MU_TEST(hir, enforces_nocopy_nomove) {
 
 MU_TEST(hir, lowers_multidimensional_static_arrays) {
   Lowered lowered(
-      "int main() { int[2,3] m = {}; m[0, 1] = 5; "
-      "if m[1, 2] != 0 { return 1; } return m[0, 1] - 5; }\n");
+      "int main() { int[2][3] m = {}; m[0][1] = 5; "
+      "if m[1][2] != 0 { return 1; } return m[0][1] - 5; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
   Lowered user_operator(
@@ -2196,14 +2196,18 @@ MU_TEST(hir, lowers_multidimensional_static_arrays) {
   CHECK(!user_operator.verify().has_value());
   Lowered interface_operator(
       "interface I { ref int operator[](isize i, isize j); }\n"
-      "class C : I { int[2][2] d; C() { d = {}; } "
+      "class C : I { int[2][2] d; "
       "ref int operator[](isize i, isize j) { return d[i][j]; } }\n"
       "int main() { C c = new C(); dynamic I i = c; "
       "// SAFETY: i is live\n unsafe { i[0, 1] = 5; return i[0, 1] - 5; } }\n");
   CHECK(!interface_operator.diag.has_errors());
   CHECK(!interface_operator.verify().has_value());
+  Lowered row_reference(
+      "int main() { int[2][2] m = {}; for ref row in m { row[0] = 1; } return 0; }\n");
+  CHECK(!row_reference.diag.has_errors());
+  CHECK(!row_reference.verify().has_value());
   Lowered row_iteration(
-      "int main() { int[2,2] m = {}; for x in m { } return 0; }\n");
+      "int main() { int[2][2] m = {}; for x in m { } return 0; }\n");
   CHECK(row_iteration.diag.has_errors());
 }
 
@@ -2625,7 +2629,7 @@ MU_TEST(hir, checks_self_in_interfaces) {
 
 MU_TEST(hir, folds_static_array_length) {
   Lowered lowered(
-      "int sum(int[3] a) { return (a.length() as int) - 3; }\n"
+      "int sum(const ref int[3] a) { return (a.length() as int) - 3; }\n"
       "int main() { int[4] a = {1, 2, 3, 4}; int[3] b = {5, 6, 7}; "
       "return (a.length() as int) - 4 + sum(b); }\n");
   CHECK(!lowered.diag.has_errors());

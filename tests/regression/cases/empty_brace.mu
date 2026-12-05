@@ -18,8 +18,8 @@ int main() {
         int[3] a = {};
         if a[0] != 0 or a[1] != 0 or a[2] != 0 { puts(c"bad array"); return 2; }
 
-        int[2,2] m = {};
-        if m[0,1] != 0 or m[1,1] != 0 { puts(c"bad multidim"); return 3; }
+        int[2][2] m = {};
+        if m[0][1] != 0 or m[1][1] != 0 { puts(c"bad multidim"); return 3; }
 
         int[] d = {};
         if d.length() != 0 { puts(c"bad dynarray"); return 4; }

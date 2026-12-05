@@ -74,8 +74,8 @@ int main() {
         puts(c"struct fill ok");
     }
 
-    int[2,3] m = {{0..3}, {3..6}};
-    if m[0,2] == 2 and m[1,0] == 3 and m[1,2] == 5 {
+    int[2][3] m = {{0..3}, {3..6}};
+    if m[0][2] == 2 and m[1][0] == 3 and m[1][2] == 5 {
         puts(c"multi fill ok");
     }
 

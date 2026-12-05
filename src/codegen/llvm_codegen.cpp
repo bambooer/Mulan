@@ -160,6 +160,7 @@ class Generator {
       case TypeKind::Double: return llvm::Type::getDoubleTy(context_);
       case TypeKind::Null:
       case TypeKind::Pointer: return llvm::PointerType::getUnqual(context_);
+      case TypeKind::Const: return type(info.element);
       case TypeKind::Array:
         return llvm::ArrayType::get(type(info.element), static_cast<std::uint64_t>(info.length));
       case TypeKind::Class: return llvm::PointerType::getUnqual(context_);
@@ -306,7 +307,7 @@ class Generator {
         builder.CreateStore(argument,
                             builder.CreateBitCast(
                                 slots.at(param.value()),
-                                llvm::PointerType::getUnqual(argument->getType())));
+                                llvm::PointerType::get(context_, 0)));
       } else if (coercion == CAggregate::ByRef) {
         const std::uint64_t bytes = (types_.info(param_type).bits + 7) / 8;
         const llvm::Align align(types_.info(param_type).align == 0
@@ -351,23 +352,11 @@ class Generator {
         current = types_.info(current).element;
       } else if (projection.kind == mir::Projection::Kind::DynamicIndex) {
         llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
-        const std::uint32_t rank =
-            static_cast<std::uint32_t>(types_.info(current).length);
         llvm::Value* handle = builder.CreateLoad(
             llvm::PointerType::getUnqual(context_), address);
         llvm::Value* data = builder.CreateGEP(
-            i8, handle, llvm::ConstantInt::get(index_type, 24 + 8ull * rank));
-        // Row-major: offset = ((i0 * d1 + i1) * d2 + i2) ...
+            i8, handle, llvm::ConstantInt::get(index_type, 24));
         llvm::Value* offset = builder.CreateLoad(index_type, slot(projection.index));
-        for (std::size_t axis = 1; axis < rank; ++axis) {
-          llvm::Value* dimension = builder.CreateLoad(
-              index_type,
-              builder.CreateGEP(i8, handle,
-                                llvm::ConstantInt::get(index_type, 24 + 8 * axis)));
-          llvm::Value* next =
-              builder.CreateLoad(index_type, slot(projection.extra_indices[axis - 1]));
-          offset = builder.CreateAdd(builder.CreateMul(offset, dimension), next);
-        }
         const std::uint64_t element_bytes =
             (types_.info(types_.info(current).element).bits + 7) / 8;
         address = builder.CreateGEP(
@@ -531,9 +520,33 @@ class Generator {
 
   // Whether a whole aggregate value (variant / struct / static array) owns managed handles
   // and therefore needs a per-type tag-aware lifecycle helper. Handle-typed and POD values
-  // are answered by needs_lifecycle directly and never reach the helpers.
+  // are answered by needs_lifecycle directly and never reach the helpers. The type table
+  // cannot see user destructors, so a nested leaf dtor also forces the helper.
+  [[nodiscard]] bool value_has_dtor(TypeId id) const {
+    if (!types_.valid(id)) return false;
+    switch (types_.kind(id)) {
+      case TypeKind::Struct: {
+        if (unit_.destructors.contains(id.value())) return true;
+        for (const StructField& field : types_.info(id).fields) {
+          if (value_has_dtor(field.type)) return true;
+        }
+        return false;
+      }
+      case TypeKind::Array: return value_has_dtor(types_.info(id).element);
+      case TypeKind::Variant: {
+        for (const VariantAlt& alternative : types_.info(id).alternatives) {
+          for (TypeId payload : alternative.payload) {
+            if (value_has_dtor(payload)) return true;
+          }
+        }
+        return false;
+      }
+      default: return false;
+    }
+  }
+
   [[nodiscard]] bool aggregate_lifecycle(TypeId id) const {
-    if (!types_.needs_lifecycle(id)) return false;
+    if (!types_.needs_lifecycle(id) && !value_has_dtor(id)) return false;
     const TypeKind k = types_.kind(id);
     return k == TypeKind::Variant || k == TypeKind::Struct || k == TypeKind::Array;
   }
@@ -610,8 +623,7 @@ class Generator {
       builder.CreateCall(
           hook, {value, element_size, element_drop,
                  llvm::ConstantInt::get(
-                     llvm::Type::getInt64Ty(context_),
-                     24 + 8ull * static_cast<std::uint64_t>(types_.info(type_id).length))});
+                     llvm::Type::getInt64Ty(context_), 24)});
       return;
     }
     if (types_.is_interface_value(type_id)) {
@@ -791,7 +803,7 @@ class Generator {
 
   llvm::Value* struct_field_address(llvm::IRBuilder<>& builder, TypeId id,
                                     llvm::Value* base, std::uint32_t index,
-                                    bool object) {
+                                    [[maybe_unused]] bool object) {
     const std::uint64_t offset =
         types_.info(id).fields.at(index).offset;
     return builder.CreateGEP(llvm::Type::getInt8Ty(context_), base,
@@ -2746,37 +2758,40 @@ class Generator {
             llvm::Value* handle = operand(builder, data.value);
             llvm::Value* length = builder.CreateLoad(
                 i64, builder.CreateGEP(llvm::Type::getInt8Ty(context_), handle,
-                                       llvm::ConstantInt::get(
-                                           i64, 24 + 8ull * data.axis)));
+                                       llvm::ConstantInt::get(i64, 8)));
             builder.CreateStore(length, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
             llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
-            const std::uint64_t rank = data.lengths.size();
-            // Header: { rc@0, total@8, active borrows@16, d0@24 .. d(r-1) }, then data.
-            const std::uint64_t data_offset = 24 + 8 * rank;
-            llvm::Value* total = llvm::ConstantInt::get(i64, 1);
-            for (const mir::Operand& length : data.lengths) {
-              total = builder.CreateMul(total, operand(builder, length));
-            }
+            // Header: { rc@0, outer length@8, active borrows@16 }, then the element data.
+            const std::uint64_t data_offset = 24;
+            llvm::Value* length = operand(builder, data.length);
             const std::uint64_t element_bytes =
                 (types_.info(data.element).bits + 7) / 8;
             llvm::Value* bytes = builder.CreateAdd(
                 llvm::ConstantInt::get(i64, data_offset),
-                builder.CreateMul(
-                    total, llvm::ConstantInt::get(i64, element_bytes)));
+                builder.CreateMul(length,
+                                  llvm::ConstantInt::get(i64, element_bytes)));
             llvm::Value* block = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(i64, 1), bytes});
             builder.CreateStore(llvm::ConstantInt::get(i64, 1), block);
             builder.CreateStore(
-                total, builder.CreateGEP(i8, block, llvm::ConstantInt::get(i64, 8)));
-            for (std::uint64_t axis = 0; axis < rank; ++axis) {
-              builder.CreateStore(
-                  operand(builder, data.lengths[axis]),
-                  builder.CreateGEP(i8, block,
-                                    llvm::ConstantInt::get(i64, 24 + 8 * axis)));
-            }
+                length, builder.CreateGEP(i8, block, llvm::ConstantInt::get(i64, 8)));
             builder.CreateStore(block, slot(data.destination));
+          } else if constexpr (std::is_same_v<T, mir::ArrayElementAddressStmt>) {
+            llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+            llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+            llvm::Value* handle = operand(builder, data.array);
+            llvm::Value* data_address = builder.CreateGEP(
+                i8, handle, llvm::ConstantInt::get(i64, 24));
+            llvm::Value* index = operand(builder, data.index);
+            const std::uint64_t element_bytes =
+                (types_.info(data.element).bits + 7) / 8;
+            llvm::Value* address = builder.CreateGEP(
+                i8, data_address,
+                builder.CreateMul(index,
+                                  llvm::ConstantInt::get(i64, element_bytes)));
+            builder.CreateStore(address, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::MakeCapturingDelegateStmt>) {
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
             const TypeId delegate =
@@ -3180,7 +3195,7 @@ class Generator {
                 value = builder.CreateLoad(
                     param_type,
                     builder.CreateBitCast(
-                        temp, llvm::PointerType::getUnqual(param_type)));
+                        temp, llvm::PointerType::get(context_, 0)));
               } else if (coercion == CAggregate::ByRef) {
                 llvm::Value* temp = entry_alloca(builder, value->getType());
                 builder.CreateStore(value, temp);
@@ -3203,7 +3218,7 @@ class Generator {
                 builder.CreateStore(
                     result, builder.CreateBitCast(
                                 slot(data.destination),
-                                llvm::PointerType::getUnqual(result->getType())));
+                                llvm::PointerType::get(context_, 0)));
               } else if (return_coercion == CAggregate::ByRef) {
                 builder.CreateStore(
                     builder.CreateLoad(type(signature.element), sret_slot),
@@ -3261,7 +3276,7 @@ class Generator {
                 value = builder.CreateLoad(
                     coerce_int_type(arg.type),
                     builder.CreateBitCast(
-                        temp, llvm::PointerType::getUnqual(coerce_int_type(arg.type))));
+                        temp, llvm::PointerType::get(context_, 0)));
               } else if (coercion == CAggregate::ByRef) {
                 llvm::Value* temp = entry_alloca(builder, value->getType());
                 builder.CreateStore(value, temp);
@@ -3275,7 +3290,7 @@ class Generator {
                 builder.CreateStore(
                     call, builder.CreateBitCast(
                               slot(data.destination.local),
-                              llvm::PointerType::getUnqual(call->getType())));
+                              llvm::PointerType::get(context_, 0)));
               } else if (return_coercion == CAggregate::ByRef) {
                 builder.CreateStore(
                     builder.CreateLoad(type(callee.return_type), sret_slot),
@@ -3313,7 +3328,7 @@ class Generator {
                 llvm::Value* bits = builder.CreateLoad(
                     coerce_int_type(fn.return_type),
                     builder.CreateBitCast(
-                        temp, llvm::PointerType::getUnqual(coerce_int_type(fn.return_type))));
+                        temp, llvm::PointerType::get(context_, 0)));
                 builder.CreateRet(bits);
               } else if (coercion == CAggregate::ByRef) {
                 builder.CreateStore(value, current_sret_);

@@ -18,24 +18,27 @@ class C {
     int get() { return v; }
 }
 
-C[2] make() {
-    C[2] t = {};
+C[] make() {
+    C[] t = new C[2];
     t[0] = new C(5);
     t[1] = new C(6);
     return t;
 }
 
-int total(C[2] arr) { return arr[0].get() + arr[1].get(); }
+int total(C[] arr) { return arr[0].get() + arr[1].get(); }
+
+// The argument array is a temporary of this call; it drops when the function scope ends.
+int temp_total() { return total(make()); }
 
 int main() {
     // SAFETY: the test driver only writes to stdout through C stdio.
     unsafe {
-        C[2] r = make();
+        C[] r = make();
         if r[0].get() != 5 or r[1].get() != 6 { puts(c"array return fail"); return 1; }
-        if live != 2 { puts(c"array return rc fail"); return 1; }
-        int s = total(make());
-        if s != 11 { puts(c"array temp arg fail"); return 1; }
-        if live != 2 { puts(c"array temp cleanup fail"); return 1; }
+        if live != 2 { puts(c"array return rc fail"); return 2; }
+        int s = temp_total();
+        if s != 11 { puts(c"array temp arg fail"); return 3; }
+        if live != 2 { puts(c"array temp cleanup fail"); return 4; }
         puts(c"array return ok");
     }
     return 0;

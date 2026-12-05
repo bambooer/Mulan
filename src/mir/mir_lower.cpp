@@ -262,7 +262,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
       // unwind drops only the fields whose constructor returned (S07.2.R04.3/R04.4).
       bool needs_cleanup = false;
       for (const StructField& field : types_.info(function.constructor_owner).fields) {
-        if (types_.is_struct(field.type) ? has_destructor_field(field.type)
+        if (types_.is_struct(field.type) ? contains_user_destructor(field.type)
                                          : managed_value(field.type)) {
           needs_cleanup = true;
           break;
@@ -275,7 +275,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
         const auto& fields = types_.info(function.constructor_owner).fields;
         for (std::size_t i = 0; i < fields.size(); ++i) {
           if (!types_.is_struct(fields[i].type) ||
-              !has_destructor_field(fields[i].type)) {
+              !contains_user_destructor(fields[i].type)) {
             continue;
           }
           const MirLocalId flag = new_temp(types_.bool_type());
@@ -439,13 +439,33 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   return lowered;
 }
 
-bool MirLowering::has_destructor_field(TypeId type) const {
-  if (!types_.is_struct(type)) return false;
-  if (hir_.destructors.contains(type.value())) return true;
-  for (const StructField& field : types_.info(type).fields) {
-    if (has_destructor_field(field.type)) return true;
+bool MirLowering::contains_user_destructor(TypeId type) const {
+  if (!types_.valid(type)) return false;
+  switch (types_.kind(type)) {
+    case TypeKind::Struct: {
+      if (hir_.destructors.contains(type.value())) return true;
+      for (const StructField& field : types_.info(type).fields) {
+        if (contains_user_destructor(field.type)) return true;
+      }
+      return false;
+    }
+    case TypeKind::Array: return contains_user_destructor(types_.info(type).element);
+    case TypeKind::Variant: {
+      for (const VariantAlt& alternative : types_.info(type).alternatives) {
+        for (TypeId payload : alternative.payload) {
+          if (contains_user_destructor(payload)) return true;
+        }
+      }
+      return false;
+    }
+    default: return false;
   }
-  return false;
+}
+
+bool MirLowering::release_needed(TypeId type) const {
+  if (managed_value(type)) return true;
+  // A static array has no handle to release, but its leaves may still own destructors.
+  return types_.kind(type) == TypeKind::Array && contains_user_destructor(type);
 }
 
 bool MirLowering::emit_struct_drop(LocalId local, Span span) {
@@ -455,7 +475,7 @@ bool MirLowering::emit_struct_drop(LocalId local, Span span) {
   // A struct with no user destructor still destroys its fields: recurse into fields that
   // have a user destructor (directly or nested). Managed fields without a destructor are
   // released by the recursive walk as well.
-  if (!has_destructor_field(type)) return false;
+  if (!contains_user_destructor(type)) return false;
   const auto drop_place = [&](const auto& self, const mir::Place& place,
                               TypeId place_type) -> void {
     if (types_.is_struct(place_type)) {
@@ -484,8 +504,8 @@ bool MirLowering::emit_struct_drop(LocalId local, Span span) {
             mir::Projection::Kind::Field, MirLocalId{},
             static_cast<std::uint32_t>(i)});
         if (types_.is_struct(field_type)) {
-          if (this->has_destructor_field(field_type)) self(self, field_place, field_type);
-        } else if (managed_value(field_type)) {
+          if (this->contains_user_destructor(field_type)) self(self, field_place, field_type);
+        } else if (release_needed(field_type)) {
           emit(mir::Stmt{span,
                          mir::ReleaseStmt{mir::Operand{field_type, field_place}}});
           emit(mir::Stmt{span, mir::ClearStmt{field_place, field_type}});
@@ -493,7 +513,7 @@ bool MirLowering::emit_struct_drop(LocalId local, Span span) {
       }
       return;
     }
-    if (managed_value(place_type)) {
+    if (release_needed(place_type)) {
       emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{place_type, place}}});
       emit(mir::Stmt{span, mir::ClearStmt{place, place_type}});
     }
@@ -525,8 +545,8 @@ void MirLowering::emit_raw_drop(const mir::Place& place, TypeId type, Span span)
       field_place.projections.push_back(mir::Projection{
           mir::Projection::Kind::Field, MirLocalId{}, static_cast<std::uint32_t>(i)});
       if (types_.is_struct(field_type)) {
-        if (has_destructor_field(field_type)) emit_raw_drop(field_place, field_type, span);
-      } else if (managed_value(field_type)) {
+        if (contains_user_destructor(field_type)) emit_raw_drop(field_place, field_type, span);
+      } else if (release_needed(field_type)) {
         block(current_block_).stmts.push_back(
             mir::Stmt{span, mir::ReleaseStmt{mir::Operand{field_type, field_place}}});
         block(current_block_).stmts.push_back(
@@ -540,7 +560,7 @@ void MirLowering::emit_raw_drop(const mir::Place& place, TypeId type, Span span)
     block(current_block_).stmts.push_back(mir::Stmt{span, std::move(zero)});
     return;
   }
-  if (managed_value(type)) {
+  if (release_needed(type)) {
     block(current_block_).stmts.push_back(
         mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
     block(current_block_).stmts.push_back(mir::Stmt{span, mir::ClearStmt{place, type}});
@@ -560,7 +580,7 @@ void MirLowering::fill_ctor_cleanup(const hir::HirFunction& function) {
         self, {mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0},
                mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
                                static_cast<std::uint32_t>(i)}}};
-    if (types_.is_struct(field_type) && has_destructor_field(field_type)) {
+    if (types_.is_struct(field_type) && contains_user_destructor(field_type)) {
       const auto found = field_flags_.find(static_cast<std::uint32_t>(i));
       if (found == field_flags_.end()) continue;
       const BlockId drop_block = new_block();
@@ -597,9 +617,22 @@ void MirLowering::emit_scope_drops(std::size_t stop_depth, Span span,
       if (include_top_level || it->value() >= top_level_locals_.size() ||
           !top_level_locals_[it->value()]) {
         if (pending_init_locals_.contains(it->value())) continue;
+        // Values whose leaves own destructors must not be destroyed before their declaration
+        // ran: unlike a handle they are not zero-initialized at entry, and destroying zeroed
+        // elements would run destructors on unconstructed objects.
+        {
+          const TypeId type = function_->locals[it->value()].type;
+          if ((types_.kind(type) == TypeKind::Array ||
+               types_.kind(type) == TypeKind::Struct ||
+               types_.kind(type) == TypeKind::Variant) &&
+              contains_user_destructor(type) &&
+              !initialized_locals_.contains(it->value())) {
+            continue;
+          }
+        }
         const TypeId type = function_->locals[it->value()].type;
         const bool dropped_fields = emit_struct_drop(*it, span);
-        if (!dropped_fields && managed_value(type)) {
+        if (!dropped_fields && release_needed(type)) {
           mir::Place place{MirLocalId{it->value()}, {}};
           if (function_->locals[it->value()].is_borrow_guard) {
             emit(mir::Stmt{span, mir::BorrowReleaseStmt{mir::Operand{type, place}}});
@@ -839,6 +872,12 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
             ~PendingInit() { set.erase(id); }
           } pending_init_guard{pending_init_locals_, data.local.value()};
           pending_init_locals_.insert(data.local.value());
+          // The declaration is initialized on every path that leaves this statement.
+          struct MarkInitialized {
+            std::unordered_set<std::uint32_t>& set;
+            std::uint32_t id;
+            ~MarkInitialized() { set.insert(id); }
+          } mark_initialized{initialized_locals_, data.local.value()};
           const hir::HirExpr& init_expr = hir_.expr(data.init);
           if (const auto* move = std::get_if<hir::HirMove>(&init_expr.data);
               move != nullptr && managed_value(init_expr.type)) {
@@ -1768,33 +1807,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return copy_of(destination, types_.bool_type());
         } else if constexpr (std::is_same_v<T, hir::HirDynamicLength>) {
           mir::Operand array = lower_expr(data.value);
-          // S02.2.R03: each prefix index must address a valid row before its dimension is
-          // read (out-of-range prefixes raise a bounds error, never return 0).
-          for (std::size_t axis = 0; axis < data.prefix.size(); ++axis) {
-            const MirLocalId dimension = new_temp(types_.isize_type());
-            mir::DynamicLengthStmt dim;
-            dim.value = array;
-            dim.destination = dimension;
-            dim.axis = static_cast<std::uint32_t>(axis);
-            emit(mir::Stmt{expr.span, std::move(dim)});
-            const MirLocalId index = new_temp(types_.isize_type());
-            mir::AssignStmt store_index;
-            store_index.place = mir::Place{index, {}};
-            store_index.rvalue = lower_expr(data.prefix[axis]);
-            emit(mir::Stmt{expr.span, std::move(store_index)});
-            mir::CheckBoundsStmt check;
-            check.index = copy_of(index, types_.isize_type());
-            check.has_dynamic_length = true;
-            check.length_operand =
-                mir::Operand{types_.isize_type(), mir::Place{dimension, {}}};
-            check.fail = emit_raise(types_.index_error_type(), expr.span);
-            emit(mir::Stmt{expr.span, std::move(check)});
-          }
           const MirLocalId destination = new_temp(types_.isize_type());
           mir::DynamicLengthStmt length;
           length.value = std::move(array);
           length.destination = destination;
-          length.axis = data.axis;
           emit(mir::Stmt{expr.span, std::move(length)});
           return copy_of(destination, types_.isize_type());
         } else if constexpr (std::is_same_v<T, hir::HirMakeCapturingDelegate>) {
@@ -1814,15 +1830,27 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           const MirLocalId destination = new_temp(expr.type);
           mir::NewArrayStmt allocate;
           allocate.element = data.element;
-          for (HirExprId length : data.lengths) {
-            allocate.lengths.push_back(lower_expr(length));
-          }
+          allocate.length = lower_expr(data.length);
+          allocate.leaf = data.leaf;
+          allocate.static_count = data.static_count;
           allocate.destination = destination;
-          mir::Operand element_count =
-              allocate.lengths.empty() ? mir::Operand{} : allocate.lengths.front();
+          const mir::Operand element_count = allocate.length;
           emit(mir::Stmt{expr.span, std::move(allocate)});
-          if (data.element_ctor.valid() && types_.is_struct(data.element) &&
-              element_count.type.valid()) {
+          if (data.leaf_ctor.valid() && element_count.type.valid()) {
+            // Construct every leaf (`outer length × static element count`) in place.
+            const MirLocalId total = new_temp(types_.isize_type());
+            mir::AssignStmt total_init;
+            total_init.place = mir::Place{total, {}};
+            if (data.static_count == 1) {
+              total_init.rvalue = element_count;
+            } else {
+              total_init.rvalue = mir::BinaryRvalue{
+                  BinaryOp::Multiply, element_count,
+                  mir::Operand{types_.isize_type(),
+                               mir::IntConstant{static_cast<std::uint64_t>(
+                                   data.static_count)}}};
+            }
+            emit(mir::Stmt{expr.span, std::move(total_init)});
             const MirLocalId index = new_temp(types_.isize_type());
             mir::AssignStmt index_init;
             index_init.place = mir::Place{index, {}};
@@ -1839,7 +1867,7 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             test.rvalue = mir::BinaryRvalue{
                 BinaryOp::Less,
                 mir::Operand{types_.isize_type(), mir::Place{index, {}}},
-                element_count};
+                mir::Operand{types_.isize_type(), mir::Place{total, {}}}};
             emit(mir::Stmt{expr.span, std::move(test)});
             mir::BranchTerminator branch;
             branch.condition = mir::Operand{types_.bool_type(), mir::Place{keep, {}}};
@@ -1847,16 +1875,17 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
             branch.else_block = done;
             set_terminator(std::move(branch));
             current_block_ = body;
-            mir::Place element{destination,
-                               {mir::Projection{mir::Projection::Kind::DynamicIndex, index, 0}}};
-            const TypeId pointer_type = types_.pointer_to(data.element);
+            const TypeId pointer_type = types_.pointer_to(data.leaf);
             const MirLocalId address = new_temp(pointer_type);
-            mir::AssignStmt take;
-            take.place = mir::Place{address, {}};
-            take.rvalue = mir::AddressRvalue{element};
-            emit(mir::Stmt{expr.span, std::move(take)});
+            mir::ArrayElementAddressStmt address_stmt;
+            address_stmt.array = mir::Operand{expr.type, mir::Place{destination, {}}};
+            address_stmt.index =
+                mir::Operand{types_.isize_type(), mir::Place{index, {}}};
+            address_stmt.element = data.leaf;
+            address_stmt.destination = address;
+            emit(mir::Stmt{expr.span, std::move(address_stmt)});
             mir::CallStmt construct;
-            construct.callee = data.element_ctor;
+            construct.callee = data.leaf_ctor;
             construct.args.push_back(
                 mir::Operand{pointer_type, mir::Place{address, {}}});
             emit(mir::Stmt{expr.span, std::move(construct)});
@@ -2304,12 +2333,11 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
     emit(mir::Stmt{span, std::move(store_index)});
     return index;
   };
-  const auto check_dimension = [&](const MirLocalId index, std::uint32_t axis) {
+  const auto check_dimension = [&](const MirLocalId index) {
     const MirLocalId dimension = new_temp(types_.isize_type());
     mir::DynamicLengthStmt dim;
     dim.value = mir::Operand{type, lowered};
     dim.destination = dimension;
-    dim.axis = axis;
     emit(mir::Stmt{span, std::move(dim)});
     mir::CheckBoundsStmt check;
     check.index = copy_of(index, types_.isize_type());
@@ -2323,25 +2351,12 @@ mir::Place MirLowering::lower_place(const hir::HirPlace& place, TypeId* out_type
     const hir::HirProjection& projection = place.projections[p];
     if (projection.kind == hir::HirProjection::Kind::Index &&
         types_.kind(type) == TypeKind::DynamicArray) {
-      // A rank-r subscript arrives as one projection carrying r indices; each dimension is
-      // bounds-checked against its own length.
-      const std::uint32_t rank = static_cast<std::uint32_t>(types_.info(type).length);
-      std::vector<MirLocalId> indices;
-      indices.push_back(lower_dynamic_index(projection.index));
-      for (const HirExprId extra : projection.extra_indices) {
-        indices.push_back(lower_dynamic_index(extra));
-      }
-      if (indices.size() != rank) {
-        internal("multi-dimensional dynamic subscript needs one index per dimension");
-      }
-      for (std::uint32_t axis = 0; axis < rank; ++axis) {
-        check_dimension(indices[axis], axis);
-      }
-      mir::Projection multi{mir::Projection::Kind::DynamicIndex, indices.front(), 0};
-      for (std::size_t k = 1; k < indices.size(); ++k) {
-        multi.extra_indices.push_back(indices[k]);
-      }
-      lowered.projections.push_back(std::move(multi));
+      // RC arrays are one-dimensional; a row is a static array element reached by the next
+      // `[i]` (decision 2026-12-05).
+      const MirLocalId index = lower_dynamic_index(projection.index);
+      check_dimension(index);
+      lowered.projections.push_back(
+          mir::Projection{mir::Projection::Kind::DynamicIndex, index, 0});
       type = types_.info(type).element;
     } else if (projection.kind == hir::HirProjection::Kind::Index) {
       if (types_.kind(type) != TypeKind::Array) internal("index projection on a non-array");

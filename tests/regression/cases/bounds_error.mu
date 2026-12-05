@@ -2,7 +2,7 @@ unit bounds_error;
 
 use cstd.stdio;
 
-// The compiler emits bounds checks for managed sequences (`T[]`/`T[,]`): a
+// The compiler emits bounds checks for managed sequences (`T[]` and rows of `T[][N]`): a
 // violation throws `IndexError` carrying the failing operation.
 int main() {
     // SAFETY: the test driver only writes to stdout through C stdio.
@@ -23,9 +23,9 @@ int main() {
             caught += 1;
         }
 
-        int[,] m = new int[2,3];
+        int[][3] m = new int[2][3];
         try {
-            m[1,3] = 1;
+            m[1][3] = 1;
         } catch (IndexError e) {
             caught += 1;
         }

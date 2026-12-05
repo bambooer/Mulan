@@ -21,7 +21,9 @@ namespace {
 
 class Verifier {
  public:
-  Verifier(const mir::MirUnit& unit, const TypeTable& types) : unit_(unit), types_(types) {}
+  Verifier(const mir::MirUnit& unit, const TypeTable& types,
+           const std::unordered_set<std::uint32_t>* dtor_types)
+      : unit_(unit), types_(types), dtor_types_(dtor_types) {}
 
   std::optional<std::string> run() {
     for (std::size_t i = 0; i < unit_.functions.size(); ++i) {
@@ -41,6 +43,36 @@ class Verifier {
                                                  MirLocalId id) const {
     if (!id.valid() || id.value() >= function.locals.size()) return std::nullopt;
     return function.locals[id.value()].type;
+  }
+
+  // Whether destroying a value of `type` must run user destructors somewhere inside it
+  // (static arrays and variant payloads included). The type table cannot see user
+  // destructors, so the lowering supplies the set of types that declare one.
+  [[nodiscard]] bool contains_user_destructor(TypeId type) const {
+    if (dtor_types_ == nullptr || !types_.valid(type)) return false;
+    switch (types_.kind(type)) {
+      case TypeKind::Struct: {
+        if (dtor_types_->contains(type.value())) return true;
+        for (const StructField& field : types_.info(type).fields) {
+          if (contains_user_destructor(field.type)) return true;
+        }
+        return false;
+      }
+      case TypeKind::Array: return contains_user_destructor(types_.info(type).element);
+      case TypeKind::Variant: {
+        for (const VariantAlt& alternative : types_.info(type).alternatives) {
+          for (TypeId payload : alternative.payload) {
+            if (contains_user_destructor(payload)) return true;
+          }
+        }
+        return false;
+      }
+      default: return false;
+    }
+  }
+
+  [[nodiscard]] bool release_needed(TypeId type) const {
+    return types_.needs_lifecycle(type) || contains_user_destructor(type);
   }
 
   [[nodiscard]] std::optional<TypeId> place_type(const mir::MirFunction& function,
@@ -84,17 +116,6 @@ class Verifier {
         if (!types_.valid(*type) || !types_.is_dynamic_array(*type)) {
           fail(std::string(where) + ": dynamic index on a non-dynamic array");
           return std::nullopt;
-        }
-        if (1 + projection.extra_indices.size() != types_.info(*type).length) {
-          fail(std::string(where) + ": dynamic index needs one index per dimension");
-          return std::nullopt;
-        }
-        for (const MirLocalId extra : projection.extra_indices) {
-          const std::optional<TypeId> extra_type = local_type(function, extra);
-          if (!extra_type || *extra_type != types_.isize_type()) {
-            fail(std::string(where) + ": dynamic index local is not isize");
-            return std::nullopt;
-          }
         }
         const std::optional<TypeId> index_type = local_type(function, projection.index);
         if (!index_type || *index_type != types_.isize_type()) {
@@ -436,7 +457,7 @@ class Verifier {
               const auto type = place_type(function, data.place, "clear");
               if (!type) return;
               if (data.type != *type) fail("clear: type does not match the place");
-              if (!types_.needs_lifecycle(*type)) {
+              if (!release_needed(*type)) {
                 fail("clear: place is not a managed handle");
               }
             } else if constexpr (std::is_same_v<T, mir::CallStmt>) {
@@ -913,9 +934,6 @@ class Verifier {
               if (!types_.is_dynamic_array(data.value.type)) {
                 fail("dynamic length: value is not a dynamic array");
               }
-              if (data.axis >= types_.info(data.value.type).length) {
-                fail("dynamic length: axis out of range for the array rank");
-              }
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
                   function.locals[data.destination.value()].type != types_.isize_type()) {
@@ -951,17 +969,41 @@ class Verifier {
                       function.locals[data.destination.value()].type)) {
                 fail("new array: destination is not a dynamic array");
               }
-              if (data.lengths.empty()) fail("new array: no dimension lengths");
-              for (const mir::Operand& length : data.lengths) {
-                if (!check_operand(function, length, "new array length")) return;
-                if (length.type != types_.isize_type()) {
-                  fail("new array: length is not isize");
-                }
+              if (!check_operand(function, data.length, "new array length")) return;
+              if (data.length.type != types_.isize_type()) {
+                fail("new array: length is not isize");
               }
-              if (types_.info(
-                      function.locals[data.destination.value()].type).length !=
-                  data.lengths.size()) {
-                fail("new array: dimension count does not match the array rank");
+              const TypeId array_type =
+                  function.locals[data.destination.value()].type;
+              if (types_.info(array_type).element != data.element) {
+                fail("new array: element does not match the array type");
+              }
+              std::uint64_t static_count = 1;
+              TypeId walk = data.element;
+              while (types_.kind(walk) == TypeKind::Array) {
+                static_count *= types_.info(walk).length;
+                walk = types_.info(walk).element;
+              }
+              if (walk != data.leaf || static_count != data.static_count) {
+                fail("new array: element shape does not match the leaf");
+              }
+            } else if constexpr (std::is_same_v<T, mir::ArrayElementAddressStmt>) {
+              if (!check_operand(function, data.array, "array element address")) return;
+              if (!check_operand(function, data.index, "array element index")) return;
+              if (!types_.is_dynamic_array(data.array.type)) {
+                fail("array element address: base is not a dynamic array");
+              }
+              if (data.index.type != types_.isize_type()) {
+                fail("array element address: index is not isize");
+              }
+              if (!types_.valid(data.element)) {
+                fail("array element address: invalid element type");
+              }
+              if (!data.destination.valid() ||
+                  data.destination.value() >= function.locals.size() ||
+                  function.locals[data.destination.value()].type !=
+                      types_.pointer_to(data.element)) {
+                fail("array element address: destination is not a pointer to the element");
               }
             } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
               if (!data.destination.valid() ||
@@ -1106,7 +1148,7 @@ class Verifier {
             } else if constexpr (std::is_same_v<T, mir::RetainStmt> ||
                                  std::is_same_v<T, mir::ReleaseStmt>) {
               if (!check_operand(function, data.value, "reference count")) return;
-              if (!types_.needs_lifecycle(data.value.type)) {
+              if (!release_needed(data.value.type)) {
                 fail("reference count: operand is not a managed value");
               }
             }
@@ -1498,10 +1540,16 @@ class Verifier {
                   initialized[data.destination.value()] = true;
                 }
               } else if constexpr (std::is_same_v<T, mir::NewArrayStmt>) {
-                for (const mir::Operand& length : data.lengths) {
-                  check_operand_initialized(function, function_index, b, length,
-                                            initialized);
+                check_operand_initialized(function, function_index, b, data.length,
+                                          initialized);
+                if (data.destination.valid()) {
+                  initialized[data.destination.value()] = true;
                 }
+              } else if constexpr (std::is_same_v<T, mir::ArrayElementAddressStmt>) {
+                check_operand_initialized(function, function_index, b, data.array,
+                                          initialized);
+                check_operand_initialized(function, function_index, b, data.index,
+                                          initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
                 }
@@ -1669,13 +1717,15 @@ class Verifier {
 
   const mir::MirUnit& unit_;
   const TypeTable& types_;
+  const std::unordered_set<std::uint32_t>* dtor_types_;
   std::string error_;
 };
 
 }  // namespace
 
-std::optional<std::string> verify_mir(const mir::MirUnit& unit, const TypeTable& types) {
-  return Verifier(unit, types).run();
+std::optional<std::string> verify_mir(const mir::MirUnit& unit, const TypeTable& types,
+                                     const std::unordered_set<std::uint32_t>* dtor_types) {
+  return Verifier(unit, types, dtor_types).run();
 }
 
 }  // namespace muc

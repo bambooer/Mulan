@@ -87,7 +87,7 @@ struct TypeInfo {
   std::uint64_t bits = 0;   // storage width in bits; 0 for void/null/error
   std::uint32_t align = 1;  // bytes
   TypeId element;           // pointer/array element
-  std::uint64_t length = 0; // array length
+  std::uint64_t length = 0; // array length (static arrays only)
   std::string name;
   std::vector<StructField> fields;    // Struct/Union
   std::vector<EnumVariant> variants;  // Enum only
@@ -147,7 +147,7 @@ class TypeTable {
   TypeId weak_to(TypeId element) const;
   TypeId array_of(TypeId element, std::uint64_t length) const;
   // `T[]` (rank 1), `T[,]` (rank 2), `T[,,]` (rank 3); the rank is part of the type.
-  TypeId dynamic_array_of(TypeId element, std::uint32_t rank = 1) const;
+  TypeId dynamic_array_of(TypeId element) const;
 
   // Registers an aggregate placeholder so self-referential pointer/weak/array fields can
   // resolve the enclosing type name before its layout exists. `complete_struct` /

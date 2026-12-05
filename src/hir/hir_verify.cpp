@@ -367,14 +367,6 @@ class Verifier {
           fail(std::string(where) + ": index is not isize");
           return std::nullopt;
         }
-        for (const HirExprId extra : projection.extra_indices) {
-          verify_expr(function, extra);
-          if (!error_.empty()) return std::nullopt;
-          if (unit_.expr(extra).type != types_.isize_type()) {
-            fail(std::string(where) + ": index is not isize");
-            return std::nullopt;
-          }
-        }
         type = types_.info(type).element;
       } else if (projection.kind == hir::HirProjection::Kind::Deref ||
                  projection.kind == hir::HirProjection::Kind::PtrIndex) {
@@ -608,21 +600,13 @@ class Verifier {
             }
             if (!types_.is_bool(expr.type)) fail("delegate is-null: result is not bool");
           } else if constexpr (std::is_same_v<T, hir::HirDynamicLength>) {
-            for (HirExprId prefix : data.prefix) {
-              verify_expr(function, prefix);
-              if (!error_.empty()) return;
-              if (unit_.expr(prefix).type != types_.isize_type()) {
-                fail("dynamic length: prefix is not isize");
-              }
-            }
             verify_expr(function, data.value);
             if (!error_.empty()) return;
             if (!types_.is_dynamic_array(unit_.expr(data.value).type)) {
               fail("dynamic length: value is not a dynamic array");
             }
-            if (data.axis != data.prefix.size() ||
-                data.axis >= types_.info(unit_.expr(data.value).type).length) {
-              fail("dynamic length: axis does not match the prefix");
+            if (expr.type != types_.isize_type()) {
+              fail("dynamic length: result is not isize");
             }
             if (expr.type != types_.isize_type()) {
               fail("dynamic length: result is not isize");
@@ -650,19 +634,23 @@ class Verifier {
               fail("capturing delegate: result is not delegate");
             }
           } else if constexpr (std::is_same_v<T, hir::HirNewArray>) {
-            if (data.lengths.empty()) fail("new array: no dimension lengths");
-            for (HirExprId length : data.lengths) {
-              verify_expr(function, length);
-              if (!error_.empty()) return;
-              if (unit_.expr(length).type != types_.isize_type()) {
-                fail("new array: length is not isize");
-              }
+            verify_expr(function, data.length);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.length).type != types_.isize_type()) {
+              fail("new array: length is not isize");
             }
-            if (!types_.valid(data.element)) fail("new array: invalid element type");
+            if (!types_.valid(data.element) || !types_.valid(data.leaf) ||
+                data.static_count == 0) {
+              fail("new array: invalid element shape");
+            }
+            TypeId walk = data.element;
+            while (types_.kind(walk) == TypeKind::Array) {
+              walk = types_.info(walk).element;
+            }
+            if (walk != data.leaf) fail("new array: leaf type mismatch");
             if (!types_.is_dynamic_array(expr.type) ||
-                types_.info(expr.type).element != data.element ||
-                types_.info(expr.type).length != data.lengths.size()) {
-              fail("new array: result type does not match the dimensions");
+                types_.info(expr.type).element != data.element) {
+              fail("new array: result type does not match the element");
             }
           } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
             verify_expr(function, data.value);

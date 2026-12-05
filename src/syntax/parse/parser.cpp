@@ -2179,6 +2179,24 @@ ast::TypeExpr* Parser::parse_type() {
   }
 
   std::size_t suffix_depth = 0;
+  // Array suffixes are collected per pointer segment and folded outermost-first, so
+  // `T[2][4]` is two `T[4]` rows and `[]` may only be the first array suffix.
+  std::vector<ast::Node*> pending_lengths;
+  const auto flush_arrays = [&]() {
+    if (pending_lengths.empty()) return;
+    for (std::size_t i = 0; i < pending_lengths.size(); ++i) {
+      if (pending_lengths[i] == nullptr && i != 0) {
+        error(peek(), DiagId::ParseUnexpectedToken,
+              "'[]' must be the first (outermost) array suffix");
+      }
+    }
+    ast::TypeExpr* built = type;
+    for (std::size_t i = pending_lengths.size(); i-- > 0;) {
+      built = program_.make<ast::ArrayType>(finish(start), built, pending_lengths[i]);
+    }
+    type = built;
+    pending_lengths.clear();
+  };
   while (!at_end()) {
     if (match(TokenKind::Star)) {
       if (++suffix_depth > max_nesting_) {
@@ -2186,6 +2204,7 @@ ast::TypeExpr* Parser::parse_type() {
               "nesting exceeds the " + std::to_string(max_nesting_) + "-level limit");
         return nullptr;
       }
+      flush_arrays();
       type = program_.make<ast::PointerType>(finish(start), type);
       continue;
     }
@@ -2195,36 +2214,29 @@ ast::TypeExpr* Parser::parse_type() {
               "nesting exceeds the " + std::to_string(max_nesting_) + "-level limit");
         return nullptr;
       }
-      if (at(TokenKind::Comma) || at(TokenKind::RBracket)) {
-        // Dynamic multi-dimensional form: `[]`, `[,]`, `[,,]` (rank from the comma count).
-        std::uint32_t rank = 1;
-        while (match(TokenKind::Comma)) ++rank;
-        if (!expect(TokenKind::RBracket, "']'")) return type;
-        if (rank > 3) {
-          error(peek(), DiagId::ParseUnexpectedToken,
-                "dynamic arrays support rank 1 to 3 ('T[]', 'T[,]', 'T[,,]')");
-          rank = 3;
-        }
-        type = program_.make<ast::ArrayType>(finish(start), type, nullptr, rank);
+      if (at(TokenKind::RBracket)) {
+        // `T[]`: one-dimensional RC array; only valid as the first array suffix.
+        advance();
+        pending_lengths.push_back(nullptr);
         continue;
       }
-      std::vector<ast::Expr*> lengths;
-      if (!at(TokenKind::RBracket)) {
-        do {
-          ast::Expr* length = parse_expression();
-          if (length == nullptr) return type;
-          lengths.push_back(length);
-        } while (match(TokenKind::Comma));
+      if (at(TokenKind::Comma)) {
+        error(peek(), DiagId::ParseUnexpectedToken,
+              "dynamic arrays are one-dimensional; write 'T[][N]' for rows of static arrays");
+        while (!at_end() && !at(TokenKind::RBracket)) advance();
+        if (!expect(TokenKind::RBracket, "']'")) return type;
+        pending_lengths.push_back(nullptr);
+        continue;
+      }
+      ast::Expr* length = parse_expression();
+      if (length == nullptr) return type;
+      if (at(TokenKind::Comma)) {
+        error(peek(), DiagId::ParseUnexpectedToken,
+              "a static array type takes one length per bracket; write 'T[2][3]'");
+        while (!at_end() && !at(TokenKind::RBracket)) advance();
       }
       if (!expect(TokenKind::RBracket, "']'")) return type;
-      ast::TypeExpr* built = type;
-      for (auto it = lengths.rbegin(); it != lengths.rend(); ++it) {
-        built = program_.make<ast::ArrayType>(finish(start), built, *it);
-      }
-      if (lengths.empty()) {
-        built = program_.make<ast::ArrayType>(finish(start), type, nullptr);
-      }
-      type = built;
+      pending_lengths.push_back(length);
       continue;
     }
     if (match(TokenKind::KwConst)) {
@@ -2234,6 +2246,7 @@ ast::TypeExpr* Parser::parse_type() {
     }
     break;
   }
+  flush_arrays();
   return type;
 }
 

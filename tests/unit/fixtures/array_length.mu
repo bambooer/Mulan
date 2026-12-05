@@ -1,4 +1,4 @@
-int sum(int[3] a) {
+int sum(const ref int[3] a) {
     return (a.length() as int) - 3;
 }
 

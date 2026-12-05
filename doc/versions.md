@@ -3975,6 +3975,41 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 687 — 2026-12-05
+
+Rework built-in arrays: nested static arrays plus a one-dimensional RC outer array.
+
+- Type syntax: `T[m,n]`, `T[,]`, and `T[,,]` are removed. `T[2][4]` nests outermost-first
+  (two `T[4]` rows); `[]` is only allowed as the first array suffix, so `T[4][]`/`T[][]`
+  are errors; an RC array is always one-dimensional and `T[][N]` holds static `T[N]`
+  elements.
+- `new T[n0][n1]...` returns `T[][n1]...`; `n0` may be a run-time value, the inner
+  dimensions must be positive compile-time constants (otherwise error; fully dynamic
+  matrices belong to a library type).
+- The RC header is back to `{rc, length, borrows}`: rank fields, per-axis lengths, and the
+  `length(i)` prefix are gone. Elements are addressed as `i * sizeof(element)`.
+- Static arrays follow C value semantics: no whole-array copy, assignment, by-value
+  parameter, or by-value return. Initialize with an initializer list, copy with
+  `std.mem.copy_static<T, N>`, or assign elements. `for row in grid` over static rows
+  requires `for ref row`.
+- Built-in subscripts take one index per bracket (`a[i][j]`); `a[i, j]` remains only for a
+  library `operator[](isize, isize)`.
+- `a as T[N]*` yields the first row, `a as T*` the first element, `&a` is `T[2][4]*`.
+- `std.mem.alloc_object<T>`/`free_object<T>` allocate raw objects for any `T`, including
+  array types; `std.mem.copy_static<T, N>` copies between static arrays.
+- `sizeof(T)` and value parameters (`N: isize`) are usable inside generic bodies.
+- A generic ref parameter with a structured type (`ref T[N]`) infers its type and value
+  parameters from the argument's place type.
+- Lifecycle: static-array leaves with destructors are constructed (default constructor per
+  element) and released per leaf: array locals, nested arrays, struct fields, and RC arrays
+  (`T[][N]`). Exception edges no longer destroy a local whose declaration has not run yet,
+  so an unwind before a later array declaration is well defined.
+- Clean build warning cleanup (field initializers, switch coverage, deprecated LLVM calls,
+  unused parameters).
+- Tests: new `array_rows` and `value_param_expr`; migrated `multidim`, `bounds_error`,
+  `empty_brace`, `multi_index_op`, `range_ext`, `class_array_return`, `class_iface_array`;
+  new negative cases for the removed and forbidden forms.
+
 #### build 686 — 2026-12-05
 
 Scope assignment materialization temporaries to the statement.

@@ -13,6 +13,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "base/string_interner.hpp"
@@ -195,7 +196,13 @@ struct FrontEnd {
     }
 
     mir_unit = muc::MirLowering(hir_unit, types, interner).lower();
-    if (const auto error = muc::verify_mir(mir_unit, types)) {
+    std::unordered_set<std::uint32_t> dtor_types;
+    dtor_types.reserve(hir_unit.destructors.size());
+    for (const auto& [type, destructor] : hir_unit.destructors) {
+      (void)destructor;
+      dtor_types.insert(type);
+    }
+    if (const auto error = muc::verify_mir(mir_unit, types, &dtor_types)) {
       if (std::getenv("MUC_DUMP_ON_FAIL") != nullptr) {
         std::cerr << muc::print_mir(mir_unit, types, interner);
       }

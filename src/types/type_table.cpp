@@ -110,26 +110,32 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   info.length = length;
   info.bits = types_[element.value()].bits * length;
   info.align = types_[element.value()].align;
-  info.name = std::string(types_[element.value()].name) + "[" + std::to_string(length) + "]";
+  // Nested arrays read outermost-first: `T[2][4]` is two `T[4]` rows.
+  const std::string suffix = "[" + std::to_string(length) + "]";
+  const std::string& base = types_[element.value()].name;
+  const std::size_t bracket = base.find('[');
+  info.name = bracket == std::string::npos
+                  ? base + suffix
+                  : base.substr(0, bracket) + suffix + base.substr(bracket);
   assert(length <= 0xFFFFFFFFu && "array length is limited to 32 bits");
   const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) | (length & 0xFFFFFFFFu);
   return composite(key, std::move(info));
 }
 
-TypeId TypeTable::dynamic_array_of(TypeId element, std::uint32_t rank) const {
+TypeId TypeTable::dynamic_array_of(TypeId element) const {
   TypeInfo info;
   info.kind = TypeKind::DynamicArray;
   info.element = element;
   info.bits = pointer_bits_;
   info.align = pointer_align_;
-  // Dynamic arrays reuse `length` as the rank: 1 (`T[]`), 2 (`T[,]`), 3 (`T[,,]`).
-  info.length = rank;
-  std::string suffix = "[";
-  for (std::uint32_t i = 1; i < rank; ++i) suffix += ",";
-  suffix += "]";
-  info.name = std::string(types_[element.value()].name) + suffix;
+  const std::string& base = types_[element.value()].name;
+  const std::size_t bracket = base.find('[');
+  const std::string suffix = "[]";
+  info.name = bracket == std::string::npos
+                  ? base + suffix
+                  : base.substr(0, bracket) + suffix + base.substr(bracket);
   const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) |
-                            (0xFFFFFF00ull | rank);
+                            0xFFFFFF00ull;
   return composite(key, std::move(info));
 }
 
@@ -724,12 +730,17 @@ bool TypeTable::explicitly_convertible(TypeId from, TypeId to) const {
   if (is_integer(from)) return is_integer(to) || is_float(to) || is_pointer(to) || is_enum(to);
   if (is_float(from)) return is_float(to) || is_integer(to);
   if (is_enum(from)) return is_integer(to);  // `E.V as int`; int→enum is checked at runtime
-  // Static arrays decay explicitly to a pointer of their base element (S17.1.R03.1);
-  // multi-dimensional arrays decay to the innermost element.
+  // Static arrays decay explicitly to a pointer of any of their array row types: `a as T*`
+  // yields the first element and `a as T[N]*` the first row (S17.1.R03.1).
   if (kind(from) == TypeKind::Array) {
     TypeId base = from;
-    while (kind(base) == TypeKind::Array) base = info(base).element;
-    return is_pointer(to) && info(to).element == base;
+    while (kind(base) == TypeKind::Array) {
+      base = info(base).element;
+      if (is_pointer(to) && unqualified(info(to).element) == unqualified(base)) {
+        return true;
+      }
+    }
+    return false;
   }
   return false;  // bool and aggregates have no `as` conversions in 0.1
 }

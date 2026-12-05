@@ -5,7 +5,6 @@ interface IGrid {
 class CGrid : IGrid {
     int[2][2] d;
 
-    CGrid() { d = {}; }
     ref int operator[](isize i, isize j) { return d[i][j]; }
 }
 

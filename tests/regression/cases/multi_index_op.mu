@@ -3,13 +3,13 @@ unit multi_index_op;
 use cstd.stdio;
 
 struct Grid {
-    int[2, 3] values;
-    ref int operator[](isize i, isize j) { return values[i, j]; }
+    int[2][3] values;
+    ref int operator[](isize i, isize j) { return values[i][j]; }
 }
 
 struct Table {
-    int[2, 2] v;
-    ref int operator[](isize i, isize j) { return v[i, j]; }
+    int[2][2] v;
+    ref int operator[](isize i, isize j) { return v[i][j]; }
 }
 
 int main() {

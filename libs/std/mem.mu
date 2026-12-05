@@ -19,6 +19,19 @@ public void mu_free(void* pointer) {
     unsafe { free(pointer); }
 }
 
+// Allocates uninitialized storage for one `T`, including array types such as `T[2][4]`.
+// The caller initializes the object and releases the storage with `free_object<T>`.
+public T* alloc_object<T>() {
+    // SAFETY: raw storage of `sizeof(T)` bytes; the caller initializes the object.
+    unsafe { return mu_alloc(sizeof(T) as usize) as T*; }
+}
+
+// Frees storage returned by `alloc_object<T>`; storage only, no destructor (C `free`).
+public void free_object<T>(T* pointer) {
+    // SAFETY: the pointer must come from alloc_object<T> and be freed exactly once.
+    unsafe { mu_free(pointer as void*); }
+}
+
 // Element-wise fill: every element is assigned through the language, so a managed element
 // is retained/released exactly like a hand-written `dst[i] = value`.
 public void fill<T>(T[] dst, T value) {
@@ -31,6 +44,13 @@ public void fill<T>(T[] dst, T value) {
 // `IndexError` at the first out-of-range index (S02.2.R04.6).
 public void copy<T>(T[] dst, T[] src) {
     for i in 0 as isize..src.length() {
+        dst[i] = src[i];
+    }
+}
+
+// Element-wise copy between static arrays of the same shape (C arrays are not assignable).
+public void copy_static<T, N: isize>(ref T[N] dst, const ref T[N] src) {
+    for i in 0 as isize..N {
         dst[i] = src[i];
     }
 }

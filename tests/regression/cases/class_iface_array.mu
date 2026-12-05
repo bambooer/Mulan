@@ -29,8 +29,8 @@ class Holder {
     ~Holder() { }
 }
 
-I[2] make2() {
-    I[2] t = {};
+I[] make2() {
+    I[] t = new I[2];
     t[0] = new C(1);
     t[1] = new C(2);
     return t;
@@ -39,14 +39,14 @@ I[2] make2() {
 int main() {
     // SAFETY: the test driver only writes to stdout through C stdio.
     unsafe {
-        I[2] r = make2();
+        I[] r = make2();
         if r[0].f() + r[1].f() != 3 { puts(c"iface array return fail"); return 1; }
-        if live != 2 { puts(c"iface array return rc fail"); return 1; }
+        if live != 2 { puts(c"iface array return rc fail"); return 2; }
         Holder h = new Holder();
         for i in 0..2 { h.items[i] = r[i]; }
         h = null;
-        if r[0].f() != 1 { puts(c"iface array field rc fail"); return 1; }
-        if live != 2 { puts(c"iface array field live fail"); return 1; }
+        if r[0].f() != 1 { puts(c"iface array field rc fail"); return 3; }
+        if live != 2 { puts(c"iface array field live fail"); return 4; }
         puts(c"iface array ok");
     }
     return 0;
