@@ -222,6 +222,11 @@ if(MUC_BUILD_TESTS)
             "-DENTRY=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/exit_status.mu"
             "-DCC=${CMAKE_C_COMPILER}" "-DEXT=${CMAKE_EXECUTABLE_SUFFIX}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_local_exit.cmake")
+  add_test(NAME cli_shell_quote_is_literal
+    COMMAND "${CMAKE_COMMAND}" "-DMUC=$<TARGET_FILE:muc>"
+            "-DENTRY=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/minimal.mu"
+            "-DCC=${CMAKE_C_COMPILER}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_shell_quote.cmake")
 
   set(MUC_LOOP "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/loop.mu")
   set(MUC_LOOP_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/loop${CMAKE_EXECUTABLE_SUFFIX}")
