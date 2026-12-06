@@ -24,8 +24,11 @@ mir::Operand void_operand(TypeId type) { return mir::Operand{type, mir::VoidValu
 }  // namespace
 
 MirLowering::MirLowering(const hir::HirUnit& hir, const TypeTable& types,
-                         const StringInterner& interner)
-    : hir_(hir), types_(types), interner_(interner) {}
+                         const StringInterner& interner, bool overflow_checks)
+    : overflow_checks_(overflow_checks),
+      hir_(hir),
+      types_(types),
+      interner_(interner) {}
 
 void MirLowering::internal(const char* message) { throw std::logic_error(message); }
 
@@ -1567,7 +1570,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           return mir::Operand{expr.type, std::move(place)};
         } else if constexpr (std::is_same_v<T, hir::HirUnary>) {
           mir::Operand operand = lower_expr(data.operand);
-          if (data.op == UnaryOp::Negate && types_.is_integer(expr.type) &&
+          if (overflow_checks_ && data.op == UnaryOp::Negate &&
+              types_.is_integer(expr.type) &&
               types_.is_signed_integer(expr.type)) {
             // Negation overflow is `0 - x` overflow (S04.5.R01).
             mir::CheckArithmeticStmt check;
@@ -1619,12 +1623,14 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           mir::Operand rhs = lower_expr(data.rhs);
           if (types_.is_integer(expr.type)) {
             const bool signed_type = types_.is_signed_integer(expr.type);
-            const bool checked =
-                data.op == BinaryOp::Divide || data.op == BinaryOp::Remainder ||
+            const bool always_checked =
+                data.op == BinaryOp::Divide || data.op == BinaryOp::Remainder;
+            const bool debug_checked =
                 data.op == BinaryOp::ShiftLeft || data.op == BinaryOp::ShiftRight ||
                 (signed_type && (data.op == BinaryOp::Add ||
                                  data.op == BinaryOp::Subtract ||
                                  data.op == BinaryOp::Multiply));
+            const bool checked = always_checked || (overflow_checks_ && debug_checked);
             const bool pointer_operands =
                 types_.is_pointer(lhs.type) && types_.is_pointer(rhs.type);
             if (checked && !pointer_operands) {

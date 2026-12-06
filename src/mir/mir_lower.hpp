@@ -24,11 +24,12 @@ class MirLowering {
   // Expects a HIR unit that passed verification: lowering trusts types and ids and treats
   // inconsistencies as internal errors. TypeTable is only read for void-ness and types.
   MirLowering(const hir::HirUnit& hir, const TypeTable& types,
-              const StringInterner& interner);
+              const StringInterner& interner, bool overflow_checks = true);
 
   mir::MirUnit lower();
 
  private:
+  bool overflow_checks_ = true;
   [[nodiscard]] mir::MirFunction lower_function(const hir::HirFunction& function,
                                                 std::size_t index);
   void insert_class_rc(mir::MirUnit& unit);

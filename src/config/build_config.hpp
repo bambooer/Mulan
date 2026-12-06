@@ -21,6 +21,9 @@ struct BuildConfig {
   OptLevel opt = OptLevel::O0;
   bool debug_info = true;
   bool debug_assertions = true;
+  // Signed overflow and invalid shift counts throw ArithmeticError when enabled; release
+  // wraps (two's complement / masked shift) instead. Division by zero is always checked.
+  bool overflow_checks = true;
   bool single_thread = false;
   // Bit `1 << static_cast<int>(Sanitizer)` for each enabled sanitizer.
   std::uint8_t sanitizers = 0;
@@ -39,6 +42,7 @@ struct BuildConfig {
     config.opt = OptLevel::O2;
     config.debug_info = false;
     config.debug_assertions = false;
+    config.overflow_checks = false;
     return config;
   }
 };

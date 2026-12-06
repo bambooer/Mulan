@@ -63,8 +63,9 @@ constexpr char kUsage[] =
     "  --dump-config          print target/build constants and user defines\n"
     "  --define NAME[=VALUE]  set a user define (repeatable)\n"
     "  --max-nesting=N       set the parser/HIR nesting limit (1..512, default 256)\n"
-    "  build FILE [-o OUT] [--run] [--cc C]\n"
+    "  build FILE [-o OUT] [--run] [--cc C] [--release|--debug]\n"
     "                         compile and link FILE into an executable\n"
+    "                         (--release: wrap signed overflow / mask shifts)\n"
     "  --help                  print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
@@ -195,7 +196,7 @@ struct FrontEnd {
       return report_internal("HIR verifier", *error);
     }
 
-    mir_unit = muc::MirLowering(hir_unit, types, interner).lower();
+    mir_unit = muc::MirLowering(hir_unit, types, interner, build.overflow_checks).lower();
     std::unordered_set<std::uint32_t> dtor_types;
     dtor_types.reserve(hir_unit.destructors.size());
     for (const auto& [type, destructor] : hir_unit.destructors) {
@@ -291,8 +292,10 @@ std::string default_output() {
 }
 
 int build_file(const char* path, const std::string& output, const std::string& cc, bool run,
-               const std::map<std::string, std::string>& defines) {
+               const std::map<std::string, std::string>& defines,
+               const muc::BuildConfig& build) {
   FrontEnd front_end;
+  front_end.build = build;
   front_end.defines = defines;
   if (!front_end.run(path)) return kExitFailure;
 
@@ -328,9 +331,14 @@ int run_build(const std::vector<std::string>& args,
   std::string output;
   std::string cc;
   bool run = false;
+  muc::BuildConfig build;
   for (std::size_t i = 2; i < args.size(); ++i) {
     const std::string_view argument = args[i];
-    if (argument == "-o" || argument == "--cc") {
+    if (argument == "--release") {
+      build = muc::BuildConfig::release();
+    } else if (argument == "--debug") {
+      build = muc::BuildConfig::debug();
+    } else if (argument == "-o" || argument == "--cc") {
       if (i + 1 >= args.size()) {
         std::cerr << "muc: " << argument << " requires a value\n";
         return kExitUsage;
@@ -358,7 +366,7 @@ int run_build(const std::vector<std::string>& args,
   }
   if (output.empty()) output = default_output();
   if (cc.empty()) cc = host_linker();
-  return build_file(path.c_str(), output, cc, run, defines);
+  return build_file(path.c_str(), output, cc, run, defines, build);
 }
 
 bool valid_define_name(std::string_view name) {

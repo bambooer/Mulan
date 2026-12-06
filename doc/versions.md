@@ -3981,6 +3981,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 697 — 2026-12-06
+
+Rust-style integer overflow model.
+
+- Signed overflow and invalid shift counts are checked in debug builds (throw `ArithmeticError`) and wrap/mask in release builds; both modes are defined and neither is UB. Programs must not rely on debug-only checks.
+- Integer division by zero and `MIN / -1` always throw `ArithmeticError` in both modes. Unsigned arithmetic keeps modulo wrapping; unsigned division by zero still throws.
+- Shift counts are masked to the operand width in codegen, so release shifts are defined even when the count is at or above the width.
+- `BuildConfig` gains `overflow_checks` (debug true, release false); `muc build --release` / `--debug` selects the profile.
+- Spec 00 decision 79, 04 S04.5.R01, 14 S14.3.R01, safety SS.1.R03, and ub.md updated.
+- Regression: `overflow_debug`, `overflow_release`, `division_release`; 661/661.
+
 #### build 696 — 2026-12-06
 
 Consuming method receivers (`move`).

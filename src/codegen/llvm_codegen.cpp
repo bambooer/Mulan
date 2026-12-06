@@ -2081,6 +2081,17 @@ class Generator {
     }
     const TypeId operand_type = lhs_type;
     const bool floating = is_float(operand_type);
+    // Defined shift semantics: the count is masked to the operand width. Debug builds
+    // still reject invalid counts before this point; release builds rely on the mask.
+    const std::uint64_t operand_bits = types_.info(operand_type).bits;
+    const auto shift_count = [&]() -> llvm::Value* {
+      llvm::Value* count = rhs;
+      if (count->getType() != lhs->getType()) {
+        count = builder.CreateIntCast(count, lhs->getType(), false);
+      }
+      return builder.CreateAnd(
+          count, llvm::ConstantInt::get(lhs->getType(), operand_bits - 1));
+    };
     switch (op) {
       case BinaryOp::Add: return floating ? builder.CreateFAdd(lhs, rhs) : builder.CreateAdd(lhs, rhs);
       case BinaryOp::Subtract:
@@ -2096,9 +2107,10 @@ class Generator {
       case BinaryOp::BitOr: return builder.CreateOr(lhs, rhs);
       case BinaryOp::BitXor: return builder.CreateXor(lhs, rhs);
       case BinaryOp::BitAnd: return builder.CreateAnd(lhs, rhs);
-      case BinaryOp::ShiftLeft: return builder.CreateShl(lhs, rhs);
+      case BinaryOp::ShiftLeft: return builder.CreateShl(lhs, shift_count());
       case BinaryOp::ShiftRight:
-        return is_signed(operand_type) ? builder.CreateAShr(lhs, rhs) : builder.CreateLShr(lhs, rhs);
+        return is_signed(operand_type) ? builder.CreateAShr(lhs, shift_count())
+                                      : builder.CreateLShr(lhs, shift_count());
       case BinaryOp::LogicalOr: return builder.CreateOr(lhs, rhs);
       case BinaryOp::LogicalAnd: return builder.CreateAnd(lhs, rhs);
       case BinaryOp::Less:
