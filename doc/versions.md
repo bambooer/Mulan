@@ -1100,6 +1100,24 @@ Add static interface dispatch.
 - 2 new unit tests (321 total) and a static_interface fixture (97 CLI tests).
 - Not yet: interface arrays/slices and `Self`-typed interface members.
 
+#### build 401 — 2026-11-30
+
+Format floating-point values in f-strings.
+
+- Floats default to `%f`; `:f`, `:e`, and `:g` select fixed/exponential/general printf-style
+  formatting through generated helpers.
+- 2 new unit tests (322 total) and an fstring_float fixture (98 CLI tests).
+- Not yet: width/alignment/precision (`std.fmt` is still unspecified).
+
+#### build 402 — 2026-11-30
+
+Allow generic interfaces to inherit from generic interfaces.
+
+- `interface Named<T> : Base<T>` instantiates the parent with the bound arguments and merges its
+  signatures into the child; conformance and dynamic dispatch see both method sets.
+- 1 new unit test (323 total) and a generic_interface_inherit fixture (99 CLI tests).
+- Not yet: interface arrays/slices and `Self`-typed interface members.
+
 #### build 403 — 2026-11-30
 
 Store interface values in static arrays.
@@ -1194,6 +1212,23 @@ Compare two delegate values.
 - 1 new unit test (334 total) and a delegate_equals fixture (109 CLI tests).
 - Not yet: capturing delegates and delegate ordering.
 
+#### build 413 — 2026-11-30
+
+Detect nested `Self` in interface method signatures.
+
+- Dispatchability now excludes members whose `Self` appears inside pointers, arrays, variants,
+  function/delegate types, or struct/class fields (depth-limited), not only directly.
+- 334 tests and 109 CLI tests still pass.
+- Not yet: `Self`-returning default-method body analysis and capturing delegates.
+
+#### build 414 — 2026-11-30
+
+Call delegates stored in struct/class fields.
+
+- `obj.apply(args)` now accepts delegate-typed fields in addition to function-pointer fields.
+- 1 new unit test (335 total) and a delegate_field fixture (110 CLI tests).
+- Not yet: capturing delegates and delegate ordering.
+
 #### build 415 — 2026-11-30
 
 Drop struct locals at block exit.
@@ -1276,6 +1311,15 @@ Drop block locals when a call or safety check raises.
 - Destructor calls themselves suppress further unwind drops, so a throwing destructor cannot
   recurse.
 - 1 new unit test (344 total) and a call_throw_drop fixture (119 CLI tests).
+- Not yet: copy/move hooks and throwing-destructor termination semantics.
+
+#### build 424 — 2026-11-30
+
+Drop function-scope struct locals when an exception leaves the function.
+
+- When no try handler remains, exception paths now destroy top-level struct locals before unwinding to
+  the caller (previously only block-scoped locals were dropped).
+- 1 new unit test (345 total) and an unwind_top_drop fixture (120 CLI tests).
 - Not yet: copy/move hooks and throwing-destructor termination semantics.
 
 #### build 425 — 2026-11-30
@@ -1374,6 +1418,15 @@ Release class elements when a dynamic array is freed.
 - The array release helper loops over the elements and calls the element class drop before freeing the
   block; non-class element payloads are not dropped yet.
 - 347 unit tests and 123 CLI tests pass (dynamic_array_class fixture).
+- Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
+
+#### build 436 — 2026-11-30
+
+Iterate dynamic arrays with `for-in`.
+
+- `for x in T[]` reads the runtime length once and uses bounds-checked dynamic indexing; `for ref`
+  binds element addresses.
+- 1 new unit test (348 total) and a dynamic_array_for fixture (124 CLI tests).
 - Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
 
 #### build 437 — 2026-11-30
@@ -2592,537 +2645,6 @@ Release managed locals at scope end.
 - Not yet: variant payload drop/copy, struct fields holding managed handles dropped as a unit,
   BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
-#### build 581 — 2026-12-02
-
-Relax the moved-ref throwing guard for fully handled try blocks and merge catch exits.
-
-- A try whose catches cover both `Error` and `Exception` roots cannot let exceptions escape
-  the function, so potentially throwing operations are allowed while a `ref` parameter is
-  moved; catch bodies still have to reinitialize it (checked at return/throw/fall-through).
-- All catch arms now start from the try body's exit move state; after the try the union of
-  the body and catch states applies (strict).
-- catch_move_ref fixture (run), catch_move_ref_partial (must-fail), move_receiver
-  (must-fail) added; 264 CTests pass.
-- Not yet: exact per-exception-path state (catches start from the body's final state, a
-  conservative approximation).
-
-#### build 580 — 2026-12-02
-
-Reject potentially throwing operations while a `ref` parameter is moved out.
-
-- A non-`noexcept` call (including constructors and interface/indirect calls) or an
-  allocation (`new T[n]`, dynamic-array literals, decoded string buffers) while an ordinary
-  `ref` parameter is moved-out would unwind with the caller's object left moved; it is now
-  a compile error. `noexcept` calls and `unsafe` blocks are exempt (S07.4.R02.7).
-- Constructors are always treated as potentially throwing because allocating the object can
-  fail even for a noexcept constructor.
-- New fixtures move_ref_throws (must-fail) and move_ref_reinit_order (run); unit coverage
-  for throwing/non-throwing/reinit ordering (build 580, 261 CTests).
-- Approximation: any throw inside a try is treated as escaping for this check (stricter
-  than necessary); f-string/string intrinsic allocations remain unchecked.
-
-#### build 579 — 2026-12-02
-
-Branch-local move state for `?:` expressions.
-
-- Each conditional arm now starts from the condition's move state; after the expression the
-  arms merge with the strict union. This removes false positives such as
-  `f(move a) if c else a.v` while keeping the moved-on-any-path rule.
-- conditional_move fixture plus unit coverage (build 579, 259 CTests).
-- Not yet: interprocedural effect summaries and implicit-exception paths (see the L9 note).
-
-#### build 578 — 2026-12-02
-
-Mark `move ref` arguments moved at the call site.
-
-- Building a `move ref` argument marks the argument place moved (following the same
-  "cannot move a variable declared outside a branch or loop" barrier), so using the
-  argument afterwards is an error until it is reinitialized (S07.4.R02.7).
-- Covers named functions, generic functions, methods, and interface dispatch because
-  every by-reference argument goes through the shared argument builder.
-- New fixtures move_ref_moved (must-fail) and move_ref_reinit (run); unit coverage
-  added to hir.tracks_moved_from_values; 258 CTests pass.
-- Not yet: lexical borrow sets forbidding moves while a borrow is live, and
-  interprocedural effect summaries.
-
-#### build 577 — 2026-12-02
-
-Start strict (Rust-like) moved-from tracking.
-
-- `if`/`match` move-state merges now use the union of paths: a value moved on any path is
-  possibly moved afterwards, so a later read is an error until it is reinitialized.
-- Moving through a dynamic index (`move a[i]`, non-constant) is rejected in safe code and
-  requires an `unsafe` block; in `unsafe` the move is allowed and not statically tracked
-  (the author owns uniqueness).
-- Ordinary `ref` parameters moved out inside a callee must be reinitialized before every
-  explicit return/throw and the implicit fall-through, or the call is rejected.
-- Unit test updated for strict branch/match semantics; new fixtures cover dynamic-index
-  moves, ref reinitialization, and partial-path moves (256 CTests).
-- Not yet: lexical borrow sets forbidding moves during borrows, `move ref` call-site
-  marking, interprocedural effect summaries (see the L9 design note).
-
-#### build 576 — 2026-12-02
-
-Complete the remaining C ABI coercion gaps for indirect and variadic calls.
-
-- Aggregate coercion (≤8 bytes as an integer, larger by reference/sret) now also applies
-  to variadic aggregate arguments of extern calls and to indirect calls through C ABI
-  function pointers; scalar varargs still get default promotions.
-- Function pointer values of `extern`/`export` functions are typed as unsafe (C ABI)
-  function pointers, so indirect calls require `unsafe` and use the C ABI; safe
-  Mulan-declared function pointers keep the Mulan ABI.
-- The C ABI test helper now exercises an indirect callback taking an 8-byte struct,
-  an indirect producer returning a 16-byte struct, and a variadic function reading struct
-  arguments; export_fn_pointer covers a Mulan-side call through an export function pointer.
-- 251 CTests pass.
-- Not yet: variadic calls through C function pointers (types do not carry `...`).
-
-#### build 575 — 2026-12-02
-
-Trap NaN and out-of-range float-to-integer casts with `ArithmeticError` (S02.5).
-
-- New MIR `CheckFloatToIntStmt` emitted before a float → integer cast; codegen compares
-  against NaN, the signed/unsigned lower bound, and the exclusive upper bound
-  (`2^(bits-1)` / `2^bits`), so `catch (ArithmeticError)` observes the failure.
-- Covers int/uint at all widths and float32/float64 sources; valid boundary values
-  (e.g. `2147483647.0 as int`) still convert.
-- MIR printer, verifier, and predecessor tracking updated.
-- float_to_int_checks fixture; 250 CTests pass.
-- Not yet: the same trap for constant-folded expressions (they are rejected as non-constant
-  in const contexts) and OOM/thread-start traps (runtime-owned).
-
-#### build 574 — 2026-12-02
-
-Raise `ArithmeticError` for the spec'd safe-code arithmetic traps.
-
-- New MIR `CheckArithmeticStmt` (operands + fail block) emitted before integer binary
-  operations and unary negation; codegen checks:
-  - division/remainder by zero, and signed `MIN / -1`;
-  - signed add/sub/mul overflow (LLVM `*.with.overflow` intrinsics);
-  - shift counts below zero or at/above the width, and signed left-shift overflow;
-  - unary negation overflow. Unsigned add/sub/mul still wrap (C semantics).
-- Checked operands feed the existing exception machinery, so `catch (ArithmeticError)` and
-  `catch (Error)` observe the trap; MIR printer/verifier/predecessor tracking updated.
-- arithmetic_checks fixture covers div-zero, add/mul overflow, `MIN / -1`, negation,
-  invalid shifts, and unsigned wraparound; 249 CTests pass.
-- Not yet: float→int NaN/range checks and OOM/thread traps (runtime-owned).
-
-#### build 573 — 2026-12-02
-
-Provide the remaining standard error classes and settle the bounds-error name.
-
-- New builtin classes `ArithmeticError`, `OutOfMemoryError`, and `ThreadStartError`
-  (each conforms to `Error`, constructible for library failure paths, catchable by name);
-  `builtin_errors` fixture exercises construction and catch-by-name for all of them plus
-  the bounds `IndexError`.
-- Spec: the standard error class is `IndexError` (the compiler's existing raise name);
-  every `BoundsError` reference in lang_spec/lib_spec/design_spec now reads `IndexError`.
-- 248 CTests pass.
-
-#### build 572 — 2026-12-02
-
-Support `<N: isize>` value parameters on free functions and methods.
-
-- `FuncDecl` gains `value_params`; function, struct/class method, and extension method
-  headers parse `N: isize` like type declarations do.
-- Calls may pass explicit value arguments (`sum<3>(a)`, `b.width<4>()`); value arguments
-  are integer constants evaluated through the manifest machinery. `T[N]` parameter
-  patterns bind N from the argument's static array length when not explicit.
-- Generic instance keys and body bindings include value arguments; bodies see value
-  bindings for array lengths/`sizeof`. Using a value parameter as a runtime value remains
-  an error (unknown name at instantiation).
-- value_params fixture plus a runtime-use must-fail probe; 247 CTests pass.
-- Not yet: value parameters on interface methods and generic class declared methods.
-
-#### build 571 — 2026-12-02
-
-Support explicit method type arguments (`x.m<T>(...)`).
-
-- The postfix parser accepts `<...>` between a field/method name and its call, attaching
-  the lowered types to the call (S10.4.R05.1).
-- `resolve_generic_method` binds prefix explicit type arguments before inference;
-  remaining parameters are still inferred. A non-generic method called with type
-  arguments is a compile error.
-- Works for declared generic methods, extension generic methods, and monomorphized
-  builtin extensions (`o.map<int>(f)`).
-- explicit_method_type_args fixture plus a non-generic must-fail probe; 245 CTests pass.
-- Not yet: value parameters on functions/methods.
-
-#### build 570 — 2026-12-02
-
-Support generic type names from other units and qualified generic instances.
-
-- Local declarations of imported generic types parse (`Holder<int> h = ...`): the
-  statement heuristic recognizes `<...>` followed by a declarator.
-- `a.b.G<int>` resolves through the named unit (which must be directly used) and
-  `a.b.G<T>` works as a generic extension target; generic type visibility now follows
-  the `use` edge instead of leaking through indirect loads.
-- Recursive type aliases are diagnosed at the first revisit instead of exhausting the
-  stack on the way to the 256-level limit.
-- New generic_units fixtures (imported/qualified names, qualified extension target,
-  requires-use must-fail); 243 CTests pass.
-- Not yet: explicit method type arguments, value parameters on functions/methods.
-
-#### build 569 — 2026-12-02
-
-Resolve same-named extension methods by `use` visibility instead of rejecting at
-registration.
-
-- Two units may each extend the same target with the same method name (member and
-  generic variants alike, including builtin Option/Result instances). Registration
-  keeps the first as the primary entry and stores the rest as candidates.
-- Call resolution considers only visible candidates: exactly one visible is used, two
-  or more is an ambiguous-extension error, none visible reports which unit to import.
-  Same-unit duplicate declarations remain compile errors.
-- Constructor and operator overload resolution are unchanged.
-- Generic method instances include the declaring unit in their cache/mangling key so
-  same-named generic extensions never share an instance.
-- Build: compile hir_builder.cpp with `-Wa,-mbig-obj` on MinGW; the TU now exceeds
-  COFF relocation limits.
-- New coex_units fixtures (plain, generic, builtin Option; success and ambiguous cases);
-  241 CTests pass.
-
-#### build 568 — 2026-12-02
-
-Allow extension methods on user-defined generic structs and classes.
-
-- `extend Holder<T> { ... }` records a generic target; each concrete instance
-  (`Holder<int>`) monomorphizes the extension methods with the target's type arguments,
-  including methods that declare their own type parameters.
-- Target validation: the name must be a generic struct/class, the parameter count must
-  match, and target parameters must be plain type names; generic targets with value
-  parameters or qualified generic names are rejected in 0.1.
-- Extension methods registered on generic instances follow the declaring unit's use edge
-  and never satisfy members/conformance, as before; class targets receive the handle as
-  `this`.
-- New fixtures: extend_generic_targets, uge_units (visible + requires-use), and three
-  must-fail target-validation probes; 233 CTests pass.
-- Not yet: generic targets with value parameters, qualified generic targets, extension
-  overloads.
-
-#### build 567 — 2026-12-02
-
-Allow extension methods to declare their own type parameters.
-
-- `extend T { U map<U>((T) => U f) const { ... } }` parses (type parameters and
-  constraints, same syntax as member methods) and resolves through the generic-method
-  machinery; the target type's parameters and the method's parameters are both bound.
-- Generic inference now descends into function/delegate, pointer, and array types, so
-  `Option<U> map<U>((T) => U f)` infers `U` from the function argument.
-- Builtin generic extensions register their per-instance parameter bindings; extension
-  visibility applies to generic extension methods as well.
-- std.option/std.result gain `map` (built on the new inference); extend_methods fixtures
-  cover user struct/variant/option cases and invisible generic extensions.
-- 227 CTests pass.
-- Not yet: user-defined generic extension targets and extension overloads.
-
-#### build 566 — 2026-12-02
-
-Gate extension methods behind their declaring unit's `use` edge and keep them out of
-conformance.
-
-- Extension methods record their declaring unit; lookup (`obj.m()`, unqualified
-  `m()` on `this`, iterator/length protocols, method-type guessing) only sees them when
-  that unit is directly used and passes the unit gate/library rules. An invisible
-  extension reports `extension method 'm' is not visible; add 'use X;'`.
-- Extension methods are never members: interface conformance synthesis, `dynamic I`
-  method tables, and default-method synthesis ignore them.
-- New ext_units fixtures (visible call, indirect-load must-fail, no-use must-fail) and an
-  extend_method_not_conformance must-fail probe; 225 CTests pass.
-- Not yet: extension methods still have no per-method visibility (unit gate only).
-
-#### build 565 — 2026-12-02
-
-Allow same-named unsafe unit globals in different units.
-
-- Language-level unit variables now get an internal mangled linker name
-  (`__mug_u<unit>_<name>`) so two units may each declare `unsafe int counter;`; the
-  source name stays the visibility key and qualified access resolves to the defining
-  unit's symbol. `extern`/`export` variables keep their exact C symbol names.
-- Unqualified lookup reports an ambiguous-global error when two visible units define
-  different symbols with the same name; duplicates are only rejected within a unit.
-- All global reads/writes/address-of sites now use the resolved linker symbol.
-- New fixtures: qualified_same_globals (success) and ambiguous_globals (must-fail);
-  221 CTests pass.
-- Not yet: extension methods still ignore the declaring unit's use edge.
-
-#### build 564 — 2026-12-02
-
-Scope unit-level constants per unit, support qualified const/global access, and require `use`
-for every qualified name.
-
-- Unit-level constants now live in a per-unit symbol table (`manifest_symbols_`): the same
-  name may be declared in different units, visibility follows the unit gate and `use`
-  closure, and an unqualified reference that sees two candidates reports ambiguity. This
-  removes the previous cross-unit leak of private constants and the false duplicate error.
-- Qualified references now cover constants and unsafe unit variables (`a.b.CONST`,
-  `a.b.global` read/write/member/subscript); the target unit must be directly `use`d.
-- Qualified type, function, construction, constant, and global lookups all require a direct
-  `use` edge; the loader no longer auto-loads units discovered only from qualified
-  references (S15.3.R03.3 was rewritten accordingly). A missing `use` is a compile error.
-- New fixtures: qualified_const_global, qualified_same_name (success);
-  use_private_const, ambiguous_shared, units/no_use (must-fail). 219 CTests pass.
-- Not yet: extension methods still ignore the declaring unit's visibility/use edge.
-
-#### build 563 — 2026-12-02
-
-Implement transparent type aliases (`type Name<T, ...> = TypeExpr;`).
-
-- Unit-level `type` declarations parse with generic parameters, constraints, and
-  `<N: isize>` value parameters (S10.3.R06); `type` stays a contextual keyword.
-- Aliases expand at use sites in type positions, generic arguments, `sizeof`/`alignof`,
-  qualified names (`a.b.Alias`), and parameter/field/local types. Expansion binds the
-  alias parameters through the existing type/value binding machinery and checks the
-  stated constraints; recursion past 256 levels is a compile error.
-- Aliases are transparent: no new nominal type, layout, or constructible value; a name
-  that collides with a type, another alias, or a builtin type name is rejected.
-- New `libs/cstd/stdint.mu` fixed-width ISO C aliases (`int8_t`..`uint64_t`, `intptr_t`,
-  `uintptr_t`, `intmax_t`, `uintmax_t`); `int8_t` is `char` (the signed 8-bit primitive).
-- type_aliases and cstd_stdint fixtures plus an alias_recursive must-fail test;
-  214 CTests pass.
-- Follow-up test (2026-12-02): type_alias_dynamic_fn covers `dynamic I` alias targets,
-  `dynamic Alias`, aliases of generic interfaces, and function-pointer/delegate aliases;
-  215 CTests pass.
-- Not yet: aliases as value constructors (intentionally rejected), partial application.
-
-#### build 562 — 2026-12-01
-
-Add extension methods (`extend T { ... }`) and the stdlib Option/Result method sets.
-
-- `extend T { ... }` attaches methods to a struct, class, user variant, or the builtin
-  `Option<T>` / `Result<T, E>`; the conformance form `extend T with I;` is unchanged.
-- Extension methods lower to ordinary functions whose first parameter is `this` (the class
-  handle for classes, `T*` for value types); `match this` reads the pointed-to value through
-  the same implicit dereference as member access. `const` follows member-method rules.
-- Builtin generic extensions are monomorphized per concrete instantiation; user generic
-  extension targets are rejected for now. Extension methods never become members.
-- New builtin error class `InvalidOperationError` (an `Error`), constructible with no
-  arguments for library-level failure paths (`Option.unwrap` / `Result.unwrap`).
-- libs/std/option.mu and libs/std/result.mu expose is_some/is_none/unwrap_or/unwrap and
-  is_ok/is_err/unwrap_or/unwrap as methods; the free functions delegate to them.
-- extend_methods and stdlib_option_methods fixtures; 211 CTests pass.
-- Not yet: extension methods with their own type parameters, user generic targets,
-  extension overloads.
-
-#### build 561 — 2026-12-01
-
-Restore `is` patterns and unit-scoped generic functions.
-
-- `if v is Some` tests a variant's active alternative; `if v is Some(x) { ... }` also binds
-  the payload inside the then-branch; `if o is C c { ... }` tests and binds a class/interface
-  view. Bindings are if-condition-only (S05.2).
-- Generic functions are unit-scoped: same-name helpers in different units coexist
-  (`std.option.unwrap_or` and `std.result.unwrap_or`); calls pick the candidate whose
-  variant-shaped first parameter matches the argument (Option vs Result), and generic
-  inference binds type parameters inside `Option<T>` / `Result<T, E>` parameters.
-- libs/std/option.mu and libs/std/result.mu provide is_some/is_none/unwrap_or and
-  is_ok/is_err/unwrap_or; stdlib_option_result and is_pattern fixtures; 209 CTests pass.
-- Not yet: `is` bindings in while conditions, `match`-integrated `is` binding.
-
-#### build 560 — 2026-12-01
-
-Import cstd: ISO C raw bindings.
-
-- `libs/cstd/stdlib.mu`, `string.mu`, `stdio.mu` and `math.mu` declare the ISO C functions
-  and variables with their exact C names and ABI (L1 bindings, call sites stay unsafe).
-- cstd_basics fixture (malloc/memset/memcpy/strlen/sqrt/free through `use cstd.*`);
-  207 CTests pass.
-- Not yet: cstd.stdint typedefs (needs type aliases), cstd.time, aggregate coercion for
-  indirect C function-pointer calls.
-
-#### build 559 — 2026-12-01
-
-Fix the Win64 C ABI for by-value aggregates.
-
-- LLVM's backend lowers raw aggregate IR element-wise (an 8-byte struct goes into two i32
-  registers, a 16-byte struct into four), diverging from the MS ABI that MinGW gcc
-  implements. The codegen now coerces like clang's frontend: aggregates up to 8 bytes pass
-  as an integer of the same size, larger ones by reference (byval parameters, sret returns),
-  for `extern`/`export` functions and their call sites.
-- C-compatible types now include POD structs, unions, and fixed arrays (S17.1.R03): the
-  predicate is one recursive definition (no managed fields, no manual lifecycle hooks);
-  `void` returns are accepted for extern declarations.
-- `T[N] as T*` array-to-pointer decay is supported for explicit casts (S17.1.R03.1).
-- cli_abi_c_structs builds a Mulan object and links it against a C helper to check scalars,
-  struct/enum/union by value (both coercion paths), varargs, a C callback through a Mulan
-  function pointer, and `export` functions/variables; 206 CTests pass.
-- Not yet: aggregate coercion for indirect C function-pointer calls and variadic aggregate
-  arguments.
-
-#### build 558 — 2026-12-01
-
-Compile-time `para` capture checks.
-
-- Captures collected while building each `para` section must be sendable and copyable;
-  `this` cannot be captured; single-threaded builds reject `para` (S16). Applies to `para`
-  statements and `para` expressions (`para for` still lowers to a sequential for-in and is
-  checked with the runtime milestone).
-- para_capture_not_sendable and para_capture_this must-fail tests; 205 CTests pass.
-- Not yet: the fiber runtime (`para` stays sequential), qualified consts/globals.
-
-#### build 557 — 2026-12-01
-
-Runtime tag checks for scoped payload refs.
-
-- A `ref`/`const ref` payload binding re-checks the variant's active tag at every use; a
-  mismatch (the scrutinee was reassigned through an alias during the arm) raises
-  BorrowConflictError (S03.5.R05/R06). Without a tag change the binding stays valid.
-- MIR gains TagCheckStmt (codegen, printer, verifier); the HIR builder tracks checked
-  bindings per arm and materializes the check ahead of each use.
-- variant_payload_tagcheck fixture; 203 CTests pass.
-- Not yet: para capture checks, qualified consts/globals.
-
-#### build 556 — 2026-12-01
-
-Qualified construction and qualified-name discovery.
-
-- `a.b.T(...)` builds a struct literal from the named unit (visibility and library rules
-  match other qualified references); class construction keeps using `new a.b.C(...)`.
-- The parser records dotted prefixes from type positions and expression chains; the loader
-  treats them as candidate units, so qualified references work without a `use` edge
-  (S15.3.R03.3). A prefix that names no file is not an error.
-- qualified_no_use fixture (struct construction and call with no `use`); 202 CTests pass.
-- Not yet: qualified consts/globals, payload-ref tag checks, para capture checks.
-
-#### build 555 — 2026-12-01
-
-Const generic arguments.
-
-- `<N: isize>` declares a compile-time value parameter on structs/classes (S10.3.R10);
-  use sites take integer arguments (`Buf<3>`) positionally mixed with type arguments
-  (`Pair<T, N>`); value arguments are evaluated through the manifest-constant machinery.
-- Instances are keyed by type and value arguments, so `Buf<3>` and `Buf<5>` are distinct
-  types with their own layout; field array lengths resolve `N` through the value bindings.
-- const_generics fixture (sizes, indexing, mixed parameters); 201 CTests pass.
-- Not yet: value parameters on interfaces/functions, value-parameter constraints,
-  qualified construction/consts, payload-ref tag checks, para capture checks.
-
-#### build 554 — 2026-12-01
-
-Sealed interfaces.
-
-- `sealed interface` / `open interface` parse (contextual modifiers, `open` is the
-  default); a sealed interface's direct sub-interfaces must be sealed and its implementers
-  must live in the same library (S09.3.R01.6, S15.3.R07).
-- Match exhaustiveness over a sealed interface value enumerates the visible class
-  implementers (struct implementers have no dynamic values) plus an explicit `null` arm;
-  a `_` arm is still required when the family has non-public implementers. Open interfaces
-  keep requiring a `_` arm (S05.3).
-- sealed_interface fixture plus must-fail tests for a missing implementer, a missing null
-  arm, a non-sealed sub-interface, and a cross-library implementer; 200 CTests pass.
-- Not yet: const generic arguments, qualified construction/consts, payload-ref tag checks,
-  para capture checks.
-
-#### build 553 — 2026-12-01
-
-Add std.string.
-
-- `libs/std/string.mu` provides byte-oriented helpers over the builtin `String`:
-  `starts_with`, `ends_with`, `index_of`, `contains`, `repeat` (S02, lib_spec unit map).
-- stdlib_string fixture; 195 CTests pass.
-- Not yet: UTF-8 decoding/iteration, `join`/`split` (need collections), qualified
-  construction/consts, std.option/result/fmt.
-
-#### build 552 — 2026-12-01
-
-Enforce unit gates.
-
-- `use` rejects private units and internal units from another library (S15.3.R02.3); the
-  library of a unit is the first dotted segment of root-based names, and ad-hoc
-  single-segment units share the entry directory's library.
-- Name resolution applies the same gate: effective visibility is the minimum of the
-  declaration, the unit gate, and the library boundary (S15.3.R01.4).
-- The loader computes a unit's full name before resolving its dependencies so gate messages
-  and checks have it available.
-- cli_check_private_unit_rejected and cli_check_internal_unit_cross_library_rejected
-  (WILL_FAIL) cover the gates; the loader unit test now declares `public unit`.
-- 194 CTests pass.
-- Not yet: qualified construction/consts, qualified-name discovery in the loader,
-  std.string/option/result/fmt.
-
-#### build 551 — 2026-12-01
-
-Unit-qualified names.
-
-- Type positions accept dotted type names (`a.b.T`), and the declaration heuristic recognizes
-  `a.b.T x`; the type resolves to a symbol in the named unit (public anywhere, internal only
-  within the same library, private units/symbols never) — S15.3.R03.
-- Calls resolve `a.b.f(args)` to a visible function in the named unit without a `use`
-  re-export; argument building, defaults and returns-ref handling match plain calls.
-- Unit full names are always the path below the search root; a header name is only validated
-  against the file stem.
-- qualified_names fixture (qualified struct type + function calls across units); 192 CTests
-  pass.
-- Not yet: qualified construction (`a.b.T(...)`), qualified consts/globals, loading units
-  referenced only by qualified names (the loader still walks `use` edges), unit gates.
-
-#### build 550 — 2026-12-01
-
-Library search roots and the first stdlib unit.
-
-- `muc -I DIR` (repeatable, also `-IDIR`) adds library search roots; the default `libs`
-  root is always appended. `use a.b` resolves to `<root>/a/b.mu` when it is not found next
-  to the using unit or the entry unit (S15.3.R01.6).
-- Unit full names are path-derived below the search root they were found in.
-- Function declarations reuse an existing module declaration with the same signature, so a
-  user `extern void* malloc(usize)` binds to the runtime's `malloc` instead of a uniquified
-  `malloc.8`.
-- `libs/std/mem.mu` provides `mu_alloc` / `mu_free` (S13.2, allocator family names); the
-  stdlib_mem fixture builds and runs through `use std.mem`.
-- 191 CTests pass.
-- Not yet: qualified names (`a.b.f`), unit gate enforcement, std.string/option/result/fmt.
-
-#### build 549 — 2026-12-01
-
-Accept nameless unit headers.
-
-- `unit;`, `public unit;`, `internal unit;` and `private unit;` parse per S15.3.R01.3; the
-  unit gate visibility is recorded on the program for loader/HIR enforcement.
-- 190 CTests pass.
-- Not yet: qualified names (`a.b.T`), unit gate enforcement, `-I` roots with the default
-  `libs` library root, stdlib bootstrap.
-
-#### build 548 — 2026-12-01
-
-Multi-dimensional dynamic arrays (`T[,]`, `T[,,]`).
-
-- `dynamic_array_of` takes the rank (1-3, part of the type identity); the type syntax
-  accepts `[]`, `[,]` and `[,,]`.
-- The dynamic array header is now `{ rc, total, active borrows, d0 .. d(r-1) }`; data starts
-  at `24 + 8*rank`. The release hooks take the data offset as an argument, so one
-  implementation serves every rank.
-- `new T[m]` / `new T[m,n]` / `new T[m,n,k]` allocates a rectangular block (row-major,
-  zero-initialized) and stores the dimensions.
-- Subscripts take one index per dimension (`a[i,j]`, `a[i,j,k]`) with a per-dimension bounds
-  check; row views are rejected (`E_SEMA` "needs n indices"). `length()`, `length(i)` and
-  `length(i,j)` implement the prefix-length interface with bounds-checked prefixes.
-- `for-in` over rank > 1 dynamic arrays is rejected (no row view), matching static arrays.
-- dynamic_multidim fixture; 190 CTests pass.
-- Not yet: rank > 3, multi-dim literals, cursor chains carrying stdlib BorrowGuards,
-  shared-container gates, para fiber runtime, stdlib bootstrap.
-
-#### build 547 — 2026-12-01
-
-Count-based borrow guards for ref iteration.
-
-- Class objects and dynamic arrays gain an active-borrow word (class objects carry it after
-  the fields; the dynamic array header is now [rc, len, borrow, data@24]). The new
-  `BorrowConflictError` is a builtin raisable and catchable error class.
-- `for ref` / `for const ref` over a class or dynamic-array value acquires one guard for the
-  loop's scope (retain + count increment) and releases it through the ordinary scope-exit
-  paths, so fallthrough, `break`, `continue`, `return` and exception unwinding all balance
-  the count. Static arrays, ranges and struct containers need no guard.
-- Non-const class methods — except the borrow-only surface (`operator[]`, the
-  `iterator`/`next`/`current` cursor protocol) and construction/destruction — and `ref` /
-  `move ref` free-function parameters of reference storage check the count on entry and raise
-  `BorrowConflictError` before mutating.
-- MIR gains BorrowAcquire/BorrowRelease/BorrowCheck statements (codegen, printer, verifier);
-  the must-initialization analysis seeds dead blocks with the universal set so unreachable
-  step blocks cannot poison joins.
-- borrow_guard and borrow_guard_array fixtures; 189 CTests pass.
-- Not yet: cursor chains carrying stdlib BorrowGuards, shared-container gates,
-  multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
-
 #### build 546 — 2026-12-01
 
 Give variant payloads and aggregate values a real lifecycle.
@@ -3150,58 +2672,536 @@ Give variant payloads and aggregate values a real lifecycle.
   187 CTests pass.
 - Not yet: BorrowGuard, multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
-#### build 436 — 2026-11-30
+#### build 547 — 2026-12-01
 
-Iterate dynamic arrays with `for-in`.
+Count-based borrow guards for ref iteration.
 
-- `for x in T[]` reads the runtime length once and uses bounds-checked dynamic indexing; `for ref`
-  binds element addresses.
-- 1 new unit test (348 total) and a dynamic_array_for fixture (124 CLI tests).
-- Not yet: non-class element payload release, dynamic-array literals, multi-dimensional arrays.
+- Class objects and dynamic arrays gain an active-borrow word (class objects carry it after
+  the fields; the dynamic array header is now [rc, len, borrow, data@24]). The new
+  `BorrowConflictError` is a builtin raisable and catchable error class.
+- `for ref` / `for const ref` over a class or dynamic-array value acquires one guard for the
+  loop's scope (retain + count increment) and releases it through the ordinary scope-exit
+  paths, so fallthrough, `break`, `continue`, `return` and exception unwinding all balance
+  the count. Static arrays, ranges and struct containers need no guard.
+- Non-const class methods — except the borrow-only surface (`operator[]`, the
+  `iterator`/`next`/`current` cursor protocol) and construction/destruction — and `ref` /
+  `move ref` free-function parameters of reference storage check the count on entry and raise
+  `BorrowConflictError` before mutating.
+- MIR gains BorrowAcquire/BorrowRelease/BorrowCheck statements (codegen, printer, verifier);
+  the must-initialization analysis seeds dead blocks with the universal set so unreachable
+  step blocks cannot poison joins.
+- borrow_guard and borrow_guard_array fixtures; 189 CTests pass.
+- Not yet: cursor chains carrying stdlib BorrowGuards, shared-container gates,
+  multi-dimensional dynamic arrays, para fiber runtime, stdlib bootstrap.
 
-#### build 424 — 2026-11-30
+#### build 548 — 2026-12-01
 
-Drop function-scope struct locals when an exception leaves the function.
+Multi-dimensional dynamic arrays (`T[,]`, `T[,,]`).
 
-- When no try handler remains, exception paths now destroy top-level struct locals before unwinding to
-  the caller (previously only block-scoped locals were dropped).
-- 1 new unit test (345 total) and an unwind_top_drop fixture (120 CLI tests).
-- Not yet: copy/move hooks and throwing-destructor termination semantics.
+- `dynamic_array_of` takes the rank (1-3, part of the type identity); the type syntax
+  accepts `[]`, `[,]` and `[,,]`.
+- The dynamic array header is now `{ rc, total, active borrows, d0 .. d(r-1) }`; data starts
+  at `24 + 8*rank`. The release hooks take the data offset as an argument, so one
+  implementation serves every rank.
+- `new T[m]` / `new T[m,n]` / `new T[m,n,k]` allocates a rectangular block (row-major,
+  zero-initialized) and stores the dimensions.
+- Subscripts take one index per dimension (`a[i,j]`, `a[i,j,k]`) with a per-dimension bounds
+  check; row views are rejected (`E_SEMA` "needs n indices"). `length()`, `length(i)` and
+  `length(i,j)` implement the prefix-length interface with bounds-checked prefixes.
+- `for-in` over rank > 1 dynamic arrays is rejected (no row view), matching static arrays.
+- dynamic_multidim fixture; 190 CTests pass.
+- Not yet: rank > 3, multi-dim literals, cursor chains carrying stdlib BorrowGuards,
+  shared-container gates, para fiber runtime, stdlib bootstrap.
 
-#### build 413 — 2026-11-30
+#### build 549 — 2026-12-01
 
-Detect nested `Self` in interface method signatures.
+Accept nameless unit headers.
 
-- Dispatchability now excludes members whose `Self` appears inside pointers, arrays, variants,
-  function/delegate types, or struct/class fields (depth-limited), not only directly.
-- 334 tests and 109 CLI tests still pass.
-- Not yet: `Self`-returning default-method body analysis and capturing delegates.
+- `unit;`, `public unit;`, `internal unit;` and `private unit;` parse per S15.3.R01.3; the
+  unit gate visibility is recorded on the program for loader/HIR enforcement.
+- 190 CTests pass.
+- Not yet: qualified names (`a.b.T`), unit gate enforcement, `-I` roots with the default
+  `libs` library root, stdlib bootstrap.
 
-#### build 414 — 2026-11-30
+#### build 550 — 2026-12-01
 
-Call delegates stored in struct/class fields.
+Library search roots and the first stdlib unit.
 
-- `obj.apply(args)` now accepts delegate-typed fields in addition to function-pointer fields.
-- 1 new unit test (335 total) and a delegate_field fixture (110 CLI tests).
-- Not yet: capturing delegates and delegate ordering.
+- `muc -I DIR` (repeatable, also `-IDIR`) adds library search roots; the default `libs`
+  root is always appended. `use a.b` resolves to `<root>/a/b.mu` when it is not found next
+  to the using unit or the entry unit (S15.3.R01.6).
+- Unit full names are path-derived below the search root they were found in.
+- Function declarations reuse an existing module declaration with the same signature, so a
+  user `extern void* malloc(usize)` binds to the runtime's `malloc` instead of a uniquified
+  `malloc.8`.
+- `libs/std/mem.mu` provides `mu_alloc` / `mu_free` (S13.2, allocator family names); the
+  stdlib_mem fixture builds and runs through `use std.mem`.
+- 191 CTests pass.
+- Not yet: qualified names (`a.b.f`), unit gate enforcement, std.string/option/result/fmt.
 
-#### build 401 — 2026-11-30
+#### build 551 — 2026-12-01
 
-Format floating-point values in f-strings.
+Unit-qualified names.
 
-- Floats default to `%f`; `:f`, `:e`, and `:g` select fixed/exponential/general printf-style
-  formatting through generated helpers.
-- 2 new unit tests (322 total) and an fstring_float fixture (98 CLI tests).
-- Not yet: width/alignment/precision (`std.fmt` is still unspecified).
+- Type positions accept dotted type names (`a.b.T`), and the declaration heuristic recognizes
+  `a.b.T x`; the type resolves to a symbol in the named unit (public anywhere, internal only
+  within the same library, private units/symbols never) — S15.3.R03.
+- Calls resolve `a.b.f(args)` to a visible function in the named unit without a `use`
+  re-export; argument building, defaults and returns-ref handling match plain calls.
+- Unit full names are always the path below the search root; a header name is only validated
+  against the file stem.
+- qualified_names fixture (qualified struct type + function calls across units); 192 CTests
+  pass.
+- Not yet: qualified construction (`a.b.T(...)`), qualified consts/globals, loading units
+  referenced only by qualified names (the loader still walks `use` edges), unit gates.
 
-#### build 402 — 2026-11-30
+#### build 552 — 2026-12-01
 
-Allow generic interfaces to inherit from generic interfaces.
+Enforce unit gates.
 
-- `interface Named<T> : Base<T>` instantiates the parent with the bound arguments and merges its
-  signatures into the child; conformance and dynamic dispatch see both method sets.
-- 1 new unit test (323 total) and a generic_interface_inherit fixture (99 CLI tests).
-- Not yet: interface arrays/slices and `Self`-typed interface members.
+- `use` rejects private units and internal units from another library (S15.3.R02.3); the
+  library of a unit is the first dotted segment of root-based names, and ad-hoc
+  single-segment units share the entry directory's library.
+- Name resolution applies the same gate: effective visibility is the minimum of the
+  declaration, the unit gate, and the library boundary (S15.3.R01.4).
+- The loader computes a unit's full name before resolving its dependencies so gate messages
+  and checks have it available.
+- cli_check_private_unit_rejected and cli_check_internal_unit_cross_library_rejected
+  (WILL_FAIL) cover the gates; the loader unit test now declares `public unit`.
+- 194 CTests pass.
+- Not yet: qualified construction/consts, qualified-name discovery in the loader,
+  std.string/option/result/fmt.
+
+#### build 553 — 2026-12-01
+
+Add std.string.
+
+- `libs/std/string.mu` provides byte-oriented helpers over the builtin `String`:
+  `starts_with`, `ends_with`, `index_of`, `contains`, `repeat` (S02, lib_spec unit map).
+- stdlib_string fixture; 195 CTests pass.
+- Not yet: UTF-8 decoding/iteration, `join`/`split` (need collections), qualified
+  construction/consts, std.option/result/fmt.
+
+#### build 554 — 2026-12-01
+
+Sealed interfaces.
+
+- `sealed interface` / `open interface` parse (contextual modifiers, `open` is the
+  default); a sealed interface's direct sub-interfaces must be sealed and its implementers
+  must live in the same library (S09.3.R01.6, S15.3.R07).
+- Match exhaustiveness over a sealed interface value enumerates the visible class
+  implementers (struct implementers have no dynamic values) plus an explicit `null` arm;
+  a `_` arm is still required when the family has non-public implementers. Open interfaces
+  keep requiring a `_` arm (S05.3).
+- sealed_interface fixture plus must-fail tests for a missing implementer, a missing null
+  arm, a non-sealed sub-interface, and a cross-library implementer; 200 CTests pass.
+- Not yet: const generic arguments, qualified construction/consts, payload-ref tag checks,
+  para capture checks.
+
+#### build 555 — 2026-12-01
+
+Const generic arguments.
+
+- `<N: isize>` declares a compile-time value parameter on structs/classes (S10.3.R10);
+  use sites take integer arguments (`Buf<3>`) positionally mixed with type arguments
+  (`Pair<T, N>`); value arguments are evaluated through the manifest-constant machinery.
+- Instances are keyed by type and value arguments, so `Buf<3>` and `Buf<5>` are distinct
+  types with their own layout; field array lengths resolve `N` through the value bindings.
+- const_generics fixture (sizes, indexing, mixed parameters); 201 CTests pass.
+- Not yet: value parameters on interfaces/functions, value-parameter constraints,
+  qualified construction/consts, payload-ref tag checks, para capture checks.
+
+#### build 556 — 2026-12-01
+
+Qualified construction and qualified-name discovery.
+
+- `a.b.T(...)` builds a struct literal from the named unit (visibility and library rules
+  match other qualified references); class construction keeps using `new a.b.C(...)`.
+- The parser records dotted prefixes from type positions and expression chains; the loader
+  treats them as candidate units, so qualified references work without a `use` edge
+  (S15.3.R03.3). A prefix that names no file is not an error.
+- qualified_no_use fixture (struct construction and call with no `use`); 202 CTests pass.
+- Not yet: qualified consts/globals, payload-ref tag checks, para capture checks.
+
+#### build 557 — 2026-12-01
+
+Runtime tag checks for scoped payload refs.
+
+- A `ref`/`const ref` payload binding re-checks the variant's active tag at every use; a
+  mismatch (the scrutinee was reassigned through an alias during the arm) raises
+  BorrowConflictError (S03.5.R05/R06). Without a tag change the binding stays valid.
+- MIR gains TagCheckStmt (codegen, printer, verifier); the HIR builder tracks checked
+  bindings per arm and materializes the check ahead of each use.
+- variant_payload_tagcheck fixture; 203 CTests pass.
+- Not yet: para capture checks, qualified consts/globals.
+
+#### build 558 — 2026-12-01
+
+Compile-time `para` capture checks.
+
+- Captures collected while building each `para` section must be sendable and copyable;
+  `this` cannot be captured; single-threaded builds reject `para` (S16). Applies to `para`
+  statements and `para` expressions (`para for` still lowers to a sequential for-in and is
+  checked with the runtime milestone).
+- para_capture_not_sendable and para_capture_this must-fail tests; 205 CTests pass.
+- Not yet: the fiber runtime (`para` stays sequential), qualified consts/globals.
+
+#### build 559 — 2026-12-01
+
+Fix the Win64 C ABI for by-value aggregates.
+
+- LLVM's backend lowers raw aggregate IR element-wise (an 8-byte struct goes into two i32
+  registers, a 16-byte struct into four), diverging from the MS ABI that MinGW gcc
+  implements. The codegen now coerces like clang's frontend: aggregates up to 8 bytes pass
+  as an integer of the same size, larger ones by reference (byval parameters, sret returns),
+  for `extern`/`export` functions and their call sites.
+- C-compatible types now include POD structs, unions, and fixed arrays (S17.1.R03): the
+  predicate is one recursive definition (no managed fields, no manual lifecycle hooks);
+  `void` returns are accepted for extern declarations.
+- `T[N] as T*` array-to-pointer decay is supported for explicit casts (S17.1.R03.1).
+- cli_abi_c_structs builds a Mulan object and links it against a C helper to check scalars,
+  struct/enum/union by value (both coercion paths), varargs, a C callback through a Mulan
+  function pointer, and `export` functions/variables; 206 CTests pass.
+- Not yet: aggregate coercion for indirect C function-pointer calls and variadic aggregate
+  arguments.
+
+#### build 560 — 2026-12-01
+
+Import cstd: ISO C raw bindings.
+
+- `libs/cstd/stdlib.mu`, `string.mu`, `stdio.mu` and `math.mu` declare the ISO C functions
+  and variables with their exact C names and ABI (L1 bindings, call sites stay unsafe).
+- cstd_basics fixture (malloc/memset/memcpy/strlen/sqrt/free through `use cstd.*`);
+  207 CTests pass.
+- Not yet: cstd.stdint typedefs (needs type aliases), cstd.time, aggregate coercion for
+  indirect C function-pointer calls.
+
+#### build 561 — 2026-12-01
+
+Restore `is` patterns and unit-scoped generic functions.
+
+- `if v is Some` tests a variant's active alternative; `if v is Some(x) { ... }` also binds
+  the payload inside the then-branch; `if o is C c { ... }` tests and binds a class/interface
+  view. Bindings are if-condition-only (S05.2).
+- Generic functions are unit-scoped: same-name helpers in different units coexist
+  (`std.option.unwrap_or` and `std.result.unwrap_or`); calls pick the candidate whose
+  variant-shaped first parameter matches the argument (Option vs Result), and generic
+  inference binds type parameters inside `Option<T>` / `Result<T, E>` parameters.
+- libs/std/option.mu and libs/std/result.mu provide is_some/is_none/unwrap_or and
+  is_ok/is_err/unwrap_or; stdlib_option_result and is_pattern fixtures; 209 CTests pass.
+- Not yet: `is` bindings in while conditions, `match`-integrated `is` binding.
+
+#### build 562 — 2026-12-01
+
+Add extension methods (`extend T { ... }`) and the stdlib Option/Result method sets.
+
+- `extend T { ... }` attaches methods to a struct, class, user variant, or the builtin
+  `Option<T>` / `Result<T, E>`; the conformance form `extend T with I;` is unchanged.
+- Extension methods lower to ordinary functions whose first parameter is `this` (the class
+  handle for classes, `T*` for value types); `match this` reads the pointed-to value through
+  the same implicit dereference as member access. `const` follows member-method rules.
+- Builtin generic extensions are monomorphized per concrete instantiation; user generic
+  extension targets are rejected for now. Extension methods never become members.
+- New builtin error class `InvalidOperationError` (an `Error`), constructible with no
+  arguments for library-level failure paths (`Option.unwrap` / `Result.unwrap`).
+- libs/std/option.mu and libs/std/result.mu expose is_some/is_none/unwrap_or/unwrap and
+  is_ok/is_err/unwrap_or/unwrap as methods; the free functions delegate to them.
+- extend_methods and stdlib_option_methods fixtures; 211 CTests pass.
+- Not yet: extension methods with their own type parameters, user generic targets,
+  extension overloads.
+
+#### build 563 — 2026-12-02
+
+Implement transparent type aliases (`type Name<T, ...> = TypeExpr;`).
+
+- Unit-level `type` declarations parse with generic parameters, constraints, and
+  `<N: isize>` value parameters (S10.3.R06); `type` stays a contextual keyword.
+- Aliases expand at use sites in type positions, generic arguments, `sizeof`/`alignof`,
+  qualified names (`a.b.Alias`), and parameter/field/local types. Expansion binds the
+  alias parameters through the existing type/value binding machinery and checks the
+  stated constraints; recursion past 256 levels is a compile error.
+- Aliases are transparent: no new nominal type, layout, or constructible value; a name
+  that collides with a type, another alias, or a builtin type name is rejected.
+- New `libs/cstd/stdint.mu` fixed-width ISO C aliases (`int8_t`..`uint64_t`, `intptr_t`,
+  `uintptr_t`, `intmax_t`, `uintmax_t`); `int8_t` is `char` (the signed 8-bit primitive).
+- type_aliases and cstd_stdint fixtures plus an alias_recursive must-fail test;
+  214 CTests pass.
+- Follow-up test (2026-12-02): type_alias_dynamic_fn covers `dynamic I` alias targets,
+  `dynamic Alias`, aliases of generic interfaces, and function-pointer/delegate aliases;
+  215 CTests pass.
+- Not yet: aliases as value constructors (intentionally rejected), partial application.
+
+#### build 564 — 2026-12-02
+
+Scope unit-level constants per unit, support qualified const/global access, and require `use`
+for every qualified name.
+
+- Unit-level constants now live in a per-unit symbol table (`manifest_symbols_`): the same
+  name may be declared in different units, visibility follows the unit gate and `use`
+  closure, and an unqualified reference that sees two candidates reports ambiguity. This
+  removes the previous cross-unit leak of private constants and the false duplicate error.
+- Qualified references now cover constants and unsafe unit variables (`a.b.CONST`,
+  `a.b.global` read/write/member/subscript); the target unit must be directly `use`d.
+- Qualified type, function, construction, constant, and global lookups all require a direct
+  `use` edge; the loader no longer auto-loads units discovered only from qualified
+  references (S15.3.R03.3 was rewritten accordingly). A missing `use` is a compile error.
+- New fixtures: qualified_const_global, qualified_same_name (success);
+  use_private_const, ambiguous_shared, units/no_use (must-fail). 219 CTests pass.
+- Not yet: extension methods still ignore the declaring unit's visibility/use edge.
+
+#### build 565 — 2026-12-02
+
+Allow same-named unsafe unit globals in different units.
+
+- Language-level unit variables now get an internal mangled linker name
+  (`__mug_u<unit>_<name>`) so two units may each declare `unsafe int counter;`; the
+  source name stays the visibility key and qualified access resolves to the defining
+  unit's symbol. `extern`/`export` variables keep their exact C symbol names.
+- Unqualified lookup reports an ambiguous-global error when two visible units define
+  different symbols with the same name; duplicates are only rejected within a unit.
+- All global reads/writes/address-of sites now use the resolved linker symbol.
+- New fixtures: qualified_same_globals (success) and ambiguous_globals (must-fail);
+  221 CTests pass.
+- Not yet: extension methods still ignore the declaring unit's use edge.
+
+#### build 566 — 2026-12-02
+
+Gate extension methods behind their declaring unit's `use` edge and keep them out of
+conformance.
+
+- Extension methods record their declaring unit; lookup (`obj.m()`, unqualified
+  `m()` on `this`, iterator/length protocols, method-type guessing) only sees them when
+  that unit is directly used and passes the unit gate/library rules. An invisible
+  extension reports `extension method 'm' is not visible; add 'use X;'`.
+- Extension methods are never members: interface conformance synthesis, `dynamic I`
+  method tables, and default-method synthesis ignore them.
+- New ext_units fixtures (visible call, indirect-load must-fail, no-use must-fail) and an
+  extend_method_not_conformance must-fail probe; 225 CTests pass.
+- Not yet: extension methods still have no per-method visibility (unit gate only).
+
+#### build 567 — 2026-12-02
+
+Allow extension methods to declare their own type parameters.
+
+- `extend T { U map<U>((T) => U f) const { ... } }` parses (type parameters and
+  constraints, same syntax as member methods) and resolves through the generic-method
+  machinery; the target type's parameters and the method's parameters are both bound.
+- Generic inference now descends into function/delegate, pointer, and array types, so
+  `Option<U> map<U>((T) => U f)` infers `U` from the function argument.
+- Builtin generic extensions register their per-instance parameter bindings; extension
+  visibility applies to generic extension methods as well.
+- std.option/std.result gain `map` (built on the new inference); extend_methods fixtures
+  cover user struct/variant/option cases and invisible generic extensions.
+- 227 CTests pass.
+- Not yet: user-defined generic extension targets and extension overloads.
+
+#### build 568 — 2026-12-02
+
+Allow extension methods on user-defined generic structs and classes.
+
+- `extend Holder<T> { ... }` records a generic target; each concrete instance
+  (`Holder<int>`) monomorphizes the extension methods with the target's type arguments,
+  including methods that declare their own type parameters.
+- Target validation: the name must be a generic struct/class, the parameter count must
+  match, and target parameters must be plain type names; generic targets with value
+  parameters or qualified generic names are rejected in 0.1.
+- Extension methods registered on generic instances follow the declaring unit's use edge
+  and never satisfy members/conformance, as before; class targets receive the handle as
+  `this`.
+- New fixtures: extend_generic_targets, uge_units (visible + requires-use), and three
+  must-fail target-validation probes; 233 CTests pass.
+- Not yet: generic targets with value parameters, qualified generic targets, extension
+  overloads.
+
+#### build 569 — 2026-12-02
+
+Resolve same-named extension methods by `use` visibility instead of rejecting at
+registration.
+
+- Two units may each extend the same target with the same method name (member and
+  generic variants alike, including builtin Option/Result instances). Registration
+  keeps the first as the primary entry and stores the rest as candidates.
+- Call resolution considers only visible candidates: exactly one visible is used, two
+  or more is an ambiguous-extension error, none visible reports which unit to import.
+  Same-unit duplicate declarations remain compile errors.
+- Constructor and operator overload resolution are unchanged.
+- Generic method instances include the declaring unit in their cache/mangling key so
+  same-named generic extensions never share an instance.
+- Build: compile hir_builder.cpp with `-Wa,-mbig-obj` on MinGW; the TU now exceeds
+  COFF relocation limits.
+- New coex_units fixtures (plain, generic, builtin Option; success and ambiguous cases);
+  241 CTests pass.
+
+#### build 570 — 2026-12-02
+
+Support generic type names from other units and qualified generic instances.
+
+- Local declarations of imported generic types parse (`Holder<int> h = ...`): the
+  statement heuristic recognizes `<...>` followed by a declarator.
+- `a.b.G<int>` resolves through the named unit (which must be directly used) and
+  `a.b.G<T>` works as a generic extension target; generic type visibility now follows
+  the `use` edge instead of leaking through indirect loads.
+- Recursive type aliases are diagnosed at the first revisit instead of exhausting the
+  stack on the way to the 256-level limit.
+- New generic_units fixtures (imported/qualified names, qualified extension target,
+  requires-use must-fail); 243 CTests pass.
+- Not yet: explicit method type arguments, value parameters on functions/methods.
+
+#### build 571 — 2026-12-02
+
+Support explicit method type arguments (`x.m<T>(...)`).
+
+- The postfix parser accepts `<...>` between a field/method name and its call, attaching
+  the lowered types to the call (S10.4.R05.1).
+- `resolve_generic_method` binds prefix explicit type arguments before inference;
+  remaining parameters are still inferred. A non-generic method called with type
+  arguments is a compile error.
+- Works for declared generic methods, extension generic methods, and monomorphized
+  builtin extensions (`o.map<int>(f)`).
+- explicit_method_type_args fixture plus a non-generic must-fail probe; 245 CTests pass.
+- Not yet: value parameters on functions/methods.
+
+#### build 572 — 2026-12-02
+
+Support `<N: isize>` value parameters on free functions and methods.
+
+- `FuncDecl` gains `value_params`; function, struct/class method, and extension method
+  headers parse `N: isize` like type declarations do.
+- Calls may pass explicit value arguments (`sum<3>(a)`, `b.width<4>()`); value arguments
+  are integer constants evaluated through the manifest machinery. `T[N]` parameter
+  patterns bind N from the argument's static array length when not explicit.
+- Generic instance keys and body bindings include value arguments; bodies see value
+  bindings for array lengths/`sizeof`. Using a value parameter as a runtime value remains
+  an error (unknown name at instantiation).
+- value_params fixture plus a runtime-use must-fail probe; 247 CTests pass.
+- Not yet: value parameters on interface methods and generic class declared methods.
+
+#### build 573 — 2026-12-02
+
+Provide the remaining standard error classes and settle the bounds-error name.
+
+- New builtin classes `ArithmeticError`, `OutOfMemoryError`, and `ThreadStartError`
+  (each conforms to `Error`, constructible for library failure paths, catchable by name);
+  `builtin_errors` fixture exercises construction and catch-by-name for all of them plus
+  the bounds `IndexError`.
+- Spec: the standard error class is `IndexError` (the compiler's existing raise name);
+  every `BoundsError` reference in lang_spec/lib_spec/design_spec now reads `IndexError`.
+- 248 CTests pass.
+
+#### build 574 — 2026-12-02
+
+Raise `ArithmeticError` for the spec'd safe-code arithmetic traps.
+
+- New MIR `CheckArithmeticStmt` (operands + fail block) emitted before integer binary
+  operations and unary negation; codegen checks:
+  - division/remainder by zero, and signed `MIN / -1`;
+  - signed add/sub/mul overflow (LLVM `*.with.overflow` intrinsics);
+  - shift counts below zero or at/above the width, and signed left-shift overflow;
+  - unary negation overflow. Unsigned add/sub/mul still wrap (C semantics).
+- Checked operands feed the existing exception machinery, so `catch (ArithmeticError)` and
+  `catch (Error)` observe the trap; MIR printer/verifier/predecessor tracking updated.
+- arithmetic_checks fixture covers div-zero, add/mul overflow, `MIN / -1`, negation,
+  invalid shifts, and unsigned wraparound; 249 CTests pass.
+- Not yet: float→int NaN/range checks and OOM/thread traps (runtime-owned).
+
+#### build 575 — 2026-12-02
+
+Trap NaN and out-of-range float-to-integer casts with `ArithmeticError` (S02.5).
+
+- New MIR `CheckFloatToIntStmt` emitted before a float → integer cast; codegen compares
+  against NaN, the signed/unsigned lower bound, and the exclusive upper bound
+  (`2^(bits-1)` / `2^bits`), so `catch (ArithmeticError)` observes the failure.
+- Covers int/uint at all widths and float32/float64 sources; valid boundary values
+  (e.g. `2147483647.0 as int`) still convert.
+- MIR printer, verifier, and predecessor tracking updated.
+- float_to_int_checks fixture; 250 CTests pass.
+- Not yet: the same trap for constant-folded expressions (they are rejected as non-constant
+  in const contexts) and OOM/thread-start traps (runtime-owned).
+
+#### build 576 — 2026-12-02
+
+Complete the remaining C ABI coercion gaps for indirect and variadic calls.
+
+- Aggregate coercion (≤8 bytes as an integer, larger by reference/sret) now also applies
+  to variadic aggregate arguments of extern calls and to indirect calls through C ABI
+  function pointers; scalar varargs still get default promotions.
+- Function pointer values of `extern`/`export` functions are typed as unsafe (C ABI)
+  function pointers, so indirect calls require `unsafe` and use the C ABI; safe
+  Mulan-declared function pointers keep the Mulan ABI.
+- The C ABI test helper now exercises an indirect callback taking an 8-byte struct,
+  an indirect producer returning a 16-byte struct, and a variadic function reading struct
+  arguments; export_fn_pointer covers a Mulan-side call through an export function pointer.
+- 251 CTests pass.
+- Not yet: variadic calls through C function pointers (types do not carry `...`).
+
+#### build 577 — 2026-12-02
+
+Start strict (Rust-like) moved-from tracking.
+
+- `if`/`match` move-state merges now use the union of paths: a value moved on any path is
+  possibly moved afterwards, so a later read is an error until it is reinitialized.
+- Moving through a dynamic index (`move a[i]`, non-constant) is rejected in safe code and
+  requires an `unsafe` block; in `unsafe` the move is allowed and not statically tracked
+  (the author owns uniqueness).
+- Ordinary `ref` parameters moved out inside a callee must be reinitialized before every
+  explicit return/throw and the implicit fall-through, or the call is rejected.
+- Unit test updated for strict branch/match semantics; new fixtures cover dynamic-index
+  moves, ref reinitialization, and partial-path moves (256 CTests).
+- Not yet: lexical borrow sets forbidding moves during borrows, `move ref` call-site
+  marking, interprocedural effect summaries (see the L9 design note).
+
+#### build 578 — 2026-12-02
+
+Mark `move ref` arguments moved at the call site.
+
+- Building a `move ref` argument marks the argument place moved (following the same
+  "cannot move a variable declared outside a branch or loop" barrier), so using the
+  argument afterwards is an error until it is reinitialized (S07.4.R02.7).
+- Covers named functions, generic functions, methods, and interface dispatch because
+  every by-reference argument goes through the shared argument builder.
+- New fixtures move_ref_moved (must-fail) and move_ref_reinit (run); unit coverage
+  added to hir.tracks_moved_from_values; 258 CTests pass.
+- Not yet: lexical borrow sets forbidding moves while a borrow is live, and
+  interprocedural effect summaries.
+
+#### build 579 — 2026-12-02
+
+Branch-local move state for `?:` expressions.
+
+- Each conditional arm now starts from the condition's move state; after the expression the
+  arms merge with the strict union. This removes false positives such as
+  `f(move a) if c else a.v` while keeping the moved-on-any-path rule.
+- conditional_move fixture plus unit coverage (build 579, 259 CTests).
+- Not yet: interprocedural effect summaries and implicit-exception paths (see the L9 note).
+
+#### build 580 — 2026-12-02
+
+Reject potentially throwing operations while a `ref` parameter is moved out.
+
+- A non-`noexcept` call (including constructors and interface/indirect calls) or an
+  allocation (`new T[n]`, dynamic-array literals, decoded string buffers) while an ordinary
+  `ref` parameter is moved-out would unwind with the caller's object left moved; it is now
+  a compile error. `noexcept` calls and `unsafe` blocks are exempt (S07.4.R02.7).
+- Constructors are always treated as potentially throwing because allocating the object can
+  fail even for a noexcept constructor.
+- New fixtures move_ref_throws (must-fail) and move_ref_reinit_order (run); unit coverage
+  for throwing/non-throwing/reinit ordering (build 580, 261 CTests).
+- Approximation: any throw inside a try is treated as escaping for this check (stricter
+  than necessary); f-string/string intrinsic allocations remain unchecked.
+
+#### build 581 — 2026-12-02
+
+Relax the moved-ref throwing guard for fully handled try blocks and merge catch exits.
+
+- A try whose catches cover both `Error` and `Exception` roots cannot let exceptions escape
+  the function, so potentially throwing operations are allowed while a `ref` parameter is
+  moved; catch bodies still have to reinitialize it (checked at return/throw/fall-through).
+- All catch arms now start from the try body's exit move state; after the try the union of
+  the body and catch states applies (strict).
+- catch_move_ref fixture (run), catch_move_ref_partial (must-fail), move_receiver
+  (must-fail) added; 264 CTests pass.
+- Not yet: exact per-exception-path state (catches start from the body's final state, a
+  conservative approximation).
 
 #### build 582 — 2026-12-03
 
@@ -3982,143 +3982,438 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
-#### build 701 — 2026-12-06
+#### build 648 — 2026-12-04
 
-Implement the spec's SSO32 `String` value.
+Register aggregate placeholders before lowering fields.
 
-- `String` is now a 32-byte immutable UTF-8 value (S13.4.R02), not a class handle. The first word is `{tag:2, length:62}`; the remaining 24 bytes hold inline bytes for `Small`, a data pointer for `Static` literals, or `{data, atomic owner}` for `Large`. `sizeof(String) == 32`.
-- String literals use the static form (no heap allocation and no RC); runtime-built short strings (concat/int/float/pad) use inline storage up to 24 bytes; longer results allocate an 8-byte atomic owner count followed by bytes.
-- Copy retains large owners with an atomic increment; small/static copies are plain 32-byte copies. Move is O(1) and resets the source to the empty small value. Drop decrements the atomic owner and frees it at zero. The old class-object header/borrow word no longer exists for `String`.
-- `String` is now `sendable`/`shareable` and usable in `para` captures; `null` is no longer convertible to `String` (it is a value type). C ABI remains forbidden.
-- Builtin String operations were rewritten against the value: `length`, `at`/`char_at`, `cstr`, `concat`, `+`/`+=`, `==`, lexicographic comparisons, f-string conversions, and padding. Dynamic arrays of String use the struct-element release path, and builtin type names such as `String` now start pointer/array declarators (`String[] parts`).
-- Tests: regression `string_sso` (sizeof, inline/large/static, sendable capture, `String[]` elements) and negative `string_null_assign`; 667/667 regression and 299/299 CTest.
+- `TypeTable::declare_aggregate_type` / `complete_struct` / `complete_class` split an
+  aggregate's registration from its layout, so a struct/class may refer to itself through a
+  pointer, a class handle, a `weak` field, or a dynamic-array element.
+- `HirBuilder::declare_structs` now declares every named aggregate first and lays out fields
+  afterwards; a field that stores an incomplete aggregate by value is a diagnostic instead of
+  a zero-sized layout.
+- Regression: `arrow_basic` (pointer chains through `->`) and `self_ref_field`
+  (`weak Node` / `Link*` self reference).
 
-#### build 700 — 2026-12-06
+#### build 649 — 2026-12-04
 
-Accept the spec build options on every command.
+Accept `use` lists, member visibility prefixes, and unary `~` operators.
 
-- `--debug`, `--release`, `-g`, and `--single-thread` are parsed once in the driver and shared by `--dump-config` and `build` (S18.5.R11). `-g` requests debug info without changing `is_debug_build`; `--single-thread` is order-independent and sets `BuildConfig::single_thread`.
-- `muc --dump-config --release` now reports `is_debug_build = false`; `--single-thread` reports `is_single_threaded = true` and makes `para`/`para for` a compile error (S16.1.R04).
-- `--target` remains the only missing selector.
-- CTest: `cli_dump_config_release`, `cli_dump_config_single_thread`, `cli_single_thread_rejects_para`; 299/299 CTest and 665/665 regression.
+- `use a.b, c.d, ...;` accepts a comma list with an optional trailing comma (S15.3.R02.1).
+- `public`/`private` prefixes are accepted on individual fields, constructors, destructors,
+  methods, and operators; `public:` / `private:` sections keep working.
+- A member `operator~()` declaration parses as a unary operator.
+- Regression: `use_list`, `op_neg`, `member_visibility`; `struct_iface_default_xunit` now
+  implements its interface method with a private method.
 
-#### build 699 — 2026-12-06
+#### build 650 — 2026-12-04
 
-Evaluate define queries outside `#if`.
+Keep match arm bindings scoped to their arm.
 
-- `is_defined`, `get_define_int`, and `get_define_string` are folded at HIR build time in ordinary expressions and unit-level const initializers, using the `--define` table (S18.5.R08). `get_define_int` requires a complete long literal and reports `E_SEMA_INVALID_OPERAND` otherwise; a missing define yields 0 and an empty String.
-- The define-name argument must be a plain/raw string literal without escapes; `get_define_string` returns a String literal, so it can initialize a `const String`.
-- `parse_define_long` moved from the directive evaluator to `base/parse.hpp` and is shared by the directive and HIR paths.
-- Regression: `define_runtime` (const long/String plus runtime `is_defined`/`get_define_int`, 665/665); 427 unit tests and 296 CTest.
+- `build_match` captured the scope after `add_local` had already inserted the arm bindings,
+  so value/ref bindings stayed visible after the match (and could poison later type
+  inference, e.g. a `match` expression used as a variadic argument). The enclosing scope is
+  now captured before the bindings are declared.
+- Regression: negative `match_binding_scope`; `variant_match` prints an inline match
+  expression in a variadic argument.
 
-#### build 698 — 2026-12-06
+#### build 651 — 2026-12-04
 
-Render warning/hint directives and enforce the SAFETY lints.
+Lower `weak.upgrade()` directly to an `Option` without extra temporaries.
 
-- `muc --check` / `--dump-*` / `build` now print warning and hint diagnostics even when there is no error; previously the driver rendered only when `has_errors()` was true, so `#warning` and `#hint` were silent no-ops.
-- `// SAFETY:` is validated for content: a missing comment reports `E_UNSAFE_SAFETY_COMMENT_MISSING`, an empty marker reports `E_UNSAFE_SAFETY_COMMENT_EMPTY` (SS.1.R07.2).
-- `unsafe` function declarations require a preceding `/// # Safety` doc comment; otherwise the parser reports `E_UNSAFE_FN_SAFETY_DOC_MISSING` (SS.1.R07.3, 06 S06.1.R08, 17 S17.4.R01).
-- The three diagnostic IDs replace `E_SEMA_MISSING_SAFETY` and match the catalog in 19 S19.3.R02.
-- Tests: `warning_directive` (CLI warning/hint), regression negatives `unsafe_safety_comment_missing`, `unsafe_safety_comment_empty`, `unsafe_fn_safety_doc_missing`; 664/664 regression and 296/296 CTest.
+- New HIR node `HirWeakUpgradeOption`; MIR does the upgrade, branches on null to pick the
+  `None`/`Some` tag, and moves the upgraded reference straight into the payload.
+- Previously the upgrade was expanded into a temporary plus a conditional over two
+  `Option` constructions; the payload retained the upgraded reference one extra time until
+  function teardown, so `match w.upgrade()` kept the target alive after the statement.
+- Regression: `weak_upgrade_match` (direct `match` on `upgrade()` releases the reference).
 
-#### build 697 — 2026-12-06
+#### build 652 — 2026-12-04
 
-Rust-style integer overflow model.
+Allow implicit interface-to-interface upcasts.
 
-- Signed overflow and invalid shift counts are checked in debug builds (throw `ArithmeticError`) and wrap/mask in release builds; both modes are defined and neither is UB. Programs must not rely on debug-only checks.
-- Integer division by zero and `MIN / -1` always throw `ArithmeticError` in both modes. Unsigned arithmetic keeps modulo wrapping; unsigned division by zero still throws.
-- Shift counts are masked to the operand width in codegen, so release shifts are defined even when the count is at or above the width.
-- `BuildConfig` gains `overflow_checks` (debug true, release false); `muc build --release` / `--debug` selects the profile.
-- Spec 00 decision 79, 04 S04.5.R01, 14 S14.3.R01, safety SS.1.R03, and ub.md updated.
-- Regression: `overflow_debug`, `overflow_release`, `division_release`; 661/661.
+- `dynamic IA` (and a plain interface value) converts to `IB` when `IA` inherits `IB`
+  (S09.4.R09.2); the conversion rebuilds the target itable from the runtime tag.
+- HIR/MIR verifiers accept interface values (not only `dynamic I`) as the upcast source
+  and destination.
+- Regression: `class_eqmix` (interface inheritance plus identity comparison).
 
-#### build 696 — 2026-12-06
+#### build 653 — 2026-12-04
 
-Consuming method receivers (`move`).
+Synthesize zero-argument constructors with default member initializers.
 
-- Methods can declare a `move` receiver (`T unwrap() move { ... }`). `this` is an owned value; the call site materializes a temporary. Copyable lvalues are copied (source stays usable), move-only lvalues require `(move value).method(...)`, temporaries are moved. A move method on a copyable receiver can be called through a const view; a move-only const receiver is rejected.
-- `move` is mutually exclusive with `const`, allowed only on struct/variant value methods, and rejected on static methods, constructors/destructors, lifecycle hooks, operators, ref returns, and `dynamic I` dispatch. Move methods cannot satisfy interface members.
-- `std.option` / `std.result`: `unwrap`, `unwrap_or`, and `map` are consuming `move` methods. The temporary `take` / `take_or` / `take_map` free functions are removed; the free `unwrap_or` consumes its value.
-- Spec 00 decision 78, 06 S06.2.R01/R02, 11 S11.3.R03, 12 S12.4.R06 updated.
-- Regression: 658/658; `move_receiver` (copy/move/const/temporary), `move_receiver_resource` / `move_receiver_resource_copy` (single drop for a class payload), `option_move_unwrap`, `option_move_map`, `result_move_unwrap`, `result_move_map`; negatives `move_receiver_nocopy`, `move_receiver_const`, `move_receiver_const_method`.
+- A class without a user constructor gets a synthesized zero-argument constructor
+  (S07.3.R02.8); a struct with default member initializers gets one too (S11.2.R01.8).
+  The body is built in the declaring unit, so default expressions resolve there; generic
+  instances synthesize it while their type bindings are active.
+- `new C`, `C()` (class), `S()` and a declaration `S s;` use the synthesized constructor;
+  a const field without a default reports `E_SEMA_MISSING_INITIALIZER` at the
+  construction site.
+- `build_member_initializers` takes an explicit `synthesized` flag: body-only entries
+  (materialized interface defaults) also pass a null AST function.
+- Regression: `ctor_declaration`, `ctor_default_synthesized`; `class_no_ctor` now checks
+  that a synthesized constructor rejects arguments.
 
-#### build 695 — 2026-12-06
+#### build 654 — 2026-12-04
 
-Lazy generic-extension method bodies and move-only Option extraction.
+Materialize a diamond interface's shared default once.
 
-- Extension methods synthesized from a generic target (`extend Option<T>`) now get signatures eagerly but bodies are checked on first call. An unused method no longer rejects the instance for a type argument it cannot support: `Option<move-only>` used with `is_some()` no longer instantiates `unwrap`.
-- `std.option` and `std.result` add `take` / `take_or` / `take_map` for consuming extraction and mapping of move-only payloads; their `unwrap_or` moves the fallback internally. `unwrap()` / `map()` remain borrowing methods for copyable payloads.
-- Spec 12 S12.4.R06.2 documents the per-call body check.
-- Regression: positive `option_take`, `option_take_map`, `result_take`, `result_take_map`; 652/652.
+- When a type conforms to two sub-interfaces of one ancestor, the ancestor's default method
+  is collected through both paths. The second path now recognises the already-materialized
+  method and continues instead of reporting "does not implement interface method".
+- Regression: `diamond_default`, `iface_diamond_default`.
 
-#### build 694 — 2026-12-06
+#### build 655 — 2026-12-04
 
-Match pattern reachability, or-pattern consistency, and const-ref arguments.
+Register generic instances before lowering their fields.
 
-- Constant/range match patterns that are empty or overlap an earlier unguarded arm are rejected as unreachable (`E_SEMA_LITERAL_RANGE` / `E_SEMA_DUPLICATE_NAME`); a guarded range still checks emptiness but does not cover values.
-- Or-pattern alternatives must bind the same names in the same order with the same binding modes and matching payload types; duplicate alternatives in one or-pattern are rejected (05 S05.2.R04).
-- `match move v` with `ref` payload bindings now reports the specific rule instead of the generic addressable-scrutinee message.
-- `ref` arguments now reject const places (`E_SEMA_CONST_ASSIGNMENT`); both a top-level const type (`const P`) and a const local count (S11.3.R03.1). `const ref` still accepts const and mutable.
-- Regression: `match_const_empty_range`, `match_const_overlap`, `match_or_type_mismatch`, `match_or_bind_mismatch`; also `generic_arg_no_target`, `generic_target_shape`, `ref_param_const_arg`, and the positive `const_ref_const`, 648/648.
+- A generic instance is declared as an incomplete aggregate, registered in
+  `generic_instances_`/`generic_instance_decls_`, and completed after the fields are lowered.
+  `Node<T>* next` (and weak/class-handle/dynamic-array self references) therefore resolve to
+  the instance being defined instead of triggering a recursive instantiation.
+- `storage_type_complete` is shared by named aggregates and generic instances; a by-value
+  field of an incomplete type still reports a diagnostic.
+- Regression: `generic_selfref`.
 
-#### build 693 — 2026-12-06
+`std.mem` also gains `fill<T>`, `copy<T>`, and `align_up` (library code; no compiler
+change): `fill`/`copy` assign element by element so managed elements keep their RC,
+copying into a short destination raises `IndexError`, and `align_up` requires a positive
+power-of-two alignment. Regression: `mem_helpers`.
 
-Generic inference diagnostics, instantiation chains, and the 256-level instantiation limit.
+#### build 656 — 2026-12-04
 
-- Inference failures now name the type argument, argument position, actual type, and declared parameter pattern, with a note pointing at the template; conflicting argument bindings and contradictory target types are reported instead of silently keeping the first binding (S10.4.R03/R04).
-- Unbound type and value arguments are errors ("write the type argument explicitly"), including partial explicit lists; failed calls bind the missing parameters to the error type so no derived diagnostics follow.
-- Diagnostics raised while a generic instance body is checked carry `while instantiating ...` notes (innermost first, capped at 8 frames).
-- Type and function/method instantiation is limited to 256 nested instances (S10.5.R03.4). Non-terminating expansions such as `Deep<Box<T>>` previously overflowed the compiler stack on layout; they now report a diagnostic. `generic_fn_chain` is rejected at the 257th instance.
-- Unqualified calls to same-name generic functions visible from several units are ambiguous; unit qualification disambiguates (S10.4.R05.4). The Option/Result helper selection by first-argument shape still applies when it identifies exactly one candidate.
-- Parser: generic type parameters are recognized in local declarations, so `T[] xs = ...` and `T* p = ...` parse inside generic function/method bodies.
-- Guarded arms no longer count toward enum/variant exhaustiveness in either match-lowering path (S05.2.R04.6); `match_guard_not_exhaustive` covers the guarded-variant path.
-- Regression: `generic_infer_shape`, `generic_infer_conflict` (argument conflict), `generic_target_conflict`, `generic_partial_uninferable`, `generic_call_no_type_args`, `generic_inst_chain`, `generic_recursive_expand`, `generic_fn_chain`, `generic_infer_ambiguous`; also `match_move_ref`, `match_ref_needs_lvalue`, and `match_guard_not_exhaustive`, 640/640.
+Declare struct/class names before variants and placeholder generic variants.
 
-#### build 692 — 2026-12-06
+- `declare_struct_names` registers every named aggregate before `declare_variants`, so a
+  variant payload can name a class or struct declared later (`variant Holder { Obj Box; }`);
+  `declare_struct_bodies` lays the fields out after variants are complete.
+- Generic variants register an empty instance before lowering payloads, so
+  `variant Tree<T> { Node Tree<T>*; }` resolves the recursive pointer.
+- A payload/field that stores an incomplete aggregate by value reports a diagnostic.
+- Regression: `rec_indirect_ok`, `generic_recursive`, `sum_basic`.
 
-Reject circular constants, destructor `return`, reserved identifiers, and tighten duplicate-function diagnostics.
+#### build 657 — 2026-12-04
 
-- Unit-level constants now detect dependency cycles before evaluation and report `E_SEMA_NOT_CONSTANT` with a "circular constant definition" message (S02.5.R06.6); cycle members are not evaluated.
-- `return` in a destructor is rejected (`E_SEMA_UNSUPPORTED`), matching the implicit field-drop placement after the destructor body (07 S07.2.R04.5).
-- `where` and `typeof` are reserved for future extensions and cannot be used as identifiers (`E_SEMA_UNSUPPORTED`, 01 S01.3.R03).
-- Duplicate-function diagnostics distinguish `main` overloads and names declared both `extern` and normal.
-- Regression: `const_expr_circular`, `struct_dtor_returnstmt`, `reserved_word_where`, `reserved_word_typeof`, `extern_mixed`, `main_overload`.
+Bind ref-returning calls as ref arguments.
 
-#### build 691 — 2026-12-06
+- `f(obj.at(i))` where the call returns `ref T` now resolves the returned storage as the
+  place for a `ref`/`const ref` parameter instead of requiring a syntactic lvalue.
+- Regression: `ref_return` (borrowed indexing, borrowed receiver, `for ref`, struct
+  elements).
 
-Fold `as` conversions in constant expressions and diagnose constant arithmetic errors.
+#### build 658 — 2026-12-04
 
-- Constant expressions now fold explicit `as` conversions between numeric types (including enum and integer targets) with the same range checks as runtime (S02.5.R07.5). Invalid conversions (non-finite or out-of-range float to int) report `E_SEMA_LITERAL_RANGE`.
-- Division/remainder by zero, signed overflow (including `INT64_MIN / -1` and `% -1`), arithmetic overflow, and invalid shift counts report specific constant-expression diagnostics instead of the generic "must be a compile-time constant".
-- The parser and loader evaluators used for array lengths and `#if` no longer perform unchecked signed arithmetic, removing a compiler crash on `INT64_MIN / -1`.
-- Regression: `const_cast` (positive), `const_cast_out_of_range`, `const_expr_div_zero`, `rem_overflow_long`; `const_neg_overflow` and `shift_count_negative` now assert `E_SEMA_INVALID_OPERAND`.
+Assign a temporary of a manual-lifecycle struct through its move assignment.
 
-#### build 690 — 2026-12-05
+- `dst = Buf(n)` where `Buf` declares assignment hooks previously fell through to a plain
+  byte store: the old value was not released and the temporary's storage leaked. A prvalue
+  of the destination type is materialized once and assigned from that place, preferring the
+  move assignment hook (falling back to copy assignment).
+- Regression: `move_assign_prvalue`, `ref_param_write`, `ref_slot_ub` (ref parameter slots,
+  `for ref`, move constructor slots).
 
-Reject ref-returned void and const for-ref bindings; diagnose range fill in RC array literals.
+#### build 659 — 2026-12-04
 
-- A `ref`/`const ref` return type of `void` is rejected at the declaration (06 S06.1.R03.3).
-- `for ref x in seq` over a const sequence is rejected; use `for const ref` (05 S05.2.R04.4).
-- A range fill (`{a..b}`) in a dynamic-array literal is a diagnostic instead of an internal error; range fill remains a fixed-size array feature.
-- Regression: `readonly_ref_loop`, `ref_return_void`, `init_range_slice`.
+Release variant-construction temporaries at statement end.
 
-#### build 689 — 2026-12-05
+- A `HirVariantConstruct` used as a temporary (assignment RHS, call argument) is registered
+  like a call result: released when the statement ends. Previously the temporary kept the
+  payload's reference until function teardown, so `h = Holder.Holds(new Obj(2))` left an
+  extra reference and a later `h = Holder.Empty` appeared not to release.
+- Regression: `sum_assign_release`, `sum_match`.
 
-Complete aggregate bodies in source order and reject over-aligned packed fields.
+#### build 660 — 2026-12-04
 
-- Struct, class, and union bodies are completed in declaration order instead of by kind, so `class C { ... } union U { C c; }` and `union V { ... } struct S { V v; }` both resolve. Forward references by value still report an incomplete type.
-- `packed_safe(T)` also rejects aggregate field types declared with an explicit `align(N) > 1` (S02.6.R03), tracked by a new `explicit_align` flag in `TypeInfo`.
-- Regression: `union_struct_member`, `packed_explicit_align_field`, `union_class_field`, `union_rc_struct_field`.
+Release interface and delegate temporaries, and is-bindings, at statement end.
 
-#### build 688 — 2026-12-05
+- Expression temporaries produced by dynamic upcast/cast/is, dynamic calls, `MakeDynamic`,
+  and make-delegate were only released at function teardown; a call argument or an `is`
+  test kept the object alive past the statement. They are now statement temporaries.
+- `if x is C c` releases the narrowed binding at branch end; the scrutinee temporary is
+  statement-scoped (`$tmp_is...`). `return new C()` converting to an interface now releases
+  the construction temporary before the return.
+- Regression: `is_rvalue_release`, `class_iface_return`, `iface_return_paths`.
 
-Reject non-packed-safe fields and String where a value type is required.
+#### build 661 — 2026-12-04
 
-- `packed` struct fields must satisfy `packed_safe(T)` (S02.6.R03): scalars, enums, pointers, static arrays and POD aggregates without lifecycle hooks or managed fields. `T[]`, `String`, class/interface/variant/delegate/weak fields are rejected, including through nested aggregates and generic instances.
-- Union members must be packed-safe/POD as well (03 S03.4), packed or not.
-- `String == null` / `null == String` is a type error: `String` is a value type, not a nullable handle.
-- `match` over a `String` scrutinee is rejected; 05 S05.3 only allows variant/enum/bool/integer/class/interface/null.
-- Regression: `packed_string_field`, `packed_class_field`, `packed_rc_struct_field`, `union_string_field`, `string_eq_null`, `match_const_type`.
+Release a caught exception binding at handler end.
+
+- `catch (E e)` took over the runtime exception reference but the binding was only released
+  at function teardown, so a caught object stayed alive after the handler (`out 1`). The
+  handler now releases the binding on normal completion.
+- Regression: `exception_owner`.
+
+#### build 662 — 2026-12-04
+
+Register generic-instance lifecycle hooks.
+
+- Copy/move constructors and assignment operators declared on a generic type were lowered
+  per instance but not added to the hook tables, so `M<int> b = a` used the aggregate copy
+  instead of the user hook. Instances now register `copy_ctor_ids_` / `move_ctor_ids_` /
+  `copy_assign_ids_` / `move_assign_ids_` like named types.
+- Regression: `generic_instance_hooks`.
+
+#### build 663 — 2026-12-04
+
+Release abandoned expression temporaries on exception paths.
+
+- A throwing call abandoned the temporaries already evaluated in the statement (for example
+  an earlier argument's handle), leaking them. The exception edge now releases the
+  innermost statement's temporaries (all of them when unwinding out of the function); the
+  normal statement end still releases on the success path.
+- `throw` releases the temporaries of the throwing statement after the runtime has retained
+  the exception value.
+- A class construction whose constructor (or argument) throws is marked as in progress, so
+  its destructor does not run on the exception edge (partial construction). The allocation
+  itself is currently left to the process (see TODO).
+- Regression: `arg_eval_unwind`; `exception_ctor`/`exception_owner` keep their semantics.
+
+#### build 664 — 2026-12-04
+
+Accept a delegate type in `sizeof`/`alignof`.
+
+- `sizeof(delegate (T) => R)` was parsed as an expression operand and failed on the
+  parameter list. A contextual `delegate (…)` operand is now recognized as a type.
+- Regression: `sizeof_delegate` (size 16: code + environment pointers).
+
+#### build 665 — 2026-12-04
+
+Direct-initialize member-init fields and destroy nested destructor fields.
+
+- `Pair(int x) : a(x), b(x + 1)` directly initializes a struct field with its constructor
+  (in place, `&this.field`) instead of treating the argument as an assignment.
+- A struct without a user destructor now destroys fields that have user destructors
+  (nested for any depth, reverse declaration order) at scope exit/return; such locals are
+  zero-initialized first so every path can drop them safely.
+- Regression: `ctor_member_init` (direct init, one construction per field, partial
+  construction on throw).
+
+#### build 666 — 2026-12-04
+
+Reject `C(...)` as class construction.
+
+- S04.1.R02.1: class objects are created with `new C` / `new C(...)` only. A class type
+  name in a constructor expression is now `E_SEMA_UNSUPPORTED`; language-provided error
+  classes keep their internal construction path used by `throw`. Compiler fixtures and unit
+  snippets were updated to the `new` spelling.
+- Regression: negative `class_construct_expr`.
+
+#### build 667 — 2026-12-05
+
+Clean up after a throwing constructor and protect destructors during unwinding.
+
+- A destructor invoked while an exception is in flight now saves the pending flag, runs with
+  it cleared, and restores it on return, so calls inside the destructor body behave normally
+  (previously they saw the in-flight exception and the destructor aborted).
+- A constructor that throws drops the fields that finished construction (reverse declaration
+  order; member-init marks; a completed delegation marks every field), never runs the
+  object's own destructor, and zeroes released fields so a delegating constructor's cleanup
+  is a no-op. `new C` frees the unconstructed object's storage on the failure edge.
+- A local whose initializer throws no longer drops the local being declared (no destructor
+  on a never-constructed object).
+- Regression: `ctor_throw_cleanup`.
+
+#### build 668 — 2026-12-05
+
+Preserve the in-flight exception across a destructor that catches its own exception.
+
+- A destructor now saves the exception value and tag in addition to the pending flag, runs
+  with the flag cleared, and restores the full state on return. A destructor that throws
+  and catches its own exception no longer leaves the outer exception's globals pointing at
+  the inner object (previously the outer catch rebound a freed exception and corrupted the
+  heap), and the exception being unwound still reaches its handler.
+- Regression: `exception_dtor_catch`, plus migrated `exception_dtor_call`,
+  `exception_maythrow`, `exception_member_op`.
+
+#### build 669 — 2026-12-05
+
+Fix the type of address-of and allow dereferencing an rvalue pointer.
+
+- `guess_expr_type` treated every unary operator as returning its operand's type, so
+  `sizeof(&x)` reported the pointee size. `&expr` now yields `T*`, and `not` yields `bool`.
+- `*(&p)` (and any deref of an rvalue pointer) can now be used as a place: the pointer is
+  materialized into a temporary before the deref projection. `sizeof(*(&p))` and
+  `(*(&p)).field` work.
+- Regression: `sizeof_operand`.
+
+#### build 670 — 2026-12-05
+
+Allow bare alternative names for every user variant.
+
+- Bare alternative construction was limited to the builtin `Some`/`Ok`/`Err`/`None` names.
+  With a known target variant type, any alternative now constructs bare (`V v = A(7);`,
+  `return B;`, `f(A(3))`), per S03.4.R02.3. Match-expression arms with a semicolon were
+  already supported and now compose with the user variants.
+- Regression: `bare_alt_non_generic`.
+
+#### build 671 — 2026-12-05
+
+Mark fields constructed by constructor-body assignments for unwind cleanup.
+
+- Constructor unwind cleanup only dropped fields recorded by the member-initializer list, so
+  `this.field = T(...)` followed by a throw leaked the field's destructor. Assignments to a
+  field of the object being constructed now set the field's construction flag once the
+  assignment completes.
+- Regression: `ctor_body_field_cleanup`.
+
+#### build 672 — 2026-12-05
+
+Expose manifest constants from selected `#if` arms to later directives.
+
+- The splicer only recorded `const` declarations at the unit's top brace level, so a constant
+  declared inside a selected `#if` arm was invisible to later `#if`/`#elif` conditions. Arm
+  top-level declarations are now recorded when the arm is active (dead arms still do not
+  leak), including nested arms (S18.4.R05).
+- Regression: `if_arm_const`.
+
+#### build 673 — 2026-12-05
+
+Reject `this` assignment and non-returning lambdas.
+
+- `this = ...` is a rebinding of the implicit receiver and is now rejected (S06.2.R01.1).
+- A block-bodied lambda whose inferred return type is non-void must return on every path
+  (S06.1.R03.1); previously the fall-through path silently produced an arbitrary value.
+- Negative regressions: `assign_this`, `lambda_missing_return`.
+
+#### build 674 — 2026-12-05
+
+Reject `auto` inference from `null`.
+
+- `null` is a literal, not a type (S02.3.R08); `auto x = null;` (and a void initializer) is
+  now a compile error instead of binding the null type.
+- Negative regression: `auto_null`.
+
+#### build 675 — 2026-12-05
+
+Enforce declaration-time initialization and the `main` signature.
+
+- A local declaration must have an initializer or a zero-argument constructor; `int x;`,
+  `Point p;`, `Dog d;`, and `T[N] a;` are now errors (S07.3.R01), instead of silently
+  borrowing zeroed storage.
+- `main` must be `int main()` or `int main(int argc, char** argv)`; other parameter lists
+  and non-`int` returns are rejected (S06.6.R01).
+- Regression updates: `layout`, `layout2`, `if_body_cond`, `if_nested_cond` now use `= {}`;
+  `definite_init_terminating_arm` and `uninit_flow` were removed (flow-sensitive definite
+  initialization is not part of the language). New negative cases: `class_local_no_init`,
+  `main_bad_signature`, `main_void`.
+
+#### build 676 — 2026-12-05
+
+Validate constructor initializer names, method/field conflicts, alias/type conflicts, and
+generic exports.
+
+- A constructor member-init entry must name a field (or the type for delegation); unknown
+  names and a delegation combined with field initializers are errors (S07.2.R03.4).
+- A method and a field of the same type cannot share a name (S03.2).
+- An alias and a type declaration cannot denote the same name in one unit.
+- A generic declaration cannot be `export`ed.
+- Negative regressions: `ctor_unknown_initializer`, `ctor_delegate_and_field`,
+  `method_field_conflict`, `type_alias_conflict`, `generic_export_fn`.
+- `exception_dtor_call` dropped the removed `: Exception(message)` spelling.
+
+#### build 677 — 2026-12-05
+
+Reject overflowing and ill-formed constant expressions.
+
+- The constant evaluator performs checked signed arithmetic (negate/add/subtract/multiply,
+  division and remainder overflow), rejects negative or ≥64 shift counts, and evaluates
+  left shifts on the 64-bit pattern so `1ul << 63` remains valid. A unit-level integer
+  constant must fit its declared type (S02.5.R07.5).
+- Negative regressions: `const_neg_overflow`, `div_overflow_int`, `shift_count_negative`,
+  `shift_count_overflow`.
+
+#### build 678 — 2026-12-05
+
+Complete the move legality checks.
+
+- `move` on a variant/union whose payload is not movable is rejected (movability is derived
+  from payloads, S03.5); previously only struct-level `nomove` was checked.
+- Capturing a moved-from local in a lambda is rejected as a use of a moved value (S07.3.R01.6).
+- Negative regressions: `option_nomove_move`, `lambda_capture_moved`.
+
+#### build 679 — 2026-12-05
+
+Make the for-in index read-only.
+
+- The index bound by `for i, x in seq` is an `isize` read-only ordinal (S05.2.R04.9); assigning
+  to it is now a compile error, while a user local that shadows the name in the body stays
+  writable. The check is per function so reused LocalIds across bodies do not interfere.
+- Negative regression: `forin_idx_const`.
+
+#### build 680 — 2026-12-05
+
+Reject a mutable `ref` return rooted in a readonly location.
+
+- A `ref T` return whose root is a `const ref` parameter (or a `const` method's `this`)
+  would hand out a mutable borrow of a readonly location; it is now a compile error
+  (S11.2/S06.7), while `const ref T` returns remain valid.
+- Negative regression: `ref_return_const`.
+
+#### build 681 — 2026-12-05
+
+Validate manual-lifecycle rules for generic instances.
+
+- Generic instances are created while building bodies, after the earlier lifecycle pass; they
+  are now validated too, so a generic `nocopy`/manual-lifecycle struct with a partial or
+  contradictory hook set is rejected like a non-generic one.
+- `generic_instance_hooks` now declares the full manual-lifecycle hook set the spec requires.
+- Negative regression: `generic_nocopy_ctor`.
+
+#### build 682 — 2026-12-05
+
+Fix conditional copies and return values that read through dropped locals.
+
+- `cond ? a : b` for a struct with a user copy constructor bit-copied the branch, so the
+  result and the source owned the same allocation (double free). An lvalue branch is now
+  materialized through the copy hook; a fresh temporary transfers its bits.
+- A return value that reads a field through a by-value struct parameter (or any managed
+  local) was evaluated after the local's destructor/release; it is now snapshotted first.
+  `return b.p[0]` from a by-value manual-lifecycle parameter and `return c.x` through a
+  class local are correct.
+- Migrated `copy_positions` and added `return_local_field`.
+
+#### build 683 — 2026-12-05
+
+Add `std.mem.take` / `take_or_default` / `replace`.
+
+- Safe move-out helpers implemented on top of `move ref`/`ref` plus the `nothrow_moveable`,
+  `has_default`, `nothrow_default`, and `nothrow_assignable` predicates (S13.3.R04.4);
+  returning the old value uses `move` so no extra copy is made.
+- Migrated `mem_take` (resource-owning value and scalar cases).
+
+#### build 684 — 2026-12-05
+
+C++ default member construction and the `field()` member-initializer spelling.
+
+- A field whose type has a zero-argument constructor (user, default-member-initializer
+  synthesized, or implicit) is now constructed in place when it is not explicitly
+  initialized: omitted fields of user constructors, synthesized class constructors,
+  aggregate `{}` initializers, and `S s;` declarations.
+- A struct with no user constructor has an implicit default constructor when all its fields
+  are default-constructible; any user constructor suppresses it (user decision).
+- `S(...) : field()` with an empty argument list parses as zero-argument in-place
+  construction.
+- Regression: `ctor_implicit`, `ctor_member_empty`.
+
+#### build 685 — 2026-12-05
+
+Rethrow the captured exception for `throw;`.
+
+- Every catch captures the raw exception handle and the concrete tag; `throw;` (from a class
+  or interface catch) now rethrows that exact pair, so a nested handler that throws and
+  catches another exception no longer changes what the outer `throw;` propagates.
+- Regression: `rethrow_nested` (concrete, plain, and interface catch).
+
+#### build 686 — 2026-12-05
+
+Scope assignment materialization temporaries to the statement.
+
+- The struct prvalue assignment temp is renamed `$tmp_assign_value` so the statement group
+  owns it: its destructor runs at the end of the full expression instead of the enclosing
+  block. Block-level declared-local collection no longer double-scopes `$tmp*` group
+  temporaries, so they are destroyed exactly once.
+- Migrated `ternary_copy` (copy count and live-object count now match the expected
+  full-expression behavior).
 
 #### build 687 — 2026-12-05
 
@@ -4155,435 +4450,140 @@ Rework built-in arrays: nested static arrays plus a one-dimensional RC outer arr
   `empty_brace`, `multi_index_op`, `range_ext`, `class_array_return`, `class_iface_array`;
   new negative cases for the removed and forbidden forms.
 
-#### build 686 — 2026-12-05
+#### build 688 — 2026-12-05
 
-Scope assignment materialization temporaries to the statement.
+Reject non-packed-safe fields and String where a value type is required.
 
-- The struct prvalue assignment temp is renamed `$tmp_assign_value` so the statement group
-  owns it: its destructor runs at the end of the full expression instead of the enclosing
-  block. Block-level declared-local collection no longer double-scopes `$tmp*` group
-  temporaries, so they are destroyed exactly once.
-- Migrated `ternary_copy` (copy count and live-object count now match the expected
-  full-expression behavior).
+- `packed` struct fields must satisfy `packed_safe(T)` (S02.6.R03): scalars, enums, pointers, static arrays and POD aggregates without lifecycle hooks or managed fields. `T[]`, `String`, class/interface/variant/delegate/weak fields are rejected, including through nested aggregates and generic instances.
+- Union members must be packed-safe/POD as well (03 S03.4), packed or not.
+- `String == null` / `null == String` is a type error: `String` is a value type, not a nullable handle.
+- `match` over a `String` scrutinee is rejected; 05 S05.3 only allows variant/enum/bool/integer/class/interface/null.
+- Regression: `packed_string_field`, `packed_class_field`, `packed_rc_struct_field`, `union_string_field`, `string_eq_null`, `match_const_type`.
 
-#### build 685 — 2026-12-05
+#### build 689 — 2026-12-05
 
-Rethrow the captured exception for `throw;`.
+Complete aggregate bodies in source order and reject over-aligned packed fields.
 
-- Every catch captures the raw exception handle and the concrete tag; `throw;` (from a class
-  or interface catch) now rethrows that exact pair, so a nested handler that throws and
-  catches another exception no longer changes what the outer `throw;` propagates.
-- Regression: `rethrow_nested` (concrete, plain, and interface catch).
+- Struct, class, and union bodies are completed in declaration order instead of by kind, so `class C { ... } union U { C c; }` and `union V { ... } struct S { V v; }` both resolve. Forward references by value still report an incomplete type.
+- `packed_safe(T)` also rejects aggregate field types declared with an explicit `align(N) > 1` (S02.6.R03), tracked by a new `explicit_align` flag in `TypeInfo`.
+- Regression: `union_struct_member`, `packed_explicit_align_field`, `union_class_field`, `union_rc_struct_field`.
 
-#### build 684 — 2026-12-05
+#### build 690 — 2026-12-05
 
-C++ default member construction and the `field()` member-initializer spelling.
+Reject ref-returned void and const for-ref bindings; diagnose range fill in RC array literals.
 
-- A field whose type has a zero-argument constructor (user, default-member-initializer
-  synthesized, or implicit) is now constructed in place when it is not explicitly
-  initialized: omitted fields of user constructors, synthesized class constructors,
-  aggregate `{}` initializers, and `S s;` declarations.
-- A struct with no user constructor has an implicit default constructor when all its fields
-  are default-constructible; any user constructor suppresses it (user decision).
-- `S(...) : field()` with an empty argument list parses as zero-argument in-place
-  construction.
-- Regression: `ctor_implicit`, `ctor_member_empty`.
+- A `ref`/`const ref` return type of `void` is rejected at the declaration (06 S06.1.R03.3).
+- `for ref x in seq` over a const sequence is rejected; use `for const ref` (05 S05.2.R04.4).
+- A range fill (`{a..b}`) in a dynamic-array literal is a diagnostic instead of an internal error; range fill remains a fixed-size array feature.
+- Regression: `readonly_ref_loop`, `ref_return_void`, `init_range_slice`.
 
-#### build 683 — 2026-12-05
+#### build 691 — 2026-12-06
 
-Add `std.mem.take` / `take_or_default` / `replace`.
+Fold `as` conversions in constant expressions and diagnose constant arithmetic errors.
 
-- Safe move-out helpers implemented on top of `move ref`/`ref` plus the `nothrow_moveable`,
-  `has_default`, `nothrow_default`, and `nothrow_assignable` predicates (S13.3.R04.4);
-  returning the old value uses `move` so no extra copy is made.
-- Migrated `mem_take` (resource-owning value and scalar cases).
+- Constant expressions now fold explicit `as` conversions between numeric types (including enum and integer targets) with the same range checks as runtime (S02.5.R07.5). Invalid conversions (non-finite or out-of-range float to int) report `E_SEMA_LITERAL_RANGE`.
+- Division/remainder by zero, signed overflow (including `INT64_MIN / -1` and `% -1`), arithmetic overflow, and invalid shift counts report specific constant-expression diagnostics instead of the generic "must be a compile-time constant".
+- The parser and loader evaluators used for array lengths and `#if` no longer perform unchecked signed arithmetic, removing a compiler crash on `INT64_MIN / -1`.
+- Regression: `const_cast` (positive), `const_cast_out_of_range`, `const_expr_div_zero`, `rem_overflow_long`; `const_neg_overflow` and `shift_count_negative` now assert `E_SEMA_INVALID_OPERAND`.
 
-#### build 682 — 2026-12-05
+#### build 692 — 2026-12-06
 
-Fix conditional copies and return values that read through dropped locals.
+Reject circular constants, destructor `return`, reserved identifiers, and tighten duplicate-function diagnostics.
 
-- `cond ? a : b` for a struct with a user copy constructor bit-copied the branch, so the
-  result and the source owned the same allocation (double free). An lvalue branch is now
-  materialized through the copy hook; a fresh temporary transfers its bits.
-- A return value that reads a field through a by-value struct parameter (or any managed
-  local) was evaluated after the local's destructor/release; it is now snapshotted first.
-  `return b.p[0]` from a by-value manual-lifecycle parameter and `return c.x` through a
-  class local are correct.
-- Migrated `copy_positions` and added `return_local_field`.
+- Unit-level constants now detect dependency cycles before evaluation and report `E_SEMA_NOT_CONSTANT` with a "circular constant definition" message (S02.5.R06.6); cycle members are not evaluated.
+- `return` in a destructor is rejected (`E_SEMA_UNSUPPORTED`), matching the implicit field-drop placement after the destructor body (07 S07.2.R04.5).
+- `where` and `typeof` are reserved for future extensions and cannot be used as identifiers (`E_SEMA_UNSUPPORTED`, 01 S01.3.R03).
+- Duplicate-function diagnostics distinguish `main` overloads and names declared both `extern` and normal.
+- Regression: `const_expr_circular`, `struct_dtor_returnstmt`, `reserved_word_where`, `reserved_word_typeof`, `extern_mixed`, `main_overload`.
 
-#### build 681 — 2026-12-05
+#### build 693 — 2026-12-06
 
-Validate manual-lifecycle rules for generic instances.
+Generic inference diagnostics, instantiation chains, and the 256-level instantiation limit.
 
-- Generic instances are created while building bodies, after the earlier lifecycle pass; they
-  are now validated too, so a generic `nocopy`/manual-lifecycle struct with a partial or
-  contradictory hook set is rejected like a non-generic one.
-- `generic_instance_hooks` now declares the full manual-lifecycle hook set the spec requires.
-- Negative regression: `generic_nocopy_ctor`.
+- Inference failures now name the type argument, argument position, actual type, and declared parameter pattern, with a note pointing at the template; conflicting argument bindings and contradictory target types are reported instead of silently keeping the first binding (S10.4.R03/R04).
+- Unbound type and value arguments are errors ("write the type argument explicitly"), including partial explicit lists; failed calls bind the missing parameters to the error type so no derived diagnostics follow.
+- Diagnostics raised while a generic instance body is checked carry `while instantiating ...` notes (innermost first, capped at 8 frames).
+- Type and function/method instantiation is limited to 256 nested instances (S10.5.R03.4). Non-terminating expansions such as `Deep<Box<T>>` previously overflowed the compiler stack on layout; they now report a diagnostic. `generic_fn_chain` is rejected at the 257th instance.
+- Unqualified calls to same-name generic functions visible from several units are ambiguous; unit qualification disambiguates (S10.4.R05.4). The Option/Result helper selection by first-argument shape still applies when it identifies exactly one candidate.
+- Parser: generic type parameters are recognized in local declarations, so `T[] xs = ...` and `T* p = ...` parse inside generic function/method bodies.
+- Guarded arms no longer count toward enum/variant exhaustiveness in either match-lowering path (S05.2.R04.6); `match_guard_not_exhaustive` covers the guarded-variant path.
+- Regression: `generic_infer_shape`, `generic_infer_conflict` (argument conflict), `generic_target_conflict`, `generic_partial_uninferable`, `generic_call_no_type_args`, `generic_inst_chain`, `generic_recursive_expand`, `generic_fn_chain`, `generic_infer_ambiguous`; also `match_move_ref`, `match_ref_needs_lvalue`, and `match_guard_not_exhaustive`, 640/640.
 
-#### build 680 — 2026-12-05
+#### build 694 — 2026-12-06
 
-Reject a mutable `ref` return rooted in a readonly location.
+Match pattern reachability, or-pattern consistency, and const-ref arguments.
 
-- A `ref T` return whose root is a `const ref` parameter (or a `const` method's `this`)
-  would hand out a mutable borrow of a readonly location; it is now a compile error
-  (S11.2/S06.7), while `const ref T` returns remain valid.
-- Negative regression: `ref_return_const`.
+- Constant/range match patterns that are empty or overlap an earlier unguarded arm are rejected as unreachable (`E_SEMA_LITERAL_RANGE` / `E_SEMA_DUPLICATE_NAME`); a guarded range still checks emptiness but does not cover values.
+- Or-pattern alternatives must bind the same names in the same order with the same binding modes and matching payload types; duplicate alternatives in one or-pattern are rejected (05 S05.2.R04).
+- `match move v` with `ref` payload bindings now reports the specific rule instead of the generic addressable-scrutinee message.
+- `ref` arguments now reject const places (`E_SEMA_CONST_ASSIGNMENT`); both a top-level const type (`const P`) and a const local count (S11.3.R03.1). `const ref` still accepts const and mutable.
+- Regression: `match_const_empty_range`, `match_const_overlap`, `match_or_type_mismatch`, `match_or_bind_mismatch`; also `generic_arg_no_target`, `generic_target_shape`, `ref_param_const_arg`, and the positive `const_ref_const`, 648/648.
 
-#### build 679 — 2026-12-05
+#### build 695 — 2026-12-06
 
-Make the for-in index read-only.
+Lazy generic-extension method bodies and move-only Option extraction.
 
-- The index bound by `for i, x in seq` is an `isize` read-only ordinal (S05.2.R04.9); assigning
-  to it is now a compile error, while a user local that shadows the name in the body stays
-  writable. The check is per function so reused LocalIds across bodies do not interfere.
-- Negative regression: `forin_idx_const`.
+- Extension methods synthesized from a generic target (`extend Option<T>`) now get signatures eagerly but bodies are checked on first call. An unused method no longer rejects the instance for a type argument it cannot support: `Option<move-only>` used with `is_some()` no longer instantiates `unwrap`.
+- `std.option` and `std.result` add `take` / `take_or` / `take_map` for consuming extraction and mapping of move-only payloads; their `unwrap_or` moves the fallback internally. `unwrap()` / `map()` remain borrowing methods for copyable payloads.
+- Spec 12 S12.4.R06.2 documents the per-call body check.
+- Regression: positive `option_take`, `option_take_map`, `result_take`, `result_take_map`; 652/652.
 
-#### build 678 — 2026-12-05
+#### build 696 — 2026-12-06
 
-Complete the move legality checks.
+Consuming method receivers (`move`).
 
-- `move` on a variant/union whose payload is not movable is rejected (movability is derived
-  from payloads, S03.5); previously only struct-level `nomove` was checked.
-- Capturing a moved-from local in a lambda is rejected as a use of a moved value (S07.3.R01.6).
-- Negative regressions: `option_nomove_move`, `lambda_capture_moved`.
+- Methods can declare a `move` receiver (`T unwrap() move { ... }`). `this` is an owned value; the call site materializes a temporary. Copyable lvalues are copied (source stays usable), move-only lvalues require `(move value).method(...)`, temporaries are moved. A move method on a copyable receiver can be called through a const view; a move-only const receiver is rejected.
+- `move` is mutually exclusive with `const`, allowed only on struct/variant value methods, and rejected on static methods, constructors/destructors, lifecycle hooks, operators, ref returns, and `dynamic I` dispatch. Move methods cannot satisfy interface members.
+- `std.option` / `std.result`: `unwrap`, `unwrap_or`, and `map` are consuming `move` methods. The temporary `take` / `take_or` / `take_map` free functions are removed; the free `unwrap_or` consumes its value.
+- Spec 00 decision 78, 06 S06.2.R01/R02, 11 S11.3.R03, 12 S12.4.R06 updated.
+- Regression: 658/658; `move_receiver` (copy/move/const/temporary), `move_receiver_resource` / `move_receiver_resource_copy` (single drop for a class payload), `option_move_unwrap`, `option_move_map`, `result_move_unwrap`, `result_move_map`; negatives `move_receiver_nocopy`, `move_receiver_const`, `move_receiver_const_method`.
 
-#### build 677 — 2026-12-05
+#### build 697 — 2026-12-06
 
-Reject overflowing and ill-formed constant expressions.
+Rust-style integer overflow model.
 
-- The constant evaluator performs checked signed arithmetic (negate/add/subtract/multiply,
-  division and remainder overflow), rejects negative or ≥64 shift counts, and evaluates
-  left shifts on the 64-bit pattern so `1ul << 63` remains valid. A unit-level integer
-  constant must fit its declared type (S02.5.R07.5).
-- Negative regressions: `const_neg_overflow`, `div_overflow_int`, `shift_count_negative`,
-  `shift_count_overflow`.
+- Signed overflow and invalid shift counts are checked in debug builds (throw `ArithmeticError`) and wrap/mask in release builds; both modes are defined and neither is UB. Programs must not rely on debug-only checks.
+- Integer division by zero and `MIN / -1` always throw `ArithmeticError` in both modes. Unsigned arithmetic keeps modulo wrapping; unsigned division by zero still throws.
+- Shift counts are masked to the operand width in codegen, so release shifts are defined even when the count is at or above the width.
+- `BuildConfig` gains `overflow_checks` (debug true, release false); `muc build --release` / `--debug` selects the profile.
+- Spec 00 decision 79, 04 S04.5.R01, 14 S14.3.R01, safety SS.1.R03, and ub.md updated.
+- Regression: `overflow_debug`, `overflow_release`, `division_release`; 661/661.
 
-#### build 676 — 2026-12-05
+#### build 698 — 2026-12-06
 
-Validate constructor initializer names, method/field conflicts, alias/type conflicts, and
-generic exports.
+Render warning/hint directives and enforce the SAFETY lints.
 
-- A constructor member-init entry must name a field (or the type for delegation); unknown
-  names and a delegation combined with field initializers are errors (S07.2.R03.4).
-- A method and a field of the same type cannot share a name (S03.2).
-- An alias and a type declaration cannot denote the same name in one unit.
-- A generic declaration cannot be `export`ed.
-- Negative regressions: `ctor_unknown_initializer`, `ctor_delegate_and_field`,
-  `method_field_conflict`, `type_alias_conflict`, `generic_export_fn`.
-- `exception_dtor_call` dropped the removed `: Exception(message)` spelling.
+- `muc --check` / `--dump-*` / `build` now print warning and hint diagnostics even when there is no error; previously the driver rendered only when `has_errors()` was true, so `#warning` and `#hint` were silent no-ops.
+- `// SAFETY:` is validated for content: a missing comment reports `E_UNSAFE_SAFETY_COMMENT_MISSING`, an empty marker reports `E_UNSAFE_SAFETY_COMMENT_EMPTY` (SS.1.R07.2).
+- `unsafe` function declarations require a preceding `/// # Safety` doc comment; otherwise the parser reports `E_UNSAFE_FN_SAFETY_DOC_MISSING` (SS.1.R07.3, 06 S06.1.R08, 17 S17.4.R01).
+- The three diagnostic IDs replace `E_SEMA_MISSING_SAFETY` and match the catalog in 19 S19.3.R02.
+- Tests: `warning_directive` (CLI warning/hint), regression negatives `unsafe_safety_comment_missing`, `unsafe_safety_comment_empty`, `unsafe_fn_safety_doc_missing`; 664/664 regression and 296/296 CTest.
 
-#### build 675 — 2026-12-05
+#### build 699 — 2026-12-06
 
-Enforce declaration-time initialization and the `main` signature.
+Evaluate define queries outside `#if`.
 
-- A local declaration must have an initializer or a zero-argument constructor; `int x;`,
-  `Point p;`, `Dog d;`, and `T[N] a;` are now errors (S07.3.R01), instead of silently
-  borrowing zeroed storage.
-- `main` must be `int main()` or `int main(int argc, char** argv)`; other parameter lists
-  and non-`int` returns are rejected (S06.6.R01).
-- Regression updates: `layout`, `layout2`, `if_body_cond`, `if_nested_cond` now use `= {}`;
-  `definite_init_terminating_arm` and `uninit_flow` were removed (flow-sensitive definite
-  initialization is not part of the language). New negative cases: `class_local_no_init`,
-  `main_bad_signature`, `main_void`.
+- `is_defined`, `get_define_int`, and `get_define_string` are folded at HIR build time in ordinary expressions and unit-level const initializers, using the `--define` table (S18.5.R08). `get_define_int` requires a complete long literal and reports `E_SEMA_INVALID_OPERAND` otherwise; a missing define yields 0 and an empty String.
+- The define-name argument must be a plain/raw string literal without escapes; `get_define_string` returns a String literal, so it can initialize a `const String`.
+- `parse_define_long` moved from the directive evaluator to `base/parse.hpp` and is shared by the directive and HIR paths.
+- Regression: `define_runtime` (const long/String plus runtime `is_defined`/`get_define_int`, 665/665); 427 unit tests and 296 CTest.
 
-#### build 674 — 2026-12-05
+#### build 700 — 2026-12-06
 
-Reject `auto` inference from `null`.
+Accept the spec build options on every command.
 
-- `null` is a literal, not a type (S02.3.R08); `auto x = null;` (and a void initializer) is
-  now a compile error instead of binding the null type.
-- Negative regression: `auto_null`.
+- `--debug`, `--release`, `-g`, and `--single-thread` are parsed once in the driver and shared by `--dump-config` and `build` (S18.5.R11). `-g` requests debug info without changing `is_debug_build`; `--single-thread` is order-independent and sets `BuildConfig::single_thread`.
+- `muc --dump-config --release` now reports `is_debug_build = false`; `--single-thread` reports `is_single_threaded = true` and makes `para`/`para for` a compile error (S16.1.R04).
+- `--target` remains the only missing selector.
+- CTest: `cli_dump_config_release`, `cli_dump_config_single_thread`, `cli_single_thread_rejects_para`; 299/299 CTest and 665/665 regression.
 
-#### build 673 — 2026-12-05
+#### build 701 — 2026-12-06
 
-Reject `this` assignment and non-returning lambdas.
+Implement the spec's SSO32 `String` value.
 
-- `this = ...` is a rebinding of the implicit receiver and is now rejected (S06.2.R01.1).
-- A block-bodied lambda whose inferred return type is non-void must return on every path
-  (S06.1.R03.1); previously the fall-through path silently produced an arbitrary value.
-- Negative regressions: `assign_this`, `lambda_missing_return`.
-
-#### build 672 — 2026-12-05
-
-Expose manifest constants from selected `#if` arms to later directives.
-
-- The splicer only recorded `const` declarations at the unit's top brace level, so a constant
-  declared inside a selected `#if` arm was invisible to later `#if`/`#elif` conditions. Arm
-  top-level declarations are now recorded when the arm is active (dead arms still do not
-  leak), including nested arms (S18.4.R05).
-- Regression: `if_arm_const`.
-
-#### build 671 — 2026-12-05
-
-Mark fields constructed by constructor-body assignments for unwind cleanup.
-
-- Constructor unwind cleanup only dropped fields recorded by the member-initializer list, so
-  `this.field = T(...)` followed by a throw leaked the field's destructor. Assignments to a
-  field of the object being constructed now set the field's construction flag once the
-  assignment completes.
-- Regression: `ctor_body_field_cleanup`.
-
-#### build 670 — 2026-12-05
-
-Allow bare alternative names for every user variant.
-
-- Bare alternative construction was limited to the builtin `Some`/`Ok`/`Err`/`None` names.
-  With a known target variant type, any alternative now constructs bare (`V v = A(7);`,
-  `return B;`, `f(A(3))`), per S03.4.R02.3. Match-expression arms with a semicolon were
-  already supported and now compose with the user variants.
-- Regression: `bare_alt_non_generic`.
-
-#### build 669 — 2026-12-05
-
-Fix the type of address-of and allow dereferencing an rvalue pointer.
-
-- `guess_expr_type` treated every unary operator as returning its operand's type, so
-  `sizeof(&x)` reported the pointee size. `&expr` now yields `T*`, and `not` yields `bool`.
-- `*(&p)` (and any deref of an rvalue pointer) can now be used as a place: the pointer is
-  materialized into a temporary before the deref projection. `sizeof(*(&p))` and
-  `(*(&p)).field` work.
-- Regression: `sizeof_operand`.
-
-#### build 668 — 2026-12-05
-
-Preserve the in-flight exception across a destructor that catches its own exception.
-
-- A destructor now saves the exception value and tag in addition to the pending flag, runs
-  with the flag cleared, and restores the full state on return. A destructor that throws
-  and catches its own exception no longer leaves the outer exception's globals pointing at
-  the inner object (previously the outer catch rebound a freed exception and corrupted the
-  heap), and the exception being unwound still reaches its handler.
-- Regression: `exception_dtor_catch`, plus migrated `exception_dtor_call`,
-  `exception_maythrow`, `exception_member_op`.
-
-#### build 667 — 2026-12-05
-
-Clean up after a throwing constructor and protect destructors during unwinding.
-
-- A destructor invoked while an exception is in flight now saves the pending flag, runs with
-  it cleared, and restores it on return, so calls inside the destructor body behave normally
-  (previously they saw the in-flight exception and the destructor aborted).
-- A constructor that throws drops the fields that finished construction (reverse declaration
-  order; member-init marks; a completed delegation marks every field), never runs the
-  object's own destructor, and zeroes released fields so a delegating constructor's cleanup
-  is a no-op. `new C` frees the unconstructed object's storage on the failure edge.
-- A local whose initializer throws no longer drops the local being declared (no destructor
-  on a never-constructed object).
-- Regression: `ctor_throw_cleanup`.
-
-#### build 666 — 2026-12-04
-
-Reject `C(...)` as class construction.
-
-- S04.1.R02.1: class objects are created with `new C` / `new C(...)` only. A class type
-  name in a constructor expression is now `E_SEMA_UNSUPPORTED`; language-provided error
-  classes keep their internal construction path used by `throw`. Compiler fixtures and unit
-  snippets were updated to the `new` spelling.
-- Regression: negative `class_construct_expr`.
-
-#### build 665 — 2026-12-04
-
-Direct-initialize member-init fields and destroy nested destructor fields.
-
-- `Pair(int x) : a(x), b(x + 1)` directly initializes a struct field with its constructor
-  (in place, `&this.field`) instead of treating the argument as an assignment.
-- A struct without a user destructor now destroys fields that have user destructors
-  (nested for any depth, reverse declaration order) at scope exit/return; such locals are
-  zero-initialized first so every path can drop them safely.
-- Regression: `ctor_member_init` (direct init, one construction per field, partial
-  construction on throw).
-
-#### build 664 — 2026-12-04
-
-Accept a delegate type in `sizeof`/`alignof`.
-
-- `sizeof(delegate (T) => R)` was parsed as an expression operand and failed on the
-  parameter list. A contextual `delegate (…)` operand is now recognized as a type.
-- Regression: `sizeof_delegate` (size 16: code + environment pointers).
-
-#### build 663 — 2026-12-04
-
-Release abandoned expression temporaries on exception paths.
-
-- A throwing call abandoned the temporaries already evaluated in the statement (for example
-  an earlier argument's handle), leaking them. The exception edge now releases the
-  innermost statement's temporaries (all of them when unwinding out of the function); the
-  normal statement end still releases on the success path.
-- `throw` releases the temporaries of the throwing statement after the runtime has retained
-  the exception value.
-- A class construction whose constructor (or argument) throws is marked as in progress, so
-  its destructor does not run on the exception edge (partial construction). The allocation
-  itself is currently left to the process (see TODO).
-- Regression: `arg_eval_unwind`; `exception_ctor`/`exception_owner` keep their semantics.
-
-#### build 662 — 2026-12-04
-
-Register generic-instance lifecycle hooks.
-
-- Copy/move constructors and assignment operators declared on a generic type were lowered
-  per instance but not added to the hook tables, so `M<int> b = a` used the aggregate copy
-  instead of the user hook. Instances now register `copy_ctor_ids_` / `move_ctor_ids_` /
-  `copy_assign_ids_` / `move_assign_ids_` like named types.
-- Regression: `generic_instance_hooks`.
-
-#### build 661 — 2026-12-04
-
-Release a caught exception binding at handler end.
-
-- `catch (E e)` took over the runtime exception reference but the binding was only released
-  at function teardown, so a caught object stayed alive after the handler (`out 1`). The
-  handler now releases the binding on normal completion.
-- Regression: `exception_owner`.
-
-#### build 660 — 2026-12-04
-
-Release interface and delegate temporaries, and is-bindings, at statement end.
-
-- Expression temporaries produced by dynamic upcast/cast/is, dynamic calls, `MakeDynamic`,
-  and make-delegate were only released at function teardown; a call argument or an `is`
-  test kept the object alive past the statement. They are now statement temporaries.
-- `if x is C c` releases the narrowed binding at branch end; the scrutinee temporary is
-  statement-scoped (`$tmp_is...`). `return new C()` converting to an interface now releases
-  the construction temporary before the return.
-- Regression: `is_rvalue_release`, `class_iface_return`, `iface_return_paths`.
-
-#### build 659 — 2026-12-04
-
-Release variant-construction temporaries at statement end.
-
-- A `HirVariantConstruct` used as a temporary (assignment RHS, call argument) is registered
-  like a call result: released when the statement ends. Previously the temporary kept the
-  payload's reference until function teardown, so `h = Holder.Holds(new Obj(2))` left an
-  extra reference and a later `h = Holder.Empty` appeared not to release.
-- Regression: `sum_assign_release`, `sum_match`.
-
-#### build 658 — 2026-12-04
-
-Assign a temporary of a manual-lifecycle struct through its move assignment.
-
-- `dst = Buf(n)` where `Buf` declares assignment hooks previously fell through to a plain
-  byte store: the old value was not released and the temporary's storage leaked. A prvalue
-  of the destination type is materialized once and assigned from that place, preferring the
-  move assignment hook (falling back to copy assignment).
-- Regression: `move_assign_prvalue`, `ref_param_write`, `ref_slot_ub` (ref parameter slots,
-  `for ref`, move constructor slots).
-
-#### build 657 — 2026-12-04
-
-Bind ref-returning calls as ref arguments.
-
-- `f(obj.at(i))` where the call returns `ref T` now resolves the returned storage as the
-  place for a `ref`/`const ref` parameter instead of requiring a syntactic lvalue.
-- Regression: `ref_return` (borrowed indexing, borrowed receiver, `for ref`, struct
-  elements).
-
-#### build 656 — 2026-12-04
-
-Declare struct/class names before variants and placeholder generic variants.
-
-- `declare_struct_names` registers every named aggregate before `declare_variants`, so a
-  variant payload can name a class or struct declared later (`variant Holder { Obj Box; }`);
-  `declare_struct_bodies` lays the fields out after variants are complete.
-- Generic variants register an empty instance before lowering payloads, so
-  `variant Tree<T> { Node Tree<T>*; }` resolves the recursive pointer.
-- A payload/field that stores an incomplete aggregate by value reports a diagnostic.
-- Regression: `rec_indirect_ok`, `generic_recursive`, `sum_basic`.
-
-#### build 655 — 2026-12-04
-
-Register generic instances before lowering their fields.
-
-- A generic instance is declared as an incomplete aggregate, registered in
-  `generic_instances_`/`generic_instance_decls_`, and completed after the fields are lowered.
-  `Node<T>* next` (and weak/class-handle/dynamic-array self references) therefore resolve to
-  the instance being defined instead of triggering a recursive instantiation.
-- `storage_type_complete` is shared by named aggregates and generic instances; a by-value
-  field of an incomplete type still reports a diagnostic.
-- Regression: `generic_selfref`.
-
-`std.mem` also gains `fill<T>`, `copy<T>`, and `align_up` (library code; no compiler
-change): `fill`/`copy` assign element by element so managed elements keep their RC,
-copying into a short destination raises `IndexError`, and `align_up` requires a positive
-power-of-two alignment. Regression: `mem_helpers`.
-
-#### build 654 — 2026-12-04
-
-Materialize a diamond interface's shared default once.
-
-- When a type conforms to two sub-interfaces of one ancestor, the ancestor's default method
-  is collected through both paths. The second path now recognises the already-materialized
-  method and continues instead of reporting "does not implement interface method".
-- Regression: `diamond_default`, `iface_diamond_default`.
-
-#### build 653 — 2026-12-04
-
-Synthesize zero-argument constructors with default member initializers.
-
-- A class without a user constructor gets a synthesized zero-argument constructor
-  (S07.3.R02.8); a struct with default member initializers gets one too (S11.2.R01.8).
-  The body is built in the declaring unit, so default expressions resolve there; generic
-  instances synthesize it while their type bindings are active.
-- `new C`, `C()` (class), `S()` and a declaration `S s;` use the synthesized constructor;
-  a const field without a default reports `E_SEMA_MISSING_INITIALIZER` at the
-  construction site.
-- `build_member_initializers` takes an explicit `synthesized` flag: body-only entries
-  (materialized interface defaults) also pass a null AST function.
-- Regression: `ctor_declaration`, `ctor_default_synthesized`; `class_no_ctor` now checks
-  that a synthesized constructor rejects arguments.
-
-#### build 652 — 2026-12-04
-
-Allow implicit interface-to-interface upcasts.
-
-- `dynamic IA` (and a plain interface value) converts to `IB` when `IA` inherits `IB`
-  (S09.4.R09.2); the conversion rebuilds the target itable from the runtime tag.
-- HIR/MIR verifiers accept interface values (not only `dynamic I`) as the upcast source
-  and destination.
-- Regression: `class_eqmix` (interface inheritance plus identity comparison).
-
-#### build 651 — 2026-12-04
-
-Lower `weak.upgrade()` directly to an `Option` without extra temporaries.
-
-- New HIR node `HirWeakUpgradeOption`; MIR does the upgrade, branches on null to pick the
-  `None`/`Some` tag, and moves the upgraded reference straight into the payload.
-- Previously the upgrade was expanded into a temporary plus a conditional over two
-  `Option` constructions; the payload retained the upgraded reference one extra time until
-  function teardown, so `match w.upgrade()` kept the target alive after the statement.
-- Regression: `weak_upgrade_match` (direct `match` on `upgrade()` releases the reference).
-
-#### build 650 — 2026-12-04
-
-Keep match arm bindings scoped to their arm.
-
-- `build_match` captured the scope after `add_local` had already inserted the arm bindings,
-  so value/ref bindings stayed visible after the match (and could poison later type
-  inference, e.g. a `match` expression used as a variadic argument). The enclosing scope is
-  now captured before the bindings are declared.
-- Regression: negative `match_binding_scope`; `variant_match` prints an inline match
-  expression in a variadic argument.
-
-#### build 649 — 2026-12-04
-
-Accept `use` lists, member visibility prefixes, and unary `~` operators.
-
-- `use a.b, c.d, ...;` accepts a comma list with an optional trailing comma (S15.3.R02.1).
-- `public`/`private` prefixes are accepted on individual fields, constructors, destructors,
-  methods, and operators; `public:` / `private:` sections keep working.
-- A member `operator~()` declaration parses as a unary operator.
-- Regression: `use_list`, `op_neg`, `member_visibility`; `struct_iface_default_xunit` now
-  implements its interface method with a private method.
-
-#### build 648 — 2026-12-04
-
-Register aggregate placeholders before lowering fields.
-
-- `TypeTable::declare_aggregate_type` / `complete_struct` / `complete_class` split an
-  aggregate's registration from its layout, so a struct/class may refer to itself through a
-  pointer, a class handle, a `weak` field, or a dynamic-array element.
-- `HirBuilder::declare_structs` now declares every named aggregate first and lays out fields
-  afterwards; a field that stores an incomplete aggregate by value is a diagnostic instead of
-  a zero-sized layout.
-- Regression: `arrow_basic` (pointer chains through `->`) and `self_ref_field`
-  (`weak Node` / `Link*` self reference).
+- `String` is now a 32-byte immutable UTF-8 value (S13.4.R02), not a class handle. The first word is `{tag:2, length:62}`; the remaining 24 bytes hold inline bytes for `Small`, a data pointer for `Static` literals, or `{data, atomic owner}` for `Large`. `sizeof(String) == 32`.
+- String literals use the static form (no heap allocation and no RC); runtime-built short strings (concat/int/float/pad) use inline storage up to 24 bytes; longer results allocate an 8-byte atomic owner count followed by bytes.
+- Copy retains large owners with an atomic increment; small/static copies are plain 32-byte copies. Move is O(1) and resets the source to the empty small value. Drop decrements the atomic owner and frees it at zero. The old class-object header/borrow word no longer exists for `String`.
+- `String` is now `sendable`/`shareable` and usable in `para` captures; `null` is no longer convertible to `String` (it is a value type). C ABI remains forbidden.
+- Builtin String operations were rewritten against the value: `length`, `at`/`char_at`, `cstr`, `concat`, `+`/`+=`, `==`, lexicographic comparisons, f-string conversions, and padding. Dynamic arrays of String use the struct-element release path, and builtin type names such as `String` now start pointer/array declarators (`String[] parts`).
+- Tests: regression `string_sso` (sizeof, inline/large/static, sendable capture, `String[]` elements) and negative `string_null_assign`; 667/667 regression and 299/299 CTest.
