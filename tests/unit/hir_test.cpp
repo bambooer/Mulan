@@ -367,7 +367,10 @@ MU_TEST(hir, rejects_unsafe_and_safety_violations) {
   CHECK(Lowered("int f() { int x = 1; int* p = &x; return *p; }\n")
             .reports(muc::DiagId::SemaUnsafeRequired));
   CHECK(Lowered("int f() { int x = 1; int* p = &x; unsafe { return *p; } }\n")
-            .reports(muc::DiagId::SemaMissingSafety));
+            .reports(muc::DiagId::UnsafeSafetyCommentMissing));
+  CHECK(Lowered("int f() { int x = 1; int* p = &x; // SAFETY:\n"
+                " unsafe { return *p; } }\n")
+            .reports(muc::DiagId::UnsafeSafetyCommentEmpty));
 }
 
 MU_TEST(hir, lowers_structs_fields_and_offsetof) {
@@ -1568,7 +1571,10 @@ MU_TEST(hir, lowers_generic_struct_methods) {
 }
 
 MU_TEST(hir, checks_unsafe_and_noexcept_function_types) {
+  CHECK(Lowered("unsafe int inc(int x) { return x + 1; }\n")
+            .reports(muc::DiagId::UnsafeFnSafetyDocMissing));
   Lowered lowered(
+      "/// # Safety: no preconditions beyond an integer.\n"
       "unsafe int inc(int x) { return x + 1; }\n"
       "int apply_unsafe(unsafe (int) => int f, int x) { "
       "// SAFETY: caller supplies a valid unsafe function value\n"
@@ -1577,7 +1583,8 @@ MU_TEST(hir, checks_unsafe_and_noexcept_function_types) {
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 
-  CHECK(Lowered("unsafe int inc(int x) { return x + 1; }\n"
+  CHECK(Lowered("/// # Safety: no preconditions beyond an integer.\n"
+                "unsafe int inc(int x) { return x + 1; }\n"
                 "int apply_plain((int) => int f, int x) { return f(x); }\n"
                 "int main() { return apply_plain(inc, 1); }\n")
             .reports(muc::DiagId::SemaTypeMismatch));
@@ -1585,7 +1592,8 @@ MU_TEST(hir, checks_unsafe_and_noexcept_function_types) {
                 "int apply_plain((int) => int f, int x) { return f(x); }\n"
                 "int main() { return apply_plain(safe, 1); }\n")
             .reports(muc::DiagId::SemaTypeMismatch));
-  CHECK(Lowered("unsafe int inc(int x) { return x + 1; }\n"
+  CHECK(Lowered("/// # Safety: no preconditions beyond an integer.\n"
+                "unsafe int inc(int x) { return x + 1; }\n"
                 "int apply_unsafe(unsafe (int) => int f, int x) { return f(x); }\n"
                 "int main() { return 0; }\n")
             .reports(muc::DiagId::SemaUnsafeRequired));

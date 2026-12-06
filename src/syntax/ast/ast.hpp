@@ -539,12 +539,15 @@ struct MatchStmt final : Stmt {
 };
 
 struct UnsafeStmt final : Stmt {
-  UnsafeStmt(Span span, BlockStmt* body, bool has_safety_comment)
+  UnsafeStmt(Span span, BlockStmt* body, bool has_safety_comment,
+             bool safety_comment_empty = false)
       : Stmt(NodeKind::UnsafeStmt, span),
         body(body),
-        has_safety_comment(has_safety_comment) {}
+        has_safety_comment(has_safety_comment),
+        safety_comment_empty(safety_comment_empty) {}
   BlockStmt* body = nullptr;
   bool has_safety_comment = false;
+  bool safety_comment_empty = false;
 };
 
 struct ForInStmt final : Stmt {

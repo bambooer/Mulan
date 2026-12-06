@@ -169,6 +169,14 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_check_minimal COMMAND muc --check "${MUC_MINIMAL}")
   set_tests_properties(cli_check_minimal PROPERTIES
     PASS_REGULAR_EXPRESSION "ok: .*1 functions")
+
+  set(MUC_WARNING "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/warning_directive.mu")
+  add_test(NAME cli_warning_directive COMMAND muc --check "${MUC_WARNING}")
+  set_tests_properties(cli_warning_directive PROPERTIES
+    PASS_REGULAR_EXPRESSION "warning\\[W_WARNING_DIRECTIVE\\]")
+  add_test(NAME cli_hint_directive COMMAND muc --check "${MUC_WARNING}")
+  set_tests_properties(cli_hint_directive PROPERTIES
+    PASS_REGULAR_EXPRESSION "hint\\[H_HINT_DIRECTIVE\\]")
   add_test(NAME cli_dump_tokens COMMAND muc --dump-tokens "${MUC_MINIMAL}")
   set_tests_properties(cli_dump_tokens PROPERTIES
     PASS_REGULAR_EXPRESSION "'int'")

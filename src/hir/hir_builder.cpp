@@ -9522,8 +9522,11 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     case ast::NodeKind::UnsafeStmt: {
       const auto& unsafe_statement = static_cast<const ast::UnsafeStmt&>(statement);
       if (!unsafe_statement.has_safety_comment) {
-        error(statement.span, DiagId::SemaMissingSafety,
-              "unsafe block requires a '// SAFETY:' comment");
+        error(statement.span, DiagId::UnsafeSafetyCommentMissing,
+              "unsafe block requires a non-empty '// SAFETY:' comment");
+      } else if (unsafe_statement.safety_comment_empty) {
+        error(statement.span, DiagId::UnsafeSafetyCommentEmpty,
+              "unsafe block's '// SAFETY:' comment must state why the preconditions hold");
       }
       HirStmtId body;
       ++unsafe_depth_;

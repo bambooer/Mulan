@@ -1,3 +1,4 @@
+/// # Safety: the caller passes an integer; the function has no other preconditions.
 unsafe int inc(int x) {
     return x + 1;
 }

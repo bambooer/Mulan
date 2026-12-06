@@ -119,7 +119,10 @@ class Parser {
   ast::Expr* parse_lambda_expression();
   ast::Stmt* parse_match_statement();
   ast::Expr* parse_match_expression();
-  [[nodiscard]] bool has_safety_comment_before(const Token& token) const;
+  enum class SafetyComment { None, Empty, Present };
+  [[nodiscard]] SafetyComment safety_comment_before(const Token& token) const;
+  [[nodiscard]] bool has_safety_doc_before(const Token& token) const;
+  void check_unsafe_fn_safety_doc(const Token& unsafe_token);
   [[nodiscard]] bool at_decl_statement() const;
   [[nodiscard]] bool generic_decl_ahead(std::size_t less_pos) const;
   std::vector<ast::Param> parse_params(bool* variadic = nullptr);

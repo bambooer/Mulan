@@ -170,6 +170,8 @@ struct Trivia {
   Span span;
   // `// SAFETY: ...` and `/// # Safety ...`; the safety lint consumes these later (SS.1).
   bool safety = false;
+  // The SAFETY marker is present but has no rationale after it (S06.1.R08/SS.1.R07).
+  bool safety_empty = false;
   bool documentation = false;
 };
 

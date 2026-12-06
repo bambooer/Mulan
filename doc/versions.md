@@ -3981,6 +3981,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 698 — 2026-12-06
+
+Render warning/hint directives and enforce the SAFETY lints.
+
+- `muc --check` / `--dump-*` / `build` now print warning and hint diagnostics even when there is no error; previously the driver rendered only when `has_errors()` was true, so `#warning` and `#hint` were silent no-ops.
+- `// SAFETY:` is validated for content: a missing comment reports `E_UNSAFE_SAFETY_COMMENT_MISSING`, an empty marker reports `E_UNSAFE_SAFETY_COMMENT_EMPTY` (SS.1.R07.2).
+- `unsafe` function declarations require a preceding `/// # Safety` doc comment; otherwise the parser reports `E_UNSAFE_FN_SAFETY_DOC_MISSING` (SS.1.R07.3, 06 S06.1.R08, 17 S17.4.R01).
+- The three diagnostic IDs replace `E_SEMA_MISSING_SAFETY` and match the catalog in 19 S19.3.R02.
+- Tests: `warning_directive` (CLI warning/hint), regression negatives `unsafe_safety_comment_missing`, `unsafe_safety_comment_empty`, `unsafe_fn_safety_doc_missing`; 664/664 regression and 296/296 CTest.
+
 #### build 697 — 2026-12-06
 
 Rust-style integer overflow model.

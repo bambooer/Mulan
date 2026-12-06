@@ -612,6 +612,7 @@ void Parser::parse_top_item() {
     return;
   }
 
+  const Token unsafe_token = peek();
   const bool is_unsafe = match(TokenKind::KwUnsafe);
   if (at(TokenKind::KwConst) && peek(1).kind != TokenKind::KwRef) {
     // Distinguish a unit-level const declaration from a function whose return type is
@@ -836,6 +837,7 @@ void Parser::parse_top_item() {
     }
     pos_ = saved;
     pending_greater_ = 0;
+    if (is_unsafe) check_unsafe_fn_safety_doc(unsafe_token);
     parse_function(visibility, is_unsafe, false, true);
     return;
   }
@@ -854,6 +856,7 @@ void Parser::parse_top_item() {
     }
     pos_ = saved;
     pending_greater_ = 0;
+    if (is_unsafe) check_unsafe_fn_safety_doc(unsafe_token);
     parse_function(visibility, is_unsafe, true);
     return;
   }
@@ -885,6 +888,7 @@ void Parser::parse_top_item() {
     pending_greater_ = 0;
   }
   if (at_function_start()) {
+    if (is_unsafe) check_unsafe_fn_safety_doc(unsafe_token);
     parse_function(visibility, is_unsafe);
     return;
   }
@@ -2736,15 +2740,41 @@ ast::Stmt* Parser::parse_expr_statement(bool consume_semicolon) {
   return program_.make<ast::ExprStmt>(finish(start), expr);
 }
 
-bool Parser::has_safety_comment_before(const Token& token) const {
+Parser::SafetyComment Parser::safety_comment_before(const Token& token) const {
   const muc::LineColumn target = sources_.line_column(token.span);
+  SafetyComment result = SafetyComment::None;
   for (const Trivia& trivia : tokens_.trivia) {
-    if (!trivia.safety) continue;
+    // Block-level SAFETY promises are `// SAFETY:` comments; `/// # Safety` documents
+    // unsafe function declarations instead (SS.1.R07).
+    if (!trivia.safety || trivia.documentation) continue;
     if (trivia.span.end > token.span.begin) continue;
     const muc::LineColumn comment = sources_.line_column(trivia.span.file, trivia.span.end);
-    if (comment.line == target.line || comment.line + 1 == target.line) return true;
+    if (comment.line != target.line && comment.line + 1 != target.line) continue;
+    if (trivia.safety_empty) {
+      if (result == SafetyComment::None) result = SafetyComment::Empty;
+    } else {
+      result = SafetyComment::Present;
+    }
+  }
+  return result;
+}
+
+bool Parser::has_safety_doc_before(const Token& token) const {
+  const muc::LineColumn target = sources_.line_column(token.span);
+  for (const Trivia& trivia : tokens_.trivia) {
+    if (!trivia.safety || !trivia.documentation) continue;
+    if (trivia.span.end > token.span.begin) continue;
+    const muc::LineColumn comment = sources_.line_column(trivia.span.file, trivia.span.end);
+    if (comment.line != target.line && comment.line + 1 != target.line) continue;
+    if (!trivia.safety_empty) return true;
   }
   return false;
+}
+
+void Parser::check_unsafe_fn_safety_doc(const Token& unsafe_token) {
+  if (has_safety_doc_before(unsafe_token)) return;
+  error(unsafe_token, DiagId::UnsafeFnSafetyDocMissing,
+        "unsafe function declaration requires a '/// # Safety' doc comment");
 }
 
 ast::Expr* Parser::parse_lambda_expression() {
@@ -2892,7 +2922,7 @@ ast::Stmt* Parser::parse_throw_statement() {
 
 ast::Stmt* Parser::parse_unsafe_statement() {
   const Span start = peek().span;
-  const bool has_safety = has_safety_comment_before(peek());
+  const SafetyComment safety = safety_comment_before(peek());
   advance();  // 'unsafe'
   if (!at(TokenKind::LBrace)) {
     error_expected("'{' after 'unsafe'");
@@ -2901,7 +2931,8 @@ ast::Stmt* Parser::parse_unsafe_statement() {
   }
   ast::BlockStmt* body = parse_block();
   if (body == nullptr) return nullptr;
-  return program_.make<ast::UnsafeStmt>(finish(start), body, has_safety);
+  return program_.make<ast::UnsafeStmt>(finish(start), body, safety != SafetyComment::None,
+                                       safety == SafetyComment::Empty);
 }
 
 ast::Stmt* Parser::parse_for_in_statement() {

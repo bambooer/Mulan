@@ -128,6 +128,13 @@ void Lexer::skip_trivia() {
       if (trivia.documentation) {
         trivia.safety = body.size() >= 8 && body.substr(0, 8) == "# Safety";
       }
+      if (trivia.safety) {
+        std::string_view rest = body.substr(trivia.documentation ? 8 : 7);
+        while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) {
+          rest.remove_prefix(1);
+        }
+        trivia.safety_empty = rest.empty();
+      }
       stream_.trivia.push_back(trivia);
       continue;
     }

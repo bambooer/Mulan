@@ -174,7 +174,7 @@ struct FrontEnd {
     entry_tokens = loaded.entry_token_count;
     units = std::move(loaded.units);
     if (!loaded.ok) {
-      if (diag.has_errors()) std::cerr << diag.render_text(sources);
+      if (!diag.diagnostics().empty()) std::cerr << diag.render_text(sources);
       return false;
     }
 
@@ -213,9 +213,9 @@ struct FrontEnd {
   }
 
   bool report_user_errors() {
-    if (!diag.has_errors()) return false;
+    if (diag.diagnostics().empty()) return false;
     std::cerr << diag.render_text(sources);
-    return true;
+    return diag.has_errors();
   }
 
   static bool report_internal(const char* phase, const std::string& message) {
