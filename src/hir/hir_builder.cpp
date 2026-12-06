@@ -4704,11 +4704,6 @@ void HirBuilder::declare_functions() {
       }
 
       if (!method->type_params.empty()) {
-        if (is_static) {
-          error(method->span, DiagId::SemaUnsupported,
-                "generic static methods are not implemented yet");
-          continue;
-        }
         if (lifecycle_hook || is_operator) {
           error(method->span, DiagId::SemaUnsupported,
                 "lifecycle hooks and operators cannot be generic");
@@ -5742,9 +5737,10 @@ std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) 
 std::optional<FuncId> HirBuilder::resolve_generic_method(
     TypeId owner, const GenericMethodDecl& generic, const ast::FieldExpr& member,
     const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
-    std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types) {
+    std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types,
+    bool is_static) {
   const ast::FuncDecl* declaration = generic.declaration;
-  if (declaration->is_move_method &&
+  if (!is_static && declaration->is_move_method &&
       (declaration->returns_ref || types_.is_class(owner))) {
     error(span, DiagId::SemaUnsupported,
           "a move receiver is only allowed on a struct or variant");
@@ -6028,16 +6024,18 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   const TypeId this_type = types_.is_class(owner) ? owner : types_.pointer_to(owner);
   std::vector<HirExprId> call_args;
   call_args.reserve(args.size() + 1);
-  if (types_.is_class(owner)) {
-    call_args.push_back(
-        unit_.add_expr(owner, member.base->span, hir::HirPlaceRead{receiver}));
-  } else if (via_pointer) {
-    call_args.push_back(unit_.add_expr(types_.pointer_to(owner), member.base->span,
-                                       hir::HirPlaceRead{receiver}));
-  } else {
-    call_args.push_back(
-        unit_.add_expr(types_.pointer_to(owner), member.base->span,
-                       hir::HirAddressOf{receiver}));
+  if (!is_static) {
+    if (types_.is_class(owner)) {
+      call_args.push_back(
+          unit_.add_expr(owner, member.base->span, hir::HirPlaceRead{receiver}));
+    } else if (via_pointer) {
+      call_args.push_back(unit_.add_expr(types_.pointer_to(owner), member.base->span,
+                                         hir::HirPlaceRead{receiver}));
+    } else {
+      call_args.push_back(
+          unit_.add_expr(types_.pointer_to(owner), member.base->span,
+                         hir::HirAddressOf{receiver}));
+    }
   }
   for (HirExprId argument : args) call_args.push_back(argument);
 
@@ -6089,12 +6087,16 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   lowered.name = interner_.intern(instance_key);
   lowered.return_type = return_type;
   lowered.is_noexcept = declaration->is_noexcept;
-  lowered.is_const_method = declaration->is_const_method;
-  lowered.is_move_method = declaration->is_move_method;
-  const LocalId this_local{0};
-  lowered.locals.push_back(
-      {interner_.intern("this"), this_type, true, false, declaration->span, false});
-  lowered.params.push_back(this_local);
+  lowered.is_unsafe = declaration->is_unsafe;
+  lowered.is_const_method = !is_static && declaration->is_const_method;
+  lowered.is_move_method = !is_static && declaration->is_move_method;
+  lowered.is_static_method = is_static;
+  const LocalId this_local = is_static ? LocalId{} : LocalId{0};
+  if (!is_static) {
+    lowered.locals.push_back(
+        {interner_.intern("this"), this_type, true, false, declaration->span, false});
+    lowered.params.push_back(this_local);
+  }
   for (const ast::Param& param : declaration->params) {
     TypeId type = param.type != nullptr ? lower_type(*param.type) : types_.error_type();
     if (!param.name.valid()) continue;
@@ -6148,8 +6150,8 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
           "generic instantiation does not terminate (more than 256 nested instances)");
   } else {
     bodies_.push_back({id, declaration, nullptr, owner, this_local,
-                       declaration->is_const_method, generic.unit, std::move(bindings),
-                       std::move(body_values), false, std::move(instance_notes)});
+                       lowered.is_const_method, generic.unit, std::move(bindings),
+                       std::move(body_values), is_static, std::move(instance_notes)});
   }
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
@@ -7814,6 +7816,18 @@ TypeId HirBuilder::instantiate_generic_class(
       continue;
     }
     if (!method->type_params.empty()) {
+      if (is_static) {
+        const std::uint64_t key = method_key(instance, method->name);
+        if (generic_methods_.contains(key)) {
+          error(method->span, DiagId::SemaDuplicateName,
+                "duplicate generic static method '" +
+                    std::string(interner_.view(method->name)) + "'");
+          continue;
+        }
+        generic_methods_.emplace(
+            key, GenericMethodDecl{method, generic.unit, instance, false, bindings});
+        continue;
+      }
       error(method->span, DiagId::SemaUnsupported,
             "methods of a generic type cannot declare their own type parameters yet");
       continue;
@@ -15309,6 +15323,35 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
             const std::uint64_t key = method_key(*owner, member.field);
             const auto static_id = find_static_method(*owner, member.field);
             if (!static_id.has_value()) {
+              if (const auto generic = generic_methods_.find(key);
+                  generic != generic_methods_.end()) {
+                std::vector<TypeId> explicit_types;
+                explicit_types.reserve(call.type_args.size());
+                for (const ast::TypeExpr* argument : call.type_args) {
+                  explicit_types.push_back(argument != nullptr ? lower_type(*argument)
+                                                               : types_.error_type());
+                }
+                std::vector<HirExprId> args;
+                const auto instance = resolve_generic_method(
+                    *owner, generic->second, member, hir::HirPlace{}, false, call,
+                    expr.span, args,
+                    call.type_args.empty() ? nullptr : &explicit_types, true);
+                if (!instance.has_value()) return make_error(expr.span);
+                const hir::HirFunction& function = unit_.function(*instance);
+                if (function.is_unsafe && unsafe_depth_ == 0) {
+                  error(expr.span, DiagId::SemaUnsafeRequired,
+                        "calling unsafe static method '" +
+                            std::string(interner_.view(member.field)) +
+                            "' requires an 'unsafe' block");
+                }
+                note_call_arguments(*instance, 0, args, expr.span);
+                HirExprId call_expr = add(function.return_type,
+                                          hir::HirCall{*instance, std::move(args)});
+                if (function.returns_ref && !want_ref_pointer) {
+                  call_expr = read_ref_result(call_expr, expr.span);
+                }
+                return finish(call_expr);
+              }
               error(expr.span, DiagId::SemaUnknownName,
                     "type '" + std::string(types_.name(*owner)) +
                         "' has no static method '" +

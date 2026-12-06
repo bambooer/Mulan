@@ -4616,3 +4616,12 @@ Member `unsafe` modifiers.
 - The modifier is a call-site contract only: the body remains safe code and unsafe operations still need explicit `unsafe { ... }` blocks, so a pure-contract method with no unsafe operations is valid.
 - Constructors, destructors, lifecycle hooks, operators, and interface members cannot be unsafe; unsafe methods do not satisfy interface conformance.
 - Tests: positive `member_unsafe` (instance/static/const, pure contract, explicit inner block); negatives `member_unsafe_call`, `member_unsafe_no_doc`, `member_unsafe_body`, `member_unsafe_iface`; 687/687 regression. Spec 06 S06.1.R08/S06.2.R04.2, decision 82.
+
+#### build 705 — 2026-12-07
+
+Static methods with method-level type parameters (struct/class, including generic instances).
+
+- A struct/class static method can declare its own type parameters (`static T make<T>(T v)`). They follow the instance-method rules: visible in the signature/body/constraints, may reference outer type parameters, may not shadow them; constraints and inference follow S10.4.R05.
+- Generic static methods of a generic type are registered per concrete instance with the outer type bindings; static calls (`Box<int>.convert<long>(...)`) instantiate on demand.
+- Static dispatch only: no `this`, no interface conformance, no `dynamic I`, no function values. Constructors, operators, and lifecycle hooks still cannot be generic.
+- Tests: `static_generic_method` (inference, explicit type args, constraints, generic outer type) and `static_generic_outer`; 689/689 regression. Spec 06 S06.2.R04.9, 10 S10.3.R05.8, decision 83. Interface static members follow with static interface defaults.
