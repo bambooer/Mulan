@@ -11,6 +11,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <string_view>
 
 #include "base/string_interner.hpp"
 #include "config/build_config.hpp"
