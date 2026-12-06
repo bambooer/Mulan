@@ -164,6 +164,12 @@ if(MUC_BUILD_TESTS)
     PASS_REGULAR_EXPRESSION "x86_64-pc-windows-msvc")
   set_tests_properties(cli_dump_target PROPERTIES
     PASS_REGULAR_EXPRESSION "target aarch64-unknown-linux-gnu")
+  add_test(NAME cli_dump_config_release COMMAND muc --dump-config --release)
+  set_tests_properties(cli_dump_config_release PROPERTIES
+    PASS_REGULAR_EXPRESSION "is_debug_build = false")
+  add_test(NAME cli_dump_config_single_thread COMMAND muc --dump-config --single-thread)
+  set_tests_properties(cli_dump_config_single_thread PROPERTIES
+    PASS_REGULAR_EXPRESSION "is_single_threaded = true")
 
   set(MUC_MINIMAL "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/minimal.mu")
   add_test(NAME cli_check_minimal COMMAND muc --check "${MUC_MINIMAL}")
@@ -200,6 +206,13 @@ if(MUC_BUILD_TESTS)
   set(MUC_TEST_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/minimal${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run
     COMMAND muc build "${MUC_MINIMAL}" -o "${MUC_TEST_EXE}" --run --cc "${CMAKE_C_COMPILER}")
+
+  set(MUC_PARA "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/para_expr.mu")
+  set(MUC_PARA_ST_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/para_single${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_single_thread_rejects_para
+    COMMAND muc -I "${CMAKE_CURRENT_SOURCE_DIR}/libs" --single-thread
+            build "${MUC_PARA}" -o "${MUC_PARA_ST_EXE}" --cc "${CMAKE_C_COMPILER}")
+  set_tests_properties(cli_single_thread_rejects_para PROPERTIES WILL_FAIL TRUE)
 
   set(MUC_LOOP "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/loop.mu")
   set(MUC_LOOP_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/loop${CMAKE_EXECUTABLE_SUFFIX}")

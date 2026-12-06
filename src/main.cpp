@@ -63,7 +63,10 @@ constexpr char kUsage[] =
     "  --dump-config          print target/build constants and user defines\n"
     "  --define NAME[=VALUE]  set a user define (repeatable)\n"
     "  --max-nesting=N       set the parser/HIR nesting limit (1..512, default 256)\n"
-    "  build FILE [-o OUT] [--run] [--cc C] [--release|--debug]\n"
+    "  --release|--debug      select the build profile (default debug)\n"
+    "  -g                     request debug info without changing is_debug_build\n"
+    "  --single-thread        set is_single_threaded for the whole program\n"
+    "  build FILE [-o OUT] [--run] [--cc C]\n"
     "                         compile and link FILE into an executable\n"
     "                         (--release: wrap signed overflow / mask shifts)\n"
     "  --help                  print this help\n";
@@ -143,6 +146,10 @@ int dump_tokens(const char* path) {
 // One front-end run: every command that needs more than tokens shares this pipeline.
 // Library search roots collected from `-I`; the default `libs` root is always appended.
 std::vector<std::filesystem::path> g_include_roots;
+// Build profile shared by every command that accepts the build options (S18.5.R11).
+muc::BuildConfig g_build_config;
+bool g_debug_info_requested = false;
+bool g_single_thread = false;
 // Parser/HIR recursion cap; the CLI option may lower or raise it (bounded by kMaxNestingLimit).
 std::uint32_t g_max_nesting = 256;
 constexpr std::uint32_t kMaxNestingLimit = 512;
@@ -331,14 +338,12 @@ int run_build(const std::vector<std::string>& args,
   std::string output;
   std::string cc;
   bool run = false;
-  muc::BuildConfig build;
+  muc::BuildConfig build = g_build_config;
+  build.single_thread = g_single_thread;
+  if (g_debug_info_requested) build.debug_info = true;
   for (std::size_t i = 2; i < args.size(); ++i) {
     const std::string_view argument = args[i];
-    if (argument == "--release") {
-      build = muc::BuildConfig::release();
-    } else if (argument == "--debug") {
-      build = muc::BuildConfig::debug();
-    } else if (argument == "-o" || argument == "--cc") {
+    if (argument == "-o" || argument == "--cc") {
       if (i + 1 >= args.size()) {
         std::cerr << "muc: " << argument << " requires a value\n";
         return kExitUsage;
@@ -411,7 +416,8 @@ bool reserved_define_name(std::string_view name) {
 
 int dump_config(const std::map<std::string, std::string>& defines) {
   const TargetInfo target = muc::host_target();
-  const muc::BuildConfig build;
+  muc::BuildConfig build = g_build_config;
+  build.single_thread = g_single_thread;
   std::cout << "target_os = TargetOS." << muc::target_os_member(target.os) << '\n'
             << "target_arch = TargetArch." << muc::target_arch_member(target.arch) << '\n'
             << "target_abi = TargetABI." << muc::target_abi_member(target.abi) << '\n'
@@ -496,6 +502,22 @@ int run(int argc, char** argv) {
                   << "\n";
         return kExitUsage;
       }
+      continue;
+    }
+    if (argument == "--debug") {
+      g_build_config = muc::BuildConfig::debug();
+      continue;
+    }
+    if (argument == "--release") {
+      g_build_config = muc::BuildConfig::release();
+      continue;
+    }
+    if (argument == "-g") {
+      g_debug_info_requested = true;
+      continue;
+    }
+    if (argument == "--single-thread") {
+      g_single_thread = true;
       continue;
     }
     args.push_back(argv[i]);

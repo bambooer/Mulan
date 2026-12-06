@@ -3981,6 +3981,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 700 — 2026-12-06
+
+Accept the spec build options on every command.
+
+- `--debug`, `--release`, `-g`, and `--single-thread` are parsed once in the driver and shared by `--dump-config` and `build` (S18.5.R11). `-g` requests debug info without changing `is_debug_build`; `--single-thread` is order-independent and sets `BuildConfig::single_thread`.
+- `muc --dump-config --release` now reports `is_debug_build = false`; `--single-thread` reports `is_single_threaded = true` and makes `para`/`para for` a compile error (S16.1.R04).
+- `--target` remains the only missing selector.
+- CTest: `cli_dump_config_release`, `cli_dump_config_single_thread`, `cli_single_thread_rejects_para`; 299/299 CTest and 665/665 regression.
+
 #### build 699 — 2026-12-06
 
 Evaluate define queries outside `#if`.
