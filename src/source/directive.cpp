@@ -8,6 +8,7 @@
 
 #include "source/directive.hpp"
 
+#include "base/integer_ops.hpp"
 #include "base/parse.hpp"
 
 #include <algorithm>
@@ -33,32 +34,25 @@ struct Value {
 };
 
 std::int64_t wrap_integer(std::int64_t value, int bits, bool is_unsigned) {
-  if (bits >= 64) return value;
-  const std::uint64_t mask = (std::uint64_t{1} << bits) - 1;
-  const std::uint64_t raw = static_cast<std::uint64_t>(value) & mask;
-  if (is_unsigned) return static_cast<std::int64_t>(raw);
-  const std::uint64_t sign = std::uint64_t{1} << (bits - 1);
-  if ((raw & sign) != 0) return static_cast<std::int64_t>(raw | ~mask);
-  return static_cast<std::int64_t>(raw);
+  return int_ops::wrap_integer(value, bits, is_unsigned);
 }
 
 bool common_unsigned(const Value& lhs, const Value& rhs) {
-  if (lhs.is_unsigned == rhs.is_unsigned) return lhs.is_unsigned;
-  const int unsigned_bits = lhs.is_unsigned ? lhs.bits : rhs.bits;
-  const int signed_bits = lhs.is_unsigned ? rhs.bits : lhs.bits;
-  return unsigned_bits >= signed_bits;
+  return int_ops::common_unsigned(lhs.is_unsigned, lhs.bits, rhs.is_unsigned, rhs.bits);
 }
 
 std::uint64_t as_unsigned_bits(std::int64_t value, int bits) {
-  const std::uint64_t raw = static_cast<std::uint64_t>(value);
-  return bits >= 64 ? raw : raw & ((std::uint64_t{1} << bits) - 1);
+  return int_ops::as_unsigned_bits(value, bits);
 }
 
 // C-style integer promotion: byte/char/short/ushort operands become int before use.
 Value promoted(Value value) {
-  if (value.kind != Value::Kind::Int || value.bits >= 32) return value;
-  value.bits = 32;
-  value.is_unsigned = false;
+  if (value.kind != Value::Kind::Int) return value;
+  const int_ops::Promoted promoted_value =
+      int_ops::promote(value.integer, value.bits, value.is_unsigned);
+  value.integer = promoted_value.value;
+  value.bits = promoted_value.bits;
+  value.is_unsigned = promoted_value.is_unsigned;
   return value;
 }
 

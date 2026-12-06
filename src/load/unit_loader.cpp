@@ -8,6 +8,8 @@
 
 #include "load/unit_loader.hpp"
 
+#include "base/integer_ops.hpp"
+
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -155,29 +157,22 @@ class Loader {
       return true;
     };
     const auto normalize_integer = [](UnitConstValue& value) {
-      if (value.bits >= 64) return;
-      const std::uint64_t mask = (std::uint64_t{1} << value.bits) - 1;
-      std::uint64_t raw = static_cast<std::uint64_t>(value.integer) & mask;
-      if (!value.is_unsigned && (raw & (std::uint64_t{1} << (value.bits - 1))) != 0) {
-        raw |= ~mask;
-      }
-      value.integer = static_cast<std::int64_t>(raw);
+      value.integer = int_ops::wrap_integer(value.integer, value.bits, value.is_unsigned);
     };
     const auto common_unsigned = [](const UnitConstValue& lhs, const UnitConstValue& rhs) {
-      if (lhs.is_unsigned == rhs.is_unsigned) return lhs.is_unsigned;
-      const int unsigned_bits = lhs.is_unsigned ? lhs.bits : rhs.bits;
-      const int signed_bits = lhs.is_unsigned ? rhs.bits : lhs.bits;
-      return unsigned_bits >= signed_bits;
+      return int_ops::common_unsigned(lhs.is_unsigned, lhs.bits, rhs.is_unsigned, rhs.bits);
     };
     const auto as_unsigned_bits = [](std::int64_t integer, int bits) {
-      const std::uint64_t raw = static_cast<std::uint64_t>(integer);
-      return bits >= 64 ? raw : raw & ((std::uint64_t{1} << bits) - 1);
+      return int_ops::as_unsigned_bits(integer, bits);
     };
     // C-style integer promotion: byte/char/short/ushort operands become int before use.
     const auto promote = [](UnitConstValue value) {
-      if (value.is_bool || value.bits >= 32) return value;
-      value.bits = 32;
-      value.is_unsigned = false;
+      if (value.is_bool) return value;
+      const int_ops::Promoted promoted_value =
+          int_ops::promote(value.integer, value.bits, value.is_unsigned);
+      value.integer = promoted_value.value;
+      value.bits = promoted_value.bits;
+      value.is_unsigned = promoted_value.is_unsigned;
       return value;
     };
     const auto eval = [&](const auto& self,
@@ -229,7 +224,7 @@ class Loader {
             value.integer = static_cast<std::int64_t>(
                 std::uint64_t{0} - static_cast<std::uint64_t>(value.integer));
           } else {
-            if (value.integer == std::numeric_limits<std::int64_t>::min()) {
+            if (value.integer == int_ops::min_value(value.bits)) {
               return std::nullopt;
             }
             value.integer = -value.integer;
@@ -306,10 +301,7 @@ class Loader {
                   break;
                 case BinaryOp::Divide:
                 case BinaryOp::Remainder:
-                  if (lhs->integer == (bits >= 64
-                                           ? std::numeric_limits<std::int64_t>::min()
-                                           : -static_cast<std::int64_t>(
-                                                 std::uint64_t{1} << (bits - 1))) &&
+                  if (lhs->integer == int_ops::min_value(bits) &&
                       rhs->integer == -1) {
                     return std::nullopt;
                   }
@@ -322,13 +314,7 @@ class Loader {
               if (binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract ||
                   binary.op == BinaryOp::Multiply) {
                 // A signed constant expression must not wrap at the operand width.
-                const std::int64_t min_value =
-                    bits >= 64 ? std::numeric_limits<std::int64_t>::min()
-                               : -static_cast<std::int64_t>(std::uint64_t{1} << (bits - 1));
-                const std::int64_t max_value =
-                    bits >= 64 ? std::numeric_limits<std::int64_t>::max()
-                               : static_cast<std::int64_t>((std::uint64_t{1} << (bits - 1)) - 1);
-                if (value.integer < min_value || value.integer > max_value) {
+                if (!int_ops::fits_signed(value.integer, bits)) {
                   return std::nullopt;
                 }
               }
@@ -458,11 +444,7 @@ class Loader {
             continue;
           }
         } else if (shape.bits < 64) {
-          const std::int64_t min =
-              -static_cast<std::int64_t>(std::uint64_t{1} << (shape.bits - 1));
-          const std::int64_t max =
-              static_cast<std::int64_t>((std::uint64_t{1} << (shape.bits - 1)) - 1);
-          if (value.integer < min || value.integer > max) continue;
+          if (!int_ops::fits_signed(value.integer, shape.bits)) continue;
         }
         normalize_integer(value);
       }
