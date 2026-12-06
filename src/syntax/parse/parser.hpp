@@ -156,6 +156,22 @@ class Parser {
   ast::Program program_;
   // User type names declared so far; used to tell `P* q` (declaration) from `a * b`.
   std::unordered_set<std::string> declared_types_;
+  // Type parameters of the generic declaration currently being parsed, so `T[] x` / `T* p`
+  // are declarations. Nested declarations save and restore the set.
+  std::unordered_set<std::string> scoped_type_params_;
+  std::vector<std::unordered_set<std::string>> saved_type_params_;
+  class ScopedTypeParams {
+   public:
+    ScopedTypeParams(Parser& parser,
+                     const std::vector<InternedString>& parameters,
+                     const StringInterner& interner);
+    ~ScopedTypeParams();
+    ScopedTypeParams(const ScopedTypeParams&) = delete;
+    ScopedTypeParams& operator=(const ScopedTypeParams&) = delete;
+
+   private:
+    Parser& parser_;
+  };
   // Integer values of top-level `const` declarations, for `align(N)` (text order).
   std::unordered_map<std::string, std::int64_t> manifest_values_;
   [[nodiscard]] std::optional<std::int64_t> eval_int_constant(const ast::Expr& expr) const;

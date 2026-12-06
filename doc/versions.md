@@ -3975,6 +3975,18 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 693 — 2026-12-06
+
+Generic inference diagnostics, instantiation chains, and the 256-level instantiation limit.
+
+- Inference failures now name the type argument, argument position, actual type, and declared parameter pattern, with a note pointing at the template; conflicting argument bindings and contradictory target types are reported instead of silently keeping the first binding (S10.4.R03/R04).
+- Unbound type and value arguments are errors ("write the type argument explicitly"), including partial explicit lists; failed calls bind the missing parameters to the error type so no derived diagnostics follow.
+- Diagnostics raised while a generic instance body is checked carry `while instantiating ...` notes (innermost first, capped at 8 frames).
+- Type and function/method instantiation is limited to 256 nested instances (S10.5.R03.4). Non-terminating expansions such as `Deep<Box<T>>` previously overflowed the compiler stack on layout; they now report a diagnostic. `generic_fn_chain` is rejected at the 257th instance.
+- Unqualified calls to same-name generic functions visible from several units are ambiguous; unit qualification disambiguates (S10.4.R05.4). The Option/Result helper selection by first-argument shape still applies when it identifies exactly one candidate.
+- Parser: generic type parameters are recognized in local declarations, so `T[] xs = ...` and `T* p = ...` parse inside generic function/method bodies.
+- Regression: `generic_infer_shape`, `generic_infer_conflict` (argument conflict), `generic_target_conflict`, `generic_partial_uninferable`, `generic_call_no_type_args`, `generic_inst_chain`, `generic_recursive_expand`, `generic_fn_chain`, `generic_infer_ambiguous`; 637/637.
+
 #### build 692 — 2026-12-06
 
 Reject circular constants, destructor `return`, reserved identifiers, and tighten duplicate-function diagnostics.

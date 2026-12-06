@@ -58,6 +58,8 @@ class HirBuilder {
     std::vector<std::pair<InternedString, TypeId>> bindings;
     std::vector<std::pair<InternedString, std::int64_t>> value_bindings;
     bool is_static_method = false;
+    // Innermost-last "while instantiating ..." notes attached to diagnostics raised in this body.
+    std::vector<std::string> instance_notes;
   };
   // HIR expression lowering recurses with large frames; the limit is configurable.
   std::uint32_t max_nesting_ = 256;
@@ -406,7 +408,8 @@ class HirBuilder {
   [[nodiscard]] std::string type_key(std::uint32_t unit, std::string_view name,
                                      ast::Visibility visibility) const;
 
-  void error(Span span, DiagId id, std::string message);
+  void error(Span span, DiagId id, std::string message,
+             std::vector<std::string> notes = {});
   [[nodiscard]] std::string type_name(TypeId type) const;
 
   std::vector<const ast::Program*> programs_;
@@ -708,7 +711,7 @@ class HirBuilder {
   // argument (`Option<T>` vs `Result<T, E>` same-name helpers across units).
   [[nodiscard]] const GenericFuncDecl* pick_generic_function(
       const std::vector<const GenericFuncDecl*>& candidates,
-      const ast::CallExpr& call) const;
+      const ast::CallExpr& call, bool* ambiguous = nullptr);
   std::unordered_map<std::string, FuncId> generic_func_instances_;
   struct GenericMethodDecl {
     const ast::FuncDecl* declaration = nullptr;
@@ -757,6 +760,10 @@ class HirBuilder {
   // A unit is reachable by name only through a direct `use` edge (or from itself).
   [[nodiscard]] bool unit_imported(std::uint32_t unit) const;
   std::vector<BodyEntry> bodies_;
+  // Set while a generic instance body is built; error() copies these notes (innermost first).
+  std::vector<std::string> current_instance_notes_;
+  // Nesting depth of generic type instantiations currently being expanded (S10.5.R03.4).
+  std::size_t generic_depth_ = 0;
   std::vector<std::pair<TypeId, const ast::StructDecl*>> declared_structs_;
   std::vector<PendingAggregate> pending_aggregates_;
   std::vector<PendingUnion> pending_unions_;

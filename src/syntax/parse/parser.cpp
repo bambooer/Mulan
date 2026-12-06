@@ -172,6 +172,21 @@ std::string_view Parser::token_text(const Token& token) const {
   return sources_.text(token.span);
 }
 
+Parser::ScopedTypeParams::ScopedTypeParams(
+    Parser& parser, const std::vector<InternedString>& parameters,
+    const StringInterner& interner)
+    : parser_(parser) {
+  parser_.saved_type_params_.push_back(parser_.scoped_type_params_);
+  for (InternedString parameter : parameters) {
+    parser_.scoped_type_params_.insert(std::string(interner.view(parameter)));
+  }
+}
+
+Parser::ScopedTypeParams::~ScopedTypeParams() {
+  parser_.scoped_type_params_ = std::move(parser_.saved_type_params_.back());
+  parser_.saved_type_params_.pop_back();
+}
+
 InternedString Parser::intern(const Token& token) {
   const std::string_view text = token_text(token);
   if (text == "where" || text == "typeof") {
@@ -941,6 +956,8 @@ void Parser::parse_function(ast::Visibility visibility, bool is_unsafe,
     }
   }
 
+  ScopedTypeParams type_param_scope(*this, type_params, interner_);
+
   if (!expect(TokenKind::LParen, "'('")) {
     skip_top_item();
     return;
@@ -1030,6 +1047,8 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       return nullptr;
     }
   }
+
+  ScopedTypeParams type_param_scope(*this, type_params, interner_);
 
   std::vector<ast::TypeExpr*> interfaces;
   if (match(TokenKind::Colon)) {
@@ -1343,6 +1362,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
           continue;
         }
       }
+      ScopedTypeParams method_type_params_scope(*this, method_type_params, interner_);
       if (!expect(TokenKind::LParen, "'('")) {
         skip_statement();
         continue;
@@ -1581,6 +1601,7 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
         continue;
       }
     }
+    ScopedTypeParams method_type_params_scope(*this, method_type_params, interner_);
     advance();  // '('
     std::vector<ast::Param> params = parse_params();
     if (!expect(TokenKind::RParen, "')'")) {
@@ -2439,8 +2460,12 @@ bool Parser::at_decl_statement() const {
   if (token_text(peek()) == "delegate" && peek(1).kind == TokenKind::LParen) {
     return true;
   }
-  // A known user type starts a declaration, including pointer/array declarators (`P* q`).
-  if (declared_types_.contains(std::string(token_text(peek())))) return true;
+  // A known user type or a generic type parameter starts a declaration, including
+  // pointer/array declarators (`P* q`, `T[] a`).
+  const std::string type_name(token_text(peek()));
+  if (declared_types_.contains(type_name) || scoped_type_params_.contains(type_name)) {
+    return true;
+  }
   // A unit-qualified type starts a declaration: `a.b.T x`, `a.b.T* q`, `a.b.G<int> x`.
   if (peek(1).kind == TokenKind::Dot) {
     std::size_t look = 1;

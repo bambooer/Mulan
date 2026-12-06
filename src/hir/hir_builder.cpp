@@ -31,6 +31,19 @@ bool param_is_const(ast::ParamMode mode) {
   return mode == ast::ParamMode::Const || mode == ast::ParamMode::ConstRef;
 }
 
+// Counts nested generic type expansions so a non-terminating expansion (`Deep<Box<T>>`)
+// reports a diagnostic instead of overflowing the C++ stack (S10.5.R03.4).
+class InstantiationDepthGuard {
+ public:
+  explicit InstantiationDepthGuard(std::size_t& depth) : depth_(depth) { ++depth_; }
+  ~InstantiationDepthGuard() { --depth_; }
+  InstantiationDepthGuard(const InstantiationDepthGuard&) = delete;
+  InstantiationDepthGuard& operator=(const InstantiationDepthGuard&) = delete;
+
+ private:
+  std::size_t& depth_;
+};
+
 const char* binary_symbol(BinaryOp op) {
   switch (op) {
     case BinaryOp::Add: return "+";
@@ -477,9 +490,22 @@ hir::HirUnit HirBuilder::build() {
   return std::move(unit_);
 }
 
-void HirBuilder::error(Span span, DiagId id, std::string message) {
+void HirBuilder::error(Span span, DiagId id, std::string message,
+                       std::vector<std::string> notes) {
   Diagnostic diagnostic = make_diagnostic(id, std::move(message));
   diagnostic.primary = span;
+  for (std::string& note : notes) diagnostic.notes.push_back(std::move(note));
+  constexpr std::size_t kMaxInstanceNotes = 8;
+  std::size_t appended = 0;
+  for (auto it = current_instance_notes_.rbegin(); it != current_instance_notes_.rend();
+       ++it) {
+    if (appended == kMaxInstanceNotes) {
+      diagnostic.notes.push_back("... (further instantiation frames omitted)");
+      break;
+    }
+    diagnostic.notes.push_back(*it);
+    ++appended;
+  }
   diag_.report(std::move(diagnostic));
 }
 
@@ -1027,7 +1053,7 @@ void HirBuilder::lower_static_operator(
   static_operator_private_by_id_[id.value()] = method->is_private;
   static_operator_owner_by_id_[id.value()] = owner;
   if (method->body != nullptr) {
-    bodies_.push_back({id, method, nullptr, owner, LocalId{}, false, unit, bindings, {}, true});
+    bodies_.push_back({id, method, nullptr, owner, LocalId{}, false, unit, bindings, {}, true, {}});
   }
 }
 
@@ -2234,7 +2260,7 @@ void HirBuilder::check_conformance() {
                   method_private_.emplace(key, false);
                 }
                 bodies_.push_back({id, nullptr, required.declaration->body, owner_type,
-                                   this_local, required.is_const, current_unit_, {}, {}, false});
+                                   this_local, required.is_const, current_unit_, {}, {}, false, {}});
               }
               continue;
             }
@@ -3383,7 +3409,7 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
       bindings.emplace_back(extension.type_params[i], arguments[i]);
     }
     bodies_.push_back({id, method, nullptr, instance, this_local, method->is_const_method,
-                       extension.unit, std::move(bindings), {}, false});
+                       extension.unit, std::move(bindings), {}, false, {}});
   }
   type_bindings_ = saved_bindings;
   current_unit_ = saved_unit;
@@ -4225,7 +4251,7 @@ void HirBuilder::declare_functions() {
     }
     if (function->body != nullptr) {
       bodies_.push_back(
-          {id, function, nullptr, TypeId{}, LocalId{}, false, current_unit_, {}, {}, false});
+          {id, function, nullptr, TypeId{}, LocalId{}, false, current_unit_, {}, {}, false, {}});
     }
     }
 
@@ -4672,7 +4698,7 @@ void HirBuilder::declare_functions() {
       if (method->body != nullptr) {
         bodies_.push_back(
             {id, method, nullptr, owner_type, this_local, method->is_const_method,
-             current_unit_, {}, {}, is_static});
+             current_unit_, {}, {}, is_static, {}});
       }
     }
   }
@@ -4937,6 +4963,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_func_id_ = entry_id;
   current_ = &unit_.function(entry_id);
   current_unit_ = entry_unit;
+  current_instance_notes_ = entry.instance_notes;
   current_method_owner_ = entry_owner;
   current_this_ = entry_this;
   current_method_is_const_ = entry_const;
@@ -4996,6 +5023,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_is_static_ = false;
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
+  current_instance_notes_.clear();
 }
 
 bool HirBuilder::always_returns(HirStmtId id) const {
@@ -5282,9 +5310,14 @@ std::vector<const HirBuilder::GenericFuncDecl*> HirBuilder::find_generic_functio
 
 const HirBuilder::GenericFuncDecl* HirBuilder::pick_generic_function(
     const std::vector<const GenericFuncDecl*>& candidates,
-    const ast::CallExpr& call) const {
+    const ast::CallExpr& call, bool* ambiguous) {
+  if (ambiguous != nullptr) *ambiguous = false;
   if (candidates.empty()) return nullptr;
-  if (candidates.size() == 1 || call.args.empty()) return candidates.front();
+  if (candidates.size() == 1) return candidates.front();
+  if (call.args.empty()) {
+    if (ambiguous != nullptr) *ambiguous = true;
+    return candidates.front();
+  }
   // Same-name helpers in different units (`unwrap_or` for Option and Result): prefer the
   // candidate whose first variant-shaped parameter matches the argument's alternatives.
   const ast::Expr* first_arg = call.args.front();
@@ -5295,7 +5328,10 @@ const HirBuilder::GenericFuncDecl* HirBuilder::pick_generic_function(
       argument_type = current_->locals[local->value()].type;
     }
   }
-  if (!types_.is_variant(argument_type)) return candidates.front();
+  if (!types_.is_variant(argument_type)) {
+    if (ambiguous != nullptr) *ambiguous = true;
+    return candidates.front();
+  }
   const TypeInfo& info = types_.info(argument_type);
   const auto has_alternative = [&](std::string_view name) {
     for (const VariantAlt& alternative : info.alternatives) {
@@ -5305,6 +5341,8 @@ const HirBuilder::GenericFuncDecl* HirBuilder::pick_generic_function(
   };
   const bool option_like = has_alternative("Some") && has_alternative("None");
   const bool result_like = has_alternative("Ok") && has_alternative("Err");
+  const GenericFuncDecl* matched = nullptr;
+  std::size_t match_count = 0;
   for (const GenericFuncDecl* candidate : candidates) {
     const ast::FuncDecl* declaration = candidate->declaration;
     if (declaration == nullptr || declaration->params.empty() ||
@@ -5317,9 +5355,12 @@ const HirBuilder::GenericFuncDecl* HirBuilder::pick_generic_function(
         interner_.view(static_cast<const ast::GenericType&>(*param).name);
     if ((param_name == "Option" && option_like) ||
         (param_name == "Result" && result_like)) {
-      return candidate;
+      matched = candidate;
+      ++match_count;
     }
   }
+  if (match_count == 1) return matched;
+  if (ambiguous != nullptr) *ambiguous = true;
   return candidates.front();
 }
 
@@ -5706,9 +5747,44 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_method_instances_.emplace(instance_key, id);
-  bodies_.push_back({id, declaration, nullptr, owner, this_local,
-                     declaration->is_const_method, generic.unit, std::move(bindings),
-                     std::move(body_values)});
+  std::string instance_display =
+      std::string(types_.name(owner)) + "." + std::string(interner_.view(member.field)) + "<";
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    if (i != 0) instance_display += ", ";
+    const InternedString parameter = declaration->type_params[i];
+    const bool is_value =
+        i < declaration->value_params.size() && declaration->value_params[i];
+    if (is_value) {
+      std::int64_t value = 0;
+      for (const auto& entry : body_values) {
+        if (entry.first == parameter) value = entry.second;
+      }
+      instance_display += std::to_string(value);
+    } else {
+      TypeId argument = types_.error_type();
+      for (const auto& entry : bindings) {
+        if (entry.first == parameter) argument = entry.second;
+      }
+      instance_display += type_name(argument);
+    }
+  }
+  instance_display += ">";
+  std::vector<std::string> instance_notes = current_instance_notes_;
+  std::string request_note = "while instantiating `" + instance_display + "`";
+  if (span.file.valid()) {
+    const LineColumn location = sources_.line_column(span);
+    request_note += " (requested at " + sources_.file(span.file).path + ":" +
+                    std::to_string(location.line) + ")";
+  }
+  instance_notes.push_back(std::move(request_note));
+  if (current_instance_notes_.size() >= 256) {
+    error(span, DiagId::SemaUnsupported,
+          "generic instantiation does not terminate (more than 256 nested instances)");
+  } else {
+    bodies_.push_back({id, declaration, nullptr, owner, this_local,
+                       declaration->is_const_method, generic.unit, std::move(bindings),
+                       std::move(body_values), false, std::move(instance_notes)});
+  }
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
   args = std::move(call_args);
@@ -5801,6 +5877,74 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     }
     return false;
   };
+  struct InferenceConflict {
+    InternedString param;
+    TypeId first = TypeId{};
+    TypeId second = TypeId{};
+    std::size_t first_arg = 0;
+    std::size_t second_arg = 0;
+    bool target = false;
+  };
+  struct ShapeFailure {
+    std::size_t argument = 0;
+    const ast::TypeExpr* pattern = nullptr;
+    TypeId actual = TypeId{};
+    std::vector<InternedString> unbound;
+  };
+  std::vector<ShapeFailure> shape_failures;
+  std::optional<InferenceConflict> inference_conflict;
+  // `infer_argument` is the current argument index; `infer_target` marks target-type inference.
+  std::size_t infer_argument = std::string::npos;
+  bool infer_target = false;
+  std::unordered_set<InternedString> inferred_params;
+  std::unordered_map<InternedString, std::size_t> inferred_at;
+  std::unordered_set<InternedString> target_bound;
+  const auto collect_pattern_params = [&](const auto& self, const ast::TypeExpr* type,
+                                          std::vector<InternedString>& out) -> void {
+    if (type == nullptr) return;
+    if (const auto param = is_type_param(type); param.has_value()) {
+      if (std::find(out.begin(), out.end(), *param) == out.end()) out.push_back(*param);
+      return;
+    }
+    if (type->kind == ast::NodeKind::GenericType) {
+      for (const ast::TypeExpr* argument :
+           static_cast<const ast::GenericType&>(*type).args) {
+        self(self, argument, out);
+      }
+      return;
+    }
+    if (type->kind == ast::NodeKind::PointerType) {
+      self(self, static_cast<const ast::PointerType&>(*type).element, out);
+      return;
+    }
+    if (type->kind == ast::NodeKind::ArrayType) {
+      self(self, static_cast<const ast::ArrayType&>(*type).element, out);
+      return;
+    }
+    if (type->kind == ast::NodeKind::FunctionType) {
+      const auto& function = static_cast<const ast::FunctionType&>(*type);
+      for (const ast::TypeExpr* parameter : function.params) self(self, parameter, out);
+      self(self, function.return_type, out);
+    }
+  };
+  const auto record_shape_failure = [&](const ast::TypeExpr* pattern, TypeId actual) {
+    if (infer_target || infer_argument == std::string::npos) return;
+    if (types_.is_error(actual) || types_.is_void(actual) || types_.is_null(actual)) return;
+    std::vector<InternedString> parameters;
+    collect_pattern_params(collect_pattern_params, pattern, parameters);
+    std::vector<InternedString> unbound;
+    for (InternedString parameter : parameters) {
+      // A parameter the target type bound still names the expected argument shape.
+      if (!type_bindings_.contains(parameter) || target_bound.contains(parameter)) {
+        unbound.push_back(parameter);
+      }
+    }
+    if (unbound.empty()) return;  // all parameters are fixed by arguments: a plain mismatch
+    for (const ShapeFailure& existing : shape_failures) {
+      if (existing.argument == infer_argument) return;
+    }
+    shape_failures.push_back({infer_argument, pattern, actual, std::move(unbound)});
+  };
   // Structural inference: binds type parameters inside `Option<T>` / `Result<T, E>`,
   // pointers, arrays, and function/delegate types from the argument's type.
   const auto infer_bindings = [&](const auto& self, const ast::TypeExpr* pattern,
@@ -5809,12 +5953,39 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     // A const-qualified target still names the same instantiated type for inference.
     if (types_.is_const(actual)) actual = types_.unqualified(actual);
     if (const auto param = is_type_param(pattern); param.has_value()) {
-      if (!type_bindings_.contains(*param)) type_bindings_[*param] = actual;
+      if (types_.is_void(actual) || types_.is_null(actual)) return;
+      if (!type_bindings_.contains(*param)) {
+        type_bindings_[*param] = actual;
+        if (infer_target) {
+          target_bound.insert(*param);
+        } else if (infer_argument != std::string::npos) {
+          inferred_params.insert(*param);
+          inferred_at.emplace(*param, infer_argument);
+        }
+      } else if (!inference_conflict) {
+        const TypeId bound = type_bindings_[*param];
+        if (bound != actual) {
+          if (infer_target) {
+            // Two parts of the target disagree. (A later argument does not override an earlier
+            // target binding; see the TODO on target inference.)
+            if (target_bound.contains(*param)) {
+              inference_conflict = InferenceConflict{*param, bound, actual, 0, 0, true};
+            }
+          } else if (infer_argument != std::string::npos &&
+                     inferred_params.contains(*param)) {
+            inference_conflict = InferenceConflict{*param, bound, actual,
+                                                   inferred_at[*param], infer_argument, false};
+          }
+        }
+      }
       return;
     }
     if (pattern->kind == ast::NodeKind::FunctionType) {
-      if (!types_.is_function_pointer(actual) && !types_.is_delegate(actual)) return;
       const auto& function = static_cast<const ast::FunctionType&>(*pattern);
+      if (!types_.is_function_pointer(actual) && !types_.is_delegate(actual)) {
+        record_shape_failure(pattern, actual);
+        return;
+      }
       const TypeInfo& info = types_.info(actual);
       for (std::size_t i = 0; i < function.params.size() && i < info.fields.size(); ++i) {
         self(self, function.params[i], info.fields[i].type);
@@ -5826,13 +5997,23 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
       if (types_.is_pointer(actual)) {
         self(self, static_cast<const ast::PointerType&>(*pattern).element,
              types_.info(actual).element);
+        return;
       }
+      // A static array decays to a pointer; inference uses the element type (S10.4.R03.2).
+      if (types_.kind(actual) == TypeKind::Array) {
+        self(self, static_cast<const ast::PointerType&>(*pattern).element,
+             types_.info(actual).element);
+        return;
+      }
+      record_shape_failure(pattern, actual);
       return;
     }
     if (pattern->kind == ast::NodeKind::ArrayType) {
       if (types_.kind(actual) == TypeKind::Array || types_.is_dynamic_array(actual)) {
         self(self, static_cast<const ast::ArrayType&>(*pattern).element,
              types_.info(actual).element);
+      } else {
+        record_shape_failure(pattern, actual);
       }
       return;
     }
@@ -5857,6 +6038,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
       }
     }
     if (pattern->kind != ast::NodeKind::GenericType || !types_.is_variant(actual)) {
+      record_shape_failure(pattern, actual);
       return;
     }
     const auto& generic = static_cast<const ast::GenericType&>(*pattern);
@@ -5874,15 +6056,21 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     if (name == "Option" && generic.args.size() == 1) {
       if (const auto some = payload_of("Some", 0); some.has_value()) {
         self(self, generic.args[0], *some);
+        return;
       }
     } else if (name == "Result" && generic.args.size() == 2) {
+      bool matched = false;
       if (const auto ok = payload_of("Ok", 0); ok.has_value()) {
         self(self, generic.args[0], *ok);
+        matched = true;
       }
       if (const auto err = payload_of("Err", 0); err.has_value()) {
         self(self, generic.args[1], *err);
+        matched = true;
       }
+      if (matched) return;
     }
+    record_shape_failure(pattern, actual);
   };
   const auto value_param_at = [&](InternedString candidate) -> bool {
     for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
@@ -5947,13 +6135,20 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
            types_.info(actual).element);
     }
   };
-  // The target type can infer parameters that arguments alone cannot (e.g. `Box<T> make`).
+  // Target inference runs first so arguments that need a parameter type (`Some(3)`, `null`) can
+  // be built against a known type instead of a separate deferral pass. Argument inference below
+  // only fills parameters the target left open.
+  // TODO: S10.4.R01.2 gives arguments priority over the target; that needs deferred-argument
+  //       typing so this pre-pass can go away.
   if (declaration->return_type != nullptr && expected.valid() &&
       !types_.is_error(expected) && !types_.is_void(expected)) {
+    infer_target = true;
+    infer_argument = std::string::npos;
     infer_bindings(infer_bindings, declaration->return_type, expected);
+    infer_target = false;
   }
-  // Whether a parameter type still mentions an unbound type/value parameter after target
-  // inference; only then is it necessary to build the argument untyped.
+  // Whether a parameter type still mentions an unbound type/value parameter; only then is it
+  // necessary to build the argument untyped.
   const auto has_unbound_param = [&](const auto& self,
                                      const ast::TypeExpr* type) -> bool {
     if (type == nullptr) return false;
@@ -5994,6 +6189,11 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     return false;
   };
   for (std::size_t i = 0; i < call.args.size(); ++i) {
+    if (i >= declaration->params.size()) {
+      args.push_back(build_expr(*call.args[i], TypeId{}));
+      continue;
+    }
+    infer_argument = i;
     const ast::Param& param = declaration->params[i];
     const std::optional<InternedString> parameter = is_type_param(param.type);
     if (param.mode == ast::ParamMode::Ref ||
@@ -6016,18 +6216,35 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     if (parameter.has_value()) {
       if (const auto bound = type_bindings_.find(*parameter);
           bound != type_bindings_.end()) {
+        // The parameter is already fixed; still detect a conflicting argument type so the
+        // diagnostic explains that inference stopped (the build below reports the conversion).
+        if (const auto actual = guess_expr_type(*call.args[i]); actual.has_value()) {
+          infer_bindings(infer_bindings, param.type, *actual);
+        }
         args.push_back(build_expr(*call.args[i], bound->second));
         continue;
       }
       const HirExprId argument = build_expr(*call.args[i], TypeId{});
       const TypeId actual = unit_.expr(argument).type;
-      if (!types_.is_error(actual)) type_bindings_[*parameter] = actual;
+      if (!types_.is_error(actual) && !types_.is_void(actual) &&
+          !types_.is_null(actual)) {
+        type_bindings_[*parameter] = actual;
+        inferred_params.insert(*parameter);
+        inferred_at.emplace(*parameter, i);
+      }
       args.push_back(argument);
       continue;
     }
     if (mentions_type_param(mentions_type_param, param.type) ||
         mentions_value_param(mentions_value_param, param.type)) {
       if (!has_unbound_param(has_unbound_param, param.type)) {
+        // All parameters are fixed, but the target may have fixed them: still check the
+        // argument's shape so a mismatch names the inference step instead of only the
+        // conversion (the guess is side-effect free; the real build below resolves it once).
+        if (const auto actual = guess_expr_type(*call.args[i]); actual.has_value()) {
+          infer_bindings(infer_bindings, param.type, *actual);
+          bind_array_values(bind_array_values, param.type, *actual);
+        }
         const TypeId expected_arg =
             param.type != nullptr ? lower_type(*param.type) : types_.error_type();
         args.push_back(build_expr(*call.args[i], expected_arg));
@@ -6045,6 +6262,99 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
     const TypeId expected = param.type != nullptr ? lower_type(*param.type)
             : types_.error_type();
     args.push_back(build_expr(*call.args[i], expected));
+  }
+
+  infer_argument = std::string::npos;
+  const bool exact_arity = call.args.size() == declaration->params.size();
+  bool inference_failed = !exact_arity;
+  if (inference_conflict.has_value()) {
+    inference_failed = true;
+    const InferenceConflict& conflict = *inference_conflict;
+    const std::string parameter = std::string(interner_.view(conflict.param));
+    if (conflict.target) {
+      error(span, DiagId::SemaTypeMismatch,
+            "the target type requires the type argument `" + parameter +
+                "` to be both `" + type_name(conflict.first) + "` and `" +
+                type_name(conflict.second) +
+                "`; write the type argument explicitly (`" +
+                std::string(interner_.view(name)) + "<...>(...)`)");
+    } else {
+      error(call.args[conflict.second_arg]->span, DiagId::SemaTypeMismatch,
+            "the type argument `" + parameter + "` inferred from argument " +
+                std::to_string(conflict.first_arg + 1) + " is `" +
+                type_name(conflict.first) + "`, but argument " +
+                std::to_string(conflict.second_arg + 1) + " gives `" +
+                type_name(conflict.second) + "`; write the type argument explicitly (`" +
+                std::string(interner_.view(name)) + "<...>(...)`)");
+    }
+  }
+  if (exact_arity) {
+    const auto parameter_list = [&](const std::vector<InternedString>& parameters) {
+      std::string list;
+      for (std::size_t i = 0; i < parameters.size(); ++i) {
+        if (i != 0) list += ", ";
+        list += "`" + std::string(interner_.view(parameters[i])) + "`";
+      }
+      return list;
+    };
+    std::vector<std::string> template_note;
+    if (declaration->span.file.valid()) {
+      const LineColumn location = sources_.line_column(declaration->span);
+      template_note.push_back("the template is declared at " +
+                              sources_.file(declaration->span.file).path + ":" +
+                              std::to_string(location.line));
+    }
+    std::unordered_set<InternedString> reported;
+    for (const ShapeFailure& failure : shape_failures) {
+      inference_failed = true;
+      bool already = false;
+      for (InternedString parameter : failure.unbound) {
+        if (reported.contains(parameter)) already = true;
+      }
+      if (already) continue;
+      for (InternedString parameter : failure.unbound) reported.insert(parameter);
+      error(call.args[failure.argument]->span, DiagId::SemaTypeMismatch,
+            "cannot infer the type argument" +
+                std::string(failure.unbound.size() == 1 ? "" : "s") + " " +
+                parameter_list(failure.unbound) + " from argument " +
+                std::to_string(failure.argument + 1) + ": `" +
+                type_name(failure.actual) + "` does not match the parameter type `" +
+                std::string(sources_.text(failure.pattern->span)) + "`",
+            template_note);
+    }
+    for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+      const InternedString parameter = declaration->type_params[i];
+      const bool is_value =
+          i < declaration->value_params.size() && declaration->value_params[i];
+      if (is_value) {
+        if (!value_bindings_.contains(parameter) && !reported.contains(parameter)) {
+          inference_failed = true;
+          error(span, DiagId::SemaTypeMismatch,
+                "cannot infer the value argument `" +
+                    std::string(interner_.view(parameter)) +
+                    "`; write it explicitly (`" + std::string(interner_.view(name)) +
+                    "<...>(...)`)");
+        }
+        continue;
+      }
+      if (type_bindings_.contains(parameter) || reported.contains(parameter)) continue;
+      inference_failed = true;
+      error(span, DiagId::SemaTypeMismatch,
+            "cannot infer the type argument `" + std::string(interner_.view(parameter)) +
+                "`; write the type argument explicitly (`" +
+                std::string(interner_.view(name)) + "<...>(...)`)",
+            template_note);
+    }
+  }
+  // A failed call still instantiates so the rest of the HIR stays well-formed; bind the
+  // missing parameters to the error type so lowering does not report a second, derived error.
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    const InternedString parameter = declaration->type_params[i];
+    if (i < declaration->value_params.size() && declaration->value_params[i]) {
+      if (!value_bindings_.contains(parameter)) value_bindings_[parameter] = 0;
+    } else if (!type_bindings_.contains(parameter)) {
+      type_bindings_[parameter] = types_.error_type();
+    }
   }
 
   const TypeId return_type =
@@ -6114,8 +6424,45 @@ std::optional<FuncId> HirBuilder::resolve_generic_call(
   const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
   if (current_func_id_.valid()) current_ = &unit_.function(current_func_id_);
   generic_func_instances_.emplace(instance_key, id);
-  bodies_.push_back({id, declaration, nullptr, TypeId{}, LocalId{}, false,
-                     generic.unit, std::move(bindings), std::move(body_values)});
+  std::string instance_display = std::string(interner_.view(name)) + "<";
+  for (std::size_t i = 0; i < declaration->type_params.size(); ++i) {
+    if (i != 0) instance_display += ", ";
+    const InternedString parameter = declaration->type_params[i];
+    const bool is_value =
+        i < declaration->value_params.size() && declaration->value_params[i];
+    if (is_value) {
+      std::int64_t value = 0;
+      for (const auto& entry : body_values) {
+        if (entry.first == parameter) value = entry.second;
+      }
+      instance_display += std::to_string(value);
+    } else {
+      TypeId argument = types_.error_type();
+      for (const auto& entry : bindings) {
+        if (entry.first == parameter) argument = entry.second;
+      }
+      instance_display += type_name(argument);
+    }
+  }
+  instance_display += ">";
+  std::vector<std::string> instance_notes = current_instance_notes_;
+  std::string request_note = "while instantiating `" + instance_display + "`";
+  if (span.file.valid()) {
+    const LineColumn location = sources_.line_column(span);
+    request_note += " (requested at " + sources_.file(span.file).path + ":" +
+                    std::to_string(location.line) + ")";
+  }
+  instance_notes.push_back(std::move(request_note));
+  if (!inference_failed) {
+    if (current_instance_notes_.size() >= 256) {
+      error(span, DiagId::SemaUnsupported,
+            "generic instantiation does not terminate (more than 256 nested instances)");
+    } else {
+      bodies_.push_back({id, declaration, nullptr, TypeId{}, LocalId{}, false,
+                         generic.unit, std::move(bindings), std::move(body_values), false,
+                         std::move(instance_notes)});
+    }
+  }
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
   return id;
@@ -6685,6 +7032,13 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
           "recursive generic interface instantiation is not allowed");
     return types_.error_type();
   }
+
+  InstantiationDepthGuard depth_guard(generic_depth_);
+  if (generic_depth_ > 256) {
+    error(span, DiagId::SemaUnsupported,
+          "generic instantiation does not terminate (more than 256 nested instances)");
+    return types_.error_type();
+  }
   std::string display = std::string(interner_.view(declaration->name)) + "<";
   for (std::size_t i = 0; i < arguments.size(); ++i) {
     if (i != 0) display += ", ";
@@ -6891,7 +7245,7 @@ void HirBuilder::synthesize_interface_defaults(
         operator_types_.insert(instance.value());
         bodies_.push_back({id, nullptr, signature.declaration->body, instance,
                            LocalId{}, signature.is_const, interface_unit,
-                           bindings, {}, true});
+                           bindings, {}, true, {}});
         current_unit_ = saved_unit;
         continue;
       }
@@ -6916,7 +7270,7 @@ void HirBuilder::synthesize_interface_defaults(
         static_method_ids_.emplace(key, id);
         static_method_private_.emplace(key, false);
         bodies_.push_back({id, nullptr, signature.declaration->body, instance,
-                           LocalId{}, false, interface_unit, bindings, {}, true});
+                           LocalId{}, false, interface_unit, bindings, {}, true, {}});
         current_unit_ = saved_unit;
         continue;
       }
@@ -6949,7 +7303,7 @@ void HirBuilder::synthesize_interface_defaults(
       method_private_.emplace(key, false);
       bodies_.push_back({id, nullptr, signature.declaration->body, instance,
                          this_local, signature.is_const, interface_unit,
-                         bindings, {}, false});
+                         bindings, {}, false, {}});
       current_unit_ = saved_unit;
     }
   }
@@ -6990,6 +7344,13 @@ TypeId HirBuilder::instantiate_generic_class(
   if (!generic_in_progress_.insert(instance_key).second) {
     error(span, DiagId::SemaUnsupported,
           "recursive generic instantiation by value is not allowed");
+    return types_.error_type();
+  }
+
+  InstantiationDepthGuard depth_guard(generic_depth_);
+  if (generic_depth_ > 256) {
+    error(span, DiagId::SemaUnsupported,
+          "generic instantiation does not terminate (more than 256 nested instances)");
     return types_.error_type();
   }
   std::string display = std::string(interner_.view(declaration->name)) + "<";
@@ -7182,7 +7543,7 @@ TypeId HirBuilder::instantiate_generic_class(
       }
     }
     bodies_.push_back({id, method, nullptr, instance, this_local,
-                       method->is_const_method, generic.unit, bindings, {}, is_static});
+                       method->is_const_method, generic.unit, bindings, {}, is_static, {}});
   }
   if (!ctor_lists_.contains(instance.value())) {
     bool has_default = false;
@@ -7268,6 +7629,13 @@ TypeId HirBuilder::instantiate_generic_variant(
   if (!generic_in_progress_.insert(instance_key).second) {
     error(span, DiagId::SemaUnsupported,
           "recursive generic instantiation by value is not allowed");
+    return types_.error_type();
+  }
+
+  InstantiationDepthGuard depth_guard(generic_depth_);
+  if (generic_depth_ > 256) {
+    error(span, DiagId::SemaUnsupported,
+          "generic instantiation does not terminate (more than 256 nested instances)");
     return types_.error_type();
   }
   std::string display = std::string(interner_.view(declaration->name)) + "<";
@@ -14949,7 +15317,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
         }
         const std::string generic_name(interner_.view(callee_name));
         const auto candidates = find_generic_functions(generic_name);
-        if (const auto* generic = pick_generic_function(candidates, call)) {
+        bool ambiguous = false;
+        const auto* generic = pick_generic_function(candidates, call, &ambiguous);
+        if (ambiguous) {
+          error(expr.span, DiagId::SemaDuplicateName,
+                "generic function `" + generic_name +
+                    "` is ambiguous; qualify it with a unit name");
+          return make_error(expr.span);
+        }
+        if (generic != nullptr) {
           std::vector<HirExprId> explicit_args;
           if (auto instance = resolve_generic_call(*generic, callee_name, call,
                                                    expr.span, explicit_args,
@@ -15010,7 +15386,15 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
       if (!callee) {
         const auto candidates =
             find_generic_functions(std::string(interner_.view(callee_name)));
-        if (const auto* generic = pick_generic_function(candidates, call)) {
+        bool ambiguous = false;
+        const auto* generic = pick_generic_function(candidates, call, &ambiguous);
+        if (ambiguous) {
+          error(expr.span, DiagId::SemaDuplicateName,
+                "generic function `" + std::string(interner_.view(callee_name)) +
+                    "` is ambiguous; qualify it with a unit name");
+          return make_error(expr.span);
+        }
+        if (generic != nullptr) {
           if (auto instance = resolve_generic_call(*generic, callee_name, call,
                                                    expr.span, generic_args, nullptr,
                                                    expected)) {
