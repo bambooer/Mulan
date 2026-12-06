@@ -11575,6 +11575,70 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
     return HirStmtId{};
   }
   const bool variant_match = types_.is_variant(type);
+  struct OrAlternative {
+    std::size_t index = 0;
+    std::vector<InternedString> bindings;
+    std::vector<int> modes;  // 0 value, 1 ref, 2 const ref
+  };
+  const auto describe_or_alternative = [&](const ast::Expr& pattern)
+      -> std::optional<OrAlternative> {
+    const ast::Expr* base = nullptr;
+    const ast::CallExpr* call = nullptr;
+    InternedString alternative_name{};
+    if (pattern.kind == ast::NodeKind::Field) {
+      const auto& field = static_cast<const ast::FieldExpr&>(pattern);
+      base = field.base;
+      alternative_name = field.field;
+    } else if (pattern.kind == ast::NodeKind::Identifier) {
+      alternative_name = static_cast<const ast::IdentifierExpr&>(pattern).name;
+    } else if (pattern.kind == ast::NodeKind::Call) {
+      call = static_cast<const ast::CallExpr*>(&pattern);
+      if (call->callee->kind == ast::NodeKind::Field) {
+        const auto& field = static_cast<const ast::FieldExpr&>(*call->callee);
+        base = field.base;
+        alternative_name = field.field;
+      } else if (call->callee->kind == ast::NodeKind::Identifier) {
+        alternative_name =
+            static_cast<const ast::IdentifierExpr&>(*call->callee).name;
+      } else {
+        return std::nullopt;
+      }
+    } else {
+      return std::nullopt;
+    }
+    if (!alternative_name.valid()) return std::nullopt;
+    if (base != nullptr) {
+      if (base->kind != ast::NodeKind::Identifier &&
+          base->kind != ast::NodeKind::TypeName) {
+        return std::nullopt;
+      }
+      const auto pattern_type = variant_type_of_base(*base);
+      if (!pattern_type.has_value() || *pattern_type != type) return std::nullopt;
+    }
+    const TypeInfo& info = types_.info(type);
+    for (std::size_t i = 0; i < info.alternatives.size(); ++i) {
+      if (info.alternatives[i].name != interner_.view(alternative_name)) continue;
+      OrAlternative alternative;
+      alternative.index = i;
+      if (call != nullptr) {
+        for (const ast::Expr* argument : call->args) {
+          if (argument->kind == ast::NodeKind::BindingRefExpr) {
+            const auto& ref = static_cast<const ast::BindingRefExpr&>(*argument);
+            alternative.bindings.push_back(ref.name);
+            alternative.modes.push_back(ref.is_const_ref ? 2 : 1);
+          } else if (argument->kind == ast::NodeKind::Identifier) {
+            alternative.bindings.push_back(
+                static_cast<const ast::IdentifierExpr&>(*argument).name);
+            alternative.modes.push_back(0);
+          } else {
+            return std::nullopt;
+          }
+        }
+      }
+      return alternative;
+    }
+    return std::nullopt;
+  };
   std::vector<ast::MatchArmAst> expanded_arms;
   bool any_or_pattern = false;
   for (const ast::MatchArmAst& arm : input_arms) {
@@ -11593,7 +11657,61 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
       }
     };
     flatten(arm.pattern);
-    if (alternatives.size() > 1) any_or_pattern = true;
+    if (alternatives.size() > 1) {
+      any_or_pattern = true;
+      if (variant_match) {
+        std::vector<OrAlternative> described;
+        bool complete = true;
+        for (const ast::Expr* alternative : alternatives) {
+          const auto described_one = describe_or_alternative(*alternative);
+          if (!described_one.has_value()) {
+            complete = false;
+            break;
+          }
+          described.push_back(*described_one);
+        }
+        if (complete && !described.empty()) {
+          const TypeInfo& info = types_.info(type);
+          bool reported = false;
+          for (std::size_t i = 0; i < described.size() && !reported; ++i) {
+            for (std::size_t j = i + 1; j < described.size() && !reported; ++j) {
+              if (described[i].index != described[j].index) continue;
+              error(arm.span, DiagId::SemaDuplicateName,
+                    "alternative `" + info.alternatives[described[i].index].name +
+                        "` appears twice in one or-pattern");
+              reported = true;
+            }
+          }
+          const OrAlternative& first = described.front();
+          const VariantAlt& first_alt = info.alternatives[first.index];
+          if (!reported && first.bindings.size() == first_alt.payload.size()) {
+            for (std::size_t i = 1; i < described.size() && !reported; ++i) {
+              const OrAlternative& current = described[i];
+              const VariantAlt& current_alt = info.alternatives[current.index];
+              if (current.bindings.size() != current_alt.payload.size()) continue;
+              if (current.bindings != first.bindings || current.modes != first.modes) {
+                error(arm.span, DiagId::SemaTypeMismatch,
+                      "every alternative of an or-pattern must bind the same names "
+                      "in the same order with the same binding modes");
+                reported = true;
+                break;
+              }
+              for (std::size_t k = 0; k < first_alt.payload.size(); ++k) {
+                if (first_alt.payload[k] == current_alt.payload[k]) continue;
+                error(arm.span, DiagId::SemaTypeMismatch,
+                      "or-pattern alternatives bind `" +
+                          std::string(interner_.view(first.bindings[k])) +
+                          "` with different types (`" + first_alt.name + "` gives `" +
+                          type_name(first_alt.payload[k]) + "`, `" + current_alt.name +
+                          "` gives `" + type_name(current_alt.payload[k]) + "`)");
+                reported = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
     for (const ast::Expr* alternative : alternatives) {
       ast::MatchArmAst copy = arm;
       copy.pattern = const_cast<ast::Expr*>(alternative);
@@ -11617,6 +11735,74 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   }
   if (has_guard && variant_match) {
     return build_variant_guarded_match(scrutinee_expr, arm_list, span, scrutinee, type, result_local, result_type);
+  }
+  // Empty ranges and overlapping constant/range patterns are unreachable (05 S05.2.R04.7).
+  if (has_range_pattern && types_.is_integer(type)) {
+    struct CoveredRange {
+      std::int64_t low = 0;
+      std::int64_t high = 0;
+    };
+    std::vector<CoveredRange> covered;
+    for (const ast::MatchArmAst& arm : arm_list) {
+      if (arm.pattern == nullptr) continue;
+      std::int64_t low = 0;
+      std::int64_t high = 0;
+      std::string text;
+      if (arm.pattern->kind == ast::NodeKind::RangePatternExpr) {
+        const auto& range = static_cast<const ast::RangePatternExpr&>(*arm.pattern);
+        const auto begin = eval_manifest(*range.begin);
+        const auto end = eval_manifest(*range.end);
+        if (!begin.has_value() || !end.has_value() ||
+            begin->kind != ManifestConstant::Kind::Integer ||
+            end->kind != ManifestConstant::Kind::Integer) {
+          continue;
+        }
+        low = begin->integer;
+        high = end->integer;
+        text = std::string(sources_.text(range.begin->span)) +
+               (range.inclusive ? "..=" : "..") +
+               std::string(sources_.text(range.end->span));
+        if (!range.inclusive) {
+          if (high == std::numeric_limits<std::int64_t>::min()) {
+            error(arm.span, DiagId::SemaLiteralRange,
+                  "match range `" + text + "` is empty");
+            continue;
+          }
+          --high;
+        }
+        if (low > high) {
+          error(arm.span, DiagId::SemaLiteralRange,
+                "match range `" + text + "` is empty");
+          continue;
+        }
+      } else {
+        if (arm.guard != nullptr) continue;
+        const auto value = eval_manifest(*arm.pattern);
+        if (!value.has_value() ||
+            value->kind != ManifestConstant::Kind::Integer) {
+          continue;
+        }
+        low = value->integer;
+        high = value->integer;
+        text = std::to_string(low);
+      }
+      // A guarded range still names a reachable pattern when the guard fails, so only
+      // unguarded arms cover values for overlap/unreachability.
+      if (arm.guard != nullptr) continue;
+      bool overlaps = false;
+      for (const CoveredRange& previous : covered) {
+        if (low <= previous.high && previous.low <= high) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) {
+        error(arm.span, DiagId::SemaDuplicateName,
+              "overlapping match patterns");
+        continue;
+      }
+      covered.push_back({low, high});
+    }
   }
   const bool nullable_match = !types_.is_error(type) &&
                               (types_.is_class(type) || types_.is_interface_value(type));

@@ -3981,6 +3981,14 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 694 — 2026-12-06
+
+Match pattern reachability and or-pattern consistency.
+
+- Constant/range match patterns that are empty or overlap an earlier unguarded arm are rejected as unreachable (`E_SEMA_LITERAL_RANGE` / `E_SEMA_DUPLICATE_NAME`); a guarded range still checks emptiness but does not cover values.
+- Or-pattern alternatives must bind the same names in the same order with the same binding modes and matching payload types; duplicate alternatives in one or-pattern are rejected (05 S05.2.R04).
+- Regression: `match_const_empty_range`, `match_const_overlap`, `match_or_type_mismatch`, `match_or_bind_mismatch`; 644/644.
+
 #### build 693 — 2026-12-06
 
 Generic inference diagnostics, instantiation chains, and the 256-level instantiation limit.
