@@ -6,13 +6,19 @@
 // pass:      driver
 // concept:   driver
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -74,6 +80,8 @@ constexpr char kUsage[] =
     "  build FILE [-o OUT] [--run] [--cc C]\n"
     "                         compile and link FILE into an executable\n"
     "                         (--release: wrap signed overflow / mask shifts)\n"
+    "  test [DIR] [-j N] [--filter S] [--cc C]\n"
+    "                         build and run every test_*.mu under DIR (exit 0 = pass)\n"
     "  --help                 print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
@@ -466,6 +474,280 @@ int dump_config(const std::map<std::string, std::string>& defines) {
   return kExitOk;
 }
 
+std::string resolve_program(std::string_view argv0) {
+  std::error_code ec;
+  const std::filesystem::path given{std::string(argv0)};
+  if (given.has_parent_path() || std::filesystem::exists(given, ec)) {
+    const auto absolute = std::filesystem::absolute(given, ec);
+    return ec ? given.string() : absolute.string();
+  }
+  if (const char* path = std::getenv("PATH"); path != nullptr) {
+#ifdef _WIN32
+    constexpr char kSeparator = ';';
+    const std::vector<std::string> suffixes{"", ".exe"};
+#else
+    constexpr char kSeparator = ':';
+    const std::vector<std::string> suffixes{""};
+#endif
+    std::string_view entries(path);
+    while (!entries.empty()) {
+      const std::size_t separator = entries.find(kSeparator);
+      const std::string directory(entries.substr(0, separator));
+      if (!directory.empty()) {
+        for (const std::string& suffix : suffixes) {
+          std::filesystem::path candidate(directory);
+          candidate /= std::string(argv0) + suffix;
+          if (std::filesystem::is_regular_file(candidate, ec)) {
+            return std::filesystem::absolute(candidate, ec).string();
+          }
+        }
+      }
+      if (separator == std::string_view::npos) break;
+      entries.remove_prefix(separator + 1);
+    }
+  }
+  return std::string(argv0);
+}
+
+int child_exit_code(int status) {
+#ifdef _WIN32
+  return status;
+#else
+  if (status == -1) return -1;
+  if (WIFEXITED(status)) return WEXITSTATUS(status);
+  if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+  return -1;
+#endif
+}
+
+std::string read_test_log(const std::filesystem::path& path) {
+  std::ifstream stream(path, std::ios::binary);
+  if (!stream) return {};
+  const std::string text((std::istreambuf_iterator<char>(stream)),
+                         std::istreambuf_iterator<char>());
+  // Drop the driver's own "ok: <output>" status line; diagnostics and program
+  // output are kept for the failure report.
+  std::string filtered;
+  std::size_t begin = 0;
+  while (begin < text.size()) {
+    const std::size_t end = text.find('\n', begin);
+    const std::size_t length = (end == std::string::npos ? text.size() : end) - begin;
+    const std::string_view line(text.data() + begin, length);
+    if (!line.starts_with("ok: ")) {
+      filtered.append(line);
+      if (end != std::string::npos) filtered += '\n';
+    }
+    if (end == std::string::npos) break;
+    begin = end + 1;
+  }
+  return filtered;
+}
+
+struct TestFile {
+  std::filesystem::path path;
+  std::string display;
+};
+
+std::vector<TestFile> discover_tests(const std::filesystem::path& root,
+                                     const std::string& filter) {
+  std::vector<TestFile> tests;
+  std::error_code ec;
+  std::filesystem::recursive_directory_iterator iterator(
+      root, std::filesystem::directory_options::skip_permission_denied, ec);
+  const std::filesystem::recursive_directory_iterator end;
+  for (; iterator != end; iterator.increment(ec)) {
+    if (ec) {
+      ec.clear();
+      continue;
+    }
+    const std::filesystem::directory_entry entry = *iterator;
+    const std::string name = entry.path().filename().string();
+    if (entry.is_directory(ec)) {
+      if (name == "build" || name == ".git" || name == "node_modules") {
+        iterator.disable_recursion_pending();
+      }
+      continue;
+    }
+    if (!entry.is_regular_file(ec)) continue;
+    if (!name.starts_with("test_") || entry.path().extension() != ".mu") continue;
+    std::error_code relative_ec;
+    const auto relative = std::filesystem::relative(
+        entry.path(), std::filesystem::current_path(), relative_ec);
+    const std::string display =
+        relative_ec || relative.empty() ? entry.path().string() : relative.string();
+    if (!filter.empty() && display.find(filter) == std::string::npos) continue;
+    tests.push_back({entry.path(), display});
+  }
+  std::sort(tests.begin(), tests.end(), [](const TestFile& lhs, const TestFile& rhs) {
+    return lhs.display < rhs.display;
+  });
+  return tests;
+}
+
+bool parse_jobs(std::string_view text, unsigned& jobs) {
+  if (text.empty()) return false;
+  unsigned value = 0;
+  for (char ch : text) {
+    if (ch < '0' || ch > '9') return false;
+    value = value * 10 + static_cast<unsigned>(ch - '0');
+    if (value > 64) return false;
+  }
+  if (value == 0) return false;
+  jobs = value;
+  return true;
+}
+
+int run_tests(const std::vector<std::string>& args,
+              const std::map<std::string, std::string>& defines) {
+  std::filesystem::path root = "tests";
+  std::string filter;
+  std::string cc;
+  unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
+  for (std::size_t i = 2; i < args.size(); ++i) {
+    const std::string& argument = args[i];
+    if (argument == "-j" || argument == "--jobs") {
+      if (i + 1 >= args.size() || !parse_jobs(args[i + 1], jobs)) {
+        std::cerr << "muc: " << argument << " requires an integer in 1..64\n";
+        return kExitUsage;
+      }
+      ++i;
+      continue;
+    }
+    if (argument.rfind("--jobs=", 0) == 0) {
+      if (!parse_jobs(std::string_view(argument).substr(7), jobs)) {
+        std::cerr << "muc: --jobs requires an integer in 1..64\n";
+        return kExitUsage;
+      }
+      continue;
+    }
+    if (argument.rfind("-j", 0) == 0 && argument.size() > 2) {
+      if (!parse_jobs(std::string_view(argument).substr(2), jobs)) {
+        std::cerr << "muc: -j requires an integer in 1..64\n";
+        return kExitUsage;
+      }
+      continue;
+    }
+    if (argument == "--filter") {
+      if (i + 1 >= args.size()) {
+        std::cerr << "muc: --filter requires a substring\n";
+        return kExitUsage;
+      }
+      filter = args[++i];
+      continue;
+    }
+    if (argument.rfind("--filter=", 0) == 0) {
+      filter = argument.substr(9);
+      continue;
+    }
+    if (argument == "--cc") {
+      if (i + 1 >= args.size()) {
+        std::cerr << "muc: --cc requires a compiler command\n";
+        return kExitUsage;
+      }
+      cc = args[++i];
+      continue;
+    }
+    if (argument.rfind("--cc=", 0) == 0) {
+      cc = argument.substr(5);
+      continue;
+    }
+    if (!argument.empty() && argument[0] == '-') {
+      std::cerr << "muc: unknown test option '" << argument << "'\n";
+      return kExitUsage;
+    }
+    root = argument;
+  }
+
+  std::error_code ec;
+  if (!std::filesystem::is_directory(root, ec)) {
+    std::cerr << "muc: test directory '" << root.string() << "' does not exist\n";
+    return kExitFailure;
+  }
+  const std::vector<TestFile> tests = discover_tests(root, filter);
+  if (tests.empty()) {
+    std::cerr << "muc: no test_*.mu files found under '" << root.string() << "'\n";
+    return kExitFailure;
+  }
+
+  std::string flags;
+  if (g_build_config.mode == muc::BuildMode::Release) flags += " --release";
+  if (g_single_thread) flags += " --single-thread";
+  if (g_debug_info_requested) flags += " -g";
+  if (g_max_nesting != 256) flags += " --max-nesting=" + std::to_string(g_max_nesting);
+  for (const auto& [name, value] : defines) {
+    flags += " --define " + shell_quote(name + "=" + value);
+  }
+  for (const std::filesystem::path& include : g_include_roots) {
+    flags += " -I " + shell_quote(include.string());
+  }
+
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const std::filesystem::path temp =
+      std::filesystem::temp_directory_path(ec) / ("muc-test-" + std::to_string(stamp));
+  std::filesystem::create_directories(temp, ec);
+  if (ec) {
+    std::cerr << "muc: cannot create the test output directory: " << ec.message() << '\n';
+    return kExitFailure;
+  }
+
+  const std::string self = resolve_program(args[0]);
+#ifdef _WIN32
+  constexpr const char* kExecutableSuffix = ".exe";
+#else
+  constexpr const char* kExecutableSuffix = "";
+#endif
+
+  struct Outcome {
+    std::string display;
+    int code = -1;
+    std::string log;
+  };
+  std::vector<Outcome> outcomes(tests.size());
+  std::atomic<std::size_t> next{0};
+  const auto worker = [&]() {
+    for (;;) {
+      const std::size_t index = next.fetch_add(1);
+      if (index >= tests.size()) return;
+      const TestFile& test = tests[index];
+      const std::string stem = "case" + std::to_string(index);
+      const std::filesystem::path output = temp / (stem + kExecutableSuffix);
+      const std::filesystem::path log = temp / (stem + ".log");
+      std::string command = shell_quote(self) + " build " +
+                            shell_quote(test.path.string()) + " -o " +
+                            shell_quote(output.string()) + " --run" + flags;
+      if (!cc.empty()) command += " --cc " + shell_quote(cc);
+      command += " > " + shell_quote(log.string()) + " 2>&1";
+      const int status = child_exit_code(run_command(command));
+      outcomes[index] = {test.display, status, read_test_log(log)};
+    }
+  };
+
+  std::vector<std::thread> workers;
+  const unsigned worker_count =
+      std::min<unsigned>(jobs, static_cast<unsigned>(tests.size()));
+  workers.reserve(worker_count);
+  for (unsigned i = 0; i < worker_count; ++i) workers.emplace_back(worker);
+  for (std::thread& thread : workers) thread.join();
+
+  std::size_t passed = 0;
+  for (const Outcome& outcome : outcomes) {
+    if (outcome.code == 0) {
+      ++passed;
+      std::cout << "ok: " << outcome.display << '\n';
+      continue;
+    }
+    std::cout << "FAIL: " << outcome.display << " (exit " << outcome.code << ")\n";
+    if (!outcome.log.empty()) {
+      std::cout << outcome.log;
+      if (outcome.log.back() != '\n') std::cout << '\n';
+    }
+  }
+  std::cout << passed << " passed, " << outcomes.size() - passed << " failed, "
+            << outcomes.size() << " total\n";
+  std::filesystem::remove_all(temp, ec);
+  return passed == outcomes.size() ? kExitOk : kExitFailure;
+}
+
 int run(int argc, char** argv) {
   std::map<std::string, std::string> defines;
   std::vector<std::string> args;
@@ -602,6 +884,7 @@ int run(int argc, char** argv) {
     return dump_tokens(args[2].c_str());
   }
   if (command == "build") return run_build(args, defines);
+  if (command == "test") return run_tests(args, defines);
 
   if (command == "--check" || command == "--dump-hir" || command == "--verify-hir" ||
       command == "--dump-mir" || command == "--verify-mir" || command == "--dump-llvm") {

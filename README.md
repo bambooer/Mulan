@@ -50,7 +50,7 @@ Implemented today:
 - **C interop** — `extern` C functions and globals, `c"..."` C strings, and calls into C
   libraries from `unsafe` blocks.
 - **Tooling** — `--check`, `--dump-tokens`, `--dump-hir`, `--dump-mir`, `--dump-llvm`,
-  HIR/MIR verification, and stable diagnostic IDs.
+  HIR/MIR verification, stable diagnostic IDs, and `muc test` (a parallel `test_*.mu` runner).
 
 Not implemented yet:
 

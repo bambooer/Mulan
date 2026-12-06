@@ -231,6 +231,15 @@ if(MUC_BUILD_TESTS)
             "-DCC=${CMAKE_C_COMPILER}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_shell_quote.cmake")
 
+  add_test(NAME cli_muc_test
+    COMMAND muc test "${CMAKE_CURRENT_SOURCE_DIR}/tests/muc_test" -j 2
+            --cc "${CMAKE_C_COMPILER}")
+  add_test(NAME cli_muc_test_reports_failure
+    COMMAND "${CMAKE_COMMAND}" "-DMUC=$<TARGET_FILE:muc>"
+            "-DCC=${CMAKE_C_COMPILER}"
+            "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/muc_test_failure"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_muc_test_failure.cmake")
+
   set(MUC_LOOP "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/loop.mu")
   set(MUC_LOOP_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/loop${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_loop
