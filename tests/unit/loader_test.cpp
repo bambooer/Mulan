@@ -279,3 +279,20 @@ MU_TEST(loader, does_not_export_negative_signed_initializer_as_ulong) {
   CHECK(!loaded.units.ok);
   CHECK(loaded.diag.has_errors());
 }
+
+MU_TEST(loader, imported_constants_use_width_aware_integer_promotions) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const long NEGATIVE = -1L;\n"
+            "public const uint ONE = 1u;\n");
+  dir.write("main.mu",
+            "use flags;\n"
+            "#if NEGATIVE < ONE { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(loaded.units.ok);
+  CHECK(!loaded.diag.has_errors());
+  if (!loaded.units.ok) return;
+  const auto& entry = loaded.units.units[loaded.units.entry_index];
+  CHECK_EQ(entry.program.functions.size(), 1u);
+}
