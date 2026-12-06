@@ -126,6 +126,20 @@ class Evaluator {
     ok_ = false;
   }
 
+  bool enter_nesting(Span span) {
+    constexpr std::size_t kMaxNesting = 256;
+    if (nesting_depth_ >= kMaxNesting) {
+      fail(span, "directive condition nesting exceeds the 256-level limit");
+      return false;
+    }
+    ++nesting_depth_;
+    return true;
+  }
+
+  void leave_nesting() {
+    if (nesting_depth_ > 0) --nesting_depth_;
+  }
+
   Value parse_or() {
     Value lhs = parse_and();
     while (at_keyword("or")) {
@@ -157,7 +171,9 @@ class Evaluator {
   Value parse_not() {
     if (at_keyword("not")) {
       const Span span = advance().span;
+      if (!enter_nesting(span)) return Value{};
       Value operand = parse_not();
+      leave_nesting();
       if (operand.kind != Value::Kind::Bool) {
         fail(span, "'not' requires a bool operand");
         return Value{Value::Kind::Bool, 0, false, {}, {}};
@@ -305,7 +321,9 @@ class Evaluator {
   Value parse_unary() {
     if (at(TokenKind::Minus) || at(TokenKind::Plus)) {
       const Token& op = advance();
+      if (!enter_nesting(op.span)) return Value{};
       Value operand = parse_unary();
+      leave_nesting();
       if (operand.kind != Value::Kind::Int && operand.kind != Value::Kind::Float) {
         fail(op.span, "unary sign requires a number");
         return Value{};
@@ -480,7 +498,9 @@ class Evaluator {
       return value;
     }
     if (token.kind == TokenKind::LParen) {
+      if (!enter_nesting(token.span)) return Value{};
       Value value = parse_or();
+      leave_nesting();
       if (!match(TokenKind::RParen)) fail(token.span, "expected ')' in directive condition");
       return value;
     }
