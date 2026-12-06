@@ -21,6 +21,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "base/integer_ops.hpp"
 #include "base/parse.hpp"
 #include "base/string_interner.hpp"
 #include "load/unit_loader.hpp"
@@ -190,6 +191,8 @@ struct ConstValue {
   enum class Kind { Integer, Float, Bool, Null } kind = Kind::Integer;
   std::int64_t integer = 0;
   double floating = 0.0;
+  int bits = 32;             // Integer only: effective width after promotion
+  bool is_unsigned = false;  // Integer only
 };
 
 std::optional<ConstValue> eval_const_expression(
@@ -198,14 +201,42 @@ std::optional<ConstValue> eval_const_expression(
     const std::function<void(const ast::Expr&, std::string_view)>& report = {},
     const std::function<std::optional<ConstValue>(const ast::CastExpr&, const ConstValue&)>&
         cast = {}) {
+  const auto promote = [](ConstValue value) {
+    if (value.kind != ConstValue::Kind::Integer) return value;
+    const int_ops::Promoted promoted =
+        int_ops::promote(value.integer, value.bits, value.is_unsigned);
+    value.integer = promoted.value;
+    value.bits = promoted.bits;
+    value.is_unsigned = promoted.is_unsigned;
+    return value;
+  };
+  const auto integer = [](std::int64_t value, int bits, bool is_unsigned) {
+    return ConstValue{ConstValue::Kind::Integer, value, 0.0, bits, is_unsigned};
+  };
+  const auto overflow = [&]() -> std::optional<ConstValue> {
+    if (report) report(expr, "integer overflow in constant expression");
+    return std::nullopt;
+  };
+
   if (expr.kind == ast::NodeKind::Identifier && resolve) {
     return resolve(static_cast<const ast::IdentifierExpr&>(expr).name);
   }
   if (expr.kind == ast::NodeKind::IntLiteral) {
-    return ConstValue{ConstValue::Kind::Integer,
-                      static_cast<std::int64_t>(
-                          static_cast<const ast::IntLiteral&>(expr).value),
-                      0.0};
+    const auto& literal = static_cast<const ast::IntLiteral&>(expr);
+    int bits = 32;
+    bool is_unsigned = false;
+    switch (literal.suffix) {
+      case IntSuffix::U: is_unsigned = true; break;
+      case IntSuffix::L: bits = 64; break;
+      case IntSuffix::UL:
+        bits = 64;
+        is_unsigned = true;
+        break;
+      case IntSuffix::None:
+        bits = literal.value <= 0x7FFFFFFFULL ? 32 : 64;
+        break;
+    }
+    return integer(static_cast<std::int64_t>(literal.value), bits, is_unsigned);
   }
   if (expr.kind == ast::NodeKind::FloatLiteral) {
     const auto& literal = static_cast<const ast::FloatLiteral&>(expr);
@@ -220,8 +251,10 @@ std::optional<ConstValue> eval_const_expression(
                       static_cast<const ast::BoolLiteral&>(expr).value ? 1 : 0, 0.0};
   }
   if (expr.kind == ast::NodeKind::CharLiteral) {
-    return ConstValue{ConstValue::Kind::Integer,
-                      static_cast<const ast::CharLiteral&>(expr).value, 0.0};
+    // `char` is signed 8-bit; keep the literal's mathematical value.
+    const auto value = static_cast<std::uint8_t>(
+        static_cast<const ast::CharLiteral&>(expr).value);
+    return integer(int_ops::wrap_integer(value, 8, false), 8, false);
   }
   if (expr.kind == ast::NodeKind::NullLiteral) {
     return ConstValue{ConstValue::Kind::Null, 0, 0.0};
@@ -238,19 +271,31 @@ std::optional<ConstValue> eval_const_expression(
     const auto value = eval_const_expression(*unary.operand, resolve, report, cast);
     if (!value) return std::nullopt;
     switch (unary.op) {
-      case UnaryOp::Negate:
-        if (value->kind == ConstValue::Kind::Float) {
-          return ConstValue{ConstValue::Kind::Float, 0, -value->floating};
+      case UnaryOp::Negate: {
+        ConstValue operand = promote(*value);
+        if (operand.kind == ConstValue::Kind::Float) {
+          return ConstValue{ConstValue::Kind::Float, 0, -operand.floating};
         }
-        // S02.5.R07.5: a constant expression cannot overflow.
-        if (value->integer == std::numeric_limits<std::int64_t>::min()) {
-          if (report) report(expr, "integer overflow in constant expression");
-          return std::nullopt;
+        if (operand.kind != ConstValue::Kind::Integer) return std::nullopt;
+        if (operand.is_unsigned) {
+          const auto raw = static_cast<std::uint64_t>(0) -
+                           static_cast<std::uint64_t>(operand.integer);
+          return integer(int_ops::wrap_integer(static_cast<std::int64_t>(raw), operand.bits,
+                                               true),
+                         operand.bits, true);
         }
-        return ConstValue{ConstValue::Kind::Integer, -value->integer, 0.0};
-      case UnaryOp::Positive: return value;
-      case UnaryOp::BitNot:
-        return ConstValue{ConstValue::Kind::Integer, ~value->integer, 0.0};
+        // S02.5.R07.5: a constant expression cannot overflow at its operand width.
+        if (operand.integer == int_ops::min_value(operand.bits)) return overflow();
+        return integer(-operand.integer, operand.bits, false);
+      }
+      case UnaryOp::Positive: return promote(*value);
+      case UnaryOp::BitNot: {
+        const ConstValue operand = promote(*value);
+        if (operand.kind != ConstValue::Kind::Integer) return std::nullopt;
+        return integer(int_ops::wrap_integer(~operand.integer, operand.bits,
+                                             operand.is_unsigned),
+                       operand.bits, operand.is_unsigned);
+      }
       case UnaryOp::LogicalNot:
         return ConstValue{ConstValue::Kind::Bool, value->integer == 0 ? 1 : 0, 0.0};
       default: return std::nullopt;
@@ -258,102 +303,149 @@ std::optional<ConstValue> eval_const_expression(
   }
   if (expr.kind == ast::NodeKind::Binary) {
     const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
-    const auto lhs = eval_const_expression(*binary.lhs, resolve, report, cast);
-    const auto rhs = eval_const_expression(*binary.rhs, resolve, report, cast);
-    if (!lhs || !rhs) return std::nullopt;
-    const bool floating = lhs->kind == ConstValue::Kind::Float ||
-                          rhs->kind == ConstValue::Kind::Float;
-    const auto left = floating ? lhs->floating : static_cast<double>(lhs->integer);
-    const auto right = floating ? rhs->floating : static_cast<double>(rhs->integer);
-    const auto as_int = [](const ConstValue& value) {
-      return value.kind == ConstValue::Kind::Float
-                 ? static_cast<std::int64_t>(value.floating)
-                 : value.integer;
+    const auto lhs_value = eval_const_expression(*binary.lhs, resolve, report, cast);
+    const auto rhs_value = eval_const_expression(*binary.rhs, resolve, report, cast);
+    if (!lhs_value || !rhs_value) return std::nullopt;
+    const bool floating = lhs_value->kind == ConstValue::Kind::Float ||
+                          rhs_value->kind == ConstValue::Kind::Float;
+    const auto as_double = [](const ConstValue& value) {
+      return value.kind == ConstValue::Kind::Float ? value.floating
+                                                   : static_cast<double>(value.integer);
     };
+    if (floating) {
+      const double left = as_double(*lhs_value);
+      const double right = as_double(*rhs_value);
+      switch (binary.op) {
+        case BinaryOp::Add: return ConstValue{ConstValue::Kind::Float, 0, left + right};
+        case BinaryOp::Subtract: return ConstValue{ConstValue::Kind::Float, 0, left - right};
+        case BinaryOp::Multiply: return ConstValue{ConstValue::Kind::Float, 0, left * right};
+        case BinaryOp::Divide:
+          if (right == 0.0) {
+            if (report) report(expr, "division by zero in constant expression");
+            return std::nullopt;
+          }
+          return ConstValue{ConstValue::Kind::Float, 0, left / right};
+        case BinaryOp::Remainder:
+          if (right == 0.0) {
+            if (report) report(expr, "remainder by zero in constant expression");
+            return std::nullopt;
+          }
+          return ConstValue{ConstValue::Kind::Float, 0,
+                            std::fmod(left, right)};
+        case BinaryOp::Less: return ConstValue{ConstValue::Kind::Bool, left < right ? 1 : 0, 0.0};
+        case BinaryOp::LessEqual:
+          return ConstValue{ConstValue::Kind::Bool, left <= right ? 1 : 0, 0.0};
+        case BinaryOp::Greater:
+          return ConstValue{ConstValue::Kind::Bool, left > right ? 1 : 0, 0.0};
+        case BinaryOp::GreaterEqual:
+          return ConstValue{ConstValue::Kind::Bool, left >= right ? 1 : 0, 0.0};
+        case BinaryOp::Equal: return ConstValue{ConstValue::Kind::Bool, left == right ? 1 : 0, 0.0};
+        case BinaryOp::NotEqual:
+          return ConstValue{ConstValue::Kind::Bool, left != right ? 1 : 0, 0.0};
+        default: return std::nullopt;
+      }
+    }
+    ConstValue lhs = promote(*lhs_value);
+    ConstValue rhs = promote(*rhs_value);
+    if (lhs.kind == ConstValue::Kind::Bool || rhs.kind == ConstValue::Kind::Bool) {
+      if (lhs.kind != rhs.kind) return std::nullopt;
+      switch (binary.op) {
+        case BinaryOp::Equal:
+          return ConstValue{ConstValue::Kind::Bool, lhs.integer == rhs.integer ? 1 : 0, 0.0};
+        case BinaryOp::NotEqual:
+          return ConstValue{ConstValue::Kind::Bool, lhs.integer != rhs.integer ? 1 : 0, 0.0};
+        default: return std::nullopt;
+      }
+    }
+    if (lhs.kind != ConstValue::Kind::Integer || rhs.kind != ConstValue::Kind::Integer) {
+      return std::nullopt;
+    }
+    const int bits = std::max(lhs.bits, rhs.bits);
+    const bool is_unsigned =
+        int_ops::common_unsigned(lhs.is_unsigned, lhs.bits, rhs.is_unsigned, rhs.bits);
+    const std::uint64_t left = int_ops::as_unsigned_bits(lhs.integer, bits);
+    const std::uint64_t right = int_ops::as_unsigned_bits(rhs.integer, bits);
     switch (binary.op) {
-      case BinaryOp::Add: {
-        if (floating) return ConstValue{ConstValue::Kind::Float, 0, left + right};
-        std::int64_t result = 0;
-        if (__builtin_add_overflow(as_int(*lhs), as_int(*rhs), &result)) {
-          if (report) report(expr, "integer overflow in constant expression");
-          return std::nullopt;
-        }
-        return ConstValue{ConstValue::Kind::Integer, result, 0.0};
-      }
-      case BinaryOp::Subtract: {
-        if (floating) return ConstValue{ConstValue::Kind::Float, 0, left - right};
-        std::int64_t result = 0;
-        if (__builtin_sub_overflow(as_int(*lhs), as_int(*rhs), &result)) {
-          if (report) report(expr, "integer overflow in constant expression");
-          return std::nullopt;
-        }
-        return ConstValue{ConstValue::Kind::Integer, result, 0.0};
-      }
+      case BinaryOp::Add:
+      case BinaryOp::Subtract:
       case BinaryOp::Multiply: {
-        if (floating) return ConstValue{ConstValue::Kind::Float, 0, left * right};
-        std::int64_t result = 0;
-        if (__builtin_mul_overflow(as_int(*lhs), as_int(*rhs), &result)) {
-          if (report) report(expr, "integer overflow in constant expression");
-          return std::nullopt;
+        if (is_unsigned) {
+          std::uint64_t raw = 0;
+          if (binary.op == BinaryOp::Add) raw = left + right;
+          if (binary.op == BinaryOp::Subtract) raw = left - right;
+          if (binary.op == BinaryOp::Multiply) raw = left * right;
+          return integer(int_ops::wrap_integer(static_cast<std::int64_t>(raw), bits, true),
+                         bits, true);
         }
-        return ConstValue{ConstValue::Kind::Integer, result, 0.0};
+        std::int64_t result = 0;
+        bool bad = false;
+        if (binary.op == BinaryOp::Add) {
+          bad = __builtin_add_overflow(lhs.integer, rhs.integer, &result);
+        } else if (binary.op == BinaryOp::Subtract) {
+          bad = __builtin_sub_overflow(lhs.integer, rhs.integer, &result);
+        } else {
+          bad = __builtin_mul_overflow(lhs.integer, rhs.integer, &result);
+        }
+        if (bad || !int_ops::fits_signed(result, bits)) return overflow();
+        return integer(result, bits, false);
       }
-      case BinaryOp::Divide: {
-        if ((floating ? right : static_cast<double>(as_int(*rhs))) == 0.0) {
+      case BinaryOp::Divide:
+      case BinaryOp::Remainder: {
+        if (right == 0) {
           if (report) report(expr, "division by zero in constant expression");
           return std::nullopt;
         }
-        if (!floating && as_int(*lhs) == std::numeric_limits<std::int64_t>::min() &&
-            as_int(*rhs) == -1) {
-          if (report) report(expr, "signed overflow in constant expression");
-          return std::nullopt;
+        if (is_unsigned) {
+          const std::uint64_t raw = binary.op == BinaryOp::Divide ? left / right : left % right;
+          return integer(int_ops::wrap_integer(static_cast<std::int64_t>(raw), bits, true),
+                         bits, true);
         }
-        return floating ? ConstValue{ConstValue::Kind::Float, 0, left / right}
-                        : ConstValue{ConstValue::Kind::Integer,
-                                     as_int(*lhs) / as_int(*rhs), 0.0};
+        if (lhs.integer == int_ops::min_value(bits) && rhs.integer == -1) return overflow();
+        return integer(binary.op == BinaryOp::Divide ? lhs.integer / rhs.integer
+                                                     : lhs.integer % rhs.integer,
+                       bits, false);
       }
-      case BinaryOp::Remainder:
-        if (as_int(*rhs) == 0) {
-          if (report) report(expr, "remainder by zero in constant expression");
-          return std::nullopt;
-        }
-        if (as_int(*lhs) == std::numeric_limits<std::int64_t>::min() &&
-            as_int(*rhs) == -1) {
-          if (report) report(expr, "signed overflow in constant expression");
-          return std::nullopt;
-        }
-        return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) % as_int(*rhs), 0.0};
       case BinaryOp::ShiftLeft: {
-        const std::int64_t count = as_int(*rhs);
-        if (count < 0 || count >= 64) {
+        const std::int64_t count = rhs.integer;
+        if (count < 0 || count >= lhs.bits) {
           if (report) report(expr, "shift count out of range in constant expression");
           return std::nullopt;
         }
-        // Bit operations keep the 64-bit pattern: `1ul << 63` is representable for `ulong`.
-        const std::uint64_t result =
-            static_cast<std::uint64_t>(as_int(*lhs)) << count;
-        return ConstValue{ConstValue::Kind::Integer,
-                          static_cast<std::int64_t>(result), 0.0};
+        if (lhs.is_unsigned) {
+          const std::uint64_t raw = static_cast<std::uint64_t>(lhs.integer)
+                                    << static_cast<unsigned>(count);
+          return integer(int_ops::wrap_integer(static_cast<std::int64_t>(raw), lhs.bits, true),
+                         lhs.bits, true);
+        }
+        if (lhs.integer < 0) return overflow();
+        const std::uint64_t raw = static_cast<std::uint64_t>(lhs.integer)
+                                  << static_cast<unsigned>(count);
+        if (raw > static_cast<std::uint64_t>(int_ops::max_value(lhs.bits))) return overflow();
+        return integer(static_cast<std::int64_t>(raw), lhs.bits, false);
       }
       case BinaryOp::ShiftRight: {
-        const std::int64_t count = as_int(*rhs);
-        if (count < 0 || count >= 64) {
+        const std::int64_t count = rhs.integer;
+        if (count < 0 || count >= lhs.bits) {
           if (report) report(expr, "shift count out of range in constant expression");
           return std::nullopt;
         }
-        return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) >> count, 0.0};
+        if (lhs.is_unsigned) {
+          const std::uint64_t raw = static_cast<std::uint64_t>(lhs.integer) >>
+                                    static_cast<unsigned>(count);
+          return integer(int_ops::wrap_integer(static_cast<std::int64_t>(raw), lhs.bits, true),
+                         lhs.bits, true);
+        }
+        return integer(lhs.integer >> count, lhs.bits, false);
       }
       case BinaryOp::BitAnd:
-        return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) & as_int(*rhs), 0.0};
       case BinaryOp::BitOr:
-        return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) | as_int(*rhs), 0.0};
-      case BinaryOp::BitXor:
-        return ConstValue{ConstValue::Kind::Integer,
-                          as_int(*lhs) ^ as_int(*rhs), 0.0};
+      case BinaryOp::BitXor: {
+        std::int64_t raw = 0;
+        if (binary.op == BinaryOp::BitAnd) raw = lhs.integer & rhs.integer;
+        if (binary.op == BinaryOp::BitOr) raw = lhs.integer | rhs.integer;
+        if (binary.op == BinaryOp::BitXor) raw = lhs.integer ^ rhs.integer;
+        return integer(int_ops::wrap_integer(raw, bits, is_unsigned), bits, is_unsigned);
+      }
       case BinaryOp::Less:
       case BinaryOp::LessEqual:
       case BinaryOp::Greater:
@@ -361,14 +453,26 @@ std::optional<ConstValue> eval_const_expression(
       case BinaryOp::Equal:
       case BinaryOp::NotEqual: {
         bool result = false;
-        switch (binary.op) {
-          case BinaryOp::Less: result = left < right; break;
-          case BinaryOp::LessEqual: result = left <= right; break;
-          case BinaryOp::Greater: result = left > right; break;
-          case BinaryOp::GreaterEqual: result = left >= right; break;
-          case BinaryOp::Equal: result = left == right; break;
-          case BinaryOp::NotEqual: result = left != right; break;
-          default: break;
+        if (is_unsigned) {
+          switch (binary.op) {
+            case BinaryOp::Less: result = left < right; break;
+            case BinaryOp::LessEqual: result = left <= right; break;
+            case BinaryOp::Greater: result = left > right; break;
+            case BinaryOp::GreaterEqual: result = left >= right; break;
+            case BinaryOp::Equal: result = left == right; break;
+            case BinaryOp::NotEqual: result = left != right; break;
+            default: break;
+          }
+        } else {
+          switch (binary.op) {
+            case BinaryOp::Less: result = lhs.integer < rhs.integer; break;
+            case BinaryOp::LessEqual: result = lhs.integer <= rhs.integer; break;
+            case BinaryOp::Greater: result = lhs.integer > rhs.integer; break;
+            case BinaryOp::GreaterEqual: result = lhs.integer >= rhs.integer; break;
+            case BinaryOp::Equal: result = lhs.integer == rhs.integer; break;
+            case BinaryOp::NotEqual: result = lhs.integer != rhs.integer; break;
+            default: break;
+          }
         }
         return ConstValue{ConstValue::Kind::Bool, result ? 1 : 0, 0.0};
       }
@@ -3909,6 +4013,11 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
   }
   const auto value = eval_const_expression(
       expr, [&](InternedString name) -> std::optional<ConstValue> {
+        if (const auto bound = value_bindings_.find(name); bound != value_bindings_.end()) {
+          // Generic value parameters are `isize` constants.
+          return ConstValue{ConstValue::Kind::Integer, bound->second, 0.0,
+                            static_cast<int>(types_.info(types_.isize_type()).bits), false};
+        }
         const auto found = find_manifest(name, expr.span);
         if (!found.has_value()) return std::nullopt;
         const ManifestConstant& constant = *found;
@@ -3918,7 +4027,16 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
         if (constant.kind == ManifestConstant::Kind::Bool) {
           return ConstValue{ConstValue::Kind::Bool, constant.integer, 0.0};
         }
-        return ConstValue{ConstValue::Kind::Integer, constant.integer, 0.0};
+        int bits = 32;
+        bool is_unsigned = false;
+        if (constant.type.valid() &&
+            (types_.is_integer(constant.type) || types_.is_enum(constant.type))) {
+          bits = static_cast<int>(types_.info(constant.type).bits);
+          is_unsigned = types_.is_integer(constant.type) &&
+                        !types_.is_signed_integer(constant.type);
+        }
+        return ConstValue{ConstValue::Kind::Integer, constant.integer, 0.0, bits,
+                          is_unsigned};
       },
       [&](const ast::Expr& at, std::string_view message) {
         if (manifest_error_reported_) return;
@@ -3972,7 +4090,8 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
             fits = result >= 0;
           }
           if (!fits) return fail("constant does not fit the target type");
-          return ConstValue{ConstValue::Kind::Integer, result, 0.0};
+          return ConstValue{ConstValue::Kind::Integer, result, 0.0,
+                            static_cast<int>(bits), !signed_type};
         }
         if (types_.is_float(target)) {
           if (input.kind == ConstValue::Kind::Float) {
