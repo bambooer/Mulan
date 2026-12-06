@@ -235,8 +235,29 @@ std::optional<ConstValue> eval_const_expression(
   }
   if (expr.kind == ast::NodeKind::Unary) {
     const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
+    // Preserve the one signed integer literal whose positive magnitude is not
+    // representable but whose negation is INT64_MIN.
+    if (unary.op == UnaryOp::Negate && unary.operand->kind == ast::NodeKind::IntLiteral) {
+      const auto& literal = static_cast<const ast::IntLiteral&>(*unary.operand);
+      if (literal.value == (std::uint64_t{1} << 63) &&
+          (literal.suffix == IntSuffix::L || literal.suffix == IntSuffix::None)) {
+        return ConstValue{ConstValue::Kind::Integer,
+                          std::numeric_limits<std::int64_t>::min(), 0.0};
+      }
+    }
     const auto value = eval_const_expression(*unary.operand, resolve, report, cast);
     if (!value) return std::nullopt;
+    if ((unary.op == UnaryOp::Negate || unary.op == UnaryOp::Positive) &&
+        value->kind != ConstValue::Kind::Integer &&
+        value->kind != ConstValue::Kind::Float) {
+      return std::nullopt;
+    }
+    if (unary.op == UnaryOp::BitNot && value->kind != ConstValue::Kind::Integer) {
+      return std::nullopt;
+    }
+    if (unary.op == UnaryOp::LogicalNot && value->kind != ConstValue::Kind::Bool) {
+      return std::nullopt;
+    }
     switch (unary.op) {
       case UnaryOp::Negate:
         if (value->kind == ConstValue::Kind::Float) {
@@ -259,8 +280,36 @@ std::optional<ConstValue> eval_const_expression(
   if (expr.kind == ast::NodeKind::Binary) {
     const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
     const auto lhs = eval_const_expression(*binary.lhs, resolve, report, cast);
+    if (!lhs) return std::nullopt;
+    if (binary.op == BinaryOp::LogicalAnd || binary.op == BinaryOp::LogicalOr) {
+      if (lhs->kind != ConstValue::Kind::Bool) return std::nullopt;
+      if (binary.op == BinaryOp::LogicalAnd && lhs->integer == 0) {
+        return ConstValue{ConstValue::Kind::Bool, 0, 0.0};
+      }
+      if (binary.op == BinaryOp::LogicalOr && lhs->integer != 0) {
+        return ConstValue{ConstValue::Kind::Bool, 1, 0.0};
+      }
+      const auto rhs = eval_const_expression(*binary.rhs, resolve, report, cast);
+      if (!rhs || rhs->kind != ConstValue::Kind::Bool) return std::nullopt;
+      return ConstValue{ConstValue::Kind::Bool, rhs->integer != 0 ? 1 : 0, 0.0};
+    }
     const auto rhs = eval_const_expression(*binary.rhs, resolve, report, cast);
-    if (!lhs || !rhs) return std::nullopt;
+    if (!rhs) return std::nullopt;
+    const bool lhs_numeric = lhs->kind == ConstValue::Kind::Integer ||
+                             lhs->kind == ConstValue::Kind::Float;
+    const bool rhs_numeric = rhs->kind == ConstValue::Kind::Integer ||
+                             rhs->kind == ConstValue::Kind::Float;
+    if (!lhs_numeric || !rhs_numeric) {
+      if (lhs->kind == rhs->kind &&
+          (binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual)) {
+        const bool equal = lhs->kind == ConstValue::Kind::Bool
+                               ? lhs->integer == rhs->integer
+                               : lhs->kind == ConstValue::Kind::Null;
+        return ConstValue{ConstValue::Kind::Bool,
+                          (binary.op == BinaryOp::Equal ? equal : !equal) ? 1 : 0, 0.0};
+      }
+      return std::nullopt;
+    }
     const bool floating = lhs->kind == ConstValue::Kind::Float ||
                           rhs->kind == ConstValue::Kind::Float;
     const auto left = floating ? lhs->floating : static_cast<double>(lhs->integer);
@@ -313,6 +362,10 @@ std::optional<ConstValue> eval_const_expression(
                                      as_int(*lhs) / as_int(*rhs), 0.0};
       }
       case BinaryOp::Remainder:
+        if (lhs->kind != ConstValue::Kind::Integer ||
+            rhs->kind != ConstValue::Kind::Integer) {
+          return std::nullopt;
+        }
         if (as_int(*rhs) == 0) {
           if (report) report(expr, "remainder by zero in constant expression");
           return std::nullopt;
@@ -325,6 +378,8 @@ std::optional<ConstValue> eval_const_expression(
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) % as_int(*rhs), 0.0};
       case BinaryOp::ShiftLeft: {
+        if (lhs->kind != ConstValue::Kind::Integer ||
+            rhs->kind != ConstValue::Kind::Integer) return std::nullopt;
         const std::int64_t count = as_int(*rhs);
         if (count < 0 || count >= 64) {
           if (report) report(expr, "shift count out of range in constant expression");
@@ -337,6 +392,8 @@ std::optional<ConstValue> eval_const_expression(
                           static_cast<std::int64_t>(result), 0.0};
       }
       case BinaryOp::ShiftRight: {
+        if (lhs->kind != ConstValue::Kind::Integer ||
+            rhs->kind != ConstValue::Kind::Integer) return std::nullopt;
         const std::int64_t count = as_int(*rhs);
         if (count < 0 || count >= 64) {
           if (report) report(expr, "shift count out of range in constant expression");
@@ -346,12 +403,18 @@ std::optional<ConstValue> eval_const_expression(
                           as_int(*lhs) >> count, 0.0};
       }
       case BinaryOp::BitAnd:
+        if (lhs->kind != ConstValue::Kind::Integer ||
+            rhs->kind != ConstValue::Kind::Integer) return std::nullopt;
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) & as_int(*rhs), 0.0};
       case BinaryOp::BitOr:
+        if (lhs->kind != ConstValue::Kind::Integer ||
+            rhs->kind != ConstValue::Kind::Integer) return std::nullopt;
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) | as_int(*rhs), 0.0};
       case BinaryOp::BitXor:
+        if (lhs->kind != ConstValue::Kind::Integer ||
+            rhs->kind != ConstValue::Kind::Integer) return std::nullopt;
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) ^ as_int(*rhs), 0.0};
       case BinaryOp::Less:
