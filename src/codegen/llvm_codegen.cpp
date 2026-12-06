@@ -2912,12 +2912,32 @@ class Generator {
             llvm::Value* length = operand(builder, data.length);
             const std::uint64_t element_bytes =
                 (types_.info(data.element).bits + 7) / 8;
+            if (data.arithmetic_fail.valid()) {
+              // S13.3.R01.3: a negative length or a byte-count overflow is a size error.
+              llvm::Value* negative =
+                  builder.CreateICmpSLT(length, llvm::ConstantInt::get(i64, 0));
+              branch_on_failure(builder, negative, data.arithmetic_fail);
+              if (element_bytes != 0) {
+                const std::uint64_t max_length =
+                    (std::numeric_limits<std::uint64_t>::max() - data_offset) /
+                    element_bytes;
+                llvm::Value* overflow = builder.CreateICmpUGT(
+                    length, llvm::ConstantInt::get(i64, max_length));
+                branch_on_failure(builder, overflow, data.arithmetic_fail);
+              }
+            }
             llvm::Value* bytes = builder.CreateAdd(
                 llvm::ConstantInt::get(i64, data_offset),
                 builder.CreateMul(length,
                                   llvm::ConstantInt::get(i64, element_bytes)));
             llvm::Value* block = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(i64, 1), bytes});
+            if (data.oom_fail.valid()) {
+              llvm::Value* failed = builder.CreateICmpEQ(
+                  block, llvm::ConstantPointerNull::get(
+                             llvm::PointerType::getUnqual(context_)));
+              branch_on_failure(builder, failed, data.oom_fail);
+            }
             builder.CreateStore(llvm::ConstantInt::get(i64, 1), block);
             builder.CreateStore(
                 length, builder.CreateGEP(i8, block, llvm::ConstantInt::get(i64, 8)));

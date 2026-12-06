@@ -989,6 +989,13 @@ class Verifier {
               if (walk != data.leaf || static_count != data.static_count) {
                 fail("new array: element shape does not match the leaf");
               }
+              if (!data.arithmetic_fail.valid() ||
+                  data.arithmetic_fail.value() >= function.blocks.size()) {
+                fail("new array: arithmetic fail block out of range");
+              }
+              if (!data.oom_fail.valid() || data.oom_fail.value() >= function.blocks.size()) {
+                fail("new array: allocation fail block out of range");
+              }
             } else if constexpr (std::is_same_v<T, mir::ArrayElementAddressStmt>) {
               if (!check_operand(function, data.array, "array element address")) return;
               if (!check_operand(function, data.index, "array element index")) return;
@@ -1265,6 +1272,14 @@ class Verifier {
               weak_upgrade->fail.value() < blocks) {
             predecessors[weak_upgrade->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
+          }
+        } else if (const auto* allocate =
+                       std::get_if<mir::NewArrayStmt>(&statement.data)) {
+          for (const BlockId fail : {allocate->arithmetic_fail, allocate->oom_fail}) {
+            if (fail.valid() && fail.value() < blocks) {
+              predecessors[fail.value()].push_back(
+                  BlockId{static_cast<std::uint32_t>(b)});
+            }
           }
         }
       }

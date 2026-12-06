@@ -200,6 +200,10 @@ struct NewArrayStmt {
   TypeId leaf;
   std::uint64_t static_count = 1;
   MirLocalId destination;
+  // S13.3.R01.3: negative size or byte-count overflow raises ArithmeticError;
+  // a failed allocation raises OutOfMemoryError.
+  BlockId arithmetic_fail;
+  BlockId oom_fail;
 };
 // Address of one flat element inside a dynamic array's data area (`handle + 24 + i *
 // sizeof(leaf)`), used to construct leaf elements in place.

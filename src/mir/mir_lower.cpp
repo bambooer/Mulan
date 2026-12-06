@@ -1840,6 +1840,8 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           allocate.leaf = data.leaf;
           allocate.static_count = data.static_count;
           allocate.destination = destination;
+          allocate.arithmetic_fail = emit_raise(types_.arithmetic_error_type(), expr.span);
+          allocate.oom_fail = emit_raise(types_.out_of_memory_error_type(), expr.span);
           const mir::Operand element_count = allocate.length;
           emit(mir::Stmt{expr.span, std::move(allocate)});
           if (data.leaf_ctor.valid() && element_count.type.valid()) {
