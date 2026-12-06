@@ -138,3 +138,19 @@ MU_TEST(target, rejects_triples_with_empty_or_unconsumed_components) {
   }
   CHECK(muc::parse_target("aarch64-linux-musl").has_value());
 }
+
+MU_TEST(target, rejects_32_bit_arm_eabi_aliases_for_64_bit_architectures) {
+  for (const char* triple : {
+           "x86_64-unknown-linux-gnueabi",
+           "x86_64-unknown-linux-gnueabihf",
+           "aarch64-unknown-linux-gnueabi",
+           "aarch64-unknown-linux-gnueabihf",
+           "x86_64-unknown-linux-musleabi",
+           "x86_64-unknown-linux-musleabihf",
+           "aarch64-unknown-linux-musleabi",
+           "aarch64-unknown-linux-musleabihf"}) {
+    const auto parsed = muc::parse_target(triple);
+    CHECK(!parsed.has_value());
+    CHECK(parsed.error().kind == muc::TargetError::UnknownAbi);
+  }
+}
