@@ -11153,6 +11153,8 @@ HirStmtId HirBuilder::build_variant_guarded_match(
                                   HirExprId{}, alternative, position}}};
   };
   std::vector<HirStmtId> stmts{init};
+  std::unordered_set<std::uint32_t> covered_alternatives;
+  bool wildcard_unguarded = false;
   {
     const HirExprId false_value = unit_.add_expr(
         types_.bool_type(), span, hir::HirBoolLiteral{false});
@@ -11161,6 +11163,7 @@ HirStmtId HirBuilder::build_variant_guarded_match(
   }
   for (const ast::MatchArmAst& arm : arms) {
     if (arm.pattern == nullptr) {
+      if (arm.guard == nullptr) wildcard_unguarded = true;
       HirExprId condition = not_done();
       if (arm.guard != nullptr) condition = with_and(condition, build_expr(*arm.guard, types_.bool_type()));
       const HirStmtId body =
@@ -11218,6 +11221,7 @@ HirStmtId HirBuilder::build_variant_guarded_match(
                 std::string(interner_.view(alternative_name)) + "'");
       continue;
     }
+    if (arm.guard == nullptr) covered_alternatives.insert(*alternative);
     if (base != nullptr &&
         (base->kind == ast::NodeKind::Identifier ||
          base->kind == ast::NodeKind::TypeName)) {
@@ -11325,6 +11329,18 @@ HirStmtId HirBuilder::build_variant_guarded_match(
         arm.span, hir::HirIf{condition,
                              unit_.add_stmt(arm.span, std::move(wrapped)),
                              HirStmtId{}}));
+  }
+  if (!wildcard_unguarded) {
+    std::string missing;
+    for (std::size_t a = 0; a < info.alternatives.size(); ++a) {
+      if (covered_alternatives.contains(static_cast<std::uint32_t>(a))) continue;
+      if (!missing.empty()) missing += ", ";
+      missing += info.alternatives[a].name;
+    }
+    if (!missing.empty()) {
+      error(span, DiagId::SemaNonExhaustive,
+            "match on '" + info.name + "' is missing: " + missing);
+    }
   }
   hir::HirBlock block;
   block.stmts = std::move(stmts);
@@ -11970,6 +11986,8 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
   variant_keys.reserve(arm_list.size());
   std::optional<std::size_t> wildcard;
   std::unordered_set<std::uint64_t> seen;
+  // A guarded arm does not cover its pattern for exhaustiveness (05 S05.2.R04.6).
+  std::unordered_set<std::uint64_t> unguarded_seen;
   std::unordered_set<std::string> seen_enum_variants;
   const auto initial_moved = moved_places_;
   std::vector<std::unordered_set<std::string>> arm_moved;
@@ -12140,6 +12158,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
         if (!seen.insert(*alternative).second) {
           error(arm.span, DiagId::SemaDuplicateName, "duplicate match alternative");
         }
+        if (arm.guard == nullptr) unguarded_seen.insert(*alternative);
         if (scoped_bindings) scope_declared_.pop_back();
       } else {
         moved_places_ = initial_moved;
@@ -12186,8 +12205,11 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
         error(arm.span, DiagId::SemaDuplicateName, "duplicate match pattern");
       }
       seen.insert(*key);
+      if (arm.guard == nullptr) unguarded_seen.insert(*key);
     } else if (!seen.insert(*key).second) {
       error(arm.span, DiagId::SemaDuplicateName, "duplicate match pattern");
+    } else if (arm.guard == nullptr) {
+      unguarded_seen.insert(*key);
     }
     patterns.push_back(pattern);
     variant_keys.push_back(std::nullopt);
@@ -12215,7 +12237,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
       std::string missing;
       for (const EnumVariant& variant : info.variants) {
         const auto key = static_cast<std::uint64_t>(variant.value);
-        if (seen.contains(key)) continue;
+        if (unguarded_seen.contains(key)) continue;
         if (!missing.empty()) missing += ", ";
         missing += variant.name;
       }
@@ -12227,7 +12249,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
       const TypeInfo& info = types_.info(type);
       std::string missing;
       for (std::size_t a = 0; a < info.alternatives.size(); ++a) {
-        if (seen.contains(a)) continue;
+        if (unguarded_seen.contains(a)) continue;
         if (!missing.empty()) missing += ", ";
         missing += info.alternatives[a].name;
       }

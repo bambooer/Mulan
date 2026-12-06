@@ -3991,7 +3991,8 @@ Generic inference diagnostics, instantiation chains, and the 256-level instantia
 - Type and function/method instantiation is limited to 256 nested instances (S10.5.R03.4). Non-terminating expansions such as `Deep<Box<T>>` previously overflowed the compiler stack on layout; they now report a diagnostic. `generic_fn_chain` is rejected at the 257th instance.
 - Unqualified calls to same-name generic functions visible from several units are ambiguous; unit qualification disambiguates (S10.4.R05.4). The Option/Result helper selection by first-argument shape still applies when it identifies exactly one candidate.
 - Parser: generic type parameters are recognized in local declarations, so `T[] xs = ...` and `T* p = ...` parse inside generic function/method bodies.
-- Regression: `generic_infer_shape`, `generic_infer_conflict` (argument conflict), `generic_target_conflict`, `generic_partial_uninferable`, `generic_call_no_type_args`, `generic_inst_chain`, `generic_recursive_expand`, `generic_fn_chain`, `generic_infer_ambiguous`; also `match_move_ref` and `match_ref_needs_lvalue` (E_SEMA_UNSUPPORTED), 639/639.
+- Guarded arms no longer count toward enum/variant exhaustiveness in either match-lowering path (S05.2.R04.6); `match_guard_not_exhaustive` covers the guarded-variant path.
+- Regression: `generic_infer_shape`, `generic_infer_conflict` (argument conflict), `generic_target_conflict`, `generic_partial_uninferable`, `generic_call_no_type_args`, `generic_inst_chain`, `generic_recursive_expand`, `generic_fn_chain`, `generic_infer_ambiguous`; also `match_move_ref`, `match_ref_needs_lvalue`, and `match_guard_not_exhaustive`, 640/640.
 
 #### build 692 — 2026-12-06
 
