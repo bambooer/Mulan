@@ -130,6 +130,9 @@ class Generator {
     }
     passes.run(*module_);
     output.close();
+    if (output.has_error()) {
+      return fail("failed while writing object file '" + path.string() + "'");
+    }
     return true;
   }
 
