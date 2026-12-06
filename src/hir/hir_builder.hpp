@@ -346,6 +346,7 @@ class HirBuilder {
       const GenericVariantDecl& generic, const std::vector<TypeId>& arguments, Span span);
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
+  [[nodiscard]] std::optional<TypeId> named_builtin_type(std::string_view name);
   // Type of a `sizeof`/`alignof` expression operand, resolved as a type name or as a value.
   [[nodiscard]] std::optional<TypeId> sizeof_operand_type(const ast::Expr& expr);
   // Language-provided error classes (`IndexError`, `InvalidOperationError`, ...).

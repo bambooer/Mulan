@@ -351,6 +351,13 @@ MU_TEST(hir, rejects_sizeof_void) {
   CHECK(Lowered("isize f() { return sizeof(void); }\n").reports(muc::DiagId::SemaVoidValue));
 }
 
+MU_TEST(hir, accepts_builtin_type_names_in_sizeof) {
+  Lowered lowered(
+      "int main() { return (sizeof(String) + sizeof(IndexError) + sizeof(Error)) as int; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
 MU_TEST(hir, lowers_address_deref_and_unsafe) {
   Lowered lowered(
       "int f() { int x = 7; int* p = &x; // SAFETY: x is alive here\n"

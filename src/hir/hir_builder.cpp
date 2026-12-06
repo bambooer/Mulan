@@ -1394,8 +1394,25 @@ std::optional<TypeId> HirBuilder::sizeof_operand_type(const ast::Expr& expr) {
   return guess_expr_type(expr);
 }
 
+std::optional<TypeId> HirBuilder::named_builtin_type(std::string_view name) {
+  if (name == "IndexError") return types_.index_error_type();
+  if (name == "NullReferenceError") return types_.null_reference_error_type();
+  if (name == "TypeCastError") return types_.type_cast_error_type();
+  if (name == "WeakExpiredError") return types_.weak_error_type();
+  if (name == "BorrowConflictError") return types_.borrow_conflict_error_type();
+  if (name == "InvalidOperationError") return types_.invalid_operation_error_type();
+  if (name == "ArithmeticError") return types_.arithmetic_error_type();
+  if (name == "OutOfMemoryError") return types_.out_of_memory_error_type();
+  if (name == "ThreadStartError") return types_.thread_start_error_type();
+  if (name == "Error") return types_.error_interface_type();
+  if (name == "Exception") return types_.exception_interface_type();
+  if (name == "String") return types_.string_type();
+  return types_.builtin_from(name);
+}
+
 std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
   if (const auto type = comptime_enum_type(name); type.has_value()) return type;
+  if (const auto builtin = named_builtin_type(name); builtin.has_value()) return builtin;
   const auto found = type_symbols_.find(interner_.intern(name));
   if (found == type_symbols_.end()) return std::nullopt;
   std::optional<TypeId> result;
@@ -7993,38 +8010,14 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
         return types_.error_type();
       }
       TypeId base = types_.error_type();
-      if (name == "IndexError") {
-        base = types_.index_error_type();
-      } else if (name == "NullReferenceError") {
-        base = types_.null_reference_error_type();
-      } else if (name == "TypeCastError") {
-        base = types_.type_cast_error_type();
-      } else if (name == "WeakExpiredError") {
-        base = types_.weak_error_type();
-      } else if (name == "BorrowConflictError") {
-        base = types_.borrow_conflict_error_type();
-      } else if (name == "InvalidOperationError") {
-        base = types_.invalid_operation_error_type();
-      } else if (name == "ArithmeticError") {
-        base = types_.arithmetic_error_type();
-      } else if (name == "OutOfMemoryError") {
-        base = types_.out_of_memory_error_type();
-      } else if (name == "ThreadStartError") {
-        base = types_.thread_start_error_type();
-      } else if (name == "Error") {
-        base = types_.error_interface_type();
-      } else if (name == "Exception") {
-        base = types_.exception_interface_type();
-      } else if (name == "String") {
-        base = types_.string_type();
-      } else if (name == "Self") {
+      if (name == "Self") {
         if (!allow_self_in_types_) {
           error(type.span, DiagId::SemaUnsupported,
                 "'Self' is only valid inside an interface");
           return types_.error_type();
         }
         base = types_.self_type();
-      } else if (const auto builtin = types_.builtin_from(name)) {
+      } else if (const auto builtin = named_builtin_type(name)) {
         base = *builtin;
       } else if (aliases_.contains(std::string(name))) {
         const auto alias = find_alias(name, type.span);
