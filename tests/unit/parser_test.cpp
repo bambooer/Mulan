@@ -878,3 +878,29 @@ MU_TEST(parser, qualified_array_type_starts_a_local_declaration) {
   CHECK(statement_at(parsed.program.functions[0]->body, 0)->kind ==
         muc::ast::NodeKind::DeclStmt);
 }
+
+MU_TEST(parser, rejects_excessive_not_operator_nesting) {
+  std::string text = "bool f() { return ";
+  for (int i = 0; i < 300; ++i) text += "not ";
+  text += "true; }\n";
+  Parsed parsed(std::move(text));
+  CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
+}
+
+MU_TEST(parser, rejects_excessive_conditional_expression_nesting) {
+  std::string text = "int f() { return ";
+  for (int i = 0; i < 300; ++i) text += "1 if true else ";
+  text += "1; }\n";
+  Parsed parsed(std::move(text));
+  CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
+}
+
+MU_TEST(parser, rejects_excessive_nested_constraint_nesting) {
+  std::string text = "struct Box<T> where ";
+  text.append(300, '(');
+  text += "T";
+  text.append(300, ')');
+  text += " { T value; }\n";
+  Parsed parsed(std::move(text));
+  CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
+}
