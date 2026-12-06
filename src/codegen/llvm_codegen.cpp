@@ -139,9 +139,13 @@ class Generator {
  private:
   static void initialize_targets() {
     static const bool initialized = [] {
-      llvm::InitializeNativeTarget();
-      llvm::InitializeNativeTargetAsmPrinter();
-      llvm::InitializeNativeTargetAsmParser();
+      // TargetInfo accepts every architecture in the supported matrix, not only the
+      // architecture running the compiler. Register every LLVM target that this build linked.
+      llvm::InitializeAllTargetInfos();
+      llvm::InitializeAllTargets();
+      llvm::InitializeAllTargetMCs();
+      llvm::InitializeAllAsmPrinters();
+      llvm::InitializeAllAsmParsers();
       return true;
     }();
     (void)initialized;
