@@ -650,6 +650,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     std::size_t i = begin;
     while (i < end && (out.tokens[i].kind == TokenKind::KwPublic ||
                        out.tokens[i].kind == TokenKind::KwPrivate ||
+                       out.tokens[i].kind == TokenKind::KwInternal ||
                        out.tokens[i].kind == TokenKind::KwExport)) {
       ++i;
     }
