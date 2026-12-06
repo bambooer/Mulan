@@ -2079,7 +2079,7 @@ void HirBuilder::check_conformance() {
             bool matched = false;
             for (const ast::FuncDecl* method : declaration->methods) {
               if (!method->is_static_method || method->is_constructor ||
-                  method->is_destructor) {
+                  method->is_destructor || method->is_move_method) {
                 continue;
               }
               if (required.is_operator) {
@@ -2138,7 +2138,7 @@ void HirBuilder::check_conformance() {
           const ast::FuncDecl* implementation = nullptr;
           for (const ast::FuncDecl* method : declaration->methods) {
             if (method->is_constructor || method->is_destructor ||
-                method->name != required.name) {
+                method->is_move_method || method->name != required.name) {
               continue;
             }
             if (!required.is_operator) {
