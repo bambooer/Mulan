@@ -268,3 +268,14 @@ MU_TEST(loader, does_not_export_out_of_range_unsigned_constant) {
   CHECK(!loaded.units.ok);
   CHECK(loaded.diag.has_errors());
 }
+
+MU_TEST(loader, does_not_export_negative_signed_initializer_as_ulong) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const ulong INVALID = -1;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID > 0 { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
