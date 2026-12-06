@@ -215,3 +215,20 @@ MU_TEST(loader, exported_ulong_constants_keep_unsigned_comparison_semantics) {
     CHECK_EQ(interner.view(entry.program.functions[0]->name), std::string_view("selected"));
   }
 }
+
+MU_TEST(loader, rejects_excessively_deep_unit_dependency_chains) {
+  TempDir dir;
+  constexpr int kUnits = 40;
+  for (int i = 0; i < kUnits; ++i) {
+    const std::string source =
+        i + 1 < kUnits ? "use u" + std::to_string(i + 1) + ";\n" : "";
+    dir.write("u" + std::to_string(i) + ".mu", source);
+  }
+  muc::SourceManager sources;
+  muc::DiagnosticSink diag;
+  muc::StringInterner interner;
+  const auto loaded = muc::load_units(dir.path / "u0.mu", sources, interner,
+                                      muc::host_target(), {}, {}, diag, {}, 16);
+  CHECK(!loaded.ok);
+  CHECK(diag.has_errors());
+}
