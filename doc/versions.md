@@ -4625,3 +4625,12 @@ Static methods with method-level type parameters (struct/class, including generi
 - Generic static methods of a generic type are registered per concrete instance with the outer type bindings; static calls (`Box<int>.convert<long>(...)`) instantiate on demand.
 - Static dispatch only: no `this`, no interface conformance, no `dynamic I`, no function values. Constructors, operators, and lifecycle hooks still cannot be generic.
 - Tests: `static_generic_method` (inference, explicit type args, constraints, generic outer type) and `static_generic_outer`; 689/689 regression. Spec 06 S06.2.R04.9, 10 S10.3.R05.8, decision 83. Interface static members follow with static interface defaults.
+
+#### build 706 — 2026-12-07
+
+Compiler-assisted `muc test` discovery of `test_*` functions.
+
+- New `muc --list-tests FILE` mode prints the entry unit's public zero-parameter `test_*` free functions as `unit<TAB>name<TAB>void|int`; unsafe and non-public functions are excluded, other return types are an error.
+- `muc test` now asks the compiler for those functions first. Each one gets its own generated harness (`unit <harness>; use <unit>; int main() { ... }`) compiled and run in its own process, so `void` failures via exceptions and `int` non-zero returns are reported per test.
+- `test_*.mu` files without `test_*` functions keep the existing "program exit 0" behavior; `--filter` matches file paths or `file:test` names; `-j`/`--cc`/defines/include roots/build profile propagate to harnesses.
+- Tests: `tests/muc_test/test_functions.mu` (covered by `cli_muc_test`); existing smoke/nested fixtures still pass. Spec lib_spec scope §7, decision 84.

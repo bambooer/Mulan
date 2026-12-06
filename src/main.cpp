@@ -70,6 +70,7 @@ constexpr char kUsage[] =
     "  --dump-mir FILE        print the MIR of FILE\n"
     "  --verify-mir FILE      lower FILE to MIR and verify it\n"
     "  --dump-llvm FILE       print the LLVM IR of FILE\n"
+    "  --list-tests FILE      list public test_* functions of FILE\n"
     "  --dump-config          print target/build constants and user defines\n"
     "  --define NAME[=VALUE]  set a user define (repeatable)\n"
     "  -I DIR                 add a search root for use units (repeatable)\n"
@@ -81,7 +82,7 @@ constexpr char kUsage[] =
     "                         compile and link FILE into an executable\n"
     "                         (--release: wrap signed overflow / mask shifts)\n"
     "  test [DIR] [-j N] [--filter S] [--cc C]\n"
-    "                         build and run every test_*.mu under DIR (exit 0 = pass)\n"
+    "                         run every test_*.mu program, or each public test_* function it declares\n"
     "  --help                 print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
@@ -184,6 +185,7 @@ struct FrontEnd {
   std::map<std::string, std::string> defines;
   std::uint32_t max_nesting = 256;
   std::vector<muc::UnitSource> units;
+  std::size_t entry_index = 0;
   std::size_t entry_tokens = 0;
   muc::hir::HirUnit hir_unit;
   muc::mir::MirUnit mir_unit;
@@ -199,6 +201,7 @@ struct FrontEnd {
     muc::LoadedUnits loaded = muc::load_units(path, sources, interner, target, build, defines,
                                               diag, roots, max_nesting);
     entry_tokens = loaded.entry_token_count;
+    entry_index = loaded.entry_index;
     units = std::move(loaded.units);
     if (!loaded.ok) {
       if (!diag.diagnostics().empty()) std::cerr << diag.render_text(sources);
@@ -253,7 +256,7 @@ struct FrontEnd {
   }
 };
 
-enum class OutputMode { Check, DumpHir, VerifyHir, DumpMir, VerifyMir, DumpLlvm };
+enum class OutputMode { Check, DumpHir, VerifyHir, DumpMir, VerifyMir, DumpLlvm, ListTests };
 
 int run_front_end(const char* path, OutputMode mode,
                   const std::map<std::string, std::string>& defines) {
@@ -274,6 +277,38 @@ int run_front_end(const char* path, OutputMode mode,
     case OutputMode::VerifyMir:
       std::cout << "ok: MIR verified (" << front_end.mir_unit.functions.size() << " functions)\n";
       return kExitOk;
+    case OutputMode::ListTests: {
+      const muc::UnitSource& entry = front_end.units[front_end.entry_index];
+      const muc::ast::Program& program = entry.program;
+      for (const muc::ast::FuncDecl* function : program.functions) {
+        if (function == nullptr || function->is_unsafe || !function->params.empty()) {
+          continue;
+        }
+        const std::string_view name = front_end.interner.view(function->name);
+        if (!name.starts_with("test_")) continue;
+        const bool visible =
+            function->visibility == muc::ast::Visibility::Public ||
+            (function->visibility == muc::ast::Visibility::None &&
+             program.unit_visibility == muc::ast::Visibility::Public);
+        if (!visible) continue;
+        const char* kind = nullptr;
+        if (function->return_type == nullptr) {
+          kind = "void";
+        } else if (function->return_type->kind == muc::ast::NodeKind::NamedType) {
+          const auto& named = static_cast<const muc::ast::NamedType&>(*function->return_type);
+          const std::string_view type = front_end.interner.view(named.name);
+          if (type == "void") kind = "void";
+          if (type == "int") kind = "int";
+        }
+        if (kind == nullptr) {
+          std::cerr << "muc: test function '" << name
+                    << "' must return void or int\n";
+          return kExitFailure;
+        }
+        std::cout << entry.unit_name << '\t' << name << '\t' << kind << '\n';
+      }
+      return kExitOk;
+    }
     case OutputMode::DumpLlvm: {
       const muc::CodegenResult result = muc::codegen_llvm(
           front_end.mir_unit, front_end.types, front_end.target, front_end.interner,
@@ -699,34 +734,108 @@ int run_tests(const std::vector<std::string>& args,
   constexpr const char* kExecutableSuffix = "";
 #endif
 
+  struct TestJob {
+    std::string display;
+    std::filesystem::path entry;
+    std::string unit;
+    std::string test_name;
+    std::string return_kind;
+    bool program = false;
+  };
+  std::vector<TestJob> test_jobs;
+  for (const TestFile& test : tests) {
+    const std::filesystem::path list_log =
+        temp / ("list" + std::to_string(test_jobs.size()) + ".log");
+    const std::string list_command = shell_quote(self) + " --list-tests " +
+                                     shell_quote(test.path.string()) + " > " +
+                                     shell_quote(list_log.string()) + " 2>&1";
+    const int list_status = child_exit_code(run_command(list_command));
+    const std::string listed = list_status == 0 ? read_test_log(list_log) : std::string();
+    std::size_t begin = 0;
+    bool found = false;
+    while (begin < listed.size()) {
+      const std::size_t end = listed.find('\n', begin);
+      std::string line = listed.substr(
+          begin, (end == std::string::npos ? listed.size() : end) - begin);
+      begin = end == std::string::npos ? listed.size() : end + 1;
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.empty()) continue;
+      const std::size_t first = line.find('\t');
+      const std::size_t second =
+          first == std::string::npos ? std::string::npos : line.find('\t', first + 1);
+      if (first == std::string::npos || second == std::string::npos) continue;
+      TestJob job;
+      job.entry = test.path;
+      job.unit = line.substr(0, first);
+      job.test_name = line.substr(first + 1, second - first - 1);
+      job.return_kind = line.substr(second + 1);
+      job.display = test.display + ":" + job.test_name;
+      if (!filter.empty() && job.display.find(filter) == std::string::npos) continue;
+      test_jobs.push_back(std::move(job));
+      found = true;
+    }
+    if (!found) {
+      if (!filter.empty() && test.display.find(filter) == std::string::npos) continue;
+      TestJob job;
+      job.entry = test.path;
+      job.display = test.display;
+      job.program = true;
+      test_jobs.push_back(std::move(job));
+    }
+  }
+  if (test_jobs.empty()) {
+    std::cerr << "muc: no tests matched under '" << root.string() << "'\n";
+    return kExitFailure;
+  }
+
   struct Outcome {
     std::string display;
     int code = -1;
     std::string log;
   };
-  std::vector<Outcome> outcomes(tests.size());
+  std::vector<Outcome> outcomes(test_jobs.size());
   std::atomic<std::size_t> next{0};
   const auto worker = [&]() {
     for (;;) {
       const std::size_t index = next.fetch_add(1);
-      if (index >= tests.size()) return;
-      const TestFile& test = tests[index];
+      if (index >= test_jobs.size()) return;
+      const TestJob& job = test_jobs[index];
       const std::string stem = "case" + std::to_string(index);
       const std::filesystem::path output = temp / (stem + kExecutableSuffix);
       const std::filesystem::path log = temp / (stem + ".log");
-      std::string command = shell_quote(self) + " build " +
-                            shell_quote(test.path.string()) + " -o " +
-                            shell_quote(output.string()) + " --run" + flags;
+      std::string command;
+      if (job.program) {
+        command = shell_quote(self) + " build " +
+                  shell_quote(job.entry.string()) + " -o " +
+                  shell_quote(output.string()) + " --run" + flags;
+      } else {
+        const std::filesystem::path harness = temp / (stem + ".mu");
+        {
+          std::ofstream stream(harness, std::ios::binary);
+          stream << "unit " << stem << ";\nuse " << job.unit << ";\n\nint main() {\n";
+          if (job.return_kind == "int") {
+            stream << "    if " << job.unit << "." << job.test_name
+                   << "() != 0 { return 1; }\n";
+          } else {
+            stream << "    " << job.unit << "." << job.test_name << "();\n";
+          }
+          stream << "    return 0;\n}\n";
+        }
+        command = shell_quote(self) + " build " + shell_quote(harness.string()) +
+                  " -o " + shell_quote(output.string()) + " --run" + flags +
+                  " -I " + shell_quote(root.string()) + " -I " +
+                  shell_quote(job.entry.parent_path().string());
+      }
       if (!cc.empty()) command += " --cc " + shell_quote(cc);
       command += " > " + shell_quote(log.string()) + " 2>&1";
       const int status = child_exit_code(run_command(command));
-      outcomes[index] = {test.display, status, read_test_log(log)};
+      outcomes[index] = {job.display, status, read_test_log(log)};
     }
   };
 
   std::vector<std::thread> workers;
   const unsigned worker_count =
-      std::min<unsigned>(jobs, static_cast<unsigned>(tests.size()));
+      std::min<unsigned>(jobs, static_cast<unsigned>(test_jobs.size()));
   workers.reserve(worker_count);
   for (unsigned i = 0; i < worker_count; ++i) workers.emplace_back(worker);
   for (std::thread& thread : workers) thread.join();
@@ -889,7 +998,8 @@ int run(int argc, char** argv) {
   if (command == "test") return run_tests(args, defines);
 
   if (command == "--check" || command == "--dump-hir" || command == "--verify-hir" ||
-      command == "--dump-mir" || command == "--verify-mir" || command == "--dump-llvm") {
+      command == "--dump-mir" || command == "--verify-mir" || command == "--dump-llvm" ||
+      command == "--list-tests") {
     if (args.size() < 3) {
       std::cerr << "muc: " << command << " requires a file path\n" << kUsage;
       return kExitUsage;
@@ -905,6 +1015,8 @@ int run(int argc, char** argv) {
       mode = OutputMode::VerifyMir;
     } else if (command == "--dump-llvm") {
       mode = OutputMode::DumpLlvm;
+    } else if (command == "--list-tests") {
+      mode = OutputMode::ListTests;
     }
     return run_front_end(args[2].c_str(), mode, defines);
   }
