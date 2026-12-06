@@ -21,9 +21,9 @@ extend Result<T, E> {
     T unwrap_or(T fallback) const {
         match this {
             Ok(item): { return item; }
-            Err(_): { return fallback; }
+            Err(_): { }
         }
-        return fallback;
+        return move fallback;
     }
 
     T unwrap() const {
@@ -53,4 +53,23 @@ public bool is_err<T, E>(Result<T, E> value) {
 
 public T unwrap_or<T, E>(Result<T, E> value, T fallback) {
     return value.unwrap_or(fallback);
+}
+
+// Consume the result and move the value out. Use this instead of `unwrap()` when T is
+// move-only: `unwrap()` borrows the result and can only copy the value.
+public T take<T, E>(Result<T, E> value) {
+    match move value {
+        Ok(item): { return move item; }
+        Err(_): { throw InvalidOperationError(); }
+    }
+    throw InvalidOperationError();
+}
+
+// Consuming variant of `unwrap_or` for move-only values/fallbacks.
+public T take_or<T, E>(Result<T, E> value, T fallback) {
+    match move value {
+        Ok(item): { return move item; }
+        Err(_): { }
+    }
+    return move fallback;
 }
