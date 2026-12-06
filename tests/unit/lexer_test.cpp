@@ -226,3 +226,9 @@ MU_TEST(lexer, block_comments_preserve_directive_line_start) {
   CHECK(!after_code.diag.has_errors());
   CHECK_EQ(after_code.tokens.tokens[3].kind, muc::TokenKind::Hash);
 }
+
+MU_TEST(lexer, fstrings_accept_backslash_escaped_interpolation_braces) {
+  Lexed lexed(R"(f"\{value\}")");
+  CHECK(!lexed.diag.has_errors());
+  CHECK_EQ(lexed.tokens.tokens[0].kind, muc::TokenKind::StringLiteral);
+}
