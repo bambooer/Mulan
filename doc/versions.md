@@ -3983,7 +3983,7 @@ Release match bindings on normal arm completion and port weak cases.
 
 #### build 694 — 2026-12-06
 
-Match pattern reachability and or-pattern consistency.
+Match pattern reachability, or-pattern consistency, and const-ref arguments.
 
 - Constant/range match patterns that are empty or overlap an earlier unguarded arm are rejected as unreachable (`E_SEMA_LITERAL_RANGE` / `E_SEMA_DUPLICATE_NAME`); a guarded range still checks emptiness but does not cover values.
 - Or-pattern alternatives must bind the same names in the same order with the same binding modes and matching payload types; duplicate alternatives in one or-pattern are rejected (05 S05.2.R04).
