@@ -922,3 +922,10 @@ MU_TEST(parser, fstring_backslash_escaped_braces_remain_literal) {
   CHECK_EQ(value->parts.size(), 1u);
   CHECK_EQ(value->parts[0].text, std::string("{value}"));
 }
+
+MU_TEST(parser, accepts_multiline_unsafe_function_safety_docs) {
+  Parsed parsed("/// # Safety\n"
+                "/// The caller must ensure the integer argument is valid.\n"
+                "unsafe int inc(int value) { return value + 1; }\n");
+  CHECK(!parsed.diag.has_errors());
+}
