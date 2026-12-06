@@ -165,7 +165,10 @@ void Lexer::skip_trivia() {
       trivia.kind = TriviaKind::BlockComment;
       trivia.span = make_span(begin, pos_);
       stream_.trivia.push_back(trivia);
-      at_line_start_ = false;
+      // Comments are trivia: preserve the current line-start state when the comment is
+      // single-line, and restore it when the comment itself crosses a newline.
+      const std::size_t newline = text_.find('\n', begin);
+      if (newline != std::string_view::npos && newline < pos_) at_line_start_ = true;
       continue;
     }
     break;
