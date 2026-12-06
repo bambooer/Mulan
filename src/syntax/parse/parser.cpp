@@ -370,6 +370,29 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
         }
         continue;
       }
+      // Braces inside comments are ordinary text, not interpolation delimiters.
+      if (c == '/' && j + 1 < end && source[j + 1] == '*') {
+        j += 2;
+        int comment_depth = 1;
+        while (j < end && comment_depth > 0) {
+          if (j + 1 < end && source[j] == '/' && source[j + 1] == '*') {
+            ++comment_depth;
+            j += 2;
+          } else if (j + 1 < end && source[j] == '*' && source[j + 1] == '/') {
+            --comment_depth;
+            j += 2;
+          } else {
+            ++j;
+          }
+        }
+        if (comment_depth > 0) break;
+        --j;
+        continue;
+      }
+      if (c == '/' && j + 1 < end && source[j + 1] == '/') {
+        while (j < end && source[j] != '\n') ++j;
+        continue;
+      }
       if (c == '"' || c == '\'') {
         quote = c;
       } else if (c == '{') {
