@@ -163,6 +163,16 @@ class Loader {
       }
       value.integer = static_cast<std::int64_t>(raw);
     };
+    const auto common_unsigned = [](const UnitConstValue& lhs, const UnitConstValue& rhs) {
+      if (lhs.is_unsigned == rhs.is_unsigned) return lhs.is_unsigned;
+      const int unsigned_bits = lhs.is_unsigned ? lhs.bits : rhs.bits;
+      const int signed_bits = lhs.is_unsigned ? rhs.bits : lhs.bits;
+      return unsigned_bits >= signed_bits;
+    };
+    const auto as_unsigned_bits = [](std::int64_t integer, int bits) {
+      const std::uint64_t raw = static_cast<std::uint64_t>(integer);
+      return bits >= 64 ? raw : raw & ((std::uint64_t{1} << bits) - 1);
+    };
     const auto eval = [&](const auto& self,
                           const ast::Expr& expr) -> std::optional<UnitConstValue> {
       using namespace ast;
@@ -250,10 +260,10 @@ class Loader {
               return std::nullopt;
             }
             const int bits = std::max(lhs->bits, rhs->bits);
-            const bool is_unsigned = lhs->is_unsigned || rhs->is_unsigned;
+            const bool is_unsigned = common_unsigned(*lhs, *rhs);
             if (is_unsigned) {
-              const std::uint64_t left = static_cast<std::uint64_t>(lhs->integer);
-              const std::uint64_t right = static_cast<std::uint64_t>(rhs->integer);
+              const std::uint64_t left = as_unsigned_bits(lhs->integer, bits);
+              const std::uint64_t right = as_unsigned_bits(rhs->integer, bits);
               std::uint64_t raw = 0;
               switch (binary.op) {
                 case BinaryOp::Add: raw = left + right; break;
@@ -348,9 +358,10 @@ class Loader {
           case BinaryOp::Greater:
           case BinaryOp::GreaterEqual: {
             value.is_bool = true;
-            if (lhs->is_unsigned || rhs->is_unsigned) {
-              const auto left = static_cast<std::uint64_t>(lhs->integer);
-              const auto right = static_cast<std::uint64_t>(rhs->integer);
+            if (common_unsigned(*lhs, *rhs)) {
+              const int bits = std::max(lhs->bits, rhs->bits);
+              const auto left = as_unsigned_bits(lhs->integer, bits);
+              const auto right = as_unsigned_bits(rhs->integer, bits);
               if (binary.op == BinaryOp::Less) value.boolean = left < right;
               if (binary.op == BinaryOp::LessEqual) value.boolean = left <= right;
               if (binary.op == BinaryOp::Greater) value.boolean = left > right;
