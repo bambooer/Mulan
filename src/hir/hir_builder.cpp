@@ -14368,6 +14368,7 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
           case '0': decoded += '\0'; break;
           case '\\': decoded += '\\'; break;
           case '"': decoded += '"'; break;
+          case '\'': decoded += '\''; break;
           case 'x': {
             if (i + 2 >= source.size()) {
               error(expr.span, DiagId::SemaUnsupported, "\\x needs two hex digits");
