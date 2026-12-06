@@ -4598,3 +4598,12 @@ String byte access: checked `s[i]`, unchecked `unsafe at`.
 - `const String` values were rejected by the HIR verifier when used through builtin methods; the receiver now passes through the no-copy const unqualification, and the local-declaration lowering clears the moved source with its own type instead of the const-qualified initializer type.
 - `std.string` switches its internal byte reads to `[]`; the string fixtures use `[]` for checked access.
 - Tests: positive `string_index` (checked `[]` errors, unchecked `at`), `const_index`, `const_string`; negatives `string_at_requires_unsafe`, `string_index_assign`; HIR unit coverage for the debug-checked and requires-unsafe paths. Spec 13 S13.4.R02.11.
+
+#### build 703 — 2026-12-07
+
+Implicit move on return for move-only values.
+
+- `return x;` implicitly moves a bare local or by-value parameter when the value type cannot be copied but can be moved and the source is not `const` (06 S06.1.R03.6); the source becomes moved-from and the return path uses the normal move/drop machinery.
+- `return (x);` remains a copy (parentheses suppress the implicit move); `return move x;` is unchanged. Copyable types keep copying; a `nocopy nomove` source reports `E_SEMA_UNSUPPORTED` ("cannot copy or move").
+- A const move-only source reports the copy error at the return instead of reaching the verifier with a const-qualified place read.
+- Tests: positive `implicit_return_move` (local, by-value parameter, explicit move); negatives `implicit_return_const`, `implicit_return_paren`, `implicit_return_ref`, `implicit_return_nomove`; HIR unit `enforces_nocopy_nomove` now accepts `return x` for a movable nocopy type and rejects the const source. 682/682 regression, 494/494 unit.

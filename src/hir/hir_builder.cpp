@@ -9373,12 +9373,55 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
           (void)build_expr(*ret.value, TypeId{});
           error(ret.span, DiagId::SemaReturnType, "void function cannot return a value");
         } else {
-          HirExprId raw = build_expr(*ret.value, expected);
+          // A bare local or by-value parameter of a move-only type is move-eligible on
+          // return (S06.1.R03.3): no explicit `move` is required, but `(x)` suppresses it.
+          HirExprId raw;
+          bool implicit_move = false;
+          if (ret.value->kind == ast::NodeKind::Identifier) {
+            const auto& identifier = static_cast<const ast::IdentifierExpr&>(*ret.value);
+            if (const auto local = find_local(identifier.name); local.has_value() &&
+                local->value() < current_->locals.size()) {
+              const hir::HirLocal& source = current_->locals[local->value()];
+              const TypeId source_type = types_.unqualified(source.type);
+              std::unordered_set<std::uint32_t> copy_seen;
+              std::unordered_set<std::uint32_t> move_seen;
+              const bool source_const = source.is_const || types_.is_const(source.type);
+              if (source_const && source_type == types_.unqualified(expected) &&
+                  types_.is_struct(source_type) && !type_copyable(source_type, copy_seen)) {
+                // A const source cannot be moved; report the copy error here so the
+                // const-place read does not reach the verifier.
+                error(ret.span, DiagId::SemaUnsupported,
+                      "cannot copy a value of a nocopy type by return (source is const)");
+                raw = make_error(ret.span);
+                implicit_move = true;
+              } else if (!source.is_ref && !source_const &&
+                         source_type == types_.unqualified(expected) &&
+                         types_.is_struct(source_type) &&
+                         !type_copyable(source_type, copy_seen) &&
+                         type_movable(source_type, move_seen)) {
+                if (const auto place = resolve_place(*ret.value);
+                    place.has_value() && place->projections.empty()) {
+                  mark_place_moved(place_key(*place));
+                  raw = unit_.add_expr(source_type, ret.value->span,
+                                       hir::HirPlaceRead{*place});
+                  move_exprs_.insert(raw.value());
+                  implicit_move = true;
+                }
+              }
+            }
+          }
+          if (!implicit_move) raw = build_expr(*ret.value, expected);
           if (types_.is_struct(expected) && types_.info(expected).is_nocopy &&
               std::holds_alternative<hir::HirPlaceRead>(unit_.expr(raw).data) &&
               !move_exprs_.contains(raw.value())) {
-            error(ret.span, DiagId::SemaUnsupported,
-                  "cannot copy a value of a nocopy type by return");
+            std::unordered_set<std::uint32_t> seen;
+            if (!type_movable(expected, seen)) {
+              error(ret.span, DiagId::SemaUnsupported,
+                    "cannot copy or move a value of a nocopy nomove type by return");
+            } else {
+              error(ret.span, DiagId::SemaUnsupported,
+                    "cannot copy a value of a nocopy type by return");
+            }
           }
           value = materialize_copy(raw, ret.span);
         }

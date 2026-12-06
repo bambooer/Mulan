@@ -2195,7 +2195,13 @@ MU_TEST(hir, enforces_nocopy_nomove) {
       "nocopy struct A { int v; }\n"
       "A f(A x) { return x; }\n"
       "int main() { A a = A(1); return 0; }\n");
-  CHECK(return_copy.diag.has_errors());
+  CHECK(!return_copy.diag.has_errors());
+  CHECK(!return_copy.verify().has_value());
+  Lowered return_const(
+      "nocopy struct A { int v; }\n"
+      "A f() { const A local = A(1); return local; }\n"
+      "int main() { return 0; }\n");
+  CHECK(return_const.diag.has_errors());
 }
 
 MU_TEST(hir, lowers_multidimensional_static_arrays) {
