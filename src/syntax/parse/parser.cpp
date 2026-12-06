@@ -3343,10 +3343,10 @@ ast::Expr* Parser::parse_and() {
 }
 
 ast::Expr* Parser::parse_not() {
-  NestingGuard guard(*this);
-  if (!guard.ok()) return nullptr;
   const Span start = peek().span;
   if (match(TokenKind::KwNot)) {
+    NestingGuard guard(*this);
+    if (!guard.ok()) return nullptr;
     ast::Expr* operand = parse_not();
     return make_unary(finish(start), ast::UnaryOp::LogicalNot, operand);
   }
