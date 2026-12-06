@@ -3304,11 +3304,7 @@ ast::Stmt* Parser::parse_while_statement() {
   return program_.make<ast::WhileStmt>(finish(start), condition, body);
 }
 
-ast::Expr* Parser::parse_expression() {
-  NestingGuard guard(*this);
-  if (!guard.ok()) return nullptr;
-  return parse_conditional();
-}
+ast::Expr* Parser::parse_expression() { return parse_conditional(); }
 
 // Python-style conditional: `value if condition else otherwise`; right associative.
 ast::Expr* Parser::parse_conditional() {
