@@ -163,10 +163,12 @@ struct HirStringCharAt {
   HirExprId index;
 };
 
-// Bounds-checked byte read from a String, used by `String.at`.
+// Byte read from a String: `s[i]` is checked (`checked == true`); `unsafe { s.at(i) }`
+// leaves the check to the caller, except for the debug-build guard.
 struct HirStringAt {
   HirExprId string;
   HirExprId index;
+  bool checked = true;
 };
 
 struct HirStringLength {

@@ -6,7 +6,7 @@ int main() {
     return (a.length() as int) - 7
          + (b.length() as int) - 7
          + (c.length() as int) - 7
-         + (a.at(6) as int) - 42
-         + (b.at(0) as int) - 42
-         + (c.at(3) as int) - 50;
+         + (a[6] as int) - 42
+         + (b[0] as int) - 42
+         + (c[3] as int) - 50;
 }

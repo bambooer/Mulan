@@ -4587,3 +4587,14 @@ Implement the spec's SSO32 `String` value.
 - `String` is now `sendable`/`shareable` and usable in `para` captures; `null` is no longer convertible to `String` (it is a value type). C ABI remains forbidden.
 - Builtin String operations were rewritten against the value: `length`, `at`/`char_at`, `cstr`, `concat`, `+`/`+=`, `==`, lexicographic comparisons, f-string conversions, and padding. Dynamic arrays of String use the struct-element release path, and builtin type names such as `String` now start pointer/array declarators (`String[] parts`).
 - Tests: regression `string_sso` (sizeof, inline/large/static, sendable capture, `String[]` elements) and negative `string_null_assign`; 667/667 regression and 299/299 CTest.
+
+#### build 702 — 2026-12-06
+
+String byte access: checked `s[i]`, unchecked `unsafe at`.
+
+- `s[i]` reads one byte with the same bounds semantics as builtin arrays: a negative or past-end `isize` index throws `IndexError`; narrower signed integers and const-qualified `isize` are accepted. `String` is immutable, so `s[i]` is not an assignment target (`E_SEMA_CONST_ASSIGNMENT`).
+- `String.at(i)` is now the unchecked escape: it requires an `unsafe` block, keeps the bounds check in debug builds, and performs no check in release builds. Callers guarantee `0 <= i < s.length()`; a violated precondition is UB-01 (S13.4.R02.11).
+- Const-qualified `isize` indices were rejected for builtin arrays as well; `build_index` now unqualifies the index type and inserts the `isize` cast (S02.2.R04.2).
+- `const String` values were rejected by the HIR verifier when used through builtin methods; the receiver now passes through the no-copy const unqualification, and the local-declaration lowering clears the moved source with its own type instead of the const-qualified initializer type.
+- `std.string` switches its internal byte reads to `[]`; the string fixtures use `[]` for checked access.
+- Tests: positive `string_index` (checked `[]` errors, unchecked `at`), `const_index`, `const_string`; negatives `string_at_requires_unsafe`, `string_index_assign`; HIR unit coverage for the debug-checked and requires-unsafe paths. Spec 13 S13.4.R02.11.

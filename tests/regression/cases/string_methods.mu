@@ -22,7 +22,7 @@ int main() {
         if c != "abc" { return 11; }
         char* p = c.cstr();
         if p[3] != 0 { return 12; }
-        if c.at(1) != (98 as byte) { return 13; }
+        if c[1] != (98 as byte) { return 13; }
 
         puts(c"string methods ok");
     }

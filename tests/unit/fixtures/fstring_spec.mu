@@ -6,6 +6,6 @@ int main() {
     return (a.length() as int) - 2
          + (b.length() as int) - 2
          + (c.length() as int) - 3
-         + ((a.at(0) as int) - 102)
-         + ((b.at(0) as int) - 70);
+         + ((a[0] as int) - 102)
+         + ((b[0] as int) - 70);
 }

@@ -922,7 +922,7 @@ MU_TEST(hir, lowers_float_fstring_interpolation) {
   Lowered lowered(
       "int main() { double value = 1.5; String a = f\"{value}\"; "
       "String b = f\"{value:e}\"; "
-      "return (a.length() as int) - 8 + (b.at(0) as int) - 49; }\n");
+      "return (a.length() as int) - 8 + (b[0] as int) - 49; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -932,8 +932,8 @@ MU_TEST(hir, lowers_fstring_format_specifiers) {
       "int main() { int value = 255; String a = f\"{value:x}\"; "
       "String b = f\"{value:X}\"; String c = f\"{value:o}\"; "
       "return (a.length() as int) - 2 + (b.length() as int) - 2 + "
-      "(c.length() as int) - 3 + (a.at(0) as int) - 102 + "
-      "(b.at(0) as int) - 70; }\n");
+      "(c.length() as int) - 3 + (a[0] as int) - 102 + "
+      "(b[0] as int) - 70; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -1308,8 +1308,8 @@ MU_TEST(hir, fills_fstring_fields) {
       "int main() { int value = 42; String a = f\"{value:*<7}\"; "
       "String b = f\"{value:*>7}\"; String c = f\"{value:*^7}\"; "
       "return (a.length() as int) - 7 + (b.length() as int) - 7 + "
-      "(c.length() as int) - 7 + (a.at(6) as int) - 42 + "
-      "(b.at(0) as int) - 42 + (c.at(3) as int) - 50; }\n");
+      "(c.length() as int) - 7 + (a[6] as int) - 42 + "
+      "(b[0] as int) - 42 + (c[3] as int) - 50; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -1317,8 +1317,8 @@ MU_TEST(hir, fills_fstring_fields) {
 MU_TEST(hir, centers_fstring_fields) {
   Lowered lowered(
       "int main() { int value = 42; String a = f\"{value:^7}\"; "
-      "return (a.length() as int) - 7 + (a.at(0) as int) - 32 + "
-      "(a.at(2) as int) - 52 + (a.at(6) as int) - 32; }\n");
+      "return (a.length() as int) - 7 + (a[0] as int) - 32 + "
+      "(a[2] as int) - 52 + (a[6] as int) - 32; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -1328,7 +1328,7 @@ MU_TEST(hir, aligns_fstring_fields) {
       "int main() { int value = 42; String a = f\"{value:<5}\"; "
       "String b = f\"{value:>5}\"; "
       "return (a.length() as int) - 5 + (b.length() as int) - 5 + "
-      "(a.at(4) as int) - 32 + (b.at(0) as int) - 32; }\n");
+      "(a[4] as int) - 32 + (b[0] as int) - 32; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -1338,7 +1338,7 @@ MU_TEST(hir, formats_float_precision) {
       "int main() { double value = 1.5; String a = f\"{value:.2f}\"; "
       "String b = f\"{value:6.2f}\"; "
       "return (a.length() as int) - 4 + (b.length() as int) - 6 + "
-      "(a.at(3) as int) - 48; }\n");
+      "(a[3] as int) - 48; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -1348,7 +1348,7 @@ MU_TEST(hir, pads_integer_fstring_widths) {
       "int main() { int value = 42; String a = f\"{value:04}\"; "
       "String b = f\"{value:4}\"; "
       "return (a.length() as int) - 4 + (b.length() as int) - 4 + "
-      "(a.at(0) as int) - 48; }\n");
+      "(a[0] as int) - 48; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -2713,7 +2713,7 @@ MU_TEST(hir, lowers_string_char_at_utf8) {
 MU_TEST(hir, lowers_string_plus) {
   Lowered lowered(
       "int main() { String a = \"ab\"; String b = \"cd\"; String c = a + b; "
-      "return (c.length() as int) - 4 + (c.at(2) as int) - 99; }\n");
+      "return (c.length() as int) - 4 + (c[2] as int) - 99; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
@@ -2721,20 +2721,31 @@ MU_TEST(hir, lowers_string_plus) {
 MU_TEST(hir, lowers_string_concat) {
   Lowered lowered(
       "int main() { String a = \"ab\"; String b = \"cd\"; String c = a.concat(b); "
-      "return (c.length() as int) - 4 + (c.at(0) as int) - 97 + "
-      "(c.at(3) as int) - 100; }\n");
+      "return (c.length() as int) - 4 + (c[0] as int) - 97 + "
+      "(c[3] as int) - 100; }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }
 
-MU_TEST(hir, lowers_string_at_with_bounds_errors) {
+MU_TEST(hir, lowers_string_index_with_bounds_errors) {
   Lowered lowered(
       "int main() { String s = \"abc\"; int ok = 0; "
-      "try { byte b = s.at(1); ok = (b as int) - 98; } "
+      "try { byte b = s[1]; ok = (b as int) - 98; } "
       "catch (IndexError e) { return 1; } "
-      "try { byte c = s.at(5); ok = 99; } "
+      "try { byte c = s[5]; ok = 99; } "
       "catch (IndexError e) { ok = ok + 2; } "
       "return ok - 2; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, requires_unsafe_for_unchecked_string_at) {
+  CHECK(Lowered("int main() { String s = \"abc\"; return s.at(0) as int; }\n")
+            .reports(muc::DiagId::SemaUnsafeRequired));
+  Lowered lowered(
+      "int main() { String s = \"abc\"; "
+      "// SAFETY: index 0 is within the string\n"
+      "unsafe { return s.at(0) as int; } }\n");
   CHECK(!lowered.diag.has_errors());
   CHECK(!lowered.verify().has_value());
 }

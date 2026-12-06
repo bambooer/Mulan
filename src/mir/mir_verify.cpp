@@ -456,7 +456,10 @@ class Verifier {
             } else if constexpr (std::is_same_v<T, mir::ClearStmt>) {
               const auto type = place_type(function, data.place, "clear");
               if (!type) return;
-              if (data.type != *type) fail("clear: type does not match the place");
+              if (data.type != *type) {
+                fail("clear: type '" + std::string(types_.name(data.type)) +
+                     "' does not match place type '" + std::string(types_.name(*type)) + "'");
+              }
               if (!release_needed(*type)) {
                 fail("clear: place is not a managed handle");
               }
@@ -1113,7 +1116,7 @@ class Verifier {
                   function.locals[data.destination.value()].type != types_.byte_type()) {
                 fail("string at: destination is not byte");
               }
-              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
+              if (data.fail.valid() && data.fail.value() >= function.blocks.size()) {
                 fail("string at: fail block out of range");
               }
             } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {

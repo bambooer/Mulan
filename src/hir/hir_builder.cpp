@@ -9897,9 +9897,16 @@ TypeId HirBuilder::place_type(const hir::HirPlace& place) {
 
 HirExprId HirBuilder::build_index(const ast::Expr& index, Span span) {
   HirExprId value = build_expr(index, TypeId{});
-  const TypeId type = unit_.expr(value).type;
+  const TypeId raw = unit_.expr(value).type;
+  const TypeId type = types_.unqualified(raw);
   const TypeId isize = types_.isize_type();
-  if (type == isize || types_.is_error(type)) return value;
+  if (type == isize || types_.is_error(type)) {
+    // A const view of a signed scalar carries the same value; index positions need the
+    // plain type for the HIR verifier.
+    return raw == type ? value
+                       : unit_.add_expr(isize, unit_.expr(value).span,
+                                        hir::HirCast{value});
+  }
   // S02.2.R04.2: a signed integer narrower than isize may be used as an index. HIR records
   // it as an explicit cast so the verifier does not have to special-case index contexts.
   if (types_.is_signed_integer(type) && types_.info(type).bits < types_.info(isize).bits) {
@@ -10276,6 +10283,11 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto append_index = [&](const ast::Expr& subscript,
                                   std::optional<hir::HirPlace>& place) -> bool {
       const TypeId current = place_type(*place);
+      if (types_.is_string(current)) {
+        error(target.span, DiagId::SemaConstAssignment,
+              "String is immutable; its bytes cannot be assigned");
+        return false;
+      }
       if (types_.kind(current) == TypeKind::Array ||
           types_.is_dynamic_array(current)) {
         place->projections.push_back(hir::HirProjection{
@@ -13118,6 +13130,10 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       const auto& index = static_cast<const ast::IndexExpr&>(expr);
       auto base = guess_expr_type(*index.base);
       if (!base.has_value()) return std::nullopt;
+      if (types_.is_string(*base)) {
+        return index.extra_indices.empty() ? std::optional<TypeId>(types_.byte_type())
+                                           : std::nullopt;
+      }
       const std::size_t count = 1 + index.extra_indices.size();
       for (std::size_t i = 0; i < count; ++i) {
         if (!types_.is_pointer(*base) && !types_.is_dynamic_array(*base) &&
@@ -13859,9 +13875,18 @@ HirExprId HirBuilder::build_binary_expression(const ast::BinaryExpr& binary, Typ
   }
   const TypeId raw_lhs = unit_.expr(lhs).type;
   const TypeId raw_rhs = unit_.expr(rhs).type;
+  const TypeId string_type = types_.string_type();
+  const bool lhs_is_string = types_.unqualified(raw_lhs) == string_type;
+  const bool rhs_is_string = types_.unqualified(raw_rhs) == string_type;
+  // A const String view is the same immutable value; the no-copy conversion only
+  // unqualifies the view for the HIR nodes.
+  const auto as_string = [&](HirExprId id) -> HirExprId {
+    if (unit_.expr(id).type == string_type) return id;
+    return unit_.add_expr(string_type, unit_.expr(id).span, hir::HirConvert{id});
+  };
   if (is_comparison(binary.op) &&
-      ((raw_lhs == types_.string_type() && types_.is_null(raw_rhs)) ||
-       (raw_rhs == types_.string_type() && types_.is_null(raw_lhs)))) {
+      ((lhs_is_string && types_.is_null(raw_rhs)) ||
+       (rhs_is_string && types_.is_null(raw_lhs)))) {
     // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
     error(binary.span, DiagId::SemaTypeMismatch,
           "'String' is a value type and cannot be compared with 'null'");
@@ -13914,19 +13939,20 @@ HirExprId HirBuilder::build_binary_expression(const ast::BinaryExpr& binary, Typ
     }
     return finish(result);
   }
-  if (binary.op == BinaryOp::Add && raw_lhs == types_.string_type() &&
-      raw_rhs == types_.string_type()) {
-    return finish(add(types_.string_type(), hir::HirStringConcat{lhs, rhs}));
+  if (binary.op == BinaryOp::Add && lhs_is_string && rhs_is_string) {
+    return finish(
+        add(string_type, hir::HirStringConcat{as_string(lhs), as_string(rhs)}));
   }
   if ((binary.op == BinaryOp::Less || binary.op == BinaryOp::LessEqual ||
        binary.op == BinaryOp::Greater || binary.op == BinaryOp::GreaterEqual) &&
-      raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
+      lhs_is_string && rhs_is_string) {
     return finish(add(types_.bool_type(),
-                      hir::HirStringCompare{lhs, rhs, binary.op}));
+                      hir::HirStringCompare{as_string(lhs), as_string(rhs), binary.op}));
   }
   if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
-      raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
-    HirExprId result = add(types_.bool_type(), hir::HirStringEquals{lhs, rhs});
+      lhs_is_string && rhs_is_string) {
+    HirExprId result = add(types_.bool_type(),
+                           hir::HirStringEquals{as_string(lhs), as_string(rhs)});
     if (binary.op == BinaryOp::NotEqual) {
       const HirExprId truth =
           add(types_.bool_type(), hir::HirBoolLiteral{true});
@@ -15504,24 +15530,33 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
               add(types_.isize_type(), hir::HirDynamicLength{value}));
         }
         if (types_.is_string(receiver_type)) {
+          // A String value is immutable, so a const view reads the same value; the HIR
+          // nodes take the unqualified String type through a no-copy view conversion.
+          const TypeId string_type = types_.string_type();
+          const auto string_receiver = [&]() -> HirExprId {
+            const HirExprId value = unit_.add_expr(
+                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            if (receiver_type == string_type) return value;
+            // A const view of an immutable String has the same representation; the
+            // implicit conversion only unqualifies the view (no copy).
+            return unit_.add_expr(string_type, member.base->span,
+                                  hir::HirConvert{value});
+          };
           const std::string_view method = interner_.view(member.field);
           if (method == "cstr") {
             if (!call.args.empty()) {
               error(expr.span, DiagId::SemaArgumentCount,
                     "String 'cstr' expects no arguments");
             }
-            const HirExprId string_value = unit_.add_expr(
-                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
             return finish(add(types_.pointer_to(types_.char_type()),
-                              hir::HirStringCstr{string_value}));
+                              hir::HirStringCstr{string_receiver()}));
           }
           if (method == "char_at") {
             if (call.args.size() != 1) {
               error(expr.span, DiagId::SemaArgumentCount,
                     "String 'char_at' expects one index");
             }
-            const HirExprId string_value = unit_.add_expr(
-                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            const HirExprId string_value = string_receiver();
             const HirExprId index = call.args.empty()
                                         ? make_error(expr.span)
                                         : build_expr(*call.args[0], types_.isize_type());
@@ -15533,34 +15568,35 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
               error(expr.span, DiagId::SemaArgumentCount,
                     "String 'concat' expects one String");
             }
-            const HirExprId left = unit_.add_expr(
-                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            const HirExprId left = string_receiver();
             const HirExprId right =
                 call.args.empty()
                     ? make_error(expr.span)
-                    : build_expr(*call.args[0], receiver_type);
-            return finish(add(receiver_type, hir::HirStringConcat{left, right}));
+                    : build_expr(*call.args[0], string_type);
+            return finish(add(string_type, hir::HirStringConcat{left, right}));
           }
           if (method == "at") {
             if (call.args.size() != 1) {
               error(expr.span, DiagId::SemaArgumentCount,
                     "String 'at' expects one index");
             }
-            const HirExprId string_value = unit_.add_expr(
-                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            if (unsafe_depth_ == 0) {
+              error(expr.span, DiagId::SemaUnsafeRequired,
+                    "String 'at' is unchecked; use 's[i]' or an 'unsafe' block");
+            }
+            const HirExprId string_value = string_receiver();
             const HirExprId index = call.args.empty()
                                         ? make_error(expr.span)
                                         : build_expr(*call.args[0], types_.isize_type());
             return finish(add(types_.byte_type(),
-                              hir::HirStringAt{string_value, index}));
+                              hir::HirStringAt{string_value, index, false}));
           }
           if (method == "length" || method == "is_empty") {
             if (!call.args.empty()) {
               error(expr.span, DiagId::SemaArgumentCount,
                     "String '" + std::string(method) + "' takes no arguments");
             }
-            const HirExprId string_value = unit_.add_expr(
-                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
+            const HirExprId string_value = string_receiver();
             const HirExprId length = unit_.add_expr(
                 types_.isize_type(), expr.span, hir::HirStringLength{string_value});
             if (method == "length") {
@@ -16414,6 +16450,18 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
           call = read_ref_result(call, expr.span);
         }
         return finish(call);
+      }
+      if (base_guess.has_value() && types_.is_string(*base_guess)) {
+        if (!index_expr.extra_indices.empty()) {
+          error(expr.span, DiagId::SemaUnsupported,
+                "String indexing takes one subscript per bracket");
+          return make_error(expr.span);
+        }
+        const HirExprId string_value =
+            build_expr(*index_expr.base, types_.string_type());
+        const HirExprId index = build_index(*index_expr.index, expr.span);
+        return finish(add(types_.byte_type(),
+                          hir::HirStringAt{string_value, index, true}));
       }
       if (base_guess.has_value() &&
           (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&

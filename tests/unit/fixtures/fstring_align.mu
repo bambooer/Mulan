@@ -4,6 +4,6 @@ int main() {
     String b = f"{value:>5}";
     return (a.length() as int) - 5
          + (b.length() as int) - 5
-         + (a.at(4) as int) - 32
-         + (b.at(0) as int) - 32;
+         + (a[4] as int) - 32
+         + (b[0] as int) - 32;
 }

@@ -24,8 +24,10 @@ mir::Operand void_operand(TypeId type) { return mir::Operand{type, mir::VoidValu
 }  // namespace
 
 MirLowering::MirLowering(const hir::HirUnit& hir, const TypeTable& types,
-                         const StringInterner& interner, bool overflow_checks)
+                         const StringInterner& interner, bool overflow_checks,
+                         bool debug_assertions)
     : overflow_checks_(overflow_checks),
+      debug_assertions_(debug_assertions),
       hir_(hir),
       types_(types),
       interner_(interner) {}
@@ -951,7 +953,11 @@ void MirLowering::lower_stmt(const hir::HirStmt& statement) {
               moved.rvalue = mir::Operand{init_expr.type, source};
               moved.moves = true;
               emit(mir::Stmt{statement.span, std::move(moved)});
-              emit(mir::Stmt{statement.span, mir::ClearStmt{source, init_expr.type}});
+              // The source place keeps its own (possibly unqualified) type; a const
+              // conversion only changed the operand view.
+              const TypeId source_type =
+                  function_->locals[source.local.value()].type;
+              emit(mir::Stmt{statement.span, mir::ClearStmt{source, source_type}});
               return;
             }
           }
@@ -1988,7 +1994,10 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           at.string = std::move(string_value);
           at.index = std::move(index);
           at.destination = destination;
-          at.fail = emit_raise(types_.index_error_type(), expr.span);
+          // `[]` always checks; `unsafe at` keeps only the debug-build guard (SS.1.R03).
+          if (data.checked || debug_assertions_) {
+            at.fail = emit_raise(types_.index_error_type(), expr.span);
+          }
           emit(mir::Stmt{expr.span, std::move(at)});
           return copy_of(destination, types_.byte_type());
         } else if constexpr (std::is_same_v<T, hir::HirStringCompare>) {

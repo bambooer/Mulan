@@ -223,7 +223,9 @@ struct FrontEnd {
       return report_internal("HIR verifier", *error);
     }
 
-    mir_unit = muc::MirLowering(hir_unit, types, interner, build.overflow_checks).lower();
+    mir_unit = muc::MirLowering(hir_unit, types, interner, build.overflow_checks,
+                                build.debug_assertions)
+                   .lower();
     std::unordered_set<std::uint32_t> dtor_types;
     dtor_types.reserve(hir_unit.destructors.size());
     for (const auto& [type, destructor] : hir_unit.destructors) {

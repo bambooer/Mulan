@@ -9,7 +9,7 @@ public bool starts_with(String s, String prefix) {
     if prefix.length() > s.length() { return false; }
     isize i = 0;
     while i < prefix.length() {
-        if s.at(i) != prefix.at(i) { return false; }
+        if s[i] != prefix[i] { return false; }
         i = i + 1;
     }
     return true;
@@ -20,7 +20,7 @@ public bool ends_with(String s, String suffix) {
     const isize offset = s.length() - suffix.length();
     isize i = 0;
     while i < suffix.length() {
-        if s.at(offset + i) != suffix.at(i) { return false; }
+        if s[offset + i] != suffix[i] { return false; }
         i = i + 1;
     }
     return true;
@@ -35,7 +35,7 @@ public isize index_of(String s, String needle) {
         bool matched = true;
         isize j = 0;
         while j < needle.length() {
-            if s.at(start + j) != needle.at(j) {
+            if s[start + j] != needle[j] {
                 matched = false;
                 break;
             }

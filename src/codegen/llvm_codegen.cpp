@@ -3236,25 +3236,26 @@ class Generator {
             builder.SetInsertPoint(ok);
             builder.CreateStore(code_point, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
-            llvm::Type* ptr = llvm::PointerType::getUnqual(context_);
             llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
             llvm::Value* string_value = value_address(builder, data.string);
             llvm::Value* data_pointer =
                 builder.CreateCall(string_data_hook_, {string_value});
-            llvm::Value* length =
-                builder.CreateCall(string_len_hook_, {string_value});
             llvm::Value* index = operand(builder, data.index);
             if (index->getType() != i64) {
               index = builder.CreateSExtOrTrunc(index, i64);
             }
-            llvm::Value* negative =
-                builder.CreateICmpSLT(index, llvm::ConstantInt::get(i64, 0));
-            llvm::Value* too_large = builder.CreateICmpSGE(index, length);
-            llvm::Value* failed = builder.CreateOr(negative, too_large);
-            llvm::BasicBlock* ok =
-                llvm::BasicBlock::Create(context_, "str.ok", current_llvm_function_);
-            builder.CreateCondBr(failed, current_blocks_->at(data.fail.value()), ok);
-            builder.SetInsertPoint(ok);
+            if (data.fail.valid()) {
+              llvm::Value* length =
+                  builder.CreateCall(string_len_hook_, {string_value});
+              llvm::Value* negative =
+                  builder.CreateICmpSLT(index, llvm::ConstantInt::get(i64, 0));
+              llvm::Value* too_large = builder.CreateICmpSGE(index, length);
+              llvm::Value* failed = builder.CreateOr(negative, too_large);
+              llvm::BasicBlock* ok =
+                  llvm::BasicBlock::Create(context_, "str.ok", current_llvm_function_);
+              builder.CreateCondBr(failed, current_blocks_->at(data.fail.value()), ok);
+              builder.SetInsertPoint(ok);
+            }
             llvm::Value* byte = builder.CreateLoad(
                 llvm::Type::getInt8Ty(context_),
                 builder.CreateGEP(llvm::Type::getInt8Ty(context_), data_pointer, index));

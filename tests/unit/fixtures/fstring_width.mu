@@ -4,5 +4,5 @@ int main() {
     String b = f"{value:4}";
     return (a.length() as int) - 4
          + (b.length() as int) - 4
-         + (a.at(0) as int) - 48;
+         + (a[0] as int) - 48;
 }

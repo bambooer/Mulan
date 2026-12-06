@@ -347,10 +347,13 @@ class Printer {
             line(3, place(function, mir::Place{data.destination, {}}) + " = cstr " +
                         operand(function, data.string));
           } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = at " +
-                        operand(function, data.string) + "[" +
-                        operand(function, data.index) + "] else bb" +
-                        std::to_string(data.fail.value()));
+            std::string text = place(function, mir::Place{data.destination, {}}) +
+                               " = at " + operand(function, data.string) + "[" +
+                               operand(function, data.index) + "]";
+            if (data.fail.valid()) {
+              text += " else bb" + std::to_string(data.fail.value());
+            }
+            line(3, text);
           } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
             std::string text = data.has_destination
                                    ? place(function, mir::Place{data.destination, {}}) +
