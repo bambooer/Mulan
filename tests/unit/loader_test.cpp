@@ -220,8 +220,8 @@ MU_TEST(loader, rejects_excessively_deep_unit_dependency_chains) {
   TempDir dir;
   constexpr int kUnits = 40;
   for (int i = 0; i < kUnits; ++i) {
-    const std::string source =
-        i + 1 < kUnits ? "use u" + std::to_string(i + 1) + ";\n" : "";
+    std::string source;
+    if (i + 1 < kUnits) source = "use u" + std::to_string(i + 1) + ";\n";
     dir.write("u" + std::to_string(i) + ".mu", source);
   }
   muc::SourceManager sources;
