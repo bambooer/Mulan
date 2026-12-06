@@ -23,6 +23,14 @@ int main() {
     String[] whole = lower.split("");
     if whole.length() != 1 or whole[0] != lower { return 8; }
 
+    byte[] raw = {104, 105};
+    String from = String.from_bytes(raw);
+    if from != "hi" { return 16; }
+    if String.from_bytes(raw) != "hi" { return 18; }
+    byte[] none = {};
+    String empty = String.from_bytes(none);
+    if empty != "" { return 17; }
+
     StringBuilder builder = StringBuilder.with_capacity(4);
     builder.append("ab");
     builder.append_char('c');

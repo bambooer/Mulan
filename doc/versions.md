@@ -4662,11 +4662,11 @@ prelude type.
 
 - `libs/std/string.mu` declares the private-field v0 value `{char[] owner; char* data;
   isize len}` with `length`/`is_empty`, checked `[]` (throws `IndexError`), unsafe `at`,
-  UTF-8 `char_at`, `cstr` (caller-owned `std.mem` block), `substr` (O(1) shared-owner view),
-  `trim`, `to_ascii_lower`, `split`, `concat`, `+`, `==`, `<`, and the compiler-facing
-  `__from_static`/`__format_int`/`__format_float`/`__pad` helpers. `StringBuilder` and the
-  byte helpers (`starts_with`/`ends_with`/`index_of`/`contains`/`repeat`) live in the same
-  unit.
+  UTF-8 `char_at`, `cstr` (caller-owned `std.mem` block), `from_bytes` (copy), `substr`
+  (O(1) shared-owner view), `trim`, `to_ascii_lower`, `split`, `concat`, `+`, `==`, `<`,
+  and the compiler-facing `__from_static`/`__format_int`/`__format_float`/`__pad` helpers.
+  `StringBuilder` and the byte helpers (`starts_with`/`ends_with`/`index_of`/`contains`/
+  `repeat`) live in the same unit.
 - The unit loader implicitly adds `use std.string` to every unit (except the prelude and its
   own dependencies); the driver also searches the source `libs` directory so CTest runs from
   the build directory. `libs/std/string.mu` is the prelude (the design permits renaming
@@ -4688,7 +4688,9 @@ prelude type.
   bindings compatible.
 - Fixed along the way: `*this` is a valid place expression for a value receiver (no double
   dereference); MIR initialization tracking no longer leaks local ids across functions; the
-  f-string pad alignment mapping matches the library (0 = left, 1 = right, 2 = center).
+  f-string pad alignment mapping matches the library (0 = left, 1 = right, 2 = center);
+  operator lookup retries with the built operand type when `guess_expr_type` cannot type a
+  static call on a type name (so `String.from_bytes(raw) == "hi"` works).
 - Known limitation: the v0 owner is still a non-atomic `char[]`; the parallel-build ARC owner
   waits for `std.atomic`. The Send/Shareable predicate keeps the parallel-build promise, but
   the runtime is sequential today.

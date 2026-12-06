@@ -39,6 +39,21 @@ public struct String {
         return value;
     }
 
+    // Copies a byte slice into a fresh owned buffer (UTF-8 is not validated).
+    public static String from_bytes(const byte[] bytes) {
+        String value = {};
+        if bytes.length() == 0 { return value; }
+        // SAFETY: the fresh buffer is exactly `bytes.length()` bytes; every byte is copied.
+        unsafe {
+            char[] buffer = new char[bytes.length()];
+            for i in 0 as isize..bytes.length() { buffer[i] = bytes[i] as char; }
+            value.owner = buffer;
+            value.data = &buffer[0];
+            value.len = bytes.length();
+        }
+        return value;
+    }
+
     public isize length() const { return len; }
 
     public bool is_empty() const { return len == 0; }
