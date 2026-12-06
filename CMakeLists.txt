@@ -982,7 +982,6 @@ if(MUC_BUILD_TESTS)
   add_test(NAME cli_check_static_interface_default_body
     COMMAND muc --check
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/static_interface_default_body.mu")
-  set_tests_properties(cli_check_static_interface_default_body PROPERTIES WILL_FAIL TRUE)
 
   add_test(NAME cli_check_static_interface_redeclare
     COMMAND muc --check

@@ -1878,12 +1878,8 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
         continue;
       }
       if (at(TokenKind::LBrace)) {
-        error(peek(), DiagId::SemaUnsupported,
-              "a static interface member cannot have a default body");
-        (void)parse_block();
-        continue;
-      }
-      if (!expect(TokenKind::Semicolon, "';'")) {
+        method.body = parse_block();
+      } else if (!expect(TokenKind::Semicolon, "';'")) {
         skip_statement();
       }
     } else if (at(TokenKind::LBrace)) {

@@ -1988,9 +1988,9 @@ void HirBuilder::validate_interface_hierarchy() {
           error(method.span, DiagId::SemaUnsupported,
                 "a static interface member cannot be virtual, override, or final");
         }
-        if (method.body != nullptr) {
+        if (method.is_operator && method.body != nullptr) {
           error(method.span, DiagId::SemaUnsupported,
-                "a static interface member cannot have a default body");
+                "a static interface operator cannot have a default body");
         }
         if (method.is_operator) {
           bool has_self = false;
@@ -2040,10 +2040,12 @@ void HirBuilder::validate_interface_hierarchy() {
         if (inherited->is_virtual) {
           error(method.span, DiagId::SemaUnsupported,
                 "redeclaring an inherited interface method requires 'override'");
-        } else {
+        } else if (!method.is_static && !inherited->is_static) {
           error(method.span, DiagId::SemaDuplicateName,
                 "new interface method conflicts with an inherited non-virtual method");
         }
+        // A static member may be redeclared by a child interface as an explicit
+        // default resolution (decision 86).
       }
     }
   }
@@ -2128,9 +2130,9 @@ const std::vector<HirBuilder::InterfaceSig>* HirBuilder::interface_signatures(
     signature.operator_symbol = method.operator_symbol;
     signature.declaration = &method;
     if (method.is_static) {
-      if (method.body != nullptr) {
+      if (method.is_operator && method.body != nullptr) {
         error(method.span, DiagId::SemaUnsupported,
-              "a static interface member cannot have a default body");
+              "a static interface operator cannot have a default body");
       }
       if (method.is_const) {
         error(method.span, DiagId::SemaUnsupported,
@@ -2394,7 +2396,11 @@ void HirBuilder::check_conformance() {
               }
             }
             if (!matched) {
-              if (candidate != nullptr) {
+              if (required.declaration != nullptr &&
+                  required.declaration->body != nullptr) {
+                // The interface default is synthesized by
+                // synthesize_interface_defaults after declaration conformance.
+              } else if (candidate != nullptr) {
                 error(candidate->span, DiagId::SemaTypeMismatch,
                       "missing static interface member overload '" +
                           required_signature + "'");
@@ -2616,6 +2622,7 @@ void HirBuilder::check_conformance() {
           for (const TypeSymbol& symbol : symbols->second) {
             if (symbol.unit == current_unit_) {
               class_interfaces_[symbol.type.value()] = conformed;
+              synthesize_static_interface_defaults(symbol.type, conformed);
             }
           }
         }
@@ -2938,14 +2945,16 @@ std::optional<TypeId> HirBuilder::static_call_owner(const ast::Expr& base) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(base);
     if (const auto bound = type_bindings_.find(identifier.name);
         bound != type_bindings_.end()) {
-      if (types_.is_struct(bound->second) || types_.is_class(bound->second)) {
+      if (types_.is_struct(bound->second) || types_.is_class(bound->second) ||
+          types_.is_interface(bound->second)) {
         return bound->second;
       }
       return std::nullopt;
     }
     const auto type = peek_type(interner_.view(identifier.name));
     if (type.has_value() &&
-        (types_.is_struct(*type) || types_.is_class(*type))) {
+        (types_.is_struct(*type) || types_.is_class(*type) ||
+         types_.is_interface(*type))) {
       return type;
     }
     return std::nullopt;
@@ -7511,6 +7520,208 @@ TypeId HirBuilder::instantiate_interface(const ast::InterfaceDecl* declaration,
   return interface_type;
 }
 
+std::optional<FuncId> HirBuilder::synthesize_static_interface_default(
+    TypeId interface_type, const InterfaceSig& signature) {
+  if (signature.declaration == nullptr || signature.declaration->body == nullptr) {
+    return std::nullopt;
+  }
+  const std::uint64_t key = method_key(interface_type, signature.name);
+  if (const auto cached = static_method_ids_.find(key);
+      cached != static_method_ids_.end()) {
+    return cached->second;
+  }
+  const auto mentions_self = [&](const auto& self, TypeId type) -> bool {
+    if (type == types_.self_type()) return true;
+    if (!types_.valid(type)) return false;
+    if (types_.is_pointer(type) || types_.is_dynamic_array(type) ||
+        types_.kind(type) == TypeKind::Array) {
+      return self(self, types_.info(type).element);
+    }
+    if (types_.kind(type) == TypeKind::Variant) {
+      for (const VariantAlt& alternative : types_.info(type).alternatives) {
+        for (TypeId payload : alternative.payload) {
+          if (self(self, payload)) return true;
+        }
+      }
+    }
+    if (types_.is_struct(type) || types_.is_class(type)) {
+      for (const StructField& field : types_.info(type).fields) {
+        if (self(self, field.type)) return true;
+      }
+    }
+    return false;
+  };
+  if (mentions_self(mentions_self, signature.return_type)) {
+    error(signature.declaration->span, DiagId::SemaTypeMismatch,
+          "interface static default '" +
+              std::string(interner_.view(signature.name)) +
+              "' uses Self; call it through a concrete type");
+    return std::nullopt;
+  }
+  for (TypeId param : signature.params) {
+    if (mentions_self(mentions_self, param)) {
+      error(signature.declaration->span, DiagId::SemaTypeMismatch,
+            "interface static default '" +
+                std::string(interner_.view(signature.name)) +
+                "' uses Self; call it through a concrete type");
+      return std::nullopt;
+    }
+  }
+  const std::uint32_t saved_unit = current_unit_;
+  const auto saved_bindings = type_bindings_;
+  std::uint32_t interface_unit = current_unit_;
+  if (const auto found = interface_instance_decls_.find(interface_type.value());
+      found != interface_instance_decls_.end()) {
+    interface_unit = found->second.second;
+  }
+  std::vector<std::pair<InternedString, TypeId>> bindings;
+  if (const auto found = interface_instance_bindings_.find(interface_type.value());
+      found != interface_instance_bindings_.end()) {
+    bindings = found->second;
+    for (const auto& [parameter, argument] : bindings) {
+      type_bindings_[parameter] = argument;
+    }
+  }
+  current_unit_ = interface_unit;
+  hir::HirFunction lowered;
+  lowered.name = interner_.intern(
+      type_name(interface_type) + "." + std::string(interner_.view(signature.name)));
+  lowered.return_type = signature.return_type;
+  lowered.returns_ref = signature.returns_ref;
+  lowered.returns_const_ref = signature.returns_const_ref;
+  lowered.is_static_method = true;
+  for (std::size_t i = 0; i < signature.params.size(); ++i) {
+    InternedString param_name = i < signature.param_names.size()
+                                    ? signature.param_names[i]
+                                    : InternedString{};
+    if (!param_name.valid()) {
+      param_name = interner_.intern("$p" + std::to_string(i));
+    }
+    const hir::ParamMode mode = i < signature.param_modes.size()
+                                    ? signature.param_modes[i]
+                                    : hir::ParamMode::Value;
+    const bool by_ref = mode == hir::ParamMode::Ref ||
+                        mode == hir::ParamMode::ConstRef ||
+                        mode == hir::ParamMode::MoveRef;
+    const LocalId local{static_cast<std::uint32_t>(lowered.locals.size())};
+    lowered.locals.push_back(
+        {param_name, by_ref ? types_.pointer_to(signature.params[i])
+                            : signature.params[i],
+         true, mode == hir::ParamMode::ConstRef, signature.declaration->span, by_ref,
+         mode});
+    lowered.params.push_back(local);
+  }
+  const FuncId id = unit_.add_function(std::move(apply_returns_ref(lowered)));
+  static_method_ids_.emplace(key, id);
+  static_method_private_.emplace(key, false);
+  bodies_.push_back({id, nullptr, signature.declaration->body, interface_type,
+                     LocalId{}, false, interface_unit, std::move(bindings), {}, true, {}});
+  current_unit_ = saved_unit;
+  type_bindings_ = saved_bindings;
+  return id;
+}
+
+void HirBuilder::synthesize_static_interface_defaults(
+    TypeId instance, const std::vector<TypeId>& interfaces) {
+  const std::uint32_t saved_unit = current_unit_;
+  const auto saved_bindings = type_bindings_;
+  std::vector<TypeId> ordered = interfaces;
+  std::stable_sort(ordered.begin(), ordered.end(), [&](TypeId left, TypeId right) {
+    std::vector<TypeId> supers;
+    collect_supers(left, supers);
+    return std::find(supers.begin(), supers.end(), right) != supers.end();
+  });
+  for (TypeId interface_type : ordered) {
+    const std::vector<InterfaceSig>* signatures = interface_signatures(interface_type);
+    if (signatures == nullptr) continue;
+    std::uint32_t interface_unit = current_unit_;
+    if (const auto found = interface_instance_decls_.find(interface_type.value());
+        found != interface_instance_decls_.end()) {
+      interface_unit = found->second.second;
+    } else if (const auto found = interface_decls_.find(
+                   type_name(interface_type));
+               found != interface_decls_.end()) {
+      interface_unit = found->second.second;
+    }
+    std::vector<std::pair<InternedString, TypeId>> bindings;
+    if (const auto found = interface_instance_bindings_.find(interface_type.value());
+        found != interface_instance_bindings_.end()) {
+      bindings = found->second;
+    }
+    for (const InterfaceSig& signature : *signatures) {
+      if (!signature.is_static || signature.is_operator) continue;
+      const std::uint64_t key = method_key(instance, signature.name);
+      if (static_method_ids_.contains(key)) {
+        const auto existing = synthesized_static_defaults_.find(key);
+        if (existing != synthesized_static_defaults_.end() &&
+            existing->second.first != interface_type &&
+            existing->second.second != signature.declaration) {
+          std::vector<TypeId> existing_supers;
+          collect_supers(existing->second.first, existing_supers);
+          const bool existing_derived =
+              std::find(existing_supers.begin(), existing_supers.end(),
+                        interface_type) != existing_supers.end();
+          if (!existing_derived) {
+            error(signature.declaration != nullptr ? signature.declaration->span
+                                                   : Span{},
+                  DiagId::SemaDuplicateName,
+                  "ambiguous static interface default '" +
+                      std::string(interner_.view(signature.name)) + "' for '" +
+                      type_name(instance) + "' from '" + type_name(interface_type) +
+                      "' and '" + type_name(existing->second.first) +
+                      "'; provide a matching static member");
+          }
+        }
+        continue;
+      }
+      if (signature.declaration == nullptr || signature.declaration->body == nullptr) {
+        continue;
+      }
+      const auto required_type = [&](TypeId type) {
+        return type == types_.self_type() ? instance : type;
+      };
+      current_unit_ = interface_unit;
+      hir::HirFunction synthesized;
+      synthesized.name = interner_.intern(
+          type_name(instance) + "." + std::string(interner_.view(signature.name)));
+      synthesized.return_type = required_type(signature.return_type);
+      synthesized.is_static_method = true;
+      synthesized.returns_ref = signature.returns_ref;
+      synthesized.returns_const_ref = signature.returns_const_ref;
+      for (std::size_t i = 0; i < signature.params.size(); ++i) {
+        InternedString param_name = i < signature.param_names.size()
+                                        ? signature.param_names[i]
+                                        : InternedString{};
+        if (!param_name.valid()) {
+          param_name = interner_.intern("$p" + std::to_string(i));
+        }
+        const hir::ParamMode mode = i < signature.param_modes.size()
+                                        ? signature.param_modes[i]
+                                        : hir::ParamMode::Value;
+        const bool by_ref = mode == hir::ParamMode::Ref ||
+                            mode == hir::ParamMode::ConstRef ||
+                            mode == hir::ParamMode::MoveRef;
+        const LocalId local{static_cast<std::uint32_t>(synthesized.locals.size())};
+        synthesized.locals.push_back(
+            {param_name, by_ref ? types_.pointer_to(required_type(signature.params[i]))
+                                : required_type(signature.params[i]),
+             true, mode == hir::ParamMode::ConstRef, signature.declaration->span, by_ref,
+             mode});
+        synthesized.params.push_back(local);
+      }
+      const FuncId id = unit_.add_function(std::move(apply_returns_ref(synthesized)));
+      static_method_ids_.emplace(key, id);
+      static_method_private_.emplace(key, false);
+      synthesized_static_defaults_[key] = {interface_type, signature.declaration};
+      bodies_.push_back({id, nullptr, signature.declaration->body, instance,
+                         LocalId{}, false, interface_unit, bindings, {}, true, {}});
+      current_unit_ = saved_unit;
+    }
+  }
+  current_unit_ = saved_unit;
+  type_bindings_ = saved_bindings;
+}
+
 void HirBuilder::synthesize_interface_defaults(
     TypeId instance, const std::vector<TypeId>& interfaces) {
   const std::uint32_t saved_unit = current_unit_;
@@ -7624,7 +7835,21 @@ void HirBuilder::synthesize_interface_defaults(
 
       if (signature.is_static) {
         const std::uint64_t key = method_key(instance, signature.name);
-        if (static_method_ids_.contains(key)) continue;
+        if (static_method_ids_.contains(key)) {
+          const auto existing = synthesized_static_defaults_.find(key);
+          if (existing != synthesized_static_defaults_.end() &&
+              existing->second.first != interface_type &&
+              existing->second.second != signature.declaration) {
+            error(signature.declaration != nullptr ? signature.declaration->span : Span{},
+                  DiagId::SemaDuplicateName,
+                  "ambiguous static interface default '" +
+                      std::string(interner_.view(signature.name)) + "' for '" +
+                      type_name(instance) + "' from '" + type_name(interface_type) +
+                      "' and '" + type_name(existing->second.first) +
+                      "'; provide a matching static member");
+          }
+          continue;
+        }
         if (!has_default) {
           missing("method");
           continue;
@@ -7640,6 +7865,7 @@ void HirBuilder::synthesize_interface_defaults(
         build_parameters(synthesized);
         const FuncId id = unit_.add_function(std::move(apply_returns_ref(synthesized)));
         static_method_ids_.emplace(key, id);
+        synthesized_static_defaults_[key] = {interface_type, signature.declaration};
         static_method_private_.emplace(key, false);
         bodies_.push_back({id, nullptr, signature.declaration->body, instance,
                            LocalId{}, false, interface_unit, bindings, {}, true, {}});
@@ -15320,6 +15546,60 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
         bool via_pointer = member.arrow;
         if (!via_pointer) {
           if (const auto owner = static_call_owner(*member.base); owner.has_value()) {
+            if (types_.is_interface(*owner)) {
+              const std::vector<InterfaceSig>* signatures = interface_signatures(*owner);
+              const InterfaceSig* signature = nullptr;
+              if (signatures != nullptr) {
+                for (const InterfaceSig& candidate : *signatures) {
+                  if (candidate.is_static && !candidate.is_operator &&
+                      candidate.name == member.field) {
+                    signature = &candidate;
+                    break;
+                  }
+                }
+              }
+              if (signature == nullptr || signature->declaration == nullptr ||
+                  signature->declaration->body == nullptr) {
+                error(expr.span, DiagId::SemaUnknownName,
+                      "interface '" + std::string(types_.name(*owner)) +
+                          "' has no static default method '" +
+                          std::string(interner_.view(member.field)) + "'");
+                return make_error(expr.span);
+              }
+              if (!call.type_args.empty() || !call.value_args.empty()) {
+                error(expr.span, DiagId::SemaUnsupported,
+                      "generic static interface defaults are not implemented yet");
+                return make_error(expr.span);
+              }
+              const auto instance =
+                  synthesize_static_interface_default(*owner, *signature);
+              if (!instance.has_value()) return make_error(expr.span);
+              const hir::HirFunction& function = unit_.function(*instance);
+              std::vector<TypeId> param_types;
+              std::vector<hir::ParamMode> param_modes;
+              for (LocalId param : function.params) {
+                param_types.push_back(function.locals[param.value()].type);
+                param_modes.push_back(function.locals[param.value()].mode);
+              }
+              std::vector<HirExprId> args;
+              for (std::size_t i = 0; i < call.args.size(); ++i) {
+                const TypeId expected_arg =
+                    i < param_types.size() ? param_types[i] : types_.error_type();
+                const hir::ParamMode mode =
+                    i < param_modes.size() ? param_modes[i] : hir::ParamMode::Value;
+                const hir::HirLocal parameter{InternedString{}, expected_arg, true,
+                                              false, expr.span, false, mode};
+                args.push_back(materialize_copy(
+                    build_argument(*call.args[i], parameter, expr.span), expr.span));
+              }
+              note_call_arguments(*instance, 0, args, expr.span);
+              HirExprId call_expr = add(function.return_type,
+                                        hir::HirCall{*instance, std::move(args)});
+              if (function.returns_ref && !want_ref_pointer) {
+                call_expr = read_ref_result(call_expr, expr.span);
+              }
+              return finish(call_expr);
+            }
             const std::uint64_t key = method_key(*owner, member.field);
             const auto static_id = find_static_method(*owner, member.field);
             if (!static_id.has_value()) {

@@ -4634,3 +4634,13 @@ Compiler-assisted `muc test` discovery of `test_*` functions.
 - `muc test` now asks the compiler for those functions first. Each one gets its own generated harness (`unit <harness>; use <unit>; int main() { ... }`) compiled and run in its own process, so `void` failures via exceptions and `int` non-zero returns are reported per test.
 - `test_*.mu` files without `test_*` functions keep the existing "program exit 0" behavior; `--filter` matches file paths or `file:test` names; `-j`/`--cc`/defines/include roots/build profile propagate to harnesses.
 - Tests: `tests/muc_test/test_functions.mu` (covered by `cli_muc_test`); existing smoke/nested fixtures still pass. Spec lib_spec scope §7, decision 84.
+
+#### build 707 — 2026-12-07
+
+Static interface default methods.
+
+- Interface static methods may have a body; it is the default implementation. A matching public static member on the implementing type overrides it; a bodyless requirement must be provided. No `virtual`/`override`/`final`, no itable, no dynamic dispatch.
+- `T.f()` resolves to T's static member, otherwise the interface default; `I.f()` calls the interface default when it does not depend on `Self`; Self-dependent defaults are rejected at `I.f()` and remain usable through a concrete type.
+- Different defaults from unrelated interfaces for the same signature make `T.f()` an explicit `E_SEMA_DUPLICATE_NAME` unless T provides its own member; a child interface may redeclare the same static default as an explicit resolution; a derived default wins over its base interface without becoming ambiguous.
+- Static operators remain declaration-only. Generic method-level type parameters on interface static members remain with the static-generics follow-up.
+- Tests: `static_interface_default` (plain, override, generic type, `I.f()`, child redeclare), negatives `static_interface_default_conflict`, `_missing`, `_self`; 694/694 regression, 494/494 unit, 304/304 CTest. Spec 09 S09.3.R02.10, decision 86.

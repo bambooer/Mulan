@@ -406,6 +406,12 @@ class HirBuilder {
   // Synthesizes default interface methods for a generic instance (per-instance conformance).
   void synthesize_interface_defaults(TypeId instance,
                                      const std::vector<TypeId>& interfaces);
+  // Synthesizes static defaults for a concrete type (non-generic path).
+  void synthesize_static_interface_defaults(TypeId instance,
+                                            const std::vector<TypeId>& interfaces);
+  // Synthesizes an interface-scoped static default for `I.f()` (Self-free only).
+  [[nodiscard]] std::optional<FuncId> synthesize_static_interface_default(
+      TypeId interface_type, const InterfaceSig& signature);
   [[nodiscard]] const std::vector<InterfaceSig>* dispatchable_signatures(
       TypeId interface_type);
   void collect_supers(TypeId interface_type, std::vector<TypeId>& out) const;
@@ -527,6 +533,10 @@ class HirBuilder {
   std::uint32_t match_counter_ = 0;
   std::unordered_map<std::uint64_t, FuncId> method_ids_;
   std::unordered_map<std::uint64_t, FuncId> static_method_ids_;
+  // Synthesized static interface defaults, keyed by method_key(concrete, name). Two
+  // different defaults for the same concrete type/signature are an explicit ambiguity.
+  std::unordered_map<std::uint64_t, std::pair<TypeId, const ast::InterfaceMethodDecl*>>
+      synthesized_static_defaults_;
   std::unordered_map<std::uint64_t, std::vector<FuncId>> static_operator_ids_;
   std::unordered_map<std::uint32_t, bool> static_operator_private_by_id_;
   std::unordered_map<std::uint32_t, TypeId> static_operator_owner_by_id_;
