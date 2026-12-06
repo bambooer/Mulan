@@ -189,7 +189,7 @@ struct FrontEnd {
 
     muc::HirBuilder builder(programs, uses, sources, interner, types, diag,
                             build.single_thread, max_nesting);
-    builder.set_comptime_environment(target, build);
+    builder.set_comptime_environment(target, build, defines);
     hir_unit = builder.build();
     if (report_user_errors()) return false;
     if (const auto error = muc::verify_hir(hir_unit, types)) {

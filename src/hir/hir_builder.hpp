@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -43,8 +44,10 @@ class HirBuilder {
   // first so bodies may call functions declared later in the file.
   hir::HirUnit build();
 
-  // Makes the `std.comptime` target/build constants available as ordinary values (S18.5).
-  void set_comptime_environment(const TargetInfo& target, const BuildConfig& build);
+  // Makes the `std.comptime` target/build constants and user defines available as ordinary
+  // values (S18.5). The defines map must outlive the build.
+  void set_comptime_environment(const TargetInfo& target, const BuildConfig& build,
+                                const std::map<std::string, std::string>& defines);
 
  private:
   struct BodyEntry {
@@ -327,6 +330,9 @@ class HirBuilder {
   [[nodiscard]] bool unit_uses_comptime() const;
   [[nodiscard]] std::optional<TypeId> comptime_enum_type(std::string_view name);
   [[nodiscard]] std::optional<ManifestConstant> comptime_constant(InternedString name);
+  [[nodiscard]] std::optional<std::string> define_name_arg(const ast::Expr& expr);
+  [[nodiscard]] std::optional<HirExprId> build_define_call(const ast::CallExpr& call);
+  [[nodiscard]] std::optional<ManifestConstant> eval_define_call(const ast::CallExpr& call);
   [[nodiscard]] std::optional<ManifestConstant> eval_manifest(const ast::Expr& expr);
   [[nodiscard]] HirExprId build_manifest_value(const ManifestConstant& value, Span span);
   // Value parameters of the generic instance being lowered (`<N: isize>`), consulted by
@@ -469,6 +475,7 @@ class HirBuilder {
   bool flow_terminated_ = false;
   const TargetInfo* comptime_target_ = nullptr;
   const BuildConfig* comptime_build_ = nullptr;
+  const std::map<std::string, std::string>* comptime_defines_ = nullptr;
   std::unordered_map<std::string, TypeId> comptime_enum_types_;
   std::unordered_set<std::string> moved_places_;
   std::unordered_map<std::uint32_t, std::uint32_t> local_control_depth_;

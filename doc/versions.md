@@ -3981,6 +3981,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 699 — 2026-12-06
+
+Evaluate define queries outside `#if`.
+
+- `is_defined`, `get_define_int`, and `get_define_string` are folded at HIR build time in ordinary expressions and unit-level const initializers, using the `--define` table (S18.5.R08). `get_define_int` requires a complete long literal and reports `E_SEMA_INVALID_OPERAND` otherwise; a missing define yields 0 and an empty String.
+- The define-name argument must be a plain/raw string literal without escapes; `get_define_string` returns a String literal, so it can initialize a `const String`.
+- `parse_define_long` moved from the directive evaluator to `base/parse.hpp` and is shared by the directive and HIR paths.
+- Regression: `define_runtime` (const long/String plus runtime `is_defined`/`get_define_int`, 665/665); 427 unit tests and 296 CTest.
+
 #### build 698 — 2026-12-06
 
 Render warning/hint directives and enforce the SAFETY lints.

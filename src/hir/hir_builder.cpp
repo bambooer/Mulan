@@ -21,6 +21,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "base/parse.hpp"
 #include "base/string_interner.hpp"
 #include "load/unit_loader.hpp"
 
@@ -1125,9 +1126,11 @@ std::string HirBuilder::type_key(std::uint32_t unit, std::string_view name,
   return "$u" + std::to_string(unit) + "$" + std::string(name);
 }
 
-void HirBuilder::set_comptime_environment(const TargetInfo& target, const BuildConfig& build) {
+void HirBuilder::set_comptime_environment(const TargetInfo& target, const BuildConfig& build,
+                                          const std::map<std::string, std::string>& defines) {
   comptime_target_ = &target;
   comptime_build_ = &build;
+  comptime_defines_ = &defines;
 }
 
 bool HirBuilder::unit_uses_comptime() const {
@@ -1222,6 +1225,154 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::comptime_constant(Intern
                       comptime_build_->single_thread ? 1 : 0);
   }
   return std::nullopt;
+}
+
+std::optional<std::string> HirBuilder::define_name_arg(const ast::Expr& expr) {
+  const ast::Expr* argument = &expr;
+  while (argument->kind == ast::NodeKind::Paren) {
+    argument = static_cast<const ast::ParenExpr&>(*argument).inner;
+  }
+  if (argument->kind != ast::NodeKind::StringLiteral) {
+    error(argument->span, DiagId::SemaInvalidOperand,
+          "the define name must be a string literal");
+    return std::nullopt;
+  }
+  const auto& literal = static_cast<const ast::StringLiteral&>(*argument);
+  if (literal.prefix != StringPrefix::None && literal.prefix != StringPrefix::Raw) {
+    error(argument->span, DiagId::SemaInvalidOperand,
+          "the define name must be a plain or raw string literal");
+    return std::nullopt;
+  }
+  std::string source(literal.text);
+  const std::size_t quote = source.find('"');
+  if (quote == std::string::npos) {
+    error(argument->span, DiagId::SemaInvalidOperand, "malformed define name literal");
+    return std::nullopt;
+  }
+  std::size_t open = quote + 1;
+  std::size_t close = 1;
+  if (source.compare(quote, 3, "\"\"\"") == 0) {
+    open = quote + 3;
+    close = 3;
+  }
+  if (source.size() < open + close) {
+    error(argument->span, DiagId::SemaInvalidOperand, "malformed define name literal");
+    return std::nullopt;
+  }
+  std::string name = source.substr(open, source.size() - open - close);
+  if (name.find('\\') != std::string::npos) {
+    error(argument->span, DiagId::SemaInvalidOperand,
+          "the define name must not contain string escapes");
+    return std::nullopt;
+  }
+  return name;
+}
+
+std::optional<HirExprId> HirBuilder::build_define_call(const ast::CallExpr& call) {
+  if (call.callee == nullptr || call.callee->kind != ast::NodeKind::Identifier) {
+    return std::nullopt;
+  }
+  const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
+  const std::string_view name = interner_.view(callee.name);
+  if (name != "is_defined" && name != "get_define_int" && name != "get_define_string") {
+    return std::nullopt;
+  }
+  if (!unit_uses_comptime()) return std::nullopt;
+  if (call.args.size() != 1) {
+    error(call.span, DiagId::SemaArgumentCount,
+          "'" + std::string(name) + "' expects one define-name argument");
+    return make_error(call.span);
+  }
+  const auto define_name = define_name_arg(*call.args[0]);
+  if (!define_name.has_value()) return make_error(call.span);
+
+  bool defined = false;
+  std::string value;
+  if (comptime_defines_ != nullptr) {
+    const auto found = comptime_defines_->find(*define_name);
+    if (found != comptime_defines_->end()) {
+      defined = true;
+      value = found->second;
+    }
+  }
+  if (name == "is_defined") {
+    return unit_.add_expr(types_.bool_type(), call.span, hir::HirBoolLiteral{defined});
+  }
+  if (name == "get_define_string") {
+    return unit_.add_expr(types_.string_type(), call.span,
+                          hir::HirStringLiteral{interner_.intern(value)});
+  }
+  std::int64_t number = 0;
+  if (defined) {
+    const auto parsed = parse_define_long(value);
+    if (!parsed.has_value()) {
+      error(call.span, DiagId::SemaInvalidOperand,
+            "define '" + *define_name + "' is not a valid 'long' literal");
+      return make_error(call.span);
+    }
+    number = *parsed;
+  }
+  return unit_.add_expr(types_.long_type(), call.span,
+                        hir::HirIntLiteral{static_cast<std::uint64_t>(number)});
+}
+
+std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_define_call(
+    const ast::CallExpr& call) {
+  if (call.callee == nullptr || call.callee->kind != ast::NodeKind::Identifier) {
+    return std::nullopt;
+  }
+  const auto& callee = static_cast<const ast::IdentifierExpr&>(*call.callee);
+  const std::string_view name = interner_.view(callee.name);
+  if (name != "is_defined" && name != "get_define_int" && name != "get_define_string") {
+    return std::nullopt;
+  }
+  if (!unit_uses_comptime()) return std::nullopt;
+  if (call.args.size() != 1) {
+    manifest_error_reported_ = true;
+    error(call.span, DiagId::SemaArgumentCount,
+          "'" + std::string(name) + "' expects one define-name argument");
+    return std::nullopt;
+  }
+  const auto define_name = define_name_arg(*call.args[0]);
+  if (!define_name.has_value()) {
+    manifest_error_reported_ = true;
+    return std::nullopt;
+  }
+  bool defined = false;
+  std::string value;
+  if (comptime_defines_ != nullptr) {
+    const auto found = comptime_defines_->find(*define_name);
+    if (found != comptime_defines_->end()) {
+      defined = true;
+      value = found->second;
+    }
+  }
+  ManifestConstant constant;
+  if (name == "is_defined") {
+    constant.type = types_.bool_type();
+    constant.kind = ManifestConstant::Kind::Bool;
+    constant.integer = defined ? 1 : 0;
+    return constant;
+  }
+  if (name == "get_define_string") {
+    constant.type = types_.string_type();
+    constant.kind = ManifestConstant::Kind::String;
+    constant.literal = &call;
+    return constant;
+  }
+  constant.type = types_.long_type();
+  constant.kind = ManifestConstant::Kind::Integer;
+  if (defined) {
+    const auto parsed = parse_define_long(value);
+    if (!parsed.has_value()) {
+      manifest_error_reported_ = true;
+      error(call.span, DiagId::SemaInvalidOperand,
+            "define '" + *define_name + "' is not a valid 'long' literal");
+      return std::nullopt;
+    }
+    constant.integer = *parsed;
+  }
+  return constant;
 }
 
 std::optional<TypeId> HirBuilder::sizeof_operand_type(const ast::Expr& expr) {
@@ -3633,6 +3784,12 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::find_manifest_in_unit(
 
 std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
     const ast::Expr& expr) {
+  if (expr.kind == ast::NodeKind::Call) {
+    if (auto define = eval_define_call(static_cast<const ast::CallExpr&>(expr));
+        define.has_value()) {
+      return define;
+    }
+  }
   if (expr.kind == ast::NodeKind::Identifier) {
     const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
     if (const auto bound = value_bindings_.find(identifier.name);
@@ -14667,6 +14824,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     case ast::NodeKind::Call: {
       const auto& call = static_cast<const ast::CallExpr&>(expr);
+      if (auto define = build_define_call(call); define.has_value()) return finish(*define);
       bool uses_named_args = false;
       for (InternedString name : call.arg_names) {
         uses_named_args = uses_named_args || name.valid();
