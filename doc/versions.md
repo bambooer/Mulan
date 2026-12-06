@@ -4,8 +4,14 @@
 
 - `version` — milestone version. `0.0.x` milestones do not promise compatibility; `0.1.0` is
   the first complete release.
-- `build` — monotonic build counter. It increases with every compiler-code change; pure
-  documentation/comment changes do not bump it.
+- `build` — monotonic build counter. It increases when a relatively complete feature or
+  logical task is completed and its tests pass. Single-point fixes, local refactors,
+  comments, documentation, and configuration changes do not bump it, and a local build
+  never does. Builds 308–693 used per-change increments; from build 694 onward the
+  logical-task rule applies. One build entry may cover several commits.
+
+Release builds additionally record the version, build ID, commit hash, timestamp, and build
+configuration. Release artifacts are immutable.
 
 ## 0.0.1
 

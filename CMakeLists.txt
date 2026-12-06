@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 # Single source of truth for the version: the VERSION file at the repository root.
 #   version = <major.minor.patch>  milestone version; changes only when the user sets one
-#   build   = <n>                  monotonic build counter; +1 per compiler-code change
+#   build   = <n>                  monotonic build counter; +1 per completed logical task
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" MUC_VERSION_FILE)
 string(REGEX MATCH "version[ \t]*=[ \t]*([0-9]+\\.[0-9]+\\.[0-9]+)" _muc_v "${MUC_VERSION_FILE}")
 if(NOT CMAKE_MATCH_1)
