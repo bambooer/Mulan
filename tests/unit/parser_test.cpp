@@ -904,3 +904,11 @@ MU_TEST(parser, rejects_excessive_nested_constraint_nesting) {
   Parsed parsed(std::move(text));
   CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
 }
+
+MU_TEST(parser, rejects_excessive_else_if_statement_nesting) {
+  std::string text = "int f() { ";
+  for (int i = 0; i < 300; ++i) text += "if (true) {} else ";
+  text += "if (true) {} return 0; }\n";
+  Parsed parsed(std::move(text));
+  CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
+}
