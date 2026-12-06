@@ -232,3 +232,38 @@ MU_TEST(loader, rejects_excessively_deep_unit_dependency_chains) {
   CHECK(!loaded.ok);
   CHECK(diag.has_errors());
 }
+
+MU_TEST(loader, exported_signed_negative_constants_keep_signed_range) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const int NEGATIVE = -7;\n");
+  dir.write("main.mu",
+            "use flags;\n"
+            "#if NEGATIVE < 0 { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(loaded.units.ok);
+  CHECK(!loaded.diag.has_errors());
+}
+
+MU_TEST(loader, does_not_export_integer_initializer_as_bool_constant) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const bool INVALID = 1;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
+
+MU_TEST(loader, does_not_export_out_of_range_unsigned_constant) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const byte INVALID = 256;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID == 0 { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
