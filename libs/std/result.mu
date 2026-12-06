@@ -73,3 +73,11 @@ public T take_or<T, E>(Result<T, E> value, T fallback) {
     }
     return move fallback;
 }
+
+// Consuming variant of `map`: moves a move-only payload (and error) into the result.
+public Result<U, E> take_map<T, U, E>(Result<T, E> value, (T) => U f) {
+    match move value {
+        Ok(item): { return Ok(f(move item)); }
+        Err(error): { return Err(move error); }
+    }
+}

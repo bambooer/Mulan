@@ -73,3 +73,11 @@ public T take_or<T>(Option<T> value, T fallback) {
     }
     return move fallback;
 }
+
+// Consuming variant of `map`: moves a move-only payload into `f`.
+public Option<U> take_map<T, U>(Option<T> value, (T) => U f) {
+    match move value {
+        Some(item): { return Some(f(move item)); }
+        None: { return None; }
+    }
+}
