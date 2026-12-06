@@ -25,9 +25,11 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# Local AI collaboration artifacts, not published with the repository
+# Local AI collaboration artifacts, not published with the repository.
+# /spec/ is a read-only mirror of Mulan-Agents/spec; edit that copy instead.
 /AGENTS.md
 /agents/
+/spec/
 
 .VSCodeCounter
 
