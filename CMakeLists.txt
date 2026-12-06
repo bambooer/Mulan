@@ -104,7 +104,7 @@ else()
     string(TOLOWER "${_target}" _target_lower)
     list(APPEND MUC_LLVM_LIBS
       "${_target_lower}codegen" "${_target_lower}desc"
-      "${_target_lower}info" "${_target_lower}asmparser")
+      "${_target_lower}info" "${_target_lower}asmprinter" "${_target_lower}asmparser")
   endforeach()
   unset(_target)
   unset(_target_lower)
