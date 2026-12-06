@@ -13,8 +13,9 @@ tag for reference only and is not built.
 specifications are still being finalized, and neither source nor binary compatibility is
 promised yet.
 
-The compiler works end to end for a growing subset of the language. The current tree passes
-299 CTest entries, including 667 regression programs and 428 C++ unit tests.
+The compiler works end to end for a growing subset of the language. The regression corpus
+contains 667 programs. The [implementation audit](doc/spec-implementation-audit.md) records
+the build and test results for Linux x86-64.
 
 Implemented today:
 
@@ -29,6 +30,8 @@ Implemented today:
 - **Strings** — `String` is a 32-byte immutable UTF-8 value: literals are static, short
   runtime results are stored inline, and longer results share an atomically
   reference-counted owner block.
+- **Array shapes** — fixed arrays can nest. A dynamic array of fixed-size rows such as
+  `int[][4]` has one runtime-sized dimension.
 - **Expressions** — unary/binary/bitwise/shift operators, compound assignment, `++`/`--`,
   operator overloading, numeric widening, explicit `as` conversions, `match` with guards,
   Python-style conditional expressions, and f-strings with format specs.
@@ -40,7 +43,8 @@ Implemented today:
   `NullReferenceError`, `TypeCastError`, and `ArithmeticError` values.
 - **Memory and lifetime** — struct copy/move/drop hooks, `nocopy`/`nomove`,
   reference-counted classes, weak references, `ref`/`const ref` parameters and returns,
-  and moved-from tracking.
+  and moved-from tracking. Reference iteration over classes and dynamic arrays uses counted
+  runtime borrow guards.
 - **Interfaces** — inheritance, default methods, static and `dynamic I` dispatch,
   `is`/`as` casts, interface arrays, and cross-unit conformance.
 - **C interop** — `extern` C functions and globals, `c"..."` C strings, and calls into C
@@ -52,8 +56,7 @@ Not implemented yet:
 
 - parallel execution of `para` (sections currently run sequentially; the fiber runtime is
   pending)
-- borrow checking / `BorrowGuard`
-- multi-dimensional dynamic arrays
+- general borrow checking and guard propagation through library cursor chains
 - compound assignment through variant payload projections
 - `Self`-based generic constraints
 - multi-line f-strings
