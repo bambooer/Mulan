@@ -219,6 +219,7 @@ class Loader {
           value.integer = ~value.integer;
           normalize_integer(value);
         }
+        if (unary.op == UnaryOp::Negate) normalize_integer(value);
         if (unary.op == UnaryOp::LogicalNot) value.boolean = !value.boolean;
         return value;
       }
