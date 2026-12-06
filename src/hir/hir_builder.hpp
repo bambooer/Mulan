@@ -194,6 +194,13 @@ class HirBuilder {
     return current_func_id_.valid() &&
            constructor_functions_.contains(current_func_id_.value());
   }
+  [[nodiscard]] bool current_is_destructor() const {
+    if (!current_func_id_.valid()) return false;
+    for (const auto& entry : dtor_ids_) {
+      if (entry.second == current_func_id_) return true;
+    }
+    return false;
+  }
   // Whether a value of this type can hold a delegate (directly or in a field/element).
   [[nodiscard]] bool type_carries_delegate(TypeId type) const;
   [[nodiscard]] bool type_carries_delegate(TypeId type,

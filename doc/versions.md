@@ -3975,6 +3975,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 692 — 2026-12-06
+
+Reject circular constants, destructor `return`, reserved identifiers, and tighten duplicate-function diagnostics.
+
+- Unit-level constants now detect dependency cycles before evaluation and report `E_SEMA_NOT_CONSTANT` with a "circular constant definition" message (S02.5.R06.6); cycle members are not evaluated.
+- `return` in a destructor is rejected (`E_SEMA_UNSUPPORTED`), matching the implicit field-drop placement after the destructor body (07 S07.2.R04.5).
+- `where` and `typeof` are reserved for future extensions and cannot be used as identifiers (`E_SEMA_UNSUPPORTED`, 01 S01.3.R03).
+- Duplicate-function diagnostics distinguish `main` overloads and names declared both `extern` and normal.
+- Regression: `const_expr_circular`, `struct_dtor_returnstmt`, `reserved_word_where`, `reserved_word_typeof`, `extern_mixed`, `main_overload`.
+
 #### build 691 — 2026-12-06
 
 Fold `as` conversions in constant expressions and diagnose constant arithmetic errors.

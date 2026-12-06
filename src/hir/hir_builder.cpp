@@ -3790,7 +3790,62 @@ HirExprId HirBuilder::build_manifest_value(const ManifestConstant& value, Span s
 void HirBuilder::declare_global_consts() {
   for (std::size_t unit_index = 0; unit_index < programs_.size(); ++unit_index) {
     current_unit_ = static_cast<std::uint32_t>(unit_index);
+    // Detect circular unit constants before evaluating in declaration order (A = B; B = A).
+    std::unordered_map<InternedString, const ast::GlobalConstDecl*> by_name;
     for (const ast::GlobalConstDecl* declaration : programs_[unit_index]->global_consts) {
+      if (declaration->init != nullptr) by_name.emplace(declaration->name, declaration);
+    }
+    std::unordered_map<std::uint32_t, int> color;
+    std::vector<InternedString> stack;
+    std::unordered_set<std::uint32_t> cyclic;
+    std::function<void(const ast::Expr&, std::vector<InternedString>&)> collect_refs =
+        [&](const ast::Expr& expr, std::vector<InternedString>& out) {
+          switch (expr.kind) {
+            case ast::NodeKind::Identifier: {
+              const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
+              if (by_name.contains(identifier.name)) out.push_back(identifier.name);
+              break;
+            }
+            case ast::NodeKind::Paren:
+              collect_refs(*static_cast<const ast::ParenExpr&>(expr).inner, out);
+              break;
+            case ast::NodeKind::Unary:
+              collect_refs(*static_cast<const ast::UnaryExpr&>(expr).operand, out);
+              break;
+            case ast::NodeKind::Binary: {
+              const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
+              collect_refs(*binary.lhs, out);
+              collect_refs(*binary.rhs, out);
+              break;
+            }
+            case ast::NodeKind::Cast:
+              collect_refs(*static_cast<const ast::CastExpr&>(expr).value, out);
+              break;
+            default: break;
+          }
+        };
+    std::function<void(InternedString)> visit = [&](InternedString name) {
+      int& state = color[name.value()];
+      if (state == 1) {
+        const auto found = std::find(stack.begin(), stack.end(), name);
+        for (auto it = found; it != stack.end(); ++it) cyclic.insert(it->value());
+        error(by_name.at(name)->span, DiagId::SemaNotConstant,
+              "circular constant definition involving `" +
+                  std::string(interner_.view(name)) + "`");
+        return;
+      }
+      if (state == 2) return;
+      state = 1;
+      stack.push_back(name);
+      std::vector<InternedString> refs;
+      collect_refs(*by_name.at(name)->init, refs);
+      for (InternedString reference : refs) visit(reference);
+      stack.pop_back();
+      state = 2;
+    };
+    for (const auto& entry : by_name) visit(entry.first);
+    for (const ast::GlobalConstDecl* declaration : programs_[unit_index]->global_consts) {
+      if (cyclic.contains(declaration->name.value())) continue;
       if (manifest_symbols_.contains(declaration->name)) {
         bool duplicate = false;
         for (const ManifestSymbol& symbol : manifest_symbols_[declaration->name]) {
@@ -4032,7 +4087,30 @@ void HirBuilder::declare_functions() {
       }
     }
     if (duplicate) {
-      error(function->span, DiagId::SemaDuplicateName, "duplicate function '" + name + "'");
+      if (name == "main") {
+        error(function->span, DiagId::SemaDuplicateName,
+              "`main` cannot be overloaded (at most one `main` per unit)");
+      } else {
+        bool extern_mismatch = false;
+        for (const FunctionSymbol& symbol : function_symbols_[function->name]) {
+          if (symbol.unit != current_unit_ &&
+              (symbol.visibility == ast::Visibility::Private ||
+               visibility == ast::Visibility::Private)) {
+            continue;
+          }
+          if (symbol.id.valid() && symbol.id.value() < unit_.functions.size() &&
+              unit_.function(symbol.id).is_extern != function->is_extern) {
+            extern_mismatch = true;
+          }
+        }
+        if (extern_mismatch) {
+          error(function->span, DiagId::SemaDuplicateName,
+                "function `" + name + "` cannot be declared both `extern` and normal");
+        } else {
+          error(function->span, DiagId::SemaDuplicateName,
+                "duplicate function '" + name + "'");
+        }
+      }
     }
 
     hir::HirFunction lowered;
@@ -8458,6 +8536,11 @@ HirStmtId HirBuilder::build_stmt_impl(const ast::Stmt& statement) {
     case ast::NodeKind::EmptyStmt: return {};
     case ast::NodeKind::Return: {
       const auto& ret = static_cast<const ast::ReturnStmt&>(statement);
+      if (current_is_destructor()) {
+        error(ret.span, DiagId::SemaUnsupported,
+              "`return` is not allowed in a destructor");
+        return {};
+      }
       flow_terminated_ = true;
       if (current_->returns_ref) {
         HirExprId address;

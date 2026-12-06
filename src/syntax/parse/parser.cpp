@@ -172,7 +172,15 @@ std::string_view Parser::token_text(const Token& token) const {
   return sources_.text(token.span);
 }
 
-InternedString Parser::intern(const Token& token) { return interner_.intern(token_text(token)); }
+InternedString Parser::intern(const Token& token) {
+  const std::string_view text = token_text(token);
+  if (text == "where" || text == "typeof") {
+    error(token, DiagId::SemaUnsupported,
+          "`" + std::string(text) +
+              "` is reserved for a future extension and cannot be used as an identifier");
+  }
+  return interner_.intern(text);
+}
 
 void Parser::error(const Token& token, DiagId id, std::string message) {
   Diagnostic diagnostic = make_diagnostic(id, std::move(message));
