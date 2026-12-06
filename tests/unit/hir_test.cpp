@@ -3009,3 +3009,9 @@ MU_TEST(hir, rejects_float_constant_cast_at_exclusive_int64_upper_bound) {
       "int main() { return 0; }\n");
   CHECK(lowered.diag.has_errors());
 }
+
+MU_TEST(hir, rejects_nested_array_layout_size_overflow) {
+  Lowered lowered(
+      "int main() { int[4294967295][4294967295] values; return 0; }\n");
+  CHECK(lowered.diag.has_errors());
+}
