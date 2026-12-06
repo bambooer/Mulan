@@ -211,3 +211,18 @@ MU_TEST(lexer, c_string_rejects_an_unescaped_nul_byte) {
   CHECK(lexed.reports(muc::DiagId::LexInvalidLiteral));
   CHECK(!Lexed(std::string("b\"a\0b\"", 6)).diag.has_errors());
 }
+
+MU_TEST(lexer, block_comments_preserve_directive_line_start) {
+  Lexed multiline("/* comment\n   continued\n*/#if true {\n}\n");
+  CHECK(!multiline.diag.has_errors());
+  CHECK_EQ(multiline.tokens.tokens[0].kind, muc::TokenKind::Hash);
+  CHECK_EQ(multiline.tokens.tokens[1].kind, muc::TokenKind::KwIf);
+
+  Lexed inline("/* comment */ #if true {\n}\n");
+  CHECK(!inline.diag.has_errors());
+  CHECK_EQ(inline.tokens.tokens[0].kind, muc::TokenKind::Hash);
+
+  Lexed after_code("int x; /* comment\n*/ #if true {\n}\n");
+  CHECK(!after_code.diag.has_errors());
+  CHECK_EQ(after_code.tokens.tokens[3].kind, muc::TokenKind::Hash);
+}
