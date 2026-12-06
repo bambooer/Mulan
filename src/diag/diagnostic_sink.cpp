@@ -31,8 +31,8 @@ std::size_t code_point_width(std::string_view bytes) {
   return bytes.size() > 1 ? 2 : 1;
 }
 
-std::size_t display_width(std::string_view text) {
-  std::size_t width = 0;
+std::size_t display_width(std::string_view text, std::size_t column = 0) {
+  std::size_t width = column;
   for (std::size_t i = 0; i < text.size();) {
     const unsigned char byte = static_cast<unsigned char>(text[i]);
     if (byte == '\t') {
@@ -57,7 +57,7 @@ std::size_t display_width(std::string_view text) {
     width += code_point_width(text.substr(i, length));
     i += length;
   }
-  return width;
+  return width - column;
 }
 
 // Tabs expand to the next multiple of four so the caret column matches what a terminal shows.
@@ -105,7 +105,7 @@ std::string render_snippet(const SourceManager& sources, Span span) {
     const std::size_t marked_end = std::min<std::size_t>(span.end, line_end);
     if (marked_end > span.begin) {
       caret_width = std::max<std::size_t>(
-          1, display_width(line.substr(byte_column, marked_end - span.begin)));
+          1, display_width(line.substr(byte_column, marked_end - span.begin), caret_column));
     }
   }
 

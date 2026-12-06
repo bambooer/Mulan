@@ -114,3 +114,13 @@ MU_TEST(diagnostic_sink, json_render_without_span_uses_null) {
   CHECK(json.find("\"secondary\": []") != std::string::npos);
   CHECK(json.find("\"notes\": []") != std::string::npos);
 }
+
+MU_TEST(diagnostic_sink, caret_width_uses_tab_stop_on_source_line) {
+  muc::SourceManager sources;
+  const auto file = sources.add_file("tabs.mu", "ab\tX\n");
+  auto diagnostic = muc::make_diagnostic(muc::DiagId::InternalError);
+  diagnostic.primary = muc::Span{file, 2, 4};
+  muc::DiagnosticSink sink;
+  sink.report(diagnostic);
+  CHECK(sink.render_text(sources).find(" 1 | ab  X\n   |   ^^^\n") != std::string::npos);
+}

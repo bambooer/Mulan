@@ -9,8 +9,10 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 
 #include "config/build_config.hpp"
 #include "config/target_info.hpp"
@@ -43,12 +45,14 @@ using UnitConstMap = std::map<std::string, UnitConstTable>;
                                             const TargetInfo& target, const BuildConfig& build,
                                             const std::map<std::string, std::string>& defines,
                                             DiagnosticSink& diag);
-// Same, with compile-time constants of already-loaded units.
+// When a top-level use is selected, on_use may load that unit and populate unit_consts
+// before evaluation continues. Names in a grouped import are visited in source order.
 [[nodiscard]] TokenStream splice_directives(const TokenStream& tokens,
                                             const SourceManager& sources,
                                             const TargetInfo& target, const BuildConfig& build,
                                             const std::map<std::string, std::string>& defines,
                                             const UnitConstMap& unit_consts,
-                                            DiagnosticSink& diag);
+                                            DiagnosticSink& diag,
+                                            const std::function<void(std::string_view)>& on_use = {});
 
 }  // namespace muc

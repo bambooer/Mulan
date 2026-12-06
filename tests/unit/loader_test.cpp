@@ -111,3 +111,77 @@ MU_TEST(loader, supports_dotted_unit_names) {
   CHECK(loaded.units.ok);
   CHECK_EQ(loaded.units.units.size(), 2u);
 }
+
+MU_TEST(loader, rejects_an_entry_with_a_mismatched_unit_header) {
+  TempDir dir;
+  dir.write("entry.mu", "unit another;\n");
+  Loaded loaded(dir.path / "entry.mu");
+  CHECK(loaded.diag.has_errors());
+  CHECK(!loaded.units.ok);
+}
+
+MU_TEST(loader, directories_do_not_shadow_modules_in_later_search_roots) {
+  TempDir dir;
+  std::filesystem::create_directories(dir.path / "dep.mu");
+  std::filesystem::create_directories(dir.path / "libs");
+  dir.write("libs/dep.mu", "public unit dep;\n");
+  dir.write("main.mu", "use dep;\n");
+  muc::SourceManager sources;
+  muc::StringInterner interner;
+  muc::DiagnosticSink diag;
+  const auto loaded = muc::load_units(dir.path / "main.mu", sources, interner,
+                                      muc::host_target(), {}, {}, diag, {dir.path / "libs"});
+  CHECK(loaded.ok);
+  CHECK(!diag.has_errors());
+  CHECK_EQ(loaded.units.front().path, dir.path / "libs/dep.mu");
+}
+
+MU_TEST(loader, inactive_imports_do_not_load_files_or_their_diagnostics) {
+  TempDir dir;
+  dir.write("valid.mu", "public unit valid;\n");
+  dir.write("bad.mu", "#error \"not an active dependency\"\n");
+  dir.write("main.mu", "#if false {\nuse valid, bad;\n}\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(loaded.units.ok);
+  CHECK(!loaded.diag.has_errors());
+  CHECK_EQ(loaded.sources.file_count(), 1u);
+  CHECK_EQ(loaded.units.units.size(), 1u);
+  CHECK(loaded.units.units.front().used_units.empty());
+}
+
+MU_TEST(loader, active_imports_can_select_later_grouped_and_nested_imports) {
+  TempDir dir;
+  dir.write("flags.mu", "public unit flags;\npublic const bool ENABLED = true;\n");
+  dir.write("first.mu", "public unit first;\npublic const int ONE = 1;\n");
+  dir.write("second.mu", "public unit second;\npublic const int TWO = 2;\n");
+  dir.write("main.mu", "use flags;\n#if ENABLED {\nuse .first,\n second,;\n"
+                       "#if ONE + TWO == 3 {\nint main() { return 0; }\n}\n"
+                       "#else {\nuse wrong;\n}\n}\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(loaded.units.ok);
+  CHECK(!loaded.diag.has_errors());
+  CHECK_EQ(loaded.units.units.size(), 4u);
+  const auto& entry = loaded.units.units[loaded.units.entry_index];
+  CHECK_EQ(entry.used_units.size(), 3u);
+  CHECK_EQ(entry.program.functions.size(), 1u);
+}
+
+MU_TEST(loader, imports_do_not_expose_constants_before_their_declaration) {
+  TempDir dir;
+  dir.write("flags.mu", "public unit flags;\npublic const bool ENABLED = true;\n");
+  dir.write("main.mu", "#if ENABLED {\nint main() { return 0; }\n}\nuse flags;\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
+
+MU_TEST(loader, inactive_back_edges_do_not_form_cycles) {
+  TempDir dir;
+  dir.write("a.mu", "use b;\n");
+  dir.write("b.mu", "#if false {\nuse a;\n}\n");
+  Loaded loaded(dir.path / "a.mu");
+  CHECK(loaded.units.ok);
+  CHECK(!loaded.diag.has_errors());
+  CHECK_EQ(loaded.units.units.size(), 2u);
+  CHECK(loaded.units.units.front().used_units.empty());
+}

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "config/build_config.hpp"
 #include "config/target_info.hpp"
@@ -216,4 +217,108 @@ MU_TEST(directives, rejects_malformed_directives) {
   CHECK(Spliced("#wat\n").diag.has_errors());                     // unknown directive
   CHECK(Spliced("#if true {\nint x;\n").diag.has_errors());       // unterminated arm
   CHECK(Spliced("#endif\n").diag.has_errors());                   // no #endif in the language
+}
+
+MU_TEST(directives, grouped_import_makes_comptime_visible) {
+  Spliced s("use example, std.comptime;\n#assert target_pointer_bits > 0\n");
+  CHECK(!s.diag.has_errors());
+}
+
+MU_TEST(directives, records_complete_declarations_independent_of_line_breaks) {
+  Spliced s("unit test; const int FIRST =\n 5; const int SECOND = FIRST + 1;\n"
+            "#assert SECOND == 6\n");
+  CHECK(!s.diag.has_errors());
+}
+
+MU_TEST(directives, records_constant_in_single_line_selected_arm) {
+  Spliced s("#if true { const int SIZE = 4; }\n#assert SIZE == 4\n");
+  CHECK(!s.diag.has_errors());
+}
+
+MU_TEST(directives, selected_arm_inside_function_keeps_constants_local) {
+  Spliced s("int f() {\n#if true {\nconst int LOCAL = 1;\n}\nreturn LOCAL;\n}\n"
+            "#if LOCAL == 1 { int leaked; }\n");
+  CHECK(s.diag.has_errors());
+  CHECK(!s.has("leaked"));
+}
+
+MU_TEST(directives, preserves_tokens_following_inline_arm) {
+  Spliced s("#if false { int dead; } int live;\n");
+  CHECK(!s.diag.has_errors());
+  CHECK(s.has("live"));
+  CHECK(!s.has("dead"));
+}
+
+MU_TEST(directives, shared_line_can_close_nested_arms) {
+  Spliced s("#if true {\n#if false {\nint dead;\n} }\nint live;\n");
+  CHECK(!s.diag.has_errors());
+  CHECK(!s.has("dead"));
+  CHECK(s.has("live"));
+  CHECK(!s.has("}"));
+}
+
+MU_TEST(directives, unary_plus_requires_a_number) {
+  CHECK(Spliced("#if +true { int wrong; }\n").diag.has_errors());
+  CHECK(!Spliced("#assert +1 == 1\n").diag.has_errors());
+}
+
+MU_TEST(directives, ill_typed_assert_has_no_assertion_failure) {
+  Spliced s("#assert 7 : \"false alarm\"\n");
+  CHECK_EQ(s.diag.error_count(), 1u);
+  CHECK(s.diag.diagnostics().front().id == muc::DiagId::DirectiveError);
+}
+
+MU_TEST(directives, else_rejects_a_condition) {
+  Spliced s("#if false { }\n#else false { int wrong; }\n");
+  CHECK(s.diag.has_errors());
+}
+
+MU_TEST(directives, unterminated_arm_diagnostic_points_to_its_opening) {
+  Spliced s("unit example;\nint ok;\n#if true {\nint unfinished;\n");
+  CHECK_EQ(s.diag.error_count(), 1u);
+  CHECK_EQ(s.sources.line_column(*s.diag.diagnostics().front().primary).line, 3u);
+}
+
+MU_TEST(directives, comptime_enum_members_require_import) {
+  CHECK(Spliced("#assert TargetOS.Linux == TargetOS.Linux\n").diag.has_errors());
+  CHECK(!Spliced("use std.comptime;\n#assert TargetOS.Linux == TargetOS.Linux\n")
+             .diag.has_errors());
+}
+
+MU_TEST(directives, rejects_equality_between_different_enum_types) {
+  Spliced s("use std.comptime;\n#assert TargetOS.Linux != TargetArch.X86_64\n");
+  CHECK(s.diag.has_errors());
+}
+
+MU_TEST(directives, signed_division_overflow_is_checked_at_operand_width) {
+  CHECK(Spliced("#assert (-2147483647 - 1) / -1 < 0\n").diag.has_errors());
+  CHECK(Spliced("#assert (-9223372036854775807L - 1L) % -1L == 0L\n").diag.has_errors());
+  CHECK(!Spliced("#assert (-2147483647 - 1) / -1L == 2147483648L\n").diag.has_errors());
+}
+
+MU_TEST(directives, negative_floating_point_literal_is_numeric) {
+  CHECK(!Spliced("#assert -1.5 < -1.0\n").diag.has_errors());
+}
+
+MU_TEST(directives, loads_selected_imports_before_evaluating_the_next_condition) {
+  muc::SourceManager sources;
+  const auto file = sources.add_file("entry.mu",
+      "#if false { use dead; }\n"
+      "#if true { public use .pkg.first,\n"
+      "               .pkg.second,; }\n"
+      "#assert pkg.first.N < pkg.second.N\n");
+  muc::DiagnosticSink diag;
+  const auto tokens = muc::Lexer(sources, file, diag).tokenize();
+  muc::UnitConstMap constants;
+  std::vector<std::string> visited;
+  const auto load = [&](std::string_view name) {
+    visited.emplace_back(name);
+    constants[std::string(name)]["N"].integer = static_cast<std::int64_t>(visited.size());
+  };
+  (void)muc::splice_directives(tokens, sources, muc::host_target(), muc::BuildConfig{},
+                               {}, constants, diag, load);
+  CHECK(!diag.has_errors());
+  CHECK_EQ(visited.size(), 2u);
+  CHECK_EQ(visited[0], std::string("pkg.first"));
+  CHECK_EQ(visited[1], std::string("pkg.second"));
 }

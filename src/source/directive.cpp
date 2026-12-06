@@ -217,10 +217,12 @@ class Evaluator {
         if (kind == TokenKind::Greater) result = lhs.text > rhs.text;
         if (kind == TokenKind::GreaterEqual) result = lhs.text >= rhs.text;
       } else if (lhs.kind == Value::Kind::Enum) {
-        if (kind == TokenKind::EqualEqual) {
-          result = lhs.enum_type == rhs.enum_type && lhs.text == rhs.text;
+        if (lhs.enum_type != rhs.enum_type) {
+          fail(span, "comparison operands have different enum types");
+        } else if (kind == TokenKind::EqualEqual) {
+          result = lhs.text == rhs.text;
         } else if (kind == TokenKind::BangEqual) {
-          result = lhs.enum_type != rhs.enum_type || lhs.text != rhs.text;
+          result = lhs.text != rhs.text;
         } else {
           fail(span, "enum values are not ordered");
         }
@@ -284,13 +286,14 @@ class Evaluator {
       } else {
         const std::int64_t signed_left = lhs.integer;
         const std::int64_t signed_right = rhs.integer;
-        const bool overflow =
-            signed_left == std::numeric_limits<std::int64_t>::min() && signed_right == -1;
-        if (kind == TokenKind::Slash) {
-          raw = overflow ? left : static_cast<std::uint64_t>(signed_left / signed_right);
-        } else {
-          raw = overflow ? 0 : static_cast<std::uint64_t>(signed_left % signed_right);
+        const auto min_value = bits == 64 ? std::numeric_limits<std::int64_t>::min()
+                                          : -(std::int64_t{1} << (bits - 1));
+        if (signed_left == min_value && signed_right == -1) {
+          fail(span, "signed division overflow in directive condition");
+          return Value{};
         }
+        raw = static_cast<std::uint64_t>(kind == TokenKind::Slash ? signed_left / signed_right
+                                                                  : signed_left % signed_right);
       }
       lhs.integer = wrap_integer(static_cast<std::int64_t>(raw), bits, is_unsigned);
       lhs.bits = bits;
@@ -300,22 +303,24 @@ class Evaluator {
   }
 
   Value parse_unary() {
-    if (at(TokenKind::Minus)) {
-      const Span span = advance().span;
+    if (at(TokenKind::Minus) || at(TokenKind::Plus)) {
+      const Token& op = advance();
       Value operand = parse_unary();
-      if (operand.kind != Value::Kind::Int) {
-        fail(span, "unary '-' requires an integer");
+      if (operand.kind != Value::Kind::Int && operand.kind != Value::Kind::Float) {
+        fail(op.span, "unary sign requires a number");
         return Value{};
       }
-      operand.integer = wrap_integer(
-          static_cast<std::int64_t>(std::uint64_t{0} -
-                                    static_cast<std::uint64_t>(operand.integer)),
-          operand.bits, operand.is_unsigned);
+      if (op.kind == TokenKind::Minus) {
+        if (operand.kind == Value::Kind::Float) {
+          operand.floating = -operand.floating;
+        } else {
+          operand.integer = wrap_integer(
+              static_cast<std::int64_t>(std::uint64_t{0} -
+                                        static_cast<std::uint64_t>(operand.integer)),
+              operand.bits, operand.is_unsigned);
+        }
+      }
       return operand;
-    }
-    if (at(TokenKind::Plus)) {
-      advance();
-      return parse_unary();
     }
     return parse_primary();
   }
@@ -386,6 +391,8 @@ class Evaluator {
           value.text = qualified.substr(qualified.find('.') + 1);
           if (!known_comptime_enum(value.enum_type, value.text)) {
             fail(token.span, "unknown comptime enum '" + qualified + "'");
+          } else if (!comptime_visible_) {
+            fail(token.span, "using std.comptime names requires 'use std.comptime;'");
           }
           return value;
         }
@@ -578,6 +585,7 @@ class Evaluator {
 };
 
 struct Frame {
+  Span opening;
   bool parent_active = true;
   bool active = true;
   bool taken = false;
@@ -623,7 +631,8 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
 TokenStream splice_directives(const TokenStream& tokens, const SourceManager& sources,
                               const TargetInfo& target, const BuildConfig& build,
                               const std::map<std::string, std::string>& defines,
-                              const UnitConstMap& unit_consts, DiagnosticSink& diag) {
+                              const UnitConstMap& unit_consts, DiagnosticSink& diag,
+                              const std::function<void(std::string_view)>& on_use) {
   TokenStream out;
   out.file = tokens.file;
   out.trivia = tokens.trivia;
@@ -636,47 +645,33 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
   std::size_t index = 0;
 
   const auto all_active_now = [&]() { return all_active(stack); };
-  const auto emit = [&](const Token& token) {
-    if (all_active_now()) out.tokens.push_back(token);
-  };
-  const auto note_comptime_use = [&](std::size_t begin, std::size_t end) {
-    if (end - begin == 5 && tokens.tokens[begin].kind == TokenKind::KwUse &&
-        tokens.tokens[begin + 1].kind == TokenKind::Identifier &&
-        sources.text(tokens.tokens[begin + 1].span) == "std" &&
-        tokens.tokens[begin + 2].kind == TokenKind::Dot &&
-        tokens.tokens[begin + 3].kind == TokenKind::Identifier &&
-        sources.text(tokens.tokens[begin + 3].span) == "comptime" &&
-        tokens.tokens[begin + 4].kind == TokenKind::Semicolon) {
-      comptime_visible = true;
-    }
-  };
   // Records a top-level `const T NAME = expr;` so later directives can read it (S18).
   const auto record_user_const = [&](std::size_t begin, std::size_t end) {
     std::size_t i = begin;
-    while (i < end && (tokens.tokens[i].kind == TokenKind::KwPublic ||
-                       tokens.tokens[i].kind == TokenKind::KwPrivate ||
-                       tokens.tokens[i].kind == TokenKind::KwExport)) {
+    while (i < end && (out.tokens[i].kind == TokenKind::KwPublic ||
+                       out.tokens[i].kind == TokenKind::KwPrivate ||
+                       out.tokens[i].kind == TokenKind::KwExport)) {
       ++i;
     }
-    if (i >= end || tokens.tokens[i].kind != TokenKind::KwConst) return;
+    if (i >= end || out.tokens[i].kind != TokenKind::KwConst) return;
     ++i;
     std::size_t equal = end;
     std::size_t semi = end;
     for (std::size_t j = i; j < end; ++j) {
-      if (tokens.tokens[j].kind == TokenKind::Equal) equal = j;
-      if (tokens.tokens[j].kind == TokenKind::Semicolon) {
+      if (out.tokens[j].kind == TokenKind::Equal) equal = j;
+      if (out.tokens[j].kind == TokenKind::Semicolon) {
         semi = j;
         break;
       }
     }
-    if (equal == end || equal == i || tokens.tokens[equal - 1].kind != TokenKind::Identifier) {
+    if (equal == end || equal == i || out.tokens[equal - 1].kind != TokenKind::Identifier) {
       return;
     }
-    const std::string name(sources.text(tokens.tokens[equal - 1].span));
+    const std::string name(sources.text(out.tokens[equal - 1].span));
     TypeKindish declared = TypeKindish::Other;
     int bits = 64;
     bool is_unsigned = false;
-    switch (tokens.tokens[i].kind) {
+    switch (out.tokens[i].kind) {
       case TokenKind::KwInt: declared = TypeKindish::Int; bits = 32; break;
       case TokenKind::KwUInt: declared = TypeKindish::Int; bits = 32; is_unsigned = true; break;
       case TokenKind::KwLong: declared = TypeKindish::Int; bits = 64; break;
@@ -690,7 +685,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
       case TokenKind::KwBool: declared = TypeKindish::Bool; break;
       default: return;
     }
-    Evaluator evaluator(tokens, sources, target, build, defines, user_consts, unit_consts, active_units, comptime_visible,
+    Evaluator evaluator(out, sources, target, build, defines, user_consts, unit_consts, active_units, comptime_visible,
                         equal + 1, semi, diag, /*quiet=*/true);
     Value value;
     if (!evaluator.evaluate(value)) return;
@@ -706,31 +701,72 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
   };
   // `use a.b, c;` makes the constants of those units visible to later conditions.
   const auto note_use_units = [&](std::size_t begin, std::size_t end) {
-    if (begin >= end || tokens.tokens[begin].kind != TokenKind::KwUse) return;
+    if (begin < end && (out.tokens[begin].kind == TokenKind::KwPublic ||
+                        out.tokens[begin].kind == TokenKind::KwPrivate ||
+                        out.tokens[begin].kind == TokenKind::KwInternal)) {
+      ++begin;
+    }
+    if (begin >= end || out.tokens[begin].kind != TokenKind::KwUse) return;
     std::size_t i = begin + 1;
     while (i < end) {
-      if (tokens.tokens[i].kind != TokenKind::Identifier) {
-        ++i;
-        continue;
-      }
-      std::string name(sources.text(tokens.tokens[i].span));
+      if (out.tokens[i].kind == TokenKind::Dot) ++i;
+      if (i >= end || out.tokens[i].kind != TokenKind::Identifier) break;
+      std::string name(sources.text(out.tokens[i].span));
       ++i;
-      while (i + 1 < end && tokens.tokens[i].kind == TokenKind::Dot &&
-             tokens.tokens[i + 1].kind == TokenKind::Identifier) {
+      while (i + 1 < end && out.tokens[i].kind == TokenKind::Dot &&
+             out.tokens[i + 1].kind == TokenKind::Identifier) {
         name += ".";
-        name += sources.text(tokens.tokens[i + 1].span);
+        name += sources.text(out.tokens[i + 1].span);
         i += 2;
       }
+      if (name == "std.comptime") comptime_visible = true;
+      if (on_use) on_use(name);
       active_units.insert(std::move(name));
-      while (i < end && tokens.tokens[i].kind != TokenKind::Comma &&
-             tokens.tokens[i].kind != TokenKind::Semicolon) {
+      while (i < end && out.tokens[i].kind != TokenKind::Comma &&
+             out.tokens[i].kind != TokenKind::Semicolon) {
         ++i;
       }
-      if (i < end && tokens.tokens[i].kind == TokenKind::Comma) {
+      if (i < end && out.tokens[i].kind == TokenKind::Comma) {
         ++i;
         continue;
       }
       break;
+    }
+  };
+
+  // Observe complete declarations in the selected token stream. Only ordinary braces
+  // introduce a scope; arm boundary braces never reach this stream.
+  std::size_t statement_begin = 0;
+  const auto emit = [&](const Token& token) {
+    out.tokens.push_back(token);
+    if (token.kind == TokenKind::LBrace) {
+      ++content_depth;
+    } else if (token.kind == TokenKind::RBrace) {
+      if (content_depth > 0 && --content_depth == 0) statement_begin = out.tokens.size();
+    } else if (token.kind == TokenKind::Semicolon && content_depth == 0) {
+      note_use_units(statement_begin, out.tokens.size());
+      record_user_const(statement_begin, out.tokens.size());
+      statement_begin = out.tokens.size();
+    }
+  };
+
+  const auto splice_content = [&](std::size_t begin, std::size_t end) {
+    for (std::size_t i = begin; i < end; ++i) {
+      // Ordinary content after a finished arm belongs to its enclosing list, even
+      // when both arm closers or a following declaration share a physical line.
+      while (!stack.empty() && !stack.back().in_arm) stack.pop_back();
+      const Token& content = tokens.tokens[i];
+      if (!stack.empty()) {
+        Frame& frame = stack.back();
+        if (content.kind == TokenKind::LBrace) {
+          ++frame.depth;
+        } else if (content.kind == TokenKind::RBrace && --frame.depth == 0) {
+          frame.in_arm = false;
+          continue;
+        }
+        if (!frame.active) continue;
+      }
+      emit(content);
     }
   };
 
@@ -762,48 +798,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     }
 
     if (token.kind != TokenKind::Hash) {
-      if (all_active_now()) note_use_units(index, end);
-      // A selected arm's top-level `const` is visible to later directives (S18.4.R05).
-      const bool const_position =
-          stack.empty() ? content_depth == 0
-                        : stack.back().in_arm && stack.back().depth == 1;
-      if (const_position && all_active_now()) record_user_const(index, end);
-      bool closed_here = false;
-      for (std::size_t i = index; i < end; ++i) {
-        const Token& content = tokens.tokens[i];
-        if (!stack.empty() && stack.back().in_arm) {
-          if (content.kind == TokenKind::LBrace) {
-            ++stack.back().depth;
-            emit(content);
-          } else if (content.kind == TokenKind::RBrace) {
-            --stack.back().depth;
-            if (stack.back().depth == 0) {
-              stack.back().in_arm = false;
-              closed_here = true;
-            } else {
-              emit(content);
-            }
-          } else {
-            emit(content);
-          }
-          continue;
-        }
-        bool active_now = true;
-        for (std::size_t k = 0; k < stack.size(); ++k) {
-          if (!stack[k].active && !(closed_here && k + 1 == stack.size() && !stack[k].in_arm)) {
-            active_now = false;
-            break;
-          }
-        }
-        if (active_now) out.tokens.push_back(content);
-      }
-      if (all_active_now()) note_comptime_use(index, end);
-      if (stack.empty()) {
-        for (std::size_t i = index; i < end; ++i) {
-          if (tokens.tokens[i].kind == TokenKind::LBrace) ++content_depth;
-          else if (tokens.tokens[i].kind == TokenKind::RBrace) --content_depth;
-        }
-      }
+      splice_content(index, end);
       index = end;
       continue;
     }
@@ -833,22 +828,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
     const auto open_arm = [&](Frame& frame, std::size_t brace) {
       frame.in_arm = true;
       frame.depth = 1;
-      for (std::size_t i = brace + 1; i < end; ++i) {
-        const Token& content = tokens.tokens[i];
-        if (content.kind == TokenKind::LBrace) {
-          ++frame.depth;
-          if (frame.active) out.tokens.push_back(content);
-        } else if (content.kind == TokenKind::RBrace) {
-          --frame.depth;
-          if (frame.depth == 0) {
-            frame.in_arm = false;
-            break;
-          }
-          if (frame.active) out.tokens.push_back(content);
-        } else if (frame.active) {
-          out.tokens.push_back(content);
-        }
-      }
+      splice_content(brace + 1, end);
       index = end;
     };
 
@@ -874,6 +854,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         }
       }
       Frame frame;
+      frame.opening = name_span;
       frame.parent_active = parent;
       frame.active = parent && condition;
       frame.taken = frame.active;
@@ -931,6 +912,10 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
         index = end;
         continue;
       }
+      if (brace != body) {
+        report(diag, DiagId::DirectiveError, tokens.tokens[body].span,
+               "unexpected tokens before '#else' arm");
+      }
       Frame& frame = stack.back();
       if (frame.seen_else) {
         report(diag, DiagId::DirectiveError, name_span, "duplicate '#else'");
@@ -978,13 +963,9 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
                             diag);
         Value value;
         if (evaluator.evaluate(value)) {
-          bool truth = false;
-          if (value.kind == Value::Kind::Bool) {
-            truth = value.boolean;
-          } else {
+          if (value.kind != Value::Kind::Bool) {
             report(diag, DiagId::DirectiveError, name_span, "'#assert' condition must be bool");
-          }
-          if (!truth) {
+          } else if (!value.boolean) {
             std::string message = directive_message(tokens, sources, colon + 1, end);
             if (message.empty()) message = "#assert failed";
             report(diag, DiagId::AssertFailed, name_span, message);
@@ -1002,7 +983,7 @@ TokenStream splice_directives(const TokenStream& tokens, const SourceManager& so
 
   for (const Frame& frame : stack) {
     if (frame.in_arm) {
-      report(diag, DiagId::DirectiveError, tokens.tokens.front().span, "unterminated '#if' arm");
+      report(diag, DiagId::DirectiveError, frame.opening, "unterminated '#if' arm");
       break;
     }
   }

@@ -44,44 +44,6 @@ std::filesystem::path use_to_relative_path(const std::string& name) {
   return relative;
 }
 
-// Unit names named by `use` declarations; scanned before directive splicing so their exported
-// constants are available to this file's conditions.
-std::vector<std::string> scan_use_names(const TokenStream& tokens,
-                                        const SourceManager& sources) {
-  std::vector<std::string> names;
-  for (std::size_t i = 0; i < tokens.tokens.size(); ++i) {
-    if (tokens.tokens[i].kind != TokenKind::KwUse) continue;
-    ++i;
-    while (i < tokens.tokens.size()) {
-      if (tokens.tokens[i].kind != TokenKind::Identifier) {
-        if (tokens.tokens[i].kind == TokenKind::Semicolon) break;
-        ++i;
-        continue;
-      }
-      std::string name(sources.text(tokens.tokens[i].span));
-      ++i;
-      while (i + 1 < tokens.tokens.size() &&
-             tokens.tokens[i].kind == TokenKind::Dot &&
-             tokens.tokens[i + 1].kind == TokenKind::Identifier) {
-        name += ".";
-        name += sources.text(tokens.tokens[i + 1].span);
-        i += 2;
-      }
-      names.push_back(std::move(name));
-      while (i < tokens.tokens.size() && tokens.tokens[i].kind != TokenKind::Comma &&
-             tokens.tokens[i].kind != TokenKind::Semicolon) {
-        ++i;
-      }
-      if (i < tokens.tokens.size() && tokens.tokens[i].kind == TokenKind::Comma) {
-        ++i;
-        continue;
-      }
-      break;
-    }
-  }
-  return names;
-}
-
 class Loader {
  public:
   Loader(const std::filesystem::path& entry, SourceManager& sources, StringInterner& interner,
@@ -122,12 +84,12 @@ class Loader {
     std::error_code ec;
     const std::filesystem::path relative = use_to_relative_path(use);
     std::filesystem::path candidate = from_dir / relative;
-    if (std::filesystem::exists(candidate, ec)) return candidate;
+    if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
     candidate = entry_dir_ / relative;
-    if (std::filesystem::exists(candidate, ec)) return candidate;
+    if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
     for (const std::filesystem::path& root : roots_) {
       const std::filesystem::path rooted = root / relative;
-      if (std::filesystem::exists(rooted, ec)) return rooted;
+      if (std::filesystem::is_regular_file(rooted, ec)) return rooted;
     }
     return std::nullopt;
   }
@@ -361,7 +323,6 @@ class Loader {
     const FileId file = loaded.value();
 
     TokenStream tokens = Lexer(sources_, file, diag_).tokenize();
-    const std::vector<std::string> scanned_uses = scan_use_names(tokens, sources_);
     active_.insert(key);
     struct ActiveKeyGuard {
       std::unordered_set<std::string>& set;
@@ -369,21 +330,30 @@ class Loader {
       ~ActiveKeyGuard() { set.erase(key); }
     } active_key_guard{active_, key};
 
-    // Load used units before splicing so their public constants can drive this file's `#if`.
-    // Conditions only see a unit's constants after its `use` line (handled by the splicer).
+    // Resolve each active import as the splicer encounters it. Its exported constants
+    // are then available to later conditions, and the parser gets its type names.
     const std::filesystem::path from_dir = std::filesystem::absolute(path).parent_path();
     UnitConstMap unit_consts;
     std::vector<std::string> imported_types;
-    for (const std::string& use : scanned_uses) {
-      if (use == "std.comptime") continue;
+    std::vector<std::size_t> used_units;
+    const auto on_use = [&](std::string_view name) {
+      if (name == "std.comptime") return;
+      const std::string use(name);
       const auto resolved = resolve_use(use, from_dir);
-      if (!resolved.has_value()) continue;
-      if (const auto index = load(*resolved, false); index.has_value()) {
-        unit_consts[use] = collect_unit_consts(units_[*index].program);
-        collect_type_names(units_[*index].program, imported_types);
+      if (!resolved) {
+        report(sources_.full_span(file), "cannot resolve use '" + use + "'");
+        return;
       }
-    }
-    tokens = splice_directives(tokens, sources_, target_, build_, defines_, unit_consts, diag_);
+      if (const auto index = load(*resolved, false)) {
+        used_units.push_back(*index);
+        if (unit_consts.contains(use)) return;
+        const auto& program = units_[*index].program;
+        unit_consts.emplace(use, collect_unit_consts(program));
+        collect_type_names(program, imported_types);
+      }
+    };
+    tokens = splice_directives(tokens, sources_, target_, build_, defines_, unit_consts,
+                               diag_, on_use);
     Parser parser(tokens, sources_, interner_, diag_, max_nesting_, imported_types);
     ast::Program program = parser.parse_program();
     if (diag_.has_errors()) return std::nullopt;
@@ -418,6 +388,7 @@ class Loader {
         diag_.report(make_diagnostic(
             DiagId::DirectiveError,
             "unit name '" + program.unit_name + "' does not match file stem '" + stem + "'"));
+        return std::nullopt;
       }
       program.unit_name = full_name;
     }
@@ -426,41 +397,10 @@ class Loader {
     };
 
     bool deps_ok = true;
-    std::vector<std::size_t> used_units;
-    for (const std::string& use : program.uses) {
-      // Toolchain-provided units have no source file in the user's tree.
-      if (use == "std.comptime") continue;
-      const std::filesystem::path relative = use_to_relative_path(use);
-      std::filesystem::path candidate = from_dir / relative;
-      std::error_code ec;
-      if (!std::filesystem::exists(candidate, ec)) {
-        const std::filesystem::path alternative = entry_dir_ / relative;
-        if (std::filesystem::exists(alternative, ec)) {
-          candidate = alternative;
-        } else {
-          // Search roots: `use a.b` maps to `<root>/a/b.mu` (S15.3.R01.6).
-          for (const std::filesystem::path& root : roots_) {
-            const std::filesystem::path rooted = root / relative;
-            if (std::filesystem::exists(rooted, ec)) {
-              candidate = rooted;
-              break;
-            }
-          }
-          if (candidate == from_dir / relative) {
-            report(sources_.full_span(file), "cannot resolve use '" + use + "'");
-            deps_ok = false;
-            continue;
-          }
-        }
-      }
-      const auto dependency = load(candidate, false);
-      if (!dependency.has_value()) {
-        deps_ok = false;
-        continue;
-      }
+    for (const std::size_t dependency : used_units) {
       // Unit gates (S15.3.R02.3): private units cannot be used; internal units only from
       // the same library.
-      const UnitSource& target = units_[*dependency];
+      const UnitSource& target = units_[dependency];
       if (target.program.unit_visibility == ast::Visibility::Private) {
         report(sources_.full_span(file), "unit '" + target.unit_name + "' is private");
         deps_ok = false;
@@ -474,9 +414,7 @@ class Loader {
         deps_ok = false;
         continue;
       }
-      used_units.push_back(*dependency);
     }
-    active_.erase(key);
     if (!deps_ok) return std::nullopt;
 
     UnitSource unit;
