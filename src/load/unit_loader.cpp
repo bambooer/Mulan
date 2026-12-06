@@ -59,7 +59,7 @@ class Loader {
         diag_(diag),
         entry_dir_(std::filesystem::absolute(entry).parent_path()),
         roots_(roots),
-        max_nesting_(max_nesting) {}
+        max_nesting_(max_nesting == 0 ? 1 : max_nesting) {}
 
   LoadedUnits run(const std::filesystem::path& entry) {
     LoadedUnits result;
@@ -397,6 +397,11 @@ class Loader {
     if (const auto found = done_.find(key); found != done_.end()) return found->second;
     if (active_.contains(key)) {
       report(Span{}, "cyclic 'use' involving '" + path.string() + "'");
+      return std::nullopt;
+    }
+    if (active_.size() >= max_nesting_) {
+      report(Span{}, "unit dependency nesting exceeds the " +
+                         std::to_string(max_nesting_) + "-level limit");
       return std::nullopt;
     }
 
