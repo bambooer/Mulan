@@ -1241,6 +1241,9 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
     }
 
     const Span member_start = member_is_static ? member_static_start : peek().span;
+    const Token unsafe_token = peek();
+    const bool member_is_unsafe = match(TokenKind::KwUnsafe);
+    if (member_is_unsafe) check_unsafe_fn_safety_doc(unsafe_token);
     bool member_returns_ref = false;
     bool member_returns_const_ref = false;
     if (match(TokenKind::KwRef)) {
@@ -1268,6 +1271,12 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       continue;
     }
     if (at(TokenKind::Identifier) && token_text(peek()) == "operator") {
+      if (member_is_unsafe) {
+        error(unsafe_token, DiagId::SemaUnsupported,
+              "operators cannot be declared unsafe");
+        skip_statement();
+        continue;
+      }
       if (member_is_const) {
         error(peek(), DiagId::SemaUnsupported,
               "const return types are not implemented yet");
@@ -1432,8 +1441,8 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
         continue;
       }
       ast::FuncDecl* method = program_.make<ast::FuncDecl>(
-          finish(member_start), ast::Visibility::None, false, false, type, method_name,
-          std::move(params), body);
+          finish(member_start), ast::Visibility::None, member_is_unsafe, false, type,
+          method_name, std::move(params), body);
       method->type_params = std::move(method_type_params);
       method->type_constraints = std::move(method_type_constraints);
       method->value_params = std::move(method_value_params);

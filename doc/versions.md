@@ -4607,3 +4607,12 @@ Implicit move on return for move-only values.
 - `return (x);` remains a copy (parentheses suppress the implicit move); `return move x;` is unchanged. Copyable types keep copying; a `nocopy nomove` source reports `E_SEMA_UNSUPPORTED` ("cannot copy or move").
 - A const move-only source reports the copy error at the return instead of reaching the verifier with a const-qualified place read.
 - Tests: positive `implicit_return_move` (local, by-value parameter, explicit move); negatives `implicit_return_const`, `implicit_return_paren`, `implicit_return_ref`, `implicit_return_nomove`; HIR unit `enforces_nocopy_nomove` now accepts `return x` for a movable nocopy type and rejects the const source. 682/682 regression, 494/494 unit.
+
+#### build 704 — 2026-12-07
+
+Member `unsafe` modifiers.
+
+- Instance and static methods accept `unsafe` before the return type (`unsafe T f()` / `static unsafe T f()`). The declaration requires a `/// # Safety` doc comment; calls require an `unsafe` block.
+- The modifier is a call-site contract only: the body remains safe code and unsafe operations still need explicit `unsafe { ... }` blocks, so a pure-contract method with no unsafe operations is valid.
+- Constructors, destructors, lifecycle hooks, operators, and interface members cannot be unsafe; unsafe methods do not satisfy interface conformance.
+- Tests: positive `member_unsafe` (instance/static/const, pure contract, explicit inner block); negatives `member_unsafe_call`, `member_unsafe_no_doc`, `member_unsafe_body`, `member_unsafe_iface`; 687/687 regression. Spec 06 S06.1.R08/S06.2.R04.2, decision 82.

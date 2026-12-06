@@ -2351,7 +2351,7 @@ void HirBuilder::check_conformance() {
             bool matched = false;
             for (const ast::FuncDecl* method : declaration->methods) {
               if (!method->is_static_method || method->is_constructor ||
-                  method->is_destructor || method->is_move_method) {
+                  method->is_destructor || method->is_move_method || method->is_unsafe) {
                 continue;
               }
               if (required.is_operator) {
@@ -2410,7 +2410,8 @@ void HirBuilder::check_conformance() {
           const ast::FuncDecl* implementation = nullptr;
           for (const ast::FuncDecl* method : declaration->methods) {
             if (method->is_constructor || method->is_destructor ||
-                method->is_move_method || method->name != required.name) {
+                method->is_move_method || method->is_unsafe ||
+                method->name != required.name) {
               continue;
             }
             if (!required.is_operator) {
@@ -4778,6 +4779,7 @@ void HirBuilder::declare_functions() {
         lowered.returns_const_ref = method->returns_const_ref;
         check_ref_return_type(lowered, method->span);
         lowered.is_noexcept = method->is_noexcept;
+        lowered.is_unsafe = method->is_unsafe;
         lowered.is_const_method = method->is_const_method;
         lowered.is_move_method = method->is_move_method;
         lowered.is_static_method = is_static;
@@ -7839,6 +7841,7 @@ TypeId HirBuilder::instantiate_generic_class(
     hir::HirFunction lowered;
     lowered.name = interner_.intern(method_display);
     lowered.is_noexcept = method->is_noexcept;
+    lowered.is_unsafe = method->is_unsafe;
     lowered.is_const_method = method->is_const_method;
     lowered.is_move_method = method->is_move_method;
     lowered.is_static_method = is_static;
@@ -15318,6 +15321,12 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
                         "' is not generic");
             }
             const hir::HirFunction& function = unit_.function(*static_id);
+            if (function.is_unsafe && unsafe_depth_ == 0) {
+              error(expr.span, DiagId::SemaUnsafeRequired,
+                    "calling unsafe static method '" +
+                        std::string(interner_.view(member.field)) +
+                        "' requires an 'unsafe' block");
+            }
             if (static_method_private_.contains(key) && static_method_private_.at(key) &&
                 current_method_owner_ != *owner) {
               error(expr.span, DiagId::SemaPrivateAccess,
@@ -15742,6 +15751,11 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
                     "' is not generic");
         }
         const hir::HirFunction& function = unit_.function(callee);
+        if (function.is_unsafe && unsafe_depth_ == 0) {
+          error(expr.span, DiagId::SemaUnsafeRequired,
+                "calling unsafe method '" + std::string(interner_.view(member.field)) +
+                    "' requires an 'unsafe' block");
+        }
         if (method_private_[method_key(receiver_type, member.field)] &&
             current_method_owner_ != receiver_type) {
           error(expr.span, DiagId::SemaPrivateAccess,
