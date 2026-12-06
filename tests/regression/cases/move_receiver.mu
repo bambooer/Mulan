@@ -22,5 +22,10 @@ int main() {
 
     Owned q = make_owned().unwrap();
     if q.v != 5 { return 5; }
+
+    const Option<int> cm = Some(6);
+    Option<int> cmapped = cm.map((int x) => x + 1);
+    if cmapped.unwrap() != 7 { return 6; }
+    if not cm.is_some() { return 7; }
     return 0;
 }

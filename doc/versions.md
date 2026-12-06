@@ -3989,7 +3989,7 @@ Consuming method receivers (`move`).
 - `move` is mutually exclusive with `const`, allowed only on struct/variant value methods, and rejected on static methods, constructors/destructors, lifecycle hooks, operators, ref returns, and `dynamic I` dispatch.
 - `std.option` / `std.result`: `unwrap`, `unwrap_or`, and `map` are consuming `move` methods. The temporary `take` / `take_or` / `take_map` free functions are removed; the free `unwrap_or` consumes its value.
 - Spec 00 decision 78, 06 S06.2.R01/R02, 11 S11.3.R03, 12 S12.4.R06 updated.
-- Regression: 656/656; `move_receiver` (copy/move/const/temporary), `option_move_unwrap`, `option_move_map`, `result_move_unwrap`, `result_move_map`; negatives `move_receiver_nocopy`, `move_receiver_const`, `move_receiver_const_method`.
+- Regression: 657/657; `move_receiver` (copy/move/const/temporary), `move_receiver_resource` (single drop for a class payload), `option_move_unwrap`, `option_move_map`, `result_move_unwrap`, `result_move_map`; negatives `move_receiver_nocopy`, `move_receiver_const`, `move_receiver_const_method`.
 
 #### build 695 — 2026-12-06
 

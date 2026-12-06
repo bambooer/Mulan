@@ -2704,7 +2704,7 @@ std::optional<TypeId> HirBuilder::variant_type_of_base(const ast::Expr& base) {
 
 HirBuilder::GenericMethodResolution HirBuilder::resolve_generic_method_decl(
     TypeId owner, InternedString name) {
-  const std::uint64_t key = method_key(owner, name);
+  const std::uint64_t key = method_key(types_.unqualified(owner), name);
   GenericMethodResolution resolution;
   std::vector<const GenericMethodDecl*> visible;
   const auto consider = [&](const GenericMethodDecl& candidate) {
