@@ -896,11 +896,11 @@ MU_TEST(parser, rejects_excessive_conditional_expression_nesting) {
 }
 
 MU_TEST(parser, rejects_excessive_nested_constraint_nesting) {
-  std::string text = "struct Box<T> where ";
+  std::string text = "struct Box<T: ";
   text.append(300, '(');
   text += "T";
   text.append(300, ')');
-  text += " { T value; }\n";
+  text += "> { T value; }\n";
   Parsed parsed(std::move(text));
   CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
 }
