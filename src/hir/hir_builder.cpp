@@ -361,14 +361,29 @@ std::optional<ConstValue> eval_const_expression(
       case BinaryOp::Equal:
       case BinaryOp::NotEqual: {
         bool result = false;
-        switch (binary.op) {
-          case BinaryOp::Less: result = left < right; break;
-          case BinaryOp::LessEqual: result = left <= right; break;
-          case BinaryOp::Greater: result = left > right; break;
-          case BinaryOp::GreaterEqual: result = left >= right; break;
-          case BinaryOp::Equal: result = left == right; break;
-          case BinaryOp::NotEqual: result = left != right; break;
-          default: break;
+        if (lhs->kind == ConstValue::Kind::Integer &&
+            rhs->kind == ConstValue::Kind::Integer) {
+          // Preserve all 64 integer bits: converting to double aliases distinct values
+          // above 2^53 (for example 9007199254740992 and 9007199254740993).
+          switch (binary.op) {
+            case BinaryOp::Less: result = lhs->integer < rhs->integer; break;
+            case BinaryOp::LessEqual: result = lhs->integer <= rhs->integer; break;
+            case BinaryOp::Greater: result = lhs->integer > rhs->integer; break;
+            case BinaryOp::GreaterEqual: result = lhs->integer >= rhs->integer; break;
+            case BinaryOp::Equal: result = lhs->integer == rhs->integer; break;
+            case BinaryOp::NotEqual: result = lhs->integer != rhs->integer; break;
+            default: break;
+          }
+        } else {
+          switch (binary.op) {
+            case BinaryOp::Less: result = left < right; break;
+            case BinaryOp::LessEqual: result = left <= right; break;
+            case BinaryOp::Greater: result = left > right; break;
+            case BinaryOp::GreaterEqual: result = left >= right; break;
+            case BinaryOp::Equal: result = left == right; break;
+            case BinaryOp::NotEqual: result = left != right; break;
+            default: break;
+          }
         }
         return ConstValue{ConstValue::Kind::Bool, result ? 1 : 0, 0.0};
       }
@@ -3945,11 +3960,7 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
             if (!std::isfinite(input.floating)) {
               return fail("constant conversion requires a finite value");
             }
-            const double truncated = std::trunc(input.floating);
-            if (truncated < -9.2233720368547758e18 ||
-                truncated > 9.2233720368547758e18) {
-              return fail("constant does not fit the target type");
-            }
+false
             result = static_cast<std::int64_t>(truncated);
           } else {
             return fail("constant conversion requires a numeric value");
