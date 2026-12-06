@@ -20,6 +20,8 @@ namespace muc {
 class Lexer {
  public:
   Lexer(const SourceManager& sources, FileId file, DiagnosticSink& diag);
+  // Tokenize an interpolation in place so diagnostics and AST spellings use the source file.
+  Lexer(const SourceManager& sources, Span range, DiagnosticSink& diag);
 
   // Returns the token stream ending in one EndOfFile token. Lexical errors are reported to the
   // sink; tokenization continues so the parser can report more than one problem per run.
@@ -49,7 +51,7 @@ class Lexer {
   [[nodiscard]] Span make_span(std::size_t begin, std::size_t end) const;
 
   const SourceManager& sources_;
-  FileId file_;
+  Span range_;
   DiagnosticSink& diag_;
   std::string_view text_;
   std::size_t pos_ = 0;

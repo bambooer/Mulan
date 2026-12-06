@@ -81,7 +81,10 @@ StringPrefix prefix_from(char ch) noexcept {
 }  // namespace
 
 Lexer::Lexer(const SourceManager& sources, FileId file, DiagnosticSink& diag)
-    : sources_(sources), file_(file), diag_(diag) {}
+    : Lexer(sources, sources.full_span(file), diag) {}
+
+Lexer::Lexer(const SourceManager& sources, Span range, DiagnosticSink& diag)
+    : sources_(sources), range_(range), diag_(diag) {}
 
 char Lexer::peek(std::size_t ahead) const noexcept {
   return pos_ + ahead < text_.size() ? text_[pos_ + ahead] : '\0';
@@ -92,7 +95,8 @@ unsigned char Lexer::byte(std::size_t ahead) const noexcept {
 }
 
 Span Lexer::make_span(std::size_t begin, std::size_t end) const {
-  return Span{file_, static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end)};
+  return Span{range_.file, range_.begin + static_cast<std::uint32_t>(begin),
+              range_.begin + static_cast<std::uint32_t>(end)};
 }
 
 void Lexer::report(DiagId id, std::size_t begin, std::size_t end, std::string message) {
@@ -169,11 +173,14 @@ void Lexer::skip_trivia() {
 }
 
 TokenStream Lexer::tokenize() {
-  text_ = sources_.text(file_);
-  stream_.file = file_;
+  text_ = sources_.text(range_);
+  pos_ = 0;
+  at_line_start_ = range_.begin == 0;
+  stream_ = {};
+  stream_.file = range_.file;
 
   // A UTF-8 BOM is allowed only at the start of the file (S01.2).
-  if (text_.size() >= 3 && byte(0) == 0xEF && byte(1) == 0xBB && byte(2) == 0xBF) pos_ = 3;
+  if (range_.begin == 0 && text_.starts_with("\xEF\xBB\xBF")) pos_ = 3;
 
   if (const auto invalid = find_invalid_utf8(text_.substr(pos_))) {
     report(DiagId::LexInvalidEncoding, pos_ + *invalid, pos_ + *invalid + 1,
@@ -277,9 +284,19 @@ void Lexer::lex_number() {
   };
 
   std::size_t digit_count = 0;
+  bool invalid_digit = false;
   while (!at_end()) {
     const char ch = text_[pos_];
     if (is_digit(ch)) {
+      ++pos_;
+      ++digit_count;
+      continue;
+    }
+    if (base == 2 && is_ascii_digit(ch)) {
+      if (!invalid_digit) {
+        report(DiagId::LexInvalidNumber, pos_, pos_ + 1, "invalid digit in a binary literal");
+      }
+      invalid_digit = true;
       ++pos_;
       ++digit_count;
       continue;
@@ -404,7 +421,7 @@ void Lexer::lex_number() {
     } else {
       token.float_value = value;
     }
-  } else {
+  } else if (!invalid_digit) {
     std::uint64_t value = 0;
     bool overflow = false;
     for (std::size_t i = digit_begin; i < numeric_end; ++i) {
@@ -584,6 +601,10 @@ void Lexer::lex_string(StringPrefix prefix) {
       report(DiagId::LexUnterminatedLiteral, begin, pos_,
              "unterminated string literal; a short string may not contain a newline");
       break;
+    }
+    if (context == EscapeContext::CString && peek() == '\0') {
+      report(DiagId::LexInvalidLiteral, pos_, pos_ + 1,
+             "NUL is not allowed in a c string literal");
     }
     if (!raw && peek() == '\\') {
       read_escape(context);

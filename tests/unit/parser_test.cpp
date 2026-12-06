@@ -808,3 +808,73 @@ MU_TEST(parser, honors_a_custom_nesting_limit) {
   Parsed parsed(std::move(text), 32);
   CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
 }
+
+MU_TEST(parser, fstring_unicode_escape_is_literal_text) {
+  Parsed parsed(R"(String f(int n) { return f"\u{1F600}{{{n}}}"; })");
+  CHECK(!parsed.diag.has_errors());
+  const auto* ret = static_cast<const muc::ast::ReturnStmt*>(
+      statement_at(parsed.program.functions[0]->body, 0));
+  const auto* value = static_cast<const muc::ast::FString*>(ret->value);
+  CHECK_EQ(value->parts.size(), 3u);
+  CHECK_EQ(value->parts[0].text, std::string("\xF0\x9F\x98\x80{"));
+  CHECK(value->parts[1].is_expression);
+  CHECK_EQ(value->parts[2].text, std::string("}"));
+}
+
+MU_TEST(parser, interpolation_requires_one_complete_expression) {
+  Parsed parsed(R"(String f() { return f"{1 2}"; })");
+  CHECK(parsed.reports(muc::DiagId::ParseExpectedToken));
+}
+
+MU_TEST(parser, interpolation_spans_and_literal_spellings_refer_to_original_source) {
+  Parsed parsed("\nString f() { return f\"{123u}\"; }");
+  CHECK(!parsed.diag.has_errors());
+  const auto* ret = static_cast<const muc::ast::ReturnStmt*>(
+      statement_at(parsed.program.functions[0]->body, 0));
+  const auto* value = static_cast<const muc::ast::FString*>(ret->value);
+  const auto* number = static_cast<const muc::ast::IntLiteral*>(value->parts[0].expression);
+  const auto spelling = parsed.sources.text(number->span);
+  CHECK_EQ(spelling, std::string_view("123u"));
+  CHECK(number->text.data() == spelling.data());
+}
+
+MU_TEST(parser, function_type_span_covers_parameter_list_through_return_type) {
+  Parsed parsed("int apply((int) => int noexcept callback) { return 0; }");
+  CHECK(!parsed.diag.has_errors());
+  const auto* type = parsed.program.functions[0]->params[0].type;
+  CHECK(type->span.valid());
+  CHECK_EQ(parsed.sources.text(type->span), std::string_view("(int) => int noexcept"));
+}
+
+MU_TEST(parser, trailing_const_qualifies_array_instead_of_element) {
+  Parsed parsed("int f(int[2] const values) { return values[0]; }");
+  CHECK(!parsed.diag.has_errors());
+  const auto* array = static_cast<const muc::ast::ArrayType*>(
+      parsed.program.functions[0]->params[0].type);
+  CHECK(array->is_const);
+  CHECK(!array->element->is_const);
+}
+
+MU_TEST(parser, accepts_prefix_increment_in_for_step) {
+  Parsed parsed("int f() { for (int i = 0; i < 3; ++i) {} return 0; }");
+  CHECK(!parsed.diag.has_errors());
+  const auto* loop = static_cast<const muc::ast::ForStmt*>(
+      statement_at(parsed.program.functions[0]->body, 0));
+  CHECK(loop->step->kind == muc::ast::NodeKind::AssignStmt);
+}
+
+MU_TEST(parser, static_calls_can_stand_alone_without_binding_a_result) {
+  Parsed parsed("struct Counter { static int reset() { return 0; } } "
+                "int f() { Counter.reset(); return 0; }");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(statement_at(parsed.program.functions[0]->body, 0)->kind ==
+        muc::ast::NodeKind::ExprStmt);
+}
+
+MU_TEST(parser, qualified_array_type_starts_a_local_declaration) {
+  Parsed parsed("unit pkg; struct Item { int x; } struct Holder { int[1] Item; } "
+                "int f(Holder obj) { pkg.Item[] items = {}; obj.Item[0] = 1; return 0; }");
+  CHECK(!parsed.diag.has_errors());
+  CHECK(statement_at(parsed.program.functions[0]->body, 0)->kind ==
+        muc::ast::NodeKind::DeclStmt);
+}

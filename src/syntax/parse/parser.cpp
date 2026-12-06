@@ -8,6 +8,7 @@
 
 #include "syntax/parse/parser.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -217,13 +218,12 @@ ast::Program Parser::parse_program() {
   return std::move(program_);
 }
 
-ast::Expr* Parser::parse_fragment(std::string_view text) {
-  SourceManager synthetic;
-  const FileId file = synthetic.add_file("<f-string>", std::string(text), true);
-  Lexer lexer(synthetic, file, diag_);
-  const TokenStream tokens = lexer.tokenize();
-  Parser sub(tokens, synthetic, interner_, diag_);
+ast::Expr* Parser::parse_fragment(Span range) {
+  const TokenStream tokens = Lexer(sources_, range, diag_).tokenize();
+  Parser sub(tokens, sources_, interner_, diag_, max_nesting_);
+  sub.nesting_depth_ = nesting_depth_;
   ast::Expr* expression = sub.parse_expression();
+  if (!sub.at_end()) sub.error_expected("the end of the interpolated expression");
   program_.embedded_programs.push_back(
       std::make_shared<ast::Program>(std::move(sub.program_)));
   return expression;
@@ -326,6 +326,16 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
 
   for (std::size_t i = open; i < end; ++i) {
     const char current = source[i];
+    if (current == '\\' && i + 1 < end) {
+      // The lexer validates escapes. Keep their bytes together until decode(), including
+      // the braces in a Unicode escape, which do not open an interpolation.
+      const std::size_t begin = i++;
+      if (source[i] == 'u' && i + 1 < end && source[i + 1] == '{') {
+        while (i + 1 < end && source[i] != '}') ++i;
+      }
+      literal.append(source.substr(begin, i + 1 - begin));
+      continue;
+    }
     if (current == '{' && i + 1 < end && source[i + 1] == '{') {
       literal += '{';
       ++i;
@@ -378,9 +388,9 @@ ast::FString* Parser::parse_fstring(const Token& token, std::string_view source)
       break;
     }
     const std::size_t expression_end = format_spec ? spec_start - 1 : j;
-    const std::string_view expression_text(source.data() + i + 1,
-                                            expression_end - i - 1);
-    ast::FStringPart part{true, std::string(), parse_fragment(expression_text),
+    const Span expression_span{token.span.file, token.span.begin + static_cast<std::uint32_t>(i + 1),
+                               token.span.begin + static_cast<std::uint32_t>(expression_end)};
+    ast::FStringPart part{true, std::string(), parse_fragment(expression_span),
                           std::string()};
     if (format_spec) {
       part.format = std::string(source.substr(spec_start, j - spec_start));
@@ -470,10 +480,10 @@ bool Parser::generic_call_ahead() const {
   return false;
 }
 
-bool Parser::generic_type_access_ahead() const {
-  if (!at(TokenKind::Less)) return false;
+bool Parser::generic_type_access_ahead(std::size_t ahead) const {
+  if (peek(ahead).kind != TokenKind::Less) return false;
   int depth = 0;
-  for (std::size_t i = pos_; i < tokens_.tokens.size(); ++i) {
+  for (std::size_t i = pos_ + ahead; i < tokens_.tokens.size(); ++i) {
     const TokenKind kind = tokens_.tokens[i].kind;
     if (kind == TokenKind::RParen || kind == TokenKind::Semicolon ||
         kind == TokenKind::LBrace || kind == TokenKind::RBrace ||
@@ -2290,6 +2300,7 @@ ast::TypeExpr* Parser::parse_type() {
     }
     if (match(TokenKind::KwConst)) {
       // Trailing const qualifies the pointer/array itself (`T* const`).
+      flush_arrays();
       type->is_const = true;
       continue;
     }
@@ -2300,6 +2311,7 @@ ast::TypeExpr* Parser::parse_type() {
 }
 
 ast::TypeExpr* Parser::parse_type_core() {
+  const Span start = peek().span;
   if (match(TokenKind::LParen)) {
     std::vector<ast::TypeExpr*> params;
     if (!at(TokenKind::RParen)) {
@@ -2314,7 +2326,7 @@ ast::TypeExpr* Parser::parse_type_core() {
     ast::TypeExpr* return_type = parse_type();
     if (return_type == nullptr) return nullptr;
     const bool is_noexcept = match(TokenKind::KwNoexcept);
-    return program_.make<ast::FunctionType>(finish(peek().span), std::move(params),
+    return program_.make<ast::FunctionType>(finish(start), std::move(params),
                                             return_type, false, is_noexcept);
   }
   if (at_primitive_type() || at(TokenKind::KwSelf)) {
@@ -2480,6 +2492,37 @@ bool Parser::at_decl_statement() const {
   if (token_text(peek()) == "delegate" && peek(1).kind == TokenKind::LParen) {
     return true;
   }
+  // In a dotted name the token after the last component distinguishes a qualified
+  // declaration from a member call, even when the first component is a known type.
+  if (peek(1).kind == TokenKind::Dot) {
+    std::size_t look = 1;
+    while (peek(look).kind == TokenKind::Dot && peek(look + 1).kind == TokenKind::Identifier) {
+      look += 2;
+    }
+    if (peek(look).kind == TokenKind::Less) return generic_decl_ahead(look);
+    if (declared_types_.contains(std::string(token_text(peek(look - 1))))) {
+      // `obj.Item[i] = value` can still be a field access when Item is also a type.
+      // Walk complete type suffixes, then look for the declaration's variable name.
+      while (true) {
+        if (peek(look).kind == TokenKind::Star || peek(look).kind == TokenKind::KwConst) {
+          ++look;
+        } else if (peek(look).kind == TokenKind::LBracket) {
+          std::size_t depth = 1;
+          while (depth != 0) {
+            const TokenKind next = peek(++look).kind;
+            if (next == TokenKind::EndOfFile || next == TokenKind::Semicolon) return false;
+            if (next == TokenKind::LBracket) ++depth;
+            if (next == TokenKind::RBracket) --depth;
+          }
+          ++look;
+        } else {
+          break;
+        }
+      }
+    }
+    return peek(look).kind == TokenKind::Identifier;
+  }
+  if (peek(1).kind == TokenKind::LParen || generic_type_access_ahead(1)) return false;
   // A known user type or a generic type parameter starts a declaration, including
   // pointer/array declarators (`P* q`, `T[] a`).
   const std::string type_name(token_text(peek()));
@@ -2495,23 +2538,6 @@ bool Parser::at_decl_statement() const {
       type_name == "ArithmeticError" || type_name == "OutOfMemoryError" ||
       type_name == "ThreadStartError") {
     return true;
-  }
-  // A unit-qualified type starts a declaration: `a.b.T x`, `a.b.T* q`, `a.b.G<int> x`.
-  if (peek(1).kind == TokenKind::Dot) {
-    std::size_t look = 1;
-    while (look < 64 && peek(look).kind == TokenKind::Dot &&
-           peek(look + 1).kind == TokenKind::Identifier) {
-      look += 2;
-    }
-    if (look > 1 && peek(look).kind == TokenKind::Less) {
-      return generic_decl_ahead(look);
-    }
-    if (look > 1 && declared_types_.contains(std::string(token_text(peek(look))))) {
-      const TokenKind after = peek(look + 1).kind;
-      return after == TokenKind::Identifier || after == TokenKind::LBracket ||
-             after == TokenKind::Star;
-    }
-    return look > 1 && peek(look).kind == TokenKind::Identifier;
   }
   // Generic type names (local or imported) start a declaration: `G<int> value = ...`.
   if (peek(1).kind == TokenKind::Less && generic_decl_ahead(1)) return true;
@@ -2546,19 +2572,6 @@ ast::Stmt* Parser::parse_statement() {
       advance();
       if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
       return program_.make<ast::ContinueStmt>(finish(start));
-    }
-    case TokenKind::PlusPlus:
-    case TokenKind::MinusMinus: {
-      const Span start = peek().span;
-      const bool increment = at(TokenKind::PlusPlus);
-      advance();
-      ast::Expr* target = parse_expression();
-      if (target == nullptr) {
-        skip_statement();
-        return nullptr;
-      }
-      if (!expect(TokenKind::Semicolon, "';'")) return nullptr;
-      return make_increment(target, finish(start), increment);
     }
     case TokenKind::KwTry: return parse_try_statement();
     case TokenKind::KwThrow: return parse_throw_statement();
@@ -2725,6 +2738,16 @@ ast::Stmt* Parser::make_increment(ast::Expr* target, Span span, bool increment) 
 
 ast::Stmt* Parser::parse_expr_statement(bool consume_semicolon) {
   const Span start = peek().span;
+  if (at(TokenKind::PlusPlus) || at(TokenKind::MinusMinus)) {
+    const bool increment = advance().kind == TokenKind::PlusPlus;
+    ast::Expr* target = parse_expression();
+    if (target == nullptr) {
+      skip_statement();
+      return nullptr;
+    }
+    if (consume_semicolon && !expect(TokenKind::Semicolon, "';'")) return nullptr;
+    return make_increment(target, finish(start), increment);
+  }
   ast::Expr* expr = parse_expression();
   if (expr == nullptr) {
     skip_statement();
@@ -3815,7 +3838,25 @@ ast::Expr* Parser::make_unary(Span span, ast::UnaryOp op, ast::Expr* operand) {
 
 ast::Expr* Parser::make_binary(Span span, ast::BinaryOp op, ast::Expr* lhs, ast::Expr* rhs) {
   if (lhs == nullptr || rhs == nullptr) return nullptr;
-  return program_.make<ast::BinaryExpr>(span, op, lhs, rhs);
+  const auto depth = [](const ast::Expr* operand) -> std::uint32_t {
+    return operand->kind == ast::NodeKind::Binary
+               ? static_cast<const ast::BinaryExpr*>(operand)->chain_depth
+               : 0;
+  };
+  const std::uint32_t levels = 1 + std::max(depth(lhs), depth(rhs));
+  // Each chain also has a leaf. Reject it before any recursive AST consumers run,
+  // using the same semantic depth and diagnostic as HirBuilder::build_expr.
+  if (levels >= max_nesting_) {
+    Diagnostic diagnostic = make_diagnostic(
+        DiagId::SemaUnsupported,
+        "expression nesting exceeds the " + std::to_string(max_nesting_) + "-level limit");
+    diagnostic.primary = span;
+    diag_.report(std::move(diagnostic));
+    return nullptr;
+  }
+  auto* binary = program_.make<ast::BinaryExpr>(span, op, lhs, rhs);
+  binary->chain_depth = levels;
+  return binary;
 }
 
 }  // namespace muc

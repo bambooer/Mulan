@@ -293,6 +293,8 @@ struct UnaryExpr final : Expr {
 struct BinaryExpr final : Expr {
   BinaryExpr(Span span, BinaryOp op, Expr* lhs, Expr* rhs)
       : Expr(NodeKind::Binary, span), op(op), lhs(lhs), rhs(rhs) {}
+  // Consecutive binary levels. The parser constructs these chains iteratively.
+  std::uint32_t chain_depth = 1;
   BinaryOp op = BinaryOp::Add;
   Expr* lhs = nullptr;
   Expr* rhs = nullptr;

@@ -198,3 +198,16 @@ MU_TEST(lexer, skips_a_leading_bom_and_normalizes_crlf) {
 MU_TEST(lexer, reports_invalid_utf8) {
   CHECK(Lexed("int \xFF;").reports(muc::DiagId::LexInvalidEncoding));
 }
+
+MU_TEST(lexer, binary_literal_rejects_nonbinary_digits_in_the_same_token) {
+  Lexed lexed("0b102u + 1");
+  CHECK(lexed.reports(muc::DiagId::LexInvalidNumber));
+  CHECK_EQ(lexed.text_of(0), std::string_view("0b102u"));
+  CHECK_EQ(lexed.tokens.tokens[1].kind, muc::TokenKind::Plus);
+}
+
+MU_TEST(lexer, c_string_rejects_an_unescaped_nul_byte) {
+  Lexed lexed(std::string("c\"a\0b\"", 6));
+  CHECK(lexed.reports(muc::DiagId::LexInvalidLiteral));
+  CHECK(!Lexed(std::string("b\"a\0b\"", 6)).diag.has_errors());
+}

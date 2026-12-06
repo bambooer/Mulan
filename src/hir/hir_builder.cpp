@@ -13645,6 +13645,265 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
     }
     return make_error(expr.span);
   }
+  // Binary operators recurse down flat chains. Keep their frames independent of
+  // the much larger general expression builder, including in unoptimized builds.
+  if (expr.kind == ast::NodeKind::Binary) {
+    return build_binary_expression(static_cast<const ast::BinaryExpr&>(expr), expected);
+  }
+  return build_nonbinary_expression(expr, expected, want_ref_pointer);
+}
+
+HirExprId HirBuilder::build_binary_expression(const ast::BinaryExpr& binary, TypeId expected) {
+  const auto finish = [&](HirExprId id) { return coerce(id, expected, binary.span); };
+  const auto add = [&](TypeId type, hir::HirExprData data) {
+    return unit_.add_expr(type, binary.span, std::move(data));
+  };
+
+  if (binary.op == BinaryOp::LogicalOr || binary.op == BinaryOp::LogicalAnd) {
+    const HirExprId lhs = build_expr(*binary.lhs, types_.bool_type());
+    const HirExprId rhs = build_expr(*binary.rhs, types_.bool_type());
+    const bool ok = (types_.is_bool(unit_.expr(lhs).type) || types_.is_error(unit_.expr(lhs).type)) &&
+                    (types_.is_bool(unit_.expr(rhs).type) || types_.is_error(unit_.expr(rhs).type));
+    if (!ok) {
+      error(binary.span, DiagId::SemaInvalidOperand, "'and'/'or' require bool operands");
+    }
+    return finish(add(ok ? types_.bool_type() : types_.error_type(),
+                      hir::HirBinary{binary.op, lhs, rhs}));
+  }
+
+  const auto lhs_guess = guess_expr_type(*binary.lhs);
+  if (lhs_guess.has_value() && types_.is_struct(*lhs_guess) &&
+      operator_types_.contains(lhs_guess->value()) &&
+      binary_symbol(binary.op) != nullptr) {
+    std::optional<hir::HirPlace> lhs_place;
+    if (place_capable_expr(*binary.lhs)) lhs_place = resolve_place(*binary.lhs);
+    HirExprId lhs_value;
+    if (!lhs_place.has_value()) lhs_value = build_expr(*binary.lhs, TypeId{});
+    std::optional<hir::HirPlace> rhs_place;
+    if (place_capable_expr(*binary.rhs)) rhs_place = resolve_place(*binary.rhs);
+    HirExprId rhs_value;
+    if (!rhs_place.has_value()) rhs_value = build_expr(*binary.rhs, TypeId{});
+    if (auto user = build_user_binary(lhs_place, lhs_value, rhs_place, rhs_value,
+                                      binary.op, binary.span)) {
+      return finish(*user);
+    }
+    return make_error(binary.span);
+  }
+
+  HirExprId lhs{};
+  HirExprId rhs{};
+  const bool equality =
+      binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual;
+  const bool null_on_left =
+      equality && binary.lhs->kind == ast::NodeKind::NullLiteral;
+  const bool null_on_right =
+      equality && binary.rhs->kind == ast::NodeKind::NullLiteral;
+  if (null_on_left || null_on_right) {
+    // Build only the delegate side; the null literal is a compile-time probe.
+    HirExprId other = build_expr(*(null_on_right ? binary.lhs : binary.rhs),
+                                 TypeId{});
+    if (types_.is_delegate(unit_.expr(other).type)) {
+      HirExprId result = unit_.add_expr(
+          types_.bool_type(), binary.span, hir::HirDelegateIsNull{other});
+      if (binary.op == BinaryOp::NotEqual) {
+        const HirExprId truth = unit_.add_expr(
+            types_.bool_type(), binary.span, hir::HirBoolLiteral{true});
+        result = unit_.add_expr(types_.bool_type(), binary.span,
+                                hir::HirBinary{BinaryOp::NotEqual, result, truth});
+      }
+      return finish(result);
+    }
+    const TypeId other_type = unit_.expr(other).type;
+    if (other_type == types_.string_type()) {
+      // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
+      error(binary.span, DiagId::SemaTypeMismatch,
+            "'String' is a value type and cannot be compared with 'null'");
+      return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
+    }
+    if (types_.is_class(other_type) || types_.is_interface_value(other_type) ||
+        types_.is_function_pointer(other_type) || types_.is_weak(other_type)) {
+      const HirExprId typed_null =
+          unit_.add_expr(other_type, binary.span, hir::HirNullLiteral{});
+      return finish(add(types_.bool_type(),
+                        hir::HirBinary{binary.op, other, typed_null}));
+    }
+    if (null_on_right) {
+      lhs = other;
+      rhs = build_expr(*binary.rhs, TypeId{});
+    } else {
+      rhs = other;
+      lhs = build_expr(*binary.lhs, TypeId{});
+    }
+  } else {
+    lhs = build_expr(*binary.lhs, TypeId{});
+    rhs = build_expr(*binary.rhs, TypeId{});
+  }
+  const TypeId raw_lhs = unit_.expr(lhs).type;
+  const TypeId raw_rhs = unit_.expr(rhs).type;
+  if (is_comparison(binary.op) &&
+      ((raw_lhs == types_.string_type() && types_.is_null(raw_rhs)) ||
+       (raw_rhs == types_.string_type() && types_.is_null(raw_lhs)))) {
+    // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
+    error(binary.span, DiagId::SemaTypeMismatch,
+          "'String' is a value type and cannot be compared with 'null'");
+    return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
+  }
+  const bool member_operator_path =
+      (types_.is_struct(raw_lhs) || types_.is_class(raw_lhs)) &&
+      operator_types_.contains(raw_lhs.value());
+  if (!member_operator_path && !null_on_left && !null_on_right) {
+    if (auto user = build_static_binary(std::nullopt, lhs, std::nullopt, rhs,
+                                        binary.op, binary.span)) {
+      return finish(*user);
+    }
+  }
+  if (types_.is_class(raw_lhs) && operator_types_.contains(raw_lhs.value())) {
+    if (auto user = build_user_binary(std::nullopt, lhs, std::nullopt, rhs,
+                                      binary.op, binary.span)) {
+      return finish(*user);
+    }
+    if (binary.op != BinaryOp::Equal && binary.op != BinaryOp::NotEqual) {
+      return make_error(binary.span);
+    }
+  }
+  if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
+      (types_.is_delegate(raw_lhs) || types_.is_delegate(raw_rhs))) {
+    HirExprId result{};
+    if (types_.is_delegate(raw_lhs) && types_.is_delegate(raw_rhs)) {
+      result = unit_.add_expr(types_.bool_type(), binary.span,
+                              hir::HirDelegateEquals{lhs, rhs});
+    } else {
+      HirExprId delegate = lhs;
+      TypeId other_type = raw_rhs;
+      if (!types_.is_delegate(raw_lhs)) {
+        delegate = rhs;
+        other_type = raw_lhs;
+      }
+      if (!types_.is_null(other_type)) {
+        error(binary.span, DiagId::SemaInvalidOperand,
+              "delegates can only be compared with null or another delegate");
+        return make_error(binary.span);
+      }
+      result = unit_.add_expr(
+          types_.bool_type(), binary.span, hir::HirDelegateIsNull{delegate});
+    }
+    if (binary.op == BinaryOp::NotEqual) {
+      const HirExprId truth = unit_.add_expr(
+          types_.bool_type(), binary.span, hir::HirBoolLiteral{true});
+      result = unit_.add_expr(types_.bool_type(), binary.span,
+                              hir::HirBinary{BinaryOp::NotEqual, result, truth});
+    }
+    return finish(result);
+  }
+  if (binary.op == BinaryOp::Add && raw_lhs == types_.string_type() &&
+      raw_rhs == types_.string_type()) {
+    return finish(add(types_.string_type(), hir::HirStringConcat{lhs, rhs}));
+  }
+  if ((binary.op == BinaryOp::Less || binary.op == BinaryOp::LessEqual ||
+       binary.op == BinaryOp::Greater || binary.op == BinaryOp::GreaterEqual) &&
+      raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
+    return finish(add(types_.bool_type(),
+                      hir::HirStringCompare{lhs, rhs, binary.op}));
+  }
+  if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
+      raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
+    HirExprId result = add(types_.bool_type(), hir::HirStringEquals{lhs, rhs});
+    if (binary.op == BinaryOp::NotEqual) {
+      const HirExprId truth =
+          add(types_.bool_type(), hir::HirBoolLiteral{true});
+      result = add(types_.bool_type(),
+                   hir::HirBinary{BinaryOp::NotEqual, result, truth});
+    }
+    return finish(result);
+  }
+  if (binary.op == BinaryOp::Subtract && types_.is_pointer(raw_lhs) &&
+      types_.is_pointer(raw_rhs)) {
+    if (unsafe_depth_ == 0) {
+      error(binary.span, DiagId::SemaUnsafeRequired,
+            "pointer arithmetic requires an 'unsafe' block");
+    }
+    if (raw_lhs != raw_rhs) {
+      error(binary.span, DiagId::SemaTypeMismatch,
+            "pointer subtraction requires operands of the same type");
+    }
+    return finish(add(types_.isize_type(), hir::HirBinary{binary.op, lhs, rhs}));
+  }
+  if ((binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract) &&
+      types_.is_pointer(raw_lhs) && types_.is_integer(raw_rhs)) {
+    if (unsafe_depth_ == 0) {
+      error(binary.span, DiagId::SemaUnsafeRequired,
+            "pointer arithmetic requires an 'unsafe' block");
+    }
+    return finish(add(raw_lhs, hir::HirBinary{binary.op, lhs, rhs}));
+  }
+  if (binary.op == BinaryOp::Add && types_.is_integer(raw_lhs) &&
+      types_.is_pointer(raw_rhs)) {
+    if (unsafe_depth_ == 0) {
+      error(binary.span, DiagId::SemaUnsafeRequired,
+            "pointer arithmetic requires an 'unsafe' block");
+    }
+    return finish(add(raw_rhs, hir::HirBinary{binary.op, lhs, rhs}));
+  }
+  // Unsuffixed integer literals adapt to the other operand (S01.4.R03), including isize
+  // and other integer targets where no implicit conversion exists.
+  const auto retype_literal = [&](HirExprId id, TypeId target) {
+    if (!types_.is_integer(target)) return;
+    hir::HirExpr& node = unit_.expr(id);
+    const auto* literal = std::get_if<hir::HirIntLiteral>(&node.data);
+    if (literal != nullptr && types_.integer_fits(target, literal->value)) {
+      node.type = target;
+    }
+  };
+  retype_literal(lhs, unit_.expr(rhs).type);
+  retype_literal(rhs, unit_.expr(lhs).type);
+  TypeId lhs_type = unit_.expr(lhs).type;
+  TypeId rhs_type = unit_.expr(rhs).type;
+  if (lhs_type != rhs_type) {
+    if (convert_to(rhs, lhs_type)) {
+      rhs_type = unit_.expr(rhs).type;
+    } else if (convert_to(lhs, rhs_type)) {
+      lhs_type = unit_.expr(lhs).type;
+    } else {
+      error(binary.span, DiagId::SemaTypeMismatch,
+            "operand types do not match: '" + type_name(lhs_type) + "' and '" +
+                type_name(rhs_type) + "'");
+      return finish(add(types_.error_type(), hir::HirBinary{binary.op, lhs, rhs}));
+    }
+  }
+
+  const TypeId operand_type = unit_.expr(lhs).type;
+  TypeId type = types_.error_type();
+  if (is_comparison(binary.op)) {
+    const bool identity_compare =
+        binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual;
+    if (types_.is_numeric(operand_type) || types_.is_pointer(operand_type) ||
+        types_.is_function_pointer(operand_type) ||
+        types_.is_bool(operand_type) || types_.is_enum(operand_type) ||
+        (identity_compare && (types_.is_class(operand_type) ||
+                             types_.is_interface_value(operand_type))) ||
+        types_.is_error(operand_type)) {
+      type = types_.bool_type();
+    } else {
+      error(binary.span, DiagId::SemaInvalidOperand, "values of this type cannot be compared");
+    }
+  } else if (is_arithmetic(binary.op)) {
+    if (types_.is_numeric(operand_type) || types_.is_error(operand_type)) {
+      type = operand_type;
+    } else {
+      error(binary.span, DiagId::SemaInvalidOperand, "arithmetic requires numeric operands");
+    }
+  } else if (is_bitwise_or_shift(binary.op)) {
+    if (types_.is_integer(operand_type) || types_.is_error(operand_type)) {
+      type = operand_type;
+    } else {
+      error(binary.span, DiagId::SemaInvalidOperand, "bitwise/shift requires integer operands");
+    }
+  }
+  return finish(add(type, hir::HirBinary{binary.op, lhs, rhs}));
+}
+
+HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId expected,
+                                                bool want_ref_pointer) {
   const auto finish = [&](HirExprId id) { return coerce(id, expected, expr.span); };
   const auto add = [&](TypeId type, hir::HirExprData data) {
     return unit_.add_expr(type, expr.span, std::move(data));
@@ -14541,250 +14800,6 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           break;  // handled above
       }
       return finish(add(type, hir::HirUnary{unary.op, operand}));
-    }
-    case ast::NodeKind::Binary: {
-      const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
-      if (binary.op == BinaryOp::LogicalOr || binary.op == BinaryOp::LogicalAnd) {
-        const HirExprId lhs = build_expr(*binary.lhs, types_.bool_type());
-        const HirExprId rhs = build_expr(*binary.rhs, types_.bool_type());
-        const bool ok = (types_.is_bool(unit_.expr(lhs).type) || types_.is_error(unit_.expr(lhs).type)) &&
-                        (types_.is_bool(unit_.expr(rhs).type) || types_.is_error(unit_.expr(rhs).type));
-        if (!ok) {
-          error(expr.span, DiagId::SemaInvalidOperand, "'and'/'or' require bool operands");
-        }
-        return finish(add(ok ? types_.bool_type() : types_.error_type(),
-                          hir::HirBinary{binary.op, lhs, rhs}));
-      }
-
-      const auto lhs_guess = guess_expr_type(*binary.lhs);
-      if (lhs_guess.has_value() && types_.is_struct(*lhs_guess) &&
-          operator_types_.contains(lhs_guess->value()) &&
-          binary_symbol(binary.op) != nullptr) {
-        std::optional<hir::HirPlace> lhs_place;
-        if (place_capable_expr(*binary.lhs)) lhs_place = resolve_place(*binary.lhs);
-        HirExprId lhs_value;
-        if (!lhs_place.has_value()) lhs_value = build_expr(*binary.lhs, TypeId{});
-        std::optional<hir::HirPlace> rhs_place;
-        if (place_capable_expr(*binary.rhs)) rhs_place = resolve_place(*binary.rhs);
-        HirExprId rhs_value;
-        if (!rhs_place.has_value()) rhs_value = build_expr(*binary.rhs, TypeId{});
-        if (auto user = build_user_binary(lhs_place, lhs_value, rhs_place, rhs_value,
-                                          binary.op, expr.span)) {
-          return finish(*user);
-        }
-        return make_error(expr.span);
-      }
-
-      HirExprId lhs{};
-      HirExprId rhs{};
-      const bool equality =
-          binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual;
-      const bool null_on_left =
-          equality && binary.lhs->kind == ast::NodeKind::NullLiteral;
-      const bool null_on_right =
-          equality && binary.rhs->kind == ast::NodeKind::NullLiteral;
-      if (null_on_left || null_on_right) {
-        // Build only the delegate side; the null literal is a compile-time probe.
-        HirExprId other = build_expr(*(null_on_right ? binary.lhs : binary.rhs),
-                                     TypeId{});
-        if (types_.is_delegate(unit_.expr(other).type)) {
-          HirExprId result = unit_.add_expr(
-              types_.bool_type(), expr.span, hir::HirDelegateIsNull{other});
-          if (binary.op == BinaryOp::NotEqual) {
-            const HirExprId truth = unit_.add_expr(
-                types_.bool_type(), expr.span, hir::HirBoolLiteral{true});
-            result = unit_.add_expr(types_.bool_type(), expr.span,
-                                    hir::HirBinary{BinaryOp::NotEqual, result, truth});
-          }
-          return finish(result);
-        }
-        const TypeId other_type = unit_.expr(other).type;
-        if (other_type == types_.string_type()) {
-          // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
-          error(expr.span, DiagId::SemaTypeMismatch,
-                "'String' is a value type and cannot be compared with 'null'");
-          return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
-        }
-        if (types_.is_class(other_type) || types_.is_interface_value(other_type) ||
-            types_.is_function_pointer(other_type) || types_.is_weak(other_type)) {
-          const HirExprId typed_null =
-              unit_.add_expr(other_type, expr.span, hir::HirNullLiteral{});
-          return finish(add(types_.bool_type(),
-                            hir::HirBinary{binary.op, other, typed_null}));
-        }
-        if (null_on_right) {
-          lhs = other;
-          rhs = build_expr(*binary.rhs, TypeId{});
-        } else {
-          rhs = other;
-          lhs = build_expr(*binary.lhs, TypeId{});
-        }
-      } else {
-        lhs = build_expr(*binary.lhs, TypeId{});
-        rhs = build_expr(*binary.rhs, TypeId{});
-      }
-      const TypeId raw_lhs = unit_.expr(lhs).type;
-      const TypeId raw_rhs = unit_.expr(rhs).type;
-      if (is_comparison(binary.op) &&
-          ((raw_lhs == types_.string_type() && types_.is_null(raw_rhs)) ||
-           (raw_rhs == types_.string_type() && types_.is_null(raw_lhs)))) {
-        // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
-        error(expr.span, DiagId::SemaTypeMismatch,
-              "'String' is a value type and cannot be compared with 'null'");
-        return finish(add(types_.bool_type(), hir::HirBoolLiteral{false}));
-      }
-      const bool member_operator_path =
-          (types_.is_struct(raw_lhs) || types_.is_class(raw_lhs)) &&
-          operator_types_.contains(raw_lhs.value());
-      if (!member_operator_path && !null_on_left && !null_on_right) {
-        if (auto user = build_static_binary(std::nullopt, lhs, std::nullopt, rhs,
-                                            binary.op, expr.span)) {
-          return finish(*user);
-        }
-      }
-      if (types_.is_class(raw_lhs) && operator_types_.contains(raw_lhs.value())) {
-        if (auto user = build_user_binary(std::nullopt, lhs, std::nullopt, rhs,
-                                          binary.op, expr.span)) {
-          return finish(*user);
-        }
-        if (binary.op != BinaryOp::Equal && binary.op != BinaryOp::NotEqual) {
-          return make_error(expr.span);
-        }
-      }
-      if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
-          (types_.is_delegate(raw_lhs) || types_.is_delegate(raw_rhs))) {
-        HirExprId result{};
-        if (types_.is_delegate(raw_lhs) && types_.is_delegate(raw_rhs)) {
-          result = unit_.add_expr(types_.bool_type(), expr.span,
-                                  hir::HirDelegateEquals{lhs, rhs});
-        } else {
-          HirExprId delegate = lhs;
-          TypeId other_type = raw_rhs;
-          if (!types_.is_delegate(raw_lhs)) {
-            delegate = rhs;
-            other_type = raw_lhs;
-          }
-          if (!types_.is_null(other_type)) {
-            error(expr.span, DiagId::SemaInvalidOperand,
-                  "delegates can only be compared with null or another delegate");
-            return make_error(expr.span);
-          }
-          result = unit_.add_expr(
-              types_.bool_type(), expr.span, hir::HirDelegateIsNull{delegate});
-        }
-        if (binary.op == BinaryOp::NotEqual) {
-          const HirExprId truth = unit_.add_expr(
-              types_.bool_type(), expr.span, hir::HirBoolLiteral{true});
-          result = unit_.add_expr(types_.bool_type(), expr.span,
-                                  hir::HirBinary{BinaryOp::NotEqual, result, truth});
-        }
-        return finish(result);
-      }
-      if (binary.op == BinaryOp::Add && raw_lhs == types_.string_type() &&
-          raw_rhs == types_.string_type()) {
-        return finish(add(types_.string_type(), hir::HirStringConcat{lhs, rhs}));
-      }
-      if ((binary.op == BinaryOp::Less || binary.op == BinaryOp::LessEqual ||
-           binary.op == BinaryOp::Greater || binary.op == BinaryOp::GreaterEqual) &&
-          raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
-        return finish(add(types_.bool_type(),
-                          hir::HirStringCompare{lhs, rhs, binary.op}));
-      }
-      if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
-          raw_lhs == types_.string_type() && raw_rhs == types_.string_type()) {
-        HirExprId result = add(types_.bool_type(), hir::HirStringEquals{lhs, rhs});
-        if (binary.op == BinaryOp::NotEqual) {
-          const HirExprId truth =
-              add(types_.bool_type(), hir::HirBoolLiteral{true});
-          result = add(types_.bool_type(),
-                       hir::HirBinary{BinaryOp::NotEqual, result, truth});
-        }
-        return finish(result);
-      }
-      if (binary.op == BinaryOp::Subtract && types_.is_pointer(raw_lhs) &&
-          types_.is_pointer(raw_rhs)) {
-        if (unsafe_depth_ == 0) {
-          error(expr.span, DiagId::SemaUnsafeRequired,
-                "pointer arithmetic requires an 'unsafe' block");
-        }
-        if (raw_lhs != raw_rhs) {
-          error(expr.span, DiagId::SemaTypeMismatch,
-                "pointer subtraction requires operands of the same type");
-        }
-        return finish(add(types_.isize_type(), hir::HirBinary{binary.op, lhs, rhs}));
-      }
-      if ((binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract) &&
-          types_.is_pointer(raw_lhs) && types_.is_integer(raw_rhs)) {
-        if (unsafe_depth_ == 0) {
-          error(expr.span, DiagId::SemaUnsafeRequired,
-                "pointer arithmetic requires an 'unsafe' block");
-        }
-        return finish(add(raw_lhs, hir::HirBinary{binary.op, lhs, rhs}));
-      }
-      if (binary.op == BinaryOp::Add && types_.is_integer(raw_lhs) &&
-          types_.is_pointer(raw_rhs)) {
-        if (unsafe_depth_ == 0) {
-          error(expr.span, DiagId::SemaUnsafeRequired,
-                "pointer arithmetic requires an 'unsafe' block");
-        }
-        return finish(add(raw_rhs, hir::HirBinary{binary.op, lhs, rhs}));
-      }
-      // Unsuffixed integer literals adapt to the other operand (S01.4.R03), including isize
-      // and other integer targets where no implicit conversion exists.
-      const auto retype_literal = [&](HirExprId id, TypeId target) {
-        if (!types_.is_integer(target)) return;
-        hir::HirExpr& node = unit_.expr(id);
-        const auto* literal = std::get_if<hir::HirIntLiteral>(&node.data);
-        if (literal != nullptr && types_.integer_fits(target, literal->value)) {
-          node.type = target;
-        }
-      };
-      retype_literal(lhs, unit_.expr(rhs).type);
-      retype_literal(rhs, unit_.expr(lhs).type);
-      TypeId lhs_type = unit_.expr(lhs).type;
-      TypeId rhs_type = unit_.expr(rhs).type;
-      if (lhs_type != rhs_type) {
-        if (convert_to(rhs, lhs_type)) {
-          rhs_type = unit_.expr(rhs).type;
-        } else if (convert_to(lhs, rhs_type)) {
-          lhs_type = unit_.expr(lhs).type;
-        } else {
-          error(expr.span, DiagId::SemaTypeMismatch,
-                "operand types do not match: '" + type_name(lhs_type) + "' and '" +
-                    type_name(rhs_type) + "'");
-          return finish(add(types_.error_type(), hir::HirBinary{binary.op, lhs, rhs}));
-        }
-      }
-
-      const TypeId operand_type = unit_.expr(lhs).type;
-      TypeId type = types_.error_type();
-      if (is_comparison(binary.op)) {
-        const bool identity_compare =
-            binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual;
-        if (types_.is_numeric(operand_type) || types_.is_pointer(operand_type) ||
-            types_.is_function_pointer(operand_type) ||
-            types_.is_bool(operand_type) || types_.is_enum(operand_type) ||
-            (identity_compare && (types_.is_class(operand_type) ||
-                                 types_.is_interface_value(operand_type))) ||
-            types_.is_error(operand_type)) {
-          type = types_.bool_type();
-        } else {
-          error(expr.span, DiagId::SemaInvalidOperand, "values of this type cannot be compared");
-        }
-      } else if (is_arithmetic(binary.op)) {
-        if (types_.is_numeric(operand_type) || types_.is_error(operand_type)) {
-          type = operand_type;
-        } else {
-          error(expr.span, DiagId::SemaInvalidOperand, "arithmetic requires numeric operands");
-        }
-      } else if (is_bitwise_or_shift(binary.op)) {
-        if (types_.is_integer(operand_type) || types_.is_error(operand_type)) {
-          type = operand_type;
-        } else {
-          error(expr.span, DiagId::SemaInvalidOperand, "bitwise/shift requires integer operands");
-        }
-      }
-      return finish(add(type, hir::HirBinary{binary.op, lhs, rhs}));
     }
     case ast::NodeKind::Conditional: {
       const auto& conditional = static_cast<const ast::ConditionalExpr&>(expr);

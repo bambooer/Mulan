@@ -155,6 +155,9 @@ class HirBuilder {
   [[nodiscard]] bool loop_has_break(HirStmtId statement) const;
   [[nodiscard]] HirExprId build_expr(const ast::Expr& expr, TypeId expected,
                                     bool want_ref_pointer = false);
+  [[nodiscard]] HirExprId build_binary_expression(const ast::BinaryExpr& binary, TypeId expected);
+  [[nodiscard]] HirExprId build_nonbinary_expression(const ast::Expr& expr, TypeId expected,
+                                                    bool want_ref_pointer);
   [[nodiscard]] HirExprId build_lambda_expression(const ast::LambdaExpr& lambda, TypeId expected);
   std::optional<TypeId> statement_return_type(HirStmtId statement);
   std::uint32_t lambda_counter_ = 0;

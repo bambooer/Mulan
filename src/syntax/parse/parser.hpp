@@ -36,10 +36,6 @@ class Parser {
   // skipped so parsing can continue.
   ast::Program parse_program();
 
-  // Parses a self-contained expression fragment (f-string interpolation) in the same Program
-  // arena; used only while parsing this source.
-  ast::Expr* parse_fragment(std::string_view text);
-
  private:
   // Recursive-descent nesting guard; the limit is configurable (default 256, matching the
   // semantic recursion limit). Exceeding it is a clean diagnostic, never a stack crash.
@@ -89,7 +85,7 @@ class Parser {
   [[nodiscard]] bool at_function_start() const;
   [[nodiscard]] bool at_greater() const;
   [[nodiscard]] bool generic_call_ahead() const;
-  [[nodiscard]] bool generic_type_access_ahead() const;
+  [[nodiscard]] bool generic_type_access_ahead(std::size_t ahead = 0) const;
   bool consume_greater();
   void skip_top_item();
   void skip_statement();
@@ -128,6 +124,7 @@ class Parser {
   std::vector<ast::Param> parse_params(bool* variadic = nullptr);
   ast::ConstraintExpr* parse_constraint();
   ast::ConstraintExpr* parse_constraint_term();
+  ast::Expr* parse_fragment(Span range);
   ast::FString* parse_fstring(const Token& token, std::string_view source);
 
   // expressions
