@@ -385,21 +385,32 @@ class Loader {
         if (value.is_bool) continue;
         value.bits = shape.bits;
         value.is_unsigned = shape.is_unsigned;
-        if (value.bits < 64) {
-          const std::uint64_t max = value.is_unsigned
-              ? (std::uint64_t{1} << value.bits) - 1
-              : (std::uint64_t{1} << (value.bits - 1)) - 1;
-          const std::int64_t min = value.is_unsigned
-              ? 0
-              : -static_cast<std::int64_t>(std::uint64_t{1} << (value.bits - 1));
-          if (value.integer < min ||
-              (value.is_unsigned
-                   ? static_cast<std::uint64_t>(value.integer) > max
-                   : value.integer > static_cast<std::int64_t>(max))) {
+        const std::uint64_t raw = static_cast<std::uint64_t>(value.integer);
+        if (value.is_unsigned) {
+          // A 64-bit unsigned constant above INT64_MAX is stored as its bit pattern in
+          // UnitConstValue::integer; do not mistake that representation for a negative value.
+          if (!shape.is_unsigned) {
+            const std::uint64_t signed_max = value.bits >= 64
+                ? static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())
+                : (std::uint64_t{1} << (value.bits - 1)) - 1;
+            if (raw > signed_max) continue;
+          } else if (shape.bits < 64 &&
+                     raw > ((std::uint64_t{1} << shape.bits) - 1)) {
             continue;
           }
-        } else if (value.is_unsigned && value.integer < 0) {
-          continue;
+        } else if (shape.is_unsigned) {
+          if (value.integer < 0) continue;
+          if (shape.bits < 64 &&
+              static_cast<std::uint64_t>(value.integer) >
+                  ((std::uint64_t{1} << shape.bits) - 1)) {
+            continue;
+          }
+        } else if (shape.bits < 64) {
+          const std::int64_t min =
+              -static_cast<std::int64_t>(std::uint64_t{1} << (shape.bits - 1));
+          const std::int64_t max =
+              static_cast<std::int64_t>((std::uint64_t{1} << (shape.bits - 1)) - 1);
+          if (value.integer < min || value.integer > max) continue;
         }
         normalize_integer(value);
       }
