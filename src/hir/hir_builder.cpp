@@ -11116,8 +11116,13 @@ HirStmtId HirBuilder::build_variant_guarded_match(
       ref_scrutinee = resolve_place(*scrutinee_expr);
     }
     if (!ref_scrutinee.has_value()) {
+      const bool moved_scrutinee =
+          scrutinee_expr->kind == ast::NodeKind::Unary &&
+          static_cast<const ast::UnaryExpr&>(*scrutinee_expr).op == ast::UnaryOp::Move;
       error(span, DiagId::SemaUnsupported,
-            "a guarded variant ref binding requires an addressable scrutinee");
+            moved_scrutinee
+                ? "`match move` cannot use ref bindings"
+                : "a guarded variant ref binding requires an addressable scrutinee");
     }
   }
   const LocalId temp = add_local(
@@ -12159,8 +12164,13 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
       ref_scrutinee = resolve_place(*scrutinee_expr);
     }
     if (!ref_scrutinee.has_value()) {
+      const bool moved_scrutinee =
+          scrutinee_expr->kind == ast::NodeKind::Unary &&
+          static_cast<const ast::UnaryExpr&>(*scrutinee_expr).op == ast::UnaryOp::Move;
       error(span, DiagId::SemaUnsupported,
-            "a variant ref payload binding requires an addressable scrutinee");
+            moved_scrutinee
+                ? "`match move` cannot use ref bindings"
+                : "a variant ref payload binding requires an addressable scrutinee");
     }
   }
 
