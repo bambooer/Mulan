@@ -48,9 +48,10 @@ std::optional<Os> os_from(std::string_view text) {
 std::optional<Abi> abi_from(std::string_view text) {
   if (text == "msvc") return Abi::Msvc;
   if (text == "ucrt") return Abi::Ucrt;
-  // gnueabihf is the hard-float ARM ABI; the C ABI relevant here is still GNU.
-  if (text == "gnu" || text == "gnueabi" || text == "gnueabihf") return Abi::Gnu;
-  if (text == "musl" || text == "musleabi" || text == "musleabihf") return Abi::Musl;
+  // This target matrix only supports x86-64 and AArch64. The EABI spellings below
+  // identify 32-bit ARM variants and must not silently collapse to a 64-bit ABI.
+  if (text == "gnu") return Abi::Gnu;
+  if (text == "musl") return Abi::Musl;
   if (text == "darwin" || text == "itanium") return Abi::Darwin;
   if (text == "none") return Abi::None;
   return std::nullopt;
