@@ -393,10 +393,9 @@ class Loader {
               ? 0
               : -static_cast<std::int64_t>(std::uint64_t{1} << (value.bits - 1));
           if (value.integer < min ||
-              (!value.is_unsigned &&
-               static_cast<std::uint64_t>(value.integer) > max) ||
-              (value.is_unsigned &&
-               static_cast<std::uint64_t>(value.integer) > max)) {
+              (value.is_unsigned
+                   ? static_cast<std::uint64_t>(value.integer) > max
+                   : value.integer > static_cast<std::int64_t>(max))) {
             continue;
           }
         } else if (value.is_unsigned && value.integer < 0) {
