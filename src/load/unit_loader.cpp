@@ -173,6 +173,13 @@ class Loader {
       const std::uint64_t raw = static_cast<std::uint64_t>(integer);
       return bits >= 64 ? raw : raw & ((std::uint64_t{1} << bits) - 1);
     };
+    // C-style integer promotion: byte/char/short/ushort operands become int before use.
+    const auto promote = [](UnitConstValue value) {
+      if (value.is_bool || value.bits >= 32) return value;
+      value.bits = 32;
+      value.is_unsigned = false;
+      return value;
+    };
     const auto eval = [&](const auto& self,
                           const ast::Expr& expr) -> std::optional<UnitConstValue> {
       using namespace ast;
@@ -216,6 +223,7 @@ class Loader {
         const auto operand = self(self, *unary.operand);
         if (!operand.has_value()) return std::nullopt;
         UnitConstValue value = *operand;
+        if (!value.is_bool) value = promote(value);
         if (unary.op == UnaryOp::Negate) {
           if (value.is_unsigned) {
             value.integer = static_cast<std::int64_t>(
@@ -237,9 +245,11 @@ class Loader {
       }
       if (expr.kind == NodeKind::Binary) {
         const auto& binary = static_cast<const BinaryExpr&>(expr);
-        const auto lhs = self(self, *binary.lhs);
-        const auto rhs = self(self, *binary.rhs);
+        auto lhs = self(self, *binary.lhs);
+        auto rhs = self(self, *binary.rhs);
         if (!lhs.has_value() || !rhs.has_value()) return std::nullopt;
+        if (!lhs->is_bool) *lhs = promote(*lhs);
+        if (!rhs->is_bool) *rhs = promote(*rhs);
         UnitConstValue value;
         switch (binary.op) {
           case BinaryOp::LogicalAnd:
@@ -296,7 +306,10 @@ class Loader {
                   break;
                 case BinaryOp::Divide:
                 case BinaryOp::Remainder:
-                  if (lhs->integer == std::numeric_limits<std::int64_t>::min() &&
+                  if (lhs->integer == (bits >= 64
+                                           ? std::numeric_limits<std::int64_t>::min()
+                                           : -static_cast<std::int64_t>(
+                                                 std::uint64_t{1} << (bits - 1))) &&
                       rhs->integer == -1) {
                     return std::nullopt;
                   }
@@ -305,6 +318,19 @@ class Loader {
                                       : lhs->integer % rhs->integer;
                   break;
                 default: break;
+              }
+              if (binary.op == BinaryOp::Add || binary.op == BinaryOp::Subtract ||
+                  binary.op == BinaryOp::Multiply) {
+                // A signed constant expression must not wrap at the operand width.
+                const std::int64_t min_value =
+                    bits >= 64 ? std::numeric_limits<std::int64_t>::min()
+                               : -static_cast<std::int64_t>(std::uint64_t{1} << (bits - 1));
+                const std::int64_t max_value =
+                    bits >= 64 ? std::numeric_limits<std::int64_t>::max()
+                               : static_cast<std::int64_t>((std::uint64_t{1} << (bits - 1)) - 1);
+                if (value.integer < min_value || value.integer > max_value) {
+                  return std::nullopt;
+                }
               }
               value.bits = bits;
             }
@@ -337,7 +363,7 @@ class Loader {
           case BinaryOp::BitOr:
           case BinaryOp::BitXor:
             value.bits = std::max(lhs->bits, rhs->bits);
-            value.is_unsigned = lhs->is_unsigned || rhs->is_unsigned;
+            value.is_unsigned = common_unsigned(*lhs, *rhs);
             if (binary.op == BinaryOp::BitAnd) value.integer = lhs->integer & rhs->integer;
             if (binary.op == BinaryOp::BitOr) value.integer = lhs->integer | rhs->integer;
             if (binary.op == BinaryOp::BitXor) value.integer = lhs->integer ^ rhs->integer;
@@ -345,13 +371,27 @@ class Loader {
             break;
           case BinaryOp::Equal:
             value.is_bool = true;
-            value.boolean = lhs->is_bool ? lhs->boolean == rhs->boolean
-                                         : lhs->integer == rhs->integer;
+            if (lhs->is_bool) {
+              value.boolean = lhs->boolean == rhs->boolean;
+            } else if (common_unsigned(*lhs, *rhs)) {
+              const int bits = std::max(lhs->bits, rhs->bits);
+              value.boolean =
+                  as_unsigned_bits(lhs->integer, bits) == as_unsigned_bits(rhs->integer, bits);
+            } else {
+              value.boolean = lhs->integer == rhs->integer;
+            }
             break;
           case BinaryOp::NotEqual:
             value.is_bool = true;
-            value.boolean = lhs->is_bool ? lhs->boolean != rhs->boolean
-                                         : lhs->integer != rhs->integer;
+            if (lhs->is_bool) {
+              value.boolean = lhs->boolean != rhs->boolean;
+            } else if (common_unsigned(*lhs, *rhs)) {
+              const int bits = std::max(lhs->bits, rhs->bits);
+              value.boolean =
+                  as_unsigned_bits(lhs->integer, bits) != as_unsigned_bits(rhs->integer, bits);
+            } else {
+              value.boolean = lhs->integer != rhs->integer;
+            }
             break;
           case BinaryOp::Less:
           case BinaryOp::LessEqual:
