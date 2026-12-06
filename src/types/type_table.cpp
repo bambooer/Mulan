@@ -134,6 +134,8 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
 }
 
 TypeId TypeTable::dynamic_array_of(TypeId element) const {
+  const auto found = dynamic_array_types_.find(element.value());
+  if (found != dynamic_array_types_.end()) return found->second;
   TypeInfo info;
   info.kind = TypeKind::DynamicArray;
   info.element = element;
@@ -145,9 +147,10 @@ TypeId TypeTable::dynamic_array_of(TypeId element) const {
   info.name = bracket == std::string::npos
                   ? base + suffix
                   : base.substr(0, bracket) + suffix + base.substr(bracket);
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) |
-                            0xFFFFFF00ull;
-  return composite(key, std::move(info));
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  dynamic_array_types_.emplace(element.value(), id);
+  return id;
 }
 
 TypeId TypeTable::struct_type(std::string name,
