@@ -190,10 +190,11 @@ MU_TEST(loader, exported_ulong_constants_keep_unsigned_comparison_semantics) {
   TempDir dir;
   dir.write("flags.mu",
             "public unit flags;\n"
-            "public const ulong HIGH = 0xFFFFFFFFFFFFFFFFUL;\n");
+            "public const ulong HIGH = 0xFFFFFFFFFFFFFFFFUL;\n"
+            "public const ulong WRAPPED = 0x8000000000000000UL * 2UL;\n");
   dir.write("main.mu",
             "use flags;\n"
-            "#if HIGH > 1 {\n"
+            "#if HIGH > 1 and WRAPPED == 0 {\n"
             "int selected() { return 0; }\n"
             "}\n"
             "#else {\n"
