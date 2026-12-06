@@ -185,3 +185,31 @@ MU_TEST(loader, inactive_back_edges_do_not_form_cycles) {
   CHECK_EQ(loaded.units.units.size(), 2u);
   CHECK(loaded.units.units.front().used_units.empty());
 }
+
+MU_TEST(loader, exported_ulong_constants_keep_unsigned_comparison_semantics) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const ulong HIGH = 0xFFFFFFFFFFFFFFFFUL;\n");
+  dir.write("main.mu",
+            "use flags;\n"
+            "#if HIGH > 1 {\n"
+            "int selected() { return 0; }\n"
+            "}\n"
+            "#else {\n"
+            "int fallback() { return 1; }\n"
+            "}\n");
+  muc::SourceManager sources;
+  muc::DiagnosticSink diag;
+  muc::StringInterner interner;
+  const auto loaded = muc::load_units(dir.path / "main.mu", sources, interner,
+                                      muc::host_target(), {}, {}, diag);
+  CHECK(loaded.ok);
+  CHECK(!diag.has_errors());
+  if (!loaded.ok) return;
+  const auto& entry = loaded.units[loaded.entry_index];
+  CHECK_EQ(entry.program.functions.size(), 1u);
+  if (entry.program.functions.size() == 1u) {
+    CHECK_EQ(interner.view(entry.program.functions[0]->name), std::string_view("selected"));
+  }
+}
