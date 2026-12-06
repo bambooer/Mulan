@@ -283,7 +283,25 @@ int run_front_end(const char* path, OutputMode mode,
   return kExitOk;
 }
 
-std::string shell_quote(std::string_view text) { return "\"" + std::string(text) + "\""; }
+std::string shell_quote(std::string_view text) {
+#ifdef _WIN32
+  // cmd.exe quoting is handled by run_command's outer layer on Windows.
+  return "\"" + std::string(text) + "\"";
+#else
+  // POSIX double quotes still expand $(...), backticks, and selected backslashes.
+  // Single-quote each argument and encode an embedded apostrophe as '\''.
+  std::string quoted = "'";
+  for (char ch : text) {
+    if (ch == '\'') {
+      quoted += "'\\''";
+    } else {
+      quoted += ch;
+    }
+  }
+  quoted += "'";
+  return quoted;
+#endif
+}
 
 // cmd.exe strips the outer quotes of `cmd /c "<first token>" ...`, so a command whose first
 // token is quoted needs one more layer. POSIX sh is fine with the command as built.
