@@ -3988,7 +3988,8 @@ Match pattern reachability and or-pattern consistency.
 - Constant/range match patterns that are empty or overlap an earlier unguarded arm are rejected as unreachable (`E_SEMA_LITERAL_RANGE` / `E_SEMA_DUPLICATE_NAME`); a guarded range still checks emptiness but does not cover values.
 - Or-pattern alternatives must bind the same names in the same order with the same binding modes and matching payload types; duplicate alternatives in one or-pattern are rejected (05 S05.2.R04).
 - `match move v` with `ref` payload bindings now reports the specific rule instead of the generic addressable-scrutinee message.
-- Regression: `match_const_empty_range`, `match_const_overlap`, `match_or_type_mismatch`, `match_or_bind_mismatch`; also `generic_arg_no_target` and `generic_target_shape` (the new inference diagnostics), 646/646.
+- `ref` arguments now reject const places (`E_SEMA_CONST_ASSIGNMENT`); both a top-level const type (`const P`) and a const local count (S11.3.R03.1). `const ref` still accepts const and mutable.
+- Regression: `match_const_empty_range`, `match_const_overlap`, `match_or_type_mismatch`, `match_or_bind_mismatch`; also `generic_arg_no_target`, `generic_target_shape`, `ref_param_const_arg`, and the positive `const_ref_const`, 648/648.
 
 #### build 693 — 2026-12-06
 

@@ -8350,8 +8350,10 @@ HirExprId HirBuilder::build_argument(const ast::Expr& argument,
     // The callee may write through a mutable ref parameter.
     initialized_locals_.insert(place->local.value());
   }
-  if (parameter.mode != hir::ParamMode::ConstRef &&
-      current_->locals[place->local.value()].is_const) {
+  const bool readonly_place =
+      types_.is_const(place_type(*place)) ||
+      current_->locals[place->local.value()].is_const;
+  if (parameter.mode != hir::ParamMode::ConstRef && readonly_place) {
     error(span, DiagId::SemaConstAssignment,
           "a mutable ref argument cannot bind a const value");
   }
