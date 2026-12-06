@@ -267,3 +267,14 @@ MU_TEST(types, integer_range_checks) {
   CHECK(t.integer_fits(t.char_type(), 127));
   CHECK(!t.integer_fits(t.char_type(), 128));
 }
+
+MU_TEST(types, dynamic_array_identity_does_not_collide_with_large_fixed_array) {
+  muc::TypeTable types(muc::host_target());
+  const muc::TypeId fixed = types.array_of(types.int_type(), 0xFFFFFF00ull);
+  const muc::TypeId dynamic = types.dynamic_array_of(types.int_type());
+  CHECK(fixed != dynamic);
+  CHECK(types.info(fixed).kind == muc::TypeKind::Array);
+  CHECK(types.info(fixed).length == 0xFFFFFF00ull);
+  CHECK(types.info(dynamic).kind == muc::TypeKind::DynamicArray);
+  CHECK(types.dynamic_array_of(types.int_type()) == dynamic);
+}
