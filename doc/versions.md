@@ -3981,6 +3981,17 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 701 — 2026-12-06
+
+Implement the spec's SSO32 `String` value.
+
+- `String` is now a 32-byte immutable UTF-8 value (S13.4.R02), not a class handle. The first word is `{tag:2, length:62}`; the remaining 24 bytes hold inline bytes for `Small`, a data pointer for `Static` literals, or `{data, atomic owner}` for `Large`. `sizeof(String) == 32`.
+- String literals use the static form (no heap allocation and no RC); runtime-built short strings (concat/int/float/pad) use inline storage up to 24 bytes; longer results allocate an 8-byte atomic owner count followed by bytes.
+- Copy retains large owners with an atomic increment; small/static copies are plain 32-byte copies. Move is O(1) and resets the source to the empty small value. Drop decrements the atomic owner and frees it at zero. The old class-object header/borrow word no longer exists for `String`.
+- `String` is now `sendable`/`shareable` and usable in `para` captures; `null` is no longer convertible to `String` (it is a value type). C ABI remains forbidden.
+- Builtin String operations were rewritten against the value: `length`, `at`/`char_at`, `cstr`, `concat`, `+`/`+=`, `==`, lexicographic comparisons, f-string conversions, and padding. Dynamic arrays of String use the struct-element release path, and builtin type names such as `String` now start pointer/array declarators (`String[] parts`).
+- Tests: regression `string_sso` (sizeof, inline/large/static, sendable capture, `String[]` elements) and negative `string_null_assign`; 667/667 regression and 299/299 CTest.
+
 #### build 700 — 2026-12-06
 
 Accept the spec build options on every command.

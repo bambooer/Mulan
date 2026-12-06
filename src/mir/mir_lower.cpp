@@ -1948,6 +1948,15 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           convert.left_align = data.left_align;
           emit(mir::Stmt{expr.span, std::move(convert)});
           return copy_of(destination, types_.string_type());
+        } else if constexpr (std::is_same_v<T, hir::HirStringLength>) {
+          mir::Operand string_value = lower_expr(data.string);
+          const MirLocalId destination = new_temp(types_.isize_type());
+          mir::DynamicLengthStmt length;
+          length.value = std::move(string_value);
+          length.destination = destination;
+          length.is_string = true;
+          emit(mir::Stmt{expr.span, std::move(length)});
+          return copy_of(destination, types_.isize_type());
         } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {
           mir::Operand string_value = lower_expr(data.string);
           mir::Operand index = lower_expr(data.index);

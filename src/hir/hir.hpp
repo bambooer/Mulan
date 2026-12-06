@@ -169,6 +169,10 @@ struct HirStringAt {
   HirExprId index;
 };
 
+struct HirStringLength {
+  HirExprId string;
+};
+
 // Content equality for two immutable String values.
 struct HirStringEquals {
   HirExprId left;
@@ -344,7 +348,7 @@ using HirExprData =
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringCharAt, HirStringCstr, HirStringEquals, HirStringCompare, HirGlobalAddress, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringLength, HirStringCharAt, HirStringCstr, HirStringEquals, HirStringCompare, HirGlobalAddress, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

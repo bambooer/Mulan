@@ -155,6 +155,7 @@ struct StringAtStmt {
   MirLocalId destination;
   BlockId fail;
 };
+
 struct StringEqualsStmt {
   Operand left;
   Operand right;
@@ -190,6 +191,8 @@ struct PadStringStmt {
 struct DynamicLengthStmt {
   Operand value;
   MirLocalId destination;
+  // `value` is a String value rather than a dynamic-array handle (S13.4.R02).
+  bool is_string = false;
 };
 struct NewArrayStmt {
   TypeId element;

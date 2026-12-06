@@ -103,6 +103,7 @@ struct TypeInfo {
   bool is_unsafe = false;                // FunctionPointer only
   bool is_noexcept = false;              // FunctionPointer only
   bool explicit_align = false;           // struct/union declared with align(N)
+  bool is_string = false;                // builtin 32-byte SSO String value (S13.4.R02)
 };
 
 class TypeTable {
@@ -256,6 +257,9 @@ class TypeTable {
   }
   [[nodiscard]] bool is_dynamic_interface(TypeId id) const {
     return kind(id) == TypeKind::DynamicInterface;
+  }
+  [[nodiscard]] bool is_string(TypeId id) const {
+    return valid(id) && info(id).is_string;
   }
   [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }

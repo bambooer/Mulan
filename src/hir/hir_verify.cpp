@@ -564,6 +564,13 @@ class Verifier {
               fail("string concat: operands are not String");
             }
             if (expr.type != types_.string_type()) fail("string concat: result is not String");
+          } else if constexpr (std::is_same_v<T, hir::HirStringLength>) {
+            verify_expr(function, data.string);
+            if (!error_.empty()) return;
+            if (unit_.expr(data.string).type != types_.string_type()) {
+              fail("string length: operand is not String");
+            }
+            if (expr.type != types_.isize_type()) fail("string length: result is not isize");
           } else if constexpr (std::is_same_v<T, hir::HirIntToString>) {
             verify_expr(function, data.value);
             if (!error_.empty()) return;

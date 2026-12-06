@@ -4112,8 +4112,7 @@ void HirBuilder::declare_global_consts() {
       const bool integer = types_.is_integer(type);
       const bool floating = types_.is_float(type);
       const bool boolean = types_.is_bool(type);
-      const bool string = type == types_.string_type() ||
-                          (types_.is_class(type) && types_.name(type) == "String");
+      const bool string = types_.is_string(type);
       const bool pointer = types_.is_pointer(type) ||
                            types_.is_function_pointer(type) ||
                            types_.is_delegate(type);
@@ -6843,6 +6842,7 @@ bool HirBuilder::type_is_pod(TypeId type,
                              std::unordered_set<std::uint32_t>& seen) const {
   if (!types_.valid(type) || types_.is_error(type)) return true;
   if (types_.is_void(type)) return false;
+  if (types_.is_string(type)) return false;
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct: {
@@ -7057,6 +7057,7 @@ void HirBuilder::check_para_captures(Span span) {
 }
 
 bool HirBuilder::c_abi_compatible(TypeId type) const {
+  if (types_.is_string(type)) return false;  // S13.4.R02.7 / S17
   switch (types_.kind(type)) {
     case TypeKind::Bool:
     case TypeKind::Byte:
@@ -7106,6 +7107,7 @@ bool HirBuilder::type_sendable(TypeId type,
                                std::unordered_set<std::uint32_t>& seen) const {
   if (!types_.valid(type) || types_.is_error(type)) return true;
   if (types_.is_void(type)) return false;
+  if (types_.is_string(type)) return true;  // S13.4.R02.5 (parallel build)
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct:
@@ -7136,6 +7138,7 @@ bool HirBuilder::type_shareable(TypeId type,
                                 std::unordered_set<std::uint32_t>& seen) const {
   if (!types_.valid(type) || types_.is_error(type)) return true;
   if (types_.is_void(type)) return false;
+  if (types_.is_string(type)) return true;  // S13.4.R02.5 (parallel build)
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct:
@@ -15365,7 +15368,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           return finish(
               add(types_.isize_type(), hir::HirDynamicLength{value}));
         }
-        if (types_.is_class(receiver_type) && types_.name(receiver_type) == "String") {
+        if (types_.is_string(receiver_type)) {
           const std::string_view method = interner_.view(member.field);
           if (method == "cstr") {
             if (!call.args.empty()) {
@@ -15421,13 +15424,10 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
               error(expr.span, DiagId::SemaArgumentCount,
                     "String '" + std::string(method) + "' takes no arguments");
             }
-            hir::HirPlace place = *receiver;
-            place.projections.push_back(
-                hir::HirProjection{hir::HirProjection::Kind::Deref, HirExprId{}, 0});
-            place.projections.push_back(
-                hir::HirProjection{hir::HirProjection::Kind::Field, HirExprId{}, 0});
+            const HirExprId string_value = unit_.add_expr(
+                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
             const HirExprId length = unit_.add_expr(
-                types_.isize_type(), expr.span, hir::HirPlaceRead{place});
+                types_.isize_type(), expr.span, hir::HirStringLength{string_value});
             if (method == "length") {
               return finish(length);
             }

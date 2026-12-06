@@ -615,8 +615,8 @@ class Verifier {
                 fail("make-string: destination out of range");
                 return;
               }
-              if (!types_.is_class(function.locals[data.destination.value()].type)) {
-                fail("make-string: destination is not a class handle");
+              if (!types_.is_string(function.locals[data.destination.value()].type)) {
+                fail("make-string: destination is not String");
               }
             } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
               if (!data.receiver.valid() ||
@@ -931,8 +931,10 @@ class Verifier {
               }
             } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
               if (!check_operand(function, data.value, "dynamic length")) return;
-              if (!types_.is_dynamic_array(data.value.type)) {
-                fail("dynamic length: value is not a dynamic array");
+              if (data.is_string ? !types_.is_string(data.value.type)
+                                 : !types_.is_dynamic_array(data.value.type)) {
+                fail(data.is_string ? "dynamic length: value is not String"
+                                    : "dynamic length: value is not a dynamic array");
               }
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||

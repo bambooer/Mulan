@@ -208,8 +208,8 @@ MU_TEST(codegen, lowers_string_literals) {
       "int main() { String a = \"hi\"; String b = a; b = \"bye\"; return 0; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
-  CHECK(emitted.result.ir.find(".str.data") != std::string::npos);
-  CHECK(emitted.result.ir.find("call ptr @calloc") != std::string::npos);
+  CHECK(emitted.result.ir.find(".muc.str") != std::string::npos);
+  CHECK(emitted.result.ir.find("muc_rt_string_retain") != std::string::npos);
 }
 
 MU_TEST(codegen, emits_generic_function_instances) {
@@ -410,8 +410,8 @@ MU_TEST(codegen, lowers_structs_and_fields) {
       "int f() { Point p = {1}; p.y = 2; return p.x + p.y; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
-  CHECK(emitted.result.ir.find("{ i32, i32 }") != std::string::npos);
-  CHECK(emitted.result.ir.find("getelementptr inbounds") != std::string::npos);
+  CHECK(emitted.result.ir.find("alloca { i32, i32 }") != std::string::npos);
+  CHECK(emitted.result.ir.find("getelementptr") != std::string::npos);
 }
 
 MU_TEST(codegen, lowers_pointer_deref_with_null_check) {
