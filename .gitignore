@@ -26,8 +26,8 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# Local AI collaboration artifacts, not published with the repository.
-# /spec/ is a read-only mirror of Mulan-Agents/spec; edit that copy instead.
+# Local workspace files, not published with the repository.
+# /spec/ is a local read-only mirror; edit the authoritative specification elsewhere.
 /AGENTS.md
 /agents/
 /spec/
