@@ -610,7 +610,12 @@ void Lexer::lex_string(StringPrefix prefix) {
              "NUL is not allowed in a c string literal");
     }
     if (!raw && peek() == '\\') {
-      read_escape(context);
+      if (prefix == StringPrefix::F && (peek(1) == '{' || peek(1) == '}')) {
+        // Formatted strings also allow backslash-escaped interpolation braces.
+        pos_ += 2;
+      } else {
+        read_escape(context);
+      }
       continue;
     }
     pos_ += utf8_length(byte());
