@@ -2975,3 +2975,37 @@ MU_TEST(hir, verifier_rejects_a_mutated_type) {
   CHECK(lowered.verify().has_value());
 }
 
+MU_TEST(hir, constant_boolean_operators_short_circuit) {
+  Lowered lowered(
+      "const bool SAFE = false and (1 / 0 == 0);\n"
+      "const bool ALSO_SAFE = true or (1 / 0 == 0);\n"
+      "int main() { if SAFE or ALSO_SAFE { return 0; } return 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_non_integer_constant_bitwise_and_shift_operands) {
+  Lowered bit_not("const int X = ~1.5; int main() { return 0; }\n");
+  CHECK(bit_not.diag.has_errors());
+  Lowered remainder("const int X = 1.5 % 1; int main() { return 0; }\n");
+  CHECK(remainder.diag.has_errors());
+  Lowered shift("const int X = 1 << 1.5; int main() { return 0; }\n");
+  CHECK(shift.diag.has_errors());
+  Lowered logical_not("const bool X = not 1.5; int main() { return 0; }\n");
+  CHECK(logical_not.diag.has_errors());
+}
+
+MU_TEST(hir, accepts_minimum_signed_integer_constant) {
+  Lowered lowered(
+      "const long MIN_VALUE = -9223372036854775808L;\n"
+      "long get_min() { return MIN_VALUE; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+}
+
+MU_TEST(hir, rejects_float_constant_cast_at_exclusive_int64_upper_bound) {
+  Lowered lowered(
+      "const long OUT_OF_RANGE = 9223372036854775808.0 as long;\n"
+      "int main() { return 0; }\n");
+  CHECK(lowered.diag.has_errors());
+}
