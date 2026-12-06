@@ -195,10 +195,15 @@ class Loader {
         if (!operand.has_value()) return std::nullopt;
         UnitConstValue value = *operand;
         if (unary.op == UnaryOp::Negate) {
-          if (value.integer == std::numeric_limits<std::int64_t>::min()) {
-            return std::nullopt;
+          if (value.is_unsigned) {
+            value.integer = static_cast<std::int64_t>(
+                std::uint64_t{0} - static_cast<std::uint64_t>(value.integer));
+          } else {
+            if (value.integer == std::numeric_limits<std::int64_t>::min()) {
+              return std::nullopt;
+            }
+            value.integer = -value.integer;
           }
-          value.integer = -value.integer;
         }
         if (unary.op == UnaryOp::BitNot) value.integer = ~value.integer;
         if (unary.op == UnaryOp::LogicalNot) value.boolean = !value.boolean;
