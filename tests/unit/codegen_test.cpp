@@ -33,7 +33,8 @@ struct Emitted {
   muc::TypeTable types;
   muc::CodegenResult result;
 
-  explicit Emitted(std::string text) : target(muc::host_target()), types(target) {
+  explicit Emitted(std::string text, muc::TargetInfo requested_target = muc::host_target())
+      : target(std::move(requested_target)), types(target) {
     const muc::FileId file = sources.add_file("test.mu", std::move(text));
     const muc::TokenStream tokens = muc::Lexer(sources, file, diag).tokenize();
     muc::Parser parser(tokens, sources, interner, diag);
@@ -475,3 +476,17 @@ MU_TEST(codegen, lowers_calls_and_widening) {
   CHECK(emitted.result.ir.find("sext i32") != std::string::npos);
   CHECK(emitted.result.ir.find("call i32 @g(i32 3)") != std::string::npos);
 }
+
+#ifdef MUC_TEST_AARCH64_TARGET
+MU_TEST(codegen, emits_for_non_host_aarch64_target) {
+  const auto target = muc::parse_target("aarch64-unknown-linux-gnu");
+  CHECK(target.has_value());
+  if (!target.has_value()) return;
+  Emitted emitted("int main() { return 0; }\n", target.value());
+  CHECK(emitted.result.ok);
+  if (emitted.result.ok) {
+    CHECK(emitted.result.ir.find("target triple = \"aarch64-unknown-linux-gnu\"") !=
+          std::string::npos);
+  }
+}
+#endif
