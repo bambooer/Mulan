@@ -291,6 +291,7 @@ class TypeTable {
   mutable std::unordered_map<std::uint64_t, TypeId> composites_;
   mutable std::unordered_map<std::string, TypeId> named_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> dynamic_types_;
+  mutable std::unordered_map<std::uint32_t, TypeId> dynamic_array_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> weak_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> const_types_;
   std::uint32_t pointer_bits_ = 64;
