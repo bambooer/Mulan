@@ -42,6 +42,18 @@ std::int64_t wrap_integer(std::int64_t value, int bits, bool is_unsigned) {
   return static_cast<std::int64_t>(raw);
 }
 
+bool common_unsigned(const Value& lhs, const Value& rhs) {
+  if (lhs.is_unsigned == rhs.is_unsigned) return lhs.is_unsigned;
+  const int unsigned_bits = lhs.is_unsigned ? lhs.bits : rhs.bits;
+  const int signed_bits = lhs.is_unsigned ? rhs.bits : lhs.bits;
+  return unsigned_bits >= signed_bits;
+}
+
+std::uint64_t as_unsigned_bits(std::int64_t value, int bits) {
+  const std::uint64_t raw = static_cast<std::uint64_t>(value);
+  return bits >= 64 ? raw : raw & ((std::uint64_t{1} << bits) - 1);
+}
+
 enum class TypeKindish { Other, Int, Bool };
 
 Value unit_const_value(const UnitConstValue& constant) {
@@ -201,9 +213,10 @@ class Evaluator {
       }
       bool result = false;
       if (lhs.kind == Value::Kind::Int) {
-        if (lhs.is_unsigned || rhs.is_unsigned) {
-          const std::uint64_t l = static_cast<std::uint64_t>(lhs.integer);
-          const std::uint64_t r = static_cast<std::uint64_t>(rhs.integer);
+        if (common_unsigned(lhs, rhs)) {
+          const int bits = std::max(lhs.bits, rhs.bits);
+          const std::uint64_t l = as_unsigned_bits(lhs.integer, bits);
+          const std::uint64_t r = as_unsigned_bits(rhs.integer, bits);
           if (kind == TokenKind::EqualEqual) result = l == r;
           if (kind == TokenKind::BangEqual) result = l != r;
           if (kind == TokenKind::Less) result = l < r;
@@ -265,9 +278,9 @@ class Evaluator {
         return Value{};
       }
       const int bits = std::max(lhs.bits, rhs.bits);
-      const bool is_unsigned = lhs.is_unsigned || rhs.is_unsigned;
-      const std::uint64_t left = static_cast<std::uint64_t>(lhs.integer);
-      const std::uint64_t right = static_cast<std::uint64_t>(rhs.integer);
+      const bool is_unsigned = common_unsigned(lhs, rhs);
+      const std::uint64_t left = as_unsigned_bits(lhs.integer, bits);
+      const std::uint64_t right = as_unsigned_bits(rhs.integer, bits);
       const std::uint64_t raw = kind == TokenKind::Plus ? left + right : left - right;
       lhs.integer = wrap_integer(static_cast<std::int64_t>(raw), bits, is_unsigned);
       lhs.bits = bits;
@@ -291,9 +304,9 @@ class Evaluator {
         return Value{};
       }
       const int bits = std::max(lhs.bits, rhs.bits);
-      const bool is_unsigned = lhs.is_unsigned || rhs.is_unsigned;
-      const std::uint64_t left = static_cast<std::uint64_t>(lhs.integer);
-      const std::uint64_t right = static_cast<std::uint64_t>(rhs.integer);
+      const bool is_unsigned = common_unsigned(lhs, rhs);
+      const std::uint64_t left = as_unsigned_bits(lhs.integer, bits);
+      const std::uint64_t right = as_unsigned_bits(rhs.integer, bits);
       std::uint64_t raw = 0;
       if (kind == TokenKind::Star) {
         raw = left * right;
