@@ -600,6 +600,7 @@ class Evaluator {
   DiagnosticSink& diag_;
   std::size_t begin_ = 0;
   std::size_t index_ = 0;
+  std::size_t nesting_depth_ = 0;
   bool ok_ = true;
   bool quiet_ = false;
 };
