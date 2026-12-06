@@ -124,7 +124,7 @@ class Loader {
   [[nodiscard]] UnitConstTable collect_unit_consts(const ast::Program& program) {
     UnitConstTable table;
     const auto type_shape = [&](const ast::TypeExpr* type, UnitConstValue& value) {
-      if (type == nullptr || type->kind != ast::NodeKind::NamedType) return;
+      if (type == nullptr || type->kind != ast::NodeKind::NamedType) return false;
       const std::string_view name =
           interner_.view(static_cast<const ast::NamedType&>(*type).name);
       if (name == "bool") {
@@ -144,13 +144,15 @@ class Loader {
         value.is_unsigned = true;
       } else if (name == "char") {
         value.bits = 8;
-      } else if (name == "ulong") {
+      } else if (name == "ulong" || name == "usize") {
         value.bits = 64;
         value.is_unsigned = true;
-      } else if (name == "usize") {
+      } else if (name == "long" || name == "isize") {
         value.bits = 64;
-        value.is_unsigned = true;
+      } else {
+        return false;
       }
+      return true;
     };
     const auto normalize_integer = [](UnitConstValue& value) {
       if (value.bits >= 64) return;
@@ -371,15 +373,36 @@ class Loader {
     for (const ast::GlobalConstDecl* declaration : program.global_consts) {
       if (declaration->init == nullptr) continue;
       UnitConstValue shape;
-      type_shape(declaration->type, shape);
+      if (!type_shape(declaration->type, shape)) continue;
       const auto evaluated = eval(eval, *declaration->init);
       if (!evaluated.has_value()) continue;
       UnitConstValue value = *evaluated;
       if (shape.is_bool) {
+        // Do not reinterpret an ill-typed integer initializer as false.
+        if (!value.is_bool) continue;
         value.is_bool = true;
-      } else if (!value.is_bool) {
+      } else {
+        if (value.is_bool) continue;
         value.bits = shape.bits;
         value.is_unsigned = shape.is_unsigned;
+        if (value.bits < 64) {
+          const std::uint64_t max = value.is_unsigned
+              ? (std::uint64_t{1} << value.bits) - 1
+              : (std::uint64_t{1} << (value.bits - 1)) - 1;
+          const std::int64_t min = value.is_unsigned
+              ? 0
+              : -static_cast<std::int64_t>(std::uint64_t{1} << (value.bits - 1));
+          if (value.integer < min ||
+              (!value.is_unsigned &&
+               static_cast<std::uint64_t>(value.integer) > max) ||
+              (value.is_unsigned &&
+               static_cast<std::uint64_t>(value.integer) > max)) {
+            continue;
+          }
+        } else if (value.is_unsigned && value.integer < 0) {
+          continue;
+        }
+        normalize_integer(value);
       }
       const std::string name(interner_.view(declaration->name));
       table[name] = value;
