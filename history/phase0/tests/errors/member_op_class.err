@@ -1,1 +1,0 @@
-`==` on a class is always identity comparison and cannot be overloaded

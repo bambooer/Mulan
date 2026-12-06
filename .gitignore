@@ -4,6 +4,7 @@ build_dbg/
 build-*/
 cmake-build-*/
 out/
+a.out
 *.exe
 *.obj
 *.o

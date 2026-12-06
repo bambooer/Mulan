@@ -1,3 +1,0 @@
-@platform windows
-float abi score 12
-float abi from c 6

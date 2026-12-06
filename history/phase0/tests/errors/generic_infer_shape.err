@@ -1,3 +1,0 @@
-cannot infer the type argument `T` from argument 1
-does not match the parameter type `T*`
-note: the template is declared at

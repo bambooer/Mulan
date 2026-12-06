@@ -26,7 +26,8 @@ Start of the 0.1 compiler rewrite.
 - `muc --version`, `--list-targets`, `--dump-target [TRIPLE]`.
 - C++ unit tests wired into CTest.
 
-The phase 0 compiler (build 307) is preserved under `history/phase0/` and is no longer built.
+The phase 0 compiler (build 307) is preserved by the `draft-validation-b306` git tag and is no
+longer built.
 
 #### build 309 — 2026-11-29
 

@@ -1,7 +1,7 @@
 # Regression corpus
 
 This directory holds the language regression corpus ported from the phase 0
-suite (`history/phase0/tests/cases`), rewritten to the current specification.
+suite (`draft-validation-b306` tag), rewritten to the current specification.
 
 - `cases/` — `.mu` programs compiled and run by `muc`.
 - `expected/` — expected stdout, plus optional `@exit <code>` and `@ <args>`

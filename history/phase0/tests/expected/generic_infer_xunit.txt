@@ -1,1 +1,0 @@
-generic infer xunit ok

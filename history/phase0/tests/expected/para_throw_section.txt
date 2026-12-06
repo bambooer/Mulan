@@ -1,2 +1,0 @@
-section throws
-@exit 3

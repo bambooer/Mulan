@@ -1,9 +1,0 @@
-# `--single-thread`: no atomics at all (no atomic RC, no acquire fence, no weak-registry spin lock),
-# but the allocation, the destructor and the free are still there.
-@ --single-thread
-+ ^define .*@main\(
-+ calloc
-+ @putchar
-+ @free
-- atomicrmw
-- fence acquire

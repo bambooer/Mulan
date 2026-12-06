@@ -1,6 +1,0 @@
-# `--exports=public`: every `public` declaration joins the surface, including the implicitly loaded
-# standard library, so the whole public API stays externally visible.
-@ --exports=public
-+ mu\$export_surface_public\$pub__fn
-+ mu\$export_surface_public\$exp__fn
-+ mu\$std\.string\$MString\$length

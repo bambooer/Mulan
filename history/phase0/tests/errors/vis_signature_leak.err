@@ -1,1 +1,0 @@
-public function `leak` cannot use non-public type `lib_vis_leak.Secret`

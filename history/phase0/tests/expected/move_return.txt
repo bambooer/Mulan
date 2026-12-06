@@ -1,2 +1,0 @@
-moves 2
-move_return ok

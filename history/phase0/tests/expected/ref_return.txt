@@ -1,9 +1,0 @@
-ref index write ok
-ref index compound ok
-pass element to ref param ok
-ref index read ok
-method ref return ok
-const ref read ok
-for ref over user type ok
-inline storage ref receiver ok
-struct element borrow ok

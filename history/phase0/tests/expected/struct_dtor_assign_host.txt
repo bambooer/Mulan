@@ -1,1 +1,0 @@
-struct_dtor_assign_host ok

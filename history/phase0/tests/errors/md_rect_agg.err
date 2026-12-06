@@ -1,1 +1,0 @@
-dynamic rectangular array `int[,]` must be created with `new T[m,n]`

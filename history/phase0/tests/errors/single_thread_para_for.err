@@ -1,2 +1,0 @@
-@ --single-thread
-`para for` needs atomic reference counting

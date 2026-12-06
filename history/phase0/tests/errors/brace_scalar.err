@@ -1,1 +1,0 @@
-type `int` cannot be initialized with `{}`; only aggregate types (struct,

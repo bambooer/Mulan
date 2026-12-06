@@ -1,3 +1,0 @@
-meow
-tag
-struct iface ok

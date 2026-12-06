@@ -1,4 +1,0 @@
-while instantiating `pick<bool>`
-while instantiating `outer<bool>`
-# The explanation belongs to the innermost frame only; a nested chain must not repeat it.
-unconstrained, so the definition is checked only when it is instantiated

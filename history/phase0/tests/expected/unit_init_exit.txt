@@ -1,3 +1,0 @@
-probe init
-before exit
-probe fini

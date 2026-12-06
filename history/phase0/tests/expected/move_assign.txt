@@ -1,2 +1,0 @@
-buffers 0
-move_assign ok

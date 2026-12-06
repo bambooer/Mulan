@@ -1,1 +1,0 @@
-requires a mutable borrow: `operator[]` returns `const ref T`

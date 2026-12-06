@@ -1,2 +1,0 @@
-@ --single-thread
-single-thread rc ok 7

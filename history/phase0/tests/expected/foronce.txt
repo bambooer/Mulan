@@ -1,2 +1,0 @@
-seq evaluated once ok
-by value ok

@@ -4,8 +4,8 @@ Mulan is a systems programming language that keeps C's low-level power (pointers
 memory, the C ABI) and adds modern language facilities on top of it.
 
 This repository is the Mulan compiler. It is being rebuilt around the 0.1 architecture; the
-previous compiler (build 307 and earlier) is preserved under `history/phase0/` for reference
-only and is not built.
+previous compiler (build 307 and earlier) is available through the `draft-validation-b306`
+git tag for reference only and is not built.
 
 ## Status
 
@@ -86,6 +86,9 @@ muc build hello.mu -o hello --run    # ...and run it
 muc --check hello.mu                 # front end plus HIR/MIR verification
 muc --dump-tokens hello.mu           # inspect a stage: --dump-hir, --dump-mir, --dump-llvm
 ```
+
+Without `-o`, `muc build` writes the platform default (`a.exe` on Windows, `a.out` elsewhere)
+in the current directory; pass `-o` to keep generated programs out of the source tree.
 
 `muc build` links through a host C compiler: `--cc PATH` or the `MUC_CC` environment variable,
 defaulting to `gcc`.

@@ -1,1 +1,0 @@
-struct rc fields ok

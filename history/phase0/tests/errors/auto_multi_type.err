@@ -1,1 +1,0 @@
-`auto` in the same declaration is inferred as different types: int and double

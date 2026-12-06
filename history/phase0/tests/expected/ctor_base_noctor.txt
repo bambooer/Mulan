@@ -1,1 +1,0 @@
-base without ctor ok

@@ -1,2 +1,0 @@
-@ --single-thread
-unit `std.thread` needs atomic reference counting

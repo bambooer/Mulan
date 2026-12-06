@@ -1,1 +1,0 @@
-field `xs` of packed struct `Bad` cannot be a dynamic array `int[]`

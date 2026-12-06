@@ -1,1 +1,0 @@
-const iface view ok
