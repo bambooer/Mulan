@@ -62,14 +62,15 @@ constexpr char kUsage[] =
     "  --dump-llvm FILE       print the LLVM IR of FILE\n"
     "  --dump-config          print target/build constants and user defines\n"
     "  --define NAME[=VALUE]  set a user define (repeatable)\n"
-    "  --max-nesting=N       set the parser/HIR nesting limit (1..512, default 256)\n"
+    "  -I DIR                 add a search root for use units (repeatable)\n"
+    "  --max-nesting=N        set the parser/HIR nesting limit (1..512, default 256)\n"
     "  --release|--debug      select the build profile (default debug)\n"
     "  -g                     request debug info without changing is_debug_build\n"
     "  --single-thread        set is_single_threaded for the whole program\n"
     "  build FILE [-o OUT] [--run] [--cc C]\n"
     "                         compile and link FILE into an executable\n"
     "                         (--release: wrap signed overflow / mask shifts)\n"
-    "  --help                  print this help\n";
+    "  --help                 print this help\n";
 
 int report_target_error(muc::DiagnosticSink& diag, const TargetErrorInfo& error) {
   muc::DiagId id = muc::DiagId::InvalidTarget;
