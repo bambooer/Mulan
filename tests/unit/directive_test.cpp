@@ -329,3 +329,21 @@ MU_TEST(directives, records_internal_manifest_constants) {
   CHECK(!s.diag.has_errors());
   CHECK(s.has("visible"));
 }
+
+MU_TEST(directives, rejects_excessive_recursive_not_nesting) {
+  std::string source = "#if ";
+  for (int i = 0; i < 300; ++i) source += "not ";
+  source += "true {\nint selected;\n}\n";
+  Spliced spliced(std::move(source));
+  CHECK(spliced.diag.has_errors());
+}
+
+MU_TEST(directives, rejects_excessive_parenthesized_condition_nesting) {
+  std::string source = "#if ";
+  source.append(300, '(');
+  source += "true";
+  source.append(300, ')');
+  source += " {\nint selected;\n}\n";
+  Spliced spliced(std::move(source));
+  CHECK(spliced.diag.has_errors());
+}
