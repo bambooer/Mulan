@@ -101,6 +101,11 @@ struct TargetErrorInfo {
 
 [[nodiscard]] std::vector<TargetInfo> supported_targets();
 
+// TargetInfo stores the data layout as a version-independent target fact. LLVM
+// may append components it derives itself (for example `-Fn32` on AArch64 since
+// LLVM 21); those components are accepted as long as the rest matches exactly.
+[[nodiscard]] bool data_layout_matches(std::string_view expected, std::string_view actual);
+
 // The only place allowed to inspect host OS/arch macros. The driver calls it when `--target`
 // is absent; passes never do, so a CompileContext always names an explicit target.
 [[nodiscard]] TargetInfo host_target();

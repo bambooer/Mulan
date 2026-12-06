@@ -129,6 +129,14 @@ MU_TEST(target, describe_lists_the_important_facts) {
   CHECK(text.find("eh msvc-seh") != std::string::npos);
 }
 
+MU_TEST(target, data_layout_accepts_the_llvm_aarch64_function_pointer_suffix) {
+  CHECK(muc::data_layout_matches("e-m:e-i64:64", "e-m:e-i64:64"));
+  CHECK(muc::data_layout_matches("e-m:e-i64:64", "e-m:e-i64:64-Fn32"));
+  CHECK(!muc::data_layout_matches("e-m:e-i64:64", "e-m:e-i64:64-Fn64"));
+  CHECK(!muc::data_layout_matches("e-m:e-i64:64", "e-m:e-i64:64-extra-Fn32"));
+  CHECK(!muc::data_layout_matches("e-m:e-i64:64", "e-m:w-i64:64-Fn32"));
+}
+
 MU_TEST(target, rejects_triples_with_empty_or_unconsumed_components) {
   for (const auto* triple : {"x86_64--linux-gnu", "x86_64-unknown-linux-extra-gnu",
                              "x86_64-unknown-linux-"}) {

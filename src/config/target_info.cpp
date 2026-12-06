@@ -367,6 +367,18 @@ std::vector<TargetInfo> supported_targets() {
   return targets;
 }
 
+bool data_layout_matches(std::string_view expected, std::string_view actual) {
+  if (expected == actual) return true;
+  // LLVM 21+ appends `-Fn32` to the AArch64 data layout. Function-pointer
+  // alignment does not participate in the compiler's type layout, so the
+  // version-specific suffix must not reject an otherwise identical target.
+  constexpr std::string_view kFunctionAlignment = "-Fn32";
+  if (actual.size() > kFunctionAlignment.size() && actual.ends_with(kFunctionAlignment)) {
+    return expected == actual.substr(0, actual.size() - kFunctionAlignment.size());
+  }
+  return false;
+}
+
 TargetInfo host_target() {
 #if defined(_WIN32)
   constexpr Os kHostOs = Os::Windows;

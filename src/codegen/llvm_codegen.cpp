@@ -78,7 +78,7 @@ class Generator {
     if (!machine_) return fail("cannot create a target machine for '" + target_.triple + "'");
 
     llvm_layout_ = machine_->createDataLayout().getStringRepresentation();
-    if (target_.data_layout != llvm_layout_) {
+    if (!data_layout_matches(target_.data_layout, llvm_layout_)) {
       return fail("internal: TargetInfo data layout does not match LLVM\n  TargetInfo: " +
                   target_.data_layout + "\n  LLVM:       " + llvm_layout_);
     }
