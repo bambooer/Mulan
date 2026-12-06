@@ -215,6 +215,11 @@ class HirBuilder {
   void check_ref_return_type(const hir::HirFunction& function, Span span);
   [[nodiscard]] HirExprId read_ref_result(HirExprId call, Span span);
   [[nodiscard]] HirExprId ref_argument(HirExprId value, FuncId callee, Span span);
+  // Materializes the receiver of a move method into an owned temporary. Copyable lvalues are
+  // copied; move-only lvalues require an explicit `(move value)` receiver.
+  [[nodiscard]] std::optional<hir::HirPlace> prepare_move_receiver(
+      const ast::Expr& receiver_expr, TypeId receiver_type, Span span, bool via_pointer,
+      const std::optional<hir::HirPlace>& receiver_place);
   [[nodiscard]] HirExprId ref_argument_for(HirExprId value,
                                            const hir::HirLocal& parameter, Span span);
   [[nodiscard]] HirExprId build_generic_ref_argument(
@@ -765,6 +770,8 @@ class HirBuilder {
   // Bodies of methods synthesized from generic extensions (`extend Option<T>`); they are
   // checked only when the method is actually resolved by a call.
   std::unordered_map<std::uint32_t, BodyEntry> lazy_extension_bodies_;
+  // Whether the current method body has a move receiver (`this` points at an owned value).
+  bool current_receiver_by_value_ = false;
   // Set while a generic instance body is built; error() copies these notes (innermost first).
   std::vector<std::string> current_instance_notes_;
   // Nesting depth of generic type instantiations currently being expanded (S10.5.R03.4).

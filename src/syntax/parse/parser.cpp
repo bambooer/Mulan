@@ -1374,6 +1374,15 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       }
       const bool is_const_method = match(TokenKind::KwConst);
       const bool method_noexcept = match(TokenKind::KwNoexcept);
+      const bool is_move_method = match(TokenKind::KwMove);
+      if (is_move_method && is_const_method) {
+        error(peek(), DiagId::SemaUnsupported,
+              "a method cannot be both const and move");
+      }
+      if (is_move_method && member_is_static) {
+        error(peek(), DiagId::SemaUnsupported,
+              "a static method cannot have a move receiver");
+      }
       if (!at(TokenKind::LBrace)) {
         error_expected("'{' for a method body");
         skip_statement();
@@ -1392,6 +1401,7 @@ ast::StructDecl* Parser::parse_struct_decl(ast::Visibility visibility,
       method->type_constraints = std::move(method_type_constraints);
       method->value_params = std::move(method_value_params);
       method->is_const_method = is_const_method;
+      method->is_move_method = is_move_method;
       method->is_static_method = member_is_static;
       method->returns_ref = member_returns_ref;
       method->returns_const_ref = member_returns_const_ref;
@@ -1610,6 +1620,11 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
     }
     const bool is_const_method = match(TokenKind::KwConst);
     const bool method_noexcept = match(TokenKind::KwNoexcept);
+    const bool is_move_method = match(TokenKind::KwMove);
+    if (is_move_method && is_const_method) {
+      error(peek(), DiagId::SemaUnsupported,
+            "a method cannot be both const and move");
+    }
     if (!at(TokenKind::LBrace)) {
       error_expected("'{' for an extension method body");
       skip_statement();
@@ -1624,6 +1639,7 @@ std::vector<ast::FuncDecl*> Parser::parse_extend_methods() {
     method->type_constraints = std::move(method_type_constraints);
     method->value_params = std::move(method_value_params);
     method->is_const_method = is_const_method;
+    method->is_move_method = is_move_method;
     method->returns_ref = returns_ref;
     method->returns_const_ref = returns_const_ref;
     method->is_noexcept = method_noexcept;

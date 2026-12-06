@@ -3981,6 +3981,16 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 696 — 2026-12-06
+
+Consuming method receivers (`move`).
+
+- Methods can declare a `move` receiver (`T unwrap() move { ... }`). `this` is an owned value; the call site materializes a temporary. Copyable lvalues are copied (source stays usable), move-only lvalues require `(move value).method(...)`, temporaries are moved. A move method on a copyable receiver can be called through a const view; a move-only const receiver is rejected.
+- `move` is mutually exclusive with `const`, allowed only on struct/variant value methods, and rejected on static methods, constructors/destructors, lifecycle hooks, operators, ref returns, and `dynamic I` dispatch.
+- `std.option` / `std.result`: `unwrap`, `unwrap_or`, and `map` are consuming `move` methods. The temporary `take` / `take_or` / `take_map` free functions are removed; the free `unwrap_or` consumes its value.
+- Spec 00 decision 78, 06 S06.2.R01/R02, 11 S11.3.R03, 12 S12.4.R06 updated.
+- Regression: 656/656; `move_receiver` (copy/move/const/temporary), `option_move_unwrap`, `option_move_map`, `result_move_unwrap`, `result_move_map`; negatives `move_receiver_nocopy`, `move_receiver_const`, `move_receiver_const_method`.
+
 #### build 695 — 2026-12-06
 
 Lazy generic-extension method bodies and move-only Option extraction.

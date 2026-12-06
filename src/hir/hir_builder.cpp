@@ -31,6 +31,18 @@ bool param_is_const(ast::ParamMode mode) {
   return mode == ast::ParamMode::Const || mode == ast::ParamMode::ConstRef;
 }
 
+// Returns the `move` expression at the root of `expr` (through parentheses), or null.
+const ast::Expr* unwrap_move_expr(const ast::Expr* expr) {
+  while (expr != nullptr && expr->kind == ast::NodeKind::Paren) {
+    expr = static_cast<const ast::ParenExpr*>(expr)->inner;
+  }
+  if (expr != nullptr && expr->kind == ast::NodeKind::Unary &&
+      static_cast<const ast::UnaryExpr*>(expr)->op == ast::UnaryOp::Move) {
+    return expr;
+  }
+  return nullptr;
+}
+
 // Counts nested generic type expansions so a non-terminating expansion (`Deep<Box<T>>`)
 // reports a diagnostic instead of overflowing the C++ stack (S10.5.R03.4).
 class InstantiationDepthGuard {
@@ -2571,13 +2583,22 @@ bool HirBuilder::method_visible(std::uint64_t key) const {
 HirBuilder::MethodResolution HirBuilder::resolve_method(TypeId owner, InternedString name) {
   const TypeId base_owner = types_.unqualified(owner);
   const std::uint64_t key = method_key(base_owner, name);
+  // A move method on a copyable value can be called through a const view: the receiver is
+  // copied and the const source is not modified. A move-only value cannot be consumed.
+  const auto callable_on_const = [&](FuncId id) {
+    const hir::HirFunction& function = unit_.function(id);
+    if (function.is_const_method) return true;
+    if (!function.is_move_method) return false;
+    std::unordered_set<std::uint32_t> seen;
+    return type_copyable(base_owner, seen);
+  };
   MethodResolution resolution;
   const auto primary = method_ids_.find(key);
   if (primary != method_ids_.end() && !is_extension_method(key)) {
     // Declared member methods are unique and always visible with their type.
     resolution.id = primary->second;
     resolution.found = true;
-    if (types_.is_const(owner) && !unit_.function(resolution.id).is_const_method) {
+    if (types_.is_const(owner) && !callable_on_const(resolution.id)) {
       resolution.found = false;
       resolution.const_violation = true;
     }
@@ -2611,7 +2632,7 @@ HirBuilder::MethodResolution HirBuilder::resolve_method(TypeId owner, InternedSt
     resolution.ambiguous = true;
   }
   if (resolution.found && types_.is_const(owner) &&
-      !unit_.function(resolution.id).is_const_method) {
+      !callable_on_const(resolution.id)) {
     resolution.found = false;
     resolution.const_violation = true;
   }
@@ -3315,6 +3336,18 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
       type_bindings_[extension.type_params[i]] = arguments[i];
     }
+    if (method->is_move_method &&
+        (method->is_const_method || method->is_static_method ||
+         method->returns_ref)) {
+      error(method->span, DiagId::SemaUnsupported,
+            "a move receiver is only allowed on a non-static, non-const value method");
+      continue;
+    }
+    if (method->is_move_method && types_.is_class(instance)) {
+      error(method->span, DiagId::SemaUnsupported,
+            "a move receiver is only allowed on a struct or variant");
+      continue;
+    }
     const std::uint64_t key = method_key(instance, method->name);
     if (method_ids_.contains(key)) {
       if (!is_extension_method(key) ||
@@ -3360,6 +3393,7 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     check_ref_return_type(lowered, method->span);
     lowered.is_noexcept = method->is_noexcept;
     lowered.is_const_method = method->is_const_method;
+    lowered.is_move_method = method->is_move_method;
     lowered.is_class_method = types_.is_class(instance);
     const LocalId this_local{0};
     const TypeId this_base =
@@ -4327,6 +4361,20 @@ void HirBuilder::declare_functions() {
       const bool lifecycle_hook = copy_ctor || move_ctor || copy_assign || move_assign;
       const bool is_operator = method->is_operator;
       const bool is_static = method->is_static_method;
+      if (method->is_move_method) {
+        if (is_static || method->is_const_method || method->returns_ref ||
+            lifecycle_hook || method->is_constructor || method->is_destructor ||
+            is_operator) {
+          error(method->span, DiagId::SemaUnsupported,
+                "a move receiver is only allowed on a non-static, non-const value method");
+          continue;
+        }
+        if (types_.is_class(owner_type)) {
+          error(method->span, DiagId::SemaUnsupported,
+                "a move receiver is only allowed on a struct or variant");
+          continue;
+        }
+      }
       if (is_static && is_operator) {
         lower_static_operator(method, owner_type, entry.unit, {});
         continue;
@@ -4439,6 +4487,7 @@ void HirBuilder::declare_functions() {
         check_ref_return_type(lowered, method->span);
         lowered.is_noexcept = method->is_noexcept;
         lowered.is_const_method = method->is_const_method;
+        lowered.is_move_method = method->is_move_method;
         lowered.is_static_method = is_static;
       }
 
@@ -4977,6 +5026,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_func_id_ = entry_id;
   current_ = &unit_.function(entry_id);
   current_unit_ = entry_unit;
+  current_receiver_by_value_ = current_->is_move_method;
   current_instance_notes_ = entry.instance_notes;
   current_method_owner_ = entry_owner;
   current_this_ = entry_this;
@@ -5037,6 +5087,7 @@ void HirBuilder::build_function_body(const BodyEntry& entry) {
   current_method_is_static_ = false;
   type_bindings_ = saved_bindings;
   value_bindings_ = saved_values;
+  current_receiver_by_value_ = false;
   current_instance_notes_.clear();
 }
 
@@ -5399,6 +5450,12 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
     const hir::HirPlace& receiver, bool via_pointer, const ast::CallExpr& call, Span span,
     std::vector<HirExprId>& args, const std::vector<TypeId>* explicit_types) {
   const ast::FuncDecl* declaration = generic.declaration;
+  if (declaration->is_move_method &&
+      (declaration->returns_ref || types_.is_class(owner))) {
+    error(span, DiagId::SemaUnsupported,
+          "a move receiver is only allowed on a struct or variant");
+    return std::nullopt;
+  }
   if (call.args.size() != declaration->params.size()) {
     error(span, DiagId::SemaArgumentCount,
           "method '" + std::string(interner_.view(member.field)) + "' expects " +
@@ -5739,6 +5796,7 @@ std::optional<FuncId> HirBuilder::resolve_generic_method(
   lowered.return_type = return_type;
   lowered.is_noexcept = declaration->is_noexcept;
   lowered.is_const_method = declaration->is_const_method;
+  lowered.is_move_method = declaration->is_move_method;
   const LocalId this_local{0};
   lowered.locals.push_back(
       {interner_.intern("this"), this_type, true, false, declaration->span, false});
@@ -7449,6 +7507,14 @@ TypeId HirBuilder::instantiate_generic_class(
   }
   for (const ast::FuncDecl* method : declaration->methods) {
     const bool is_static = method->is_static_method;
+    if (method->is_move_method &&
+        (is_static || method->is_const_method || method->returns_ref ||
+         types_.is_class(instance))) {
+      error(method->span, DiagId::SemaUnsupported,
+            "a move receiver is only allowed on a non-static, non-const struct or "
+            "variant method");
+      continue;
+    }
     if (!method->type_params.empty()) {
       error(method->span, DiagId::SemaUnsupported,
             "methods of a generic type cannot declare their own type parameters yet");
@@ -7478,6 +7544,7 @@ TypeId HirBuilder::instantiate_generic_class(
     lowered.name = interner_.intern(method_display);
     lowered.is_noexcept = method->is_noexcept;
     lowered.is_const_method = method->is_const_method;
+    lowered.is_move_method = method->is_move_method;
     lowered.is_static_method = is_static;
     if (method->is_constructor || method->is_destructor) {
       lowered.return_type = types_.void_type();
@@ -8439,6 +8506,50 @@ HirExprId HirBuilder::ref_argument_for(HirExprId value,
   const HirExprId read =
       unit_.add_expr(unit_.expr(value).type, span, hir::HirPlaceRead{place});
   return unit_.add_expr(pointer_type, span, hir::HirAddressOfRead{read, place});
+}
+
+std::optional<hir::HirPlace> HirBuilder::prepare_move_receiver(
+    const ast::Expr& receiver_expr, TypeId receiver_type, Span span, bool via_pointer,
+    const std::optional<hir::HirPlace>& receiver_place) {
+  if (via_pointer) {
+    error(span, DiagId::SemaUnsupported,
+          "a move method cannot be called through '->'");
+    return std::nullopt;
+  }
+  const TypeId base = types_.unqualified(receiver_type);
+  if (types_.is_error(base) || types_.is_void(base)) return std::nullopt;
+  const bool explicit_move = unwrap_move_expr(&receiver_expr) != nullptr;
+  const bool temporary_receiver = !place_capable_expr(receiver_expr);
+  std::unordered_set<std::uint32_t> seen;
+  const bool copyable = type_copyable(base, seen);
+  if (!explicit_move && !temporary_receiver && !copyable) {
+    error(span, DiagId::SemaUnsupported,
+          "a move method receiver is move-only; write '(move value).method(...)'");
+    return std::nullopt;
+  }
+  // An explicit move or a temporary already produced an owned place; use it directly.
+  if ((explicit_move || temporary_receiver) && receiver_place.has_value()) {
+    return *receiver_place;
+  }
+  HirExprId value;
+  if (receiver_place.has_value()) {
+    const TypeId place_type_value = place_type(*receiver_place);
+    value = unit_.add_expr(place_type_value, span,
+                           hir::HirPlaceRead{*receiver_place});
+    if (place_type_value != base) {
+      value = unit_.add_expr(base, span, hir::HirConvert{value});
+    }
+  } else {
+    value = build_expr(receiver_expr, base);
+  }
+  if (!value.valid() || types_.is_error(unit_.expr(value).type)) {
+    return std::nullopt;
+  }
+  const LocalId temp = add_local(
+      interner_.intern("$move_receiver" + std::to_string(match_counter_++)), base,
+      false, false, span, false);
+  pending_stmts_.push_back(unit_.add_stmt(span, hir::HirLocalDecl{temp, value}));
+  return hir::HirPlace{temp, {}};
 }
 
 HirExprId HirBuilder::ref_argument(HirExprId value, FuncId callee, Span span) {
@@ -14195,7 +14306,11 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
           }
         }
         // Dynamic indices are not tracked; safe code cannot prove which element moved.
-        const bool dynamic_place = place_has_dynamic_projection(*place);
+        // A move receiver points at an owned temporary, so moves through `this` are safe.
+        const bool owned_receiver_place =
+            current_receiver_by_value_ && place->local == current_this_;
+        const bool dynamic_place =
+            place_has_dynamic_projection(*place) && !owned_receiver_place;
         if (dynamic_place && unsafe_depth_ == 0) {
           error(expr.span, DiagId::SemaUnsafeRequired,
                 "moving through a dynamic index requires an 'unsafe' block");
@@ -14824,7 +14939,7 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                               hir::HirVariantConstruct{*alternative, std::move(args)}));
           }
         }
-        const bool via_pointer = member.arrow;
+        bool via_pointer = member.arrow;
         if (!via_pointer) {
           if (const auto owner = static_call_owner(*member.base); owner.has_value()) {
             const std::uint64_t key = method_key(*owner, member.field);
@@ -15210,9 +15325,21 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                                                            : types_.error_type());
             }
             std::vector<HirExprId> generic_args;
+            hir::HirPlace receiver_place = *receiver;
+            bool receiver_via_pointer = via_pointer;
+            if (generic.declaration.has_value() &&
+                generic.declaration->declaration != nullptr &&
+                generic.declaration->declaration->is_move_method) {
+              const auto prepared = prepare_move_receiver(
+                  *member.base, receiver_type, expr.span, via_pointer, receiver);
+              if (!prepared.has_value()) return make_error(expr.span);
+              receiver_place = *prepared;
+              receiver_type = types_.unqualified(receiver_type);
+              receiver_via_pointer = false;
+            }
             if (auto instance = resolve_generic_method(
-                    receiver_type, *generic.declaration, member, *receiver, via_pointer,
-                    call, expr.span, generic_args,
+                    receiver_type, *generic.declaration, member, receiver_place,
+                    receiver_via_pointer, call, expr.span, generic_args,
                     call.type_args.empty() ? nullptr : &explicit_types)) {
               const TypeId result = unit_.function(*instance).return_type;
               note_call_arguments(*instance, 0, generic_args, expr.span);
@@ -15257,6 +15384,14 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
             receiver->local == current_this_) {
           error(expr.span, DiagId::SemaConstMethod,
                 "const method cannot call a non-const method on 'this'");
+        }
+        if (function.is_move_method) {
+          const auto prepared = prepare_move_receiver(
+              *member.base, receiver_type, expr.span, via_pointer, receiver);
+          if (!prepared.has_value()) return make_error(expr.span);
+          receiver = *prepared;
+          receiver_type = types_.unqualified(receiver_type);
+          via_pointer = false;
         }
         if (call.args.size() + 1 > function.params.size()) {
           error(expr.span, DiagId::SemaArgumentCount,

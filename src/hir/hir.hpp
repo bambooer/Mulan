@@ -510,6 +510,7 @@ struct HirFunction {
   bool is_noexcept = false;
   bool is_variadic = false;
   bool is_const_method = false;
+  bool is_move_method = false;  // consuming receiver; `this` points at an owned value
   bool is_static_method = false;
   bool is_class_method = false;
   bool is_constructor = false;
