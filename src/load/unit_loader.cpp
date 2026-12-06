@@ -383,10 +383,11 @@ class Loader {
         value.is_bool = true;
       } else {
         if (value.is_bool) continue;
+        const bool source_unsigned = value.is_unsigned;
         value.bits = shape.bits;
         value.is_unsigned = shape.is_unsigned;
         const std::uint64_t raw = static_cast<std::uint64_t>(value.integer);
-        if (value.is_unsigned) {
+        if (source_unsigned) {
           // A 64-bit unsigned constant above INT64_MAX is stored as its bit pattern in
           // UnitConstValue::integer; do not mistake that representation for a negative value.
           if (!shape.is_unsigned) {
