@@ -139,7 +139,7 @@ if(MUC_BUILD_TESTS)
     tests/unit/codegen_test.cpp
   )
   target_link_libraries(muc_unit_tests PRIVATE muc_core ${MUC_LLVM_LIBS})
-  if("AArch64" IN_LIST LLVM_TARGETS_TO_BUILD)
+  if(LLVM_TARGETS_TO_BUILD STREQUAL "all" OR "AArch64" IN_LIST LLVM_TARGETS_TO_BUILD)
     target_compile_definitions(muc_unit_tests PRIVATE MUC_TEST_AARCH64_TARGET=1)
   endif()
   target_include_directories(muc_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit")
