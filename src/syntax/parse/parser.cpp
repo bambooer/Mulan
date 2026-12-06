@@ -2537,7 +2537,10 @@ std::optional<std::int64_t> Parser::eval_int_constant(const ast::Expr& expr) con
       const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
       const auto operand = eval_int_constant(*unary.operand);
       if (!operand.has_value()) return std::nullopt;
-      if (unary.op == UnaryOp::Negate) return -*operand;
+      if (unary.op == UnaryOp::Negate) {
+        if (*operand == std::numeric_limits<std::int64_t>::min()) return std::nullopt;
+        return -*operand;
+      }
       if (unary.op == UnaryOp::Positive) return *operand;
       return std::nullopt;
     }
@@ -2546,16 +2549,38 @@ std::optional<std::int64_t> Parser::eval_int_constant(const ast::Expr& expr) con
       const auto lhs = eval_int_constant(*binary.lhs);
       const auto rhs = eval_int_constant(*binary.rhs);
       if (!lhs.has_value() || !rhs.has_value()) return std::nullopt;
+      std::int64_t result = 0;
       switch (binary.op) {
-        case BinaryOp::Add: return *lhs + *rhs;
-        case BinaryOp::Subtract: return *lhs - *rhs;
-        case BinaryOp::Multiply: return *lhs * *rhs;
+        case BinaryOp::Add:
+          if (__builtin_add_overflow(*lhs, *rhs, &result)) return std::nullopt;
+          return result;
+        case BinaryOp::Subtract:
+          if (__builtin_sub_overflow(*lhs, *rhs, &result)) return std::nullopt;
+          return result;
+        case BinaryOp::Multiply:
+          if (__builtin_mul_overflow(*lhs, *rhs, &result)) return std::nullopt;
+          return result;
         case BinaryOp::Divide:
-          return *rhs == 0 ? std::nullopt : std::optional<std::int64_t>(*lhs / *rhs);
+          if (*rhs == 0) return std::nullopt;
+          if (*lhs == std::numeric_limits<std::int64_t>::min() && *rhs == -1) {
+            return std::nullopt;
+          }
+          return *lhs / *rhs;
         case BinaryOp::Remainder:
-          return *rhs == 0 ? std::nullopt : std::optional<std::int64_t>(*lhs % *rhs);
-        case BinaryOp::ShiftLeft: return *lhs << *rhs;
-        case BinaryOp::ShiftRight: return *lhs >> *rhs;
+          if (*rhs == 0) return std::nullopt;
+          if (*lhs == std::numeric_limits<std::int64_t>::min() && *rhs == -1) {
+            return std::nullopt;
+          }
+          return *lhs % *rhs;
+        case BinaryOp::ShiftLeft: {
+          if (*rhs < 0 || *rhs >= 64) return std::nullopt;
+          const std::uint64_t shifted =
+              static_cast<std::uint64_t>(*lhs) << static_cast<unsigned>(*rhs);
+          return static_cast<std::int64_t>(shifted);
+        }
+        case BinaryOp::ShiftRight:
+          if (*rhs < 0 || *rhs >= 64) return std::nullopt;
+          return *lhs >> *rhs;
         case BinaryOp::BitAnd: return *lhs & *rhs;
         case BinaryOp::BitOr: return *lhs | *rhs;
         case BinaryOp::BitXor: return *lhs ^ *rhs;

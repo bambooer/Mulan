@@ -303,6 +303,9 @@ class HirBuilder {
     ast::Visibility visibility = ast::Visibility::None;
   };
   std::unordered_map<InternedString, std::vector<ManifestSymbol>> manifest_symbols_;
+  // Set when eval_manifest reported a specific constant-expression error, so callers do not
+  // add a generic "must be a compile-time constant" diagnostic on top.
+  bool manifest_error_reported_ = false;
   [[nodiscard]] std::optional<ManifestConstant> find_manifest(InternedString name, Span span,
                                                              bool report_ambiguous = true);
   [[nodiscard]] std::optional<ManifestConstant> find_manifest_in_unit(

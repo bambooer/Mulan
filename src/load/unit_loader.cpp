@@ -8,6 +8,7 @@
 
 #include "load/unit_loader.hpp"
 
+#include <limits>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -214,7 +215,12 @@ class Loader {
         const auto operand = self(self, *unary.operand);
         if (!operand.has_value()) return std::nullopt;
         UnitConstValue value = *operand;
-        if (unary.op == UnaryOp::Negate) value.integer = -value.integer;
+        if (unary.op == UnaryOp::Negate) {
+          if (value.integer == std::numeric_limits<std::int64_t>::min()) {
+            return std::nullopt;
+          }
+          value.integer = -value.integer;
+        }
         if (unary.op == UnaryOp::BitNot) value.integer = ~value.integer;
         if (unary.op == UnaryOp::LogicalNot) value.boolean = !value.boolean;
         return value;
@@ -234,19 +240,47 @@ class Loader {
             value.is_bool = true;
             value.boolean = lhs->boolean || rhs->boolean;
             break;
-          case BinaryOp::Add: value.integer = lhs->integer + rhs->integer; break;
-          case BinaryOp::Subtract: value.integer = lhs->integer - rhs->integer; break;
-          case BinaryOp::Multiply: value.integer = lhs->integer * rhs->integer; break;
+          case BinaryOp::Add:
+            if (__builtin_add_overflow(lhs->integer, rhs->integer, &value.integer)) {
+              return std::nullopt;
+            }
+            break;
+          case BinaryOp::Subtract:
+            if (__builtin_sub_overflow(lhs->integer, rhs->integer, &value.integer)) {
+              return std::nullopt;
+            }
+            break;
+          case BinaryOp::Multiply:
+            if (__builtin_mul_overflow(lhs->integer, rhs->integer, &value.integer)) {
+              return std::nullopt;
+            }
+            break;
           case BinaryOp::Divide:
             if (rhs->integer == 0) return std::nullopt;
+            if (lhs->integer == std::numeric_limits<std::int64_t>::min() &&
+                rhs->integer == -1) {
+              return std::nullopt;
+            }
             value.integer = lhs->integer / rhs->integer;
             break;
           case BinaryOp::Remainder:
             if (rhs->integer == 0) return std::nullopt;
+            if (lhs->integer == std::numeric_limits<std::int64_t>::min() &&
+                rhs->integer == -1) {
+              return std::nullopt;
+            }
             value.integer = lhs->integer % rhs->integer;
             break;
-          case BinaryOp::ShiftLeft: value.integer = lhs->integer << rhs->integer; break;
-          case BinaryOp::ShiftRight: value.integer = lhs->integer >> rhs->integer; break;
+          case BinaryOp::ShiftLeft:
+            if (rhs->integer < 0 || rhs->integer >= 64) return std::nullopt;
+            value.integer = static_cast<std::int64_t>(
+                static_cast<std::uint64_t>(lhs->integer)
+                << static_cast<unsigned>(rhs->integer));
+            break;
+          case BinaryOp::ShiftRight:
+            if (rhs->integer < 0 || rhs->integer >= 64) return std::nullopt;
+            value.integer = lhs->integer >> rhs->integer;
+            break;
           case BinaryOp::BitAnd: value.integer = lhs->integer & rhs->integer; break;
           case BinaryOp::BitOr: value.integer = lhs->integer | rhs->integer; break;
           case BinaryOp::BitXor: value.integer = lhs->integer ^ rhs->integer; break;

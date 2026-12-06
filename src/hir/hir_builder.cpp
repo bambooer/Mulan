@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -167,7 +168,10 @@ struct ConstValue {
 
 std::optional<ConstValue> eval_const_expression(
     const ast::Expr& expr,
-    const std::function<std::optional<ConstValue>(InternedString)>& resolve = {}) {
+    const std::function<std::optional<ConstValue>(InternedString)>& resolve = {},
+    const std::function<void(const ast::Expr&, std::string_view)>& report = {},
+    const std::function<std::optional<ConstValue>(const ast::CastExpr&, const ConstValue&)>&
+        cast = {}) {
   if (expr.kind == ast::NodeKind::Identifier && resolve) {
     return resolve(static_cast<const ast::IdentifierExpr&>(expr).name);
   }
@@ -196,9 +200,16 @@ std::optional<ConstValue> eval_const_expression(
   if (expr.kind == ast::NodeKind::NullLiteral) {
     return ConstValue{ConstValue::Kind::Null, 0, 0.0};
   }
+  if (expr.kind == ast::NodeKind::Cast) {
+    if (!cast) return std::nullopt;
+    const auto& cast_expr = static_cast<const ast::CastExpr&>(expr);
+    const auto operand = eval_const_expression(*cast_expr.value, resolve, report, cast);
+    if (!operand) return std::nullopt;
+    return cast(cast_expr, *operand);
+  }
   if (expr.kind == ast::NodeKind::Unary) {
     const auto& unary = static_cast<const ast::UnaryExpr&>(expr);
-    const auto value = eval_const_expression(*unary.operand, resolve);
+    const auto value = eval_const_expression(*unary.operand, resolve, report, cast);
     if (!value) return std::nullopt;
     switch (unary.op) {
       case UnaryOp::Negate:
@@ -207,6 +218,7 @@ std::optional<ConstValue> eval_const_expression(
         }
         // S02.5.R07.5: a constant expression cannot overflow.
         if (value->integer == std::numeric_limits<std::int64_t>::min()) {
+          if (report) report(expr, "integer overflow in constant expression");
           return std::nullopt;
         }
         return ConstValue{ConstValue::Kind::Integer, -value->integer, 0.0};
@@ -220,8 +232,8 @@ std::optional<ConstValue> eval_const_expression(
   }
   if (expr.kind == ast::NodeKind::Binary) {
     const auto& binary = static_cast<const ast::BinaryExpr&>(expr);
-    const auto lhs = eval_const_expression(*binary.lhs, resolve);
-    const auto rhs = eval_const_expression(*binary.rhs, resolve);
+    const auto lhs = eval_const_expression(*binary.lhs, resolve, report, cast);
+    const auto rhs = eval_const_expression(*binary.rhs, resolve, report, cast);
     if (!lhs || !rhs) return std::nullopt;
     const bool floating = lhs->kind == ConstValue::Kind::Float ||
                           rhs->kind == ConstValue::Kind::Float;
@@ -237,6 +249,7 @@ std::optional<ConstValue> eval_const_expression(
         if (floating) return ConstValue{ConstValue::Kind::Float, 0, left + right};
         std::int64_t result = 0;
         if (__builtin_add_overflow(as_int(*lhs), as_int(*rhs), &result)) {
+          if (report) report(expr, "integer overflow in constant expression");
           return std::nullopt;
         }
         return ConstValue{ConstValue::Kind::Integer, result, 0.0};
@@ -245,6 +258,7 @@ std::optional<ConstValue> eval_const_expression(
         if (floating) return ConstValue{ConstValue::Kind::Float, 0, left - right};
         std::int64_t result = 0;
         if (__builtin_sub_overflow(as_int(*lhs), as_int(*rhs), &result)) {
+          if (report) report(expr, "integer overflow in constant expression");
           return std::nullopt;
         }
         return ConstValue{ConstValue::Kind::Integer, result, 0.0};
@@ -253,16 +267,19 @@ std::optional<ConstValue> eval_const_expression(
         if (floating) return ConstValue{ConstValue::Kind::Float, 0, left * right};
         std::int64_t result = 0;
         if (__builtin_mul_overflow(as_int(*lhs), as_int(*rhs), &result)) {
+          if (report) report(expr, "integer overflow in constant expression");
           return std::nullopt;
         }
         return ConstValue{ConstValue::Kind::Integer, result, 0.0};
       }
       case BinaryOp::Divide: {
         if ((floating ? right : static_cast<double>(as_int(*rhs))) == 0.0) {
+          if (report) report(expr, "division by zero in constant expression");
           return std::nullopt;
         }
         if (!floating && as_int(*lhs) == std::numeric_limits<std::int64_t>::min() &&
             as_int(*rhs) == -1) {
+          if (report) report(expr, "signed overflow in constant expression");
           return std::nullopt;
         }
         return floating ? ConstValue{ConstValue::Kind::Float, 0, left / right}
@@ -270,16 +287,23 @@ std::optional<ConstValue> eval_const_expression(
                                      as_int(*lhs) / as_int(*rhs), 0.0};
       }
       case BinaryOp::Remainder:
-        if (as_int(*rhs) == 0) return std::nullopt;
+        if (as_int(*rhs) == 0) {
+          if (report) report(expr, "remainder by zero in constant expression");
+          return std::nullopt;
+        }
         if (as_int(*lhs) == std::numeric_limits<std::int64_t>::min() &&
             as_int(*rhs) == -1) {
+          if (report) report(expr, "signed overflow in constant expression");
           return std::nullopt;
         }
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) % as_int(*rhs), 0.0};
       case BinaryOp::ShiftLeft: {
         const std::int64_t count = as_int(*rhs);
-        if (count < 0 || count >= 64) return std::nullopt;
+        if (count < 0 || count >= 64) {
+          if (report) report(expr, "shift count out of range in constant expression");
+          return std::nullopt;
+        }
         // Bit operations keep the 64-bit pattern: `1ul << 63` is representable for `ulong`.
         const std::uint64_t result =
             static_cast<std::uint64_t>(as_int(*lhs)) << count;
@@ -288,7 +312,10 @@ std::optional<ConstValue> eval_const_expression(
       }
       case BinaryOp::ShiftRight: {
         const std::int64_t count = as_int(*rhs);
-        if (count < 0 || count >= 64) return std::nullopt;
+        if (count < 0 || count >= 64) {
+          if (report) report(expr, "shift count out of range in constant expression");
+          return std::nullopt;
+        }
         return ConstValue{ConstValue::Kind::Integer,
                           as_int(*lhs) >> count, 0.0};
       }
@@ -323,7 +350,8 @@ std::optional<ConstValue> eval_const_expression(
     }
   }
   if (expr.kind == ast::NodeKind::Paren) {
-    return eval_const_expression(*static_cast<const ast::ParenExpr&>(expr).inner, resolve);
+    return eval_const_expression(*static_cast<const ast::ParenExpr&>(expr).inner, resolve,
+                                 report, cast);
   }
   return std::nullopt;
 }
@@ -3643,6 +3671,76 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
           return ConstValue{ConstValue::Kind::Bool, constant.integer, 0.0};
         }
         return ConstValue{ConstValue::Kind::Integer, constant.integer, 0.0};
+      },
+      [&](const ast::Expr& at, std::string_view message) {
+        if (manifest_error_reported_) return;
+        manifest_error_reported_ = true;
+        error(at.span, DiagId::SemaInvalidOperand, std::string(message));
+      },
+      [&](const ast::CastExpr& cast_expr,
+          const ConstValue& input) -> std::optional<ConstValue> {
+        if (cast_expr.type == nullptr) return std::nullopt;
+        const TypeId target = lower_type(*cast_expr.type);
+        if (types_.is_error(target)) return std::nullopt;
+        const auto fail = [&](const char* message) -> std::optional<ConstValue> {
+          if (!manifest_error_reported_) {
+            manifest_error_reported_ = true;
+            error(cast_expr.span, DiagId::SemaLiteralRange, message);
+          }
+          return std::nullopt;
+        };
+        if (types_.is_integer(target) || types_.is_enum(target)) {
+          std::int64_t result = 0;
+          if (input.kind == ConstValue::Kind::Integer) {
+            result = input.integer;
+          } else if (input.kind == ConstValue::Kind::Float) {
+            if (!std::isfinite(input.floating)) {
+              return fail("constant conversion requires a finite value");
+            }
+            const double truncated = std::trunc(input.floating);
+            if (truncated < -9.2233720368547758e18 ||
+                truncated > 9.2233720368547758e18) {
+              return fail("constant does not fit the target type");
+            }
+            result = static_cast<std::int64_t>(truncated);
+          } else {
+            return fail("constant conversion requires a numeric value");
+          }
+          const TypeId check_type = types_.is_enum(target) ? types_.int_type() : target;
+          const std::uint64_t bits = types_.info(check_type).bits;
+          const bool signed_type = types_.is_signed_integer(check_type);
+          bool fits = true;
+          if (bits < 64) {
+            if (signed_type) {
+              const std::int64_t low = -(std::int64_t{1} << (bits - 1));
+              const std::int64_t high = (std::int64_t{1} << (bits - 1)) - 1;
+              fits = result >= low && result <= high;
+            } else {
+              const std::uint64_t high = (std::uint64_t{1} << bits) - 1;
+              fits = result >= 0 &&
+                     static_cast<std::uint64_t>(result) <= high;
+            }
+          } else if (!signed_type) {
+            fits = result >= 0;
+          }
+          if (!fits) return fail("constant does not fit the target type");
+          return ConstValue{ConstValue::Kind::Integer, result, 0.0};
+        }
+        if (types_.is_float(target)) {
+          if (input.kind == ConstValue::Kind::Float) {
+            double result = input.floating;
+            if (types_.info(target).bits == 32) {
+              result = static_cast<double>(static_cast<float>(result));
+            }
+            return ConstValue{ConstValue::Kind::Float, 0, result};
+          }
+          if (input.kind == ConstValue::Kind::Integer) {
+            return ConstValue{ConstValue::Kind::Float, 0,
+                              static_cast<double>(input.integer)};
+          }
+          return fail("constant conversion requires a numeric value");
+        }
+        return std::nullopt;
       });
   if (!value.has_value()) return std::nullopt;
   ManifestConstant constant;
@@ -3723,10 +3821,13 @@ void HirBuilder::declare_global_consts() {
         continue;
       }
       if (declaration->init == nullptr) continue;
+      manifest_error_reported_ = false;
       auto value = eval_manifest(*declaration->init);
       if (!value.has_value()) {
-        error(declaration->init->span, DiagId::SemaNotConstant,
-              "a unit-level const initializer must be a compile-time constant");
+        if (!manifest_error_reported_) {
+          error(declaration->init->span, DiagId::SemaNotConstant,
+                "a unit-level const initializer must be a compile-time constant");
+        }
         continue;
       }
       if (enum_type) {

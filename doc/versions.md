@@ -3975,6 +3975,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 691 — 2026-12-06
+
+Fold `as` conversions in constant expressions and diagnose constant arithmetic errors.
+
+- Constant expressions now fold explicit `as` conversions between numeric types (including enum and integer targets) with the same range checks as runtime (S02.5.R07.5). Invalid conversions (non-finite or out-of-range float to int) report `E_SEMA_LITERAL_RANGE`.
+- Division/remainder by zero, signed overflow (including `INT64_MIN / -1` and `% -1`), arithmetic overflow, and invalid shift counts report specific constant-expression diagnostics instead of the generic "must be a compile-time constant".
+- The parser and loader evaluators used for array lengths and `#if` no longer perform unchecked signed arithmetic, removing a compiler crash on `INT64_MIN / -1`.
+- Regression: `const_cast` (positive), `const_cast_out_of_range`, `const_expr_div_zero`, `rem_overflow_long`; `const_neg_overflow` and `shift_count_negative` now assert `E_SEMA_INVALID_OPERAND`.
+
 #### build 690 — 2026-12-05
 
 Reject ref-returned void and const for-ref bindings; diagnose range fill in RC array literals.
