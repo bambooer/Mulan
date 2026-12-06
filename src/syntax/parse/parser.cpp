@@ -2142,6 +2142,8 @@ ast::ConstraintExpr* Parser::parse_constraint() {
 }
 
 ast::ConstraintExpr* Parser::parse_constraint_term() {
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
   ast::ConstraintExpr* left = nullptr;
   if (match(TokenKind::LParen)) {
     left = parse_constraint();
@@ -3310,6 +3312,8 @@ ast::Expr* Parser::parse_expression() {
 
 // Python-style conditional: `value if condition else otherwise`; right associative.
 ast::Expr* Parser::parse_conditional() {
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
   const Span start = peek().span;
   ast::Expr* value = parse_or();
   if (!match(TokenKind::KwIf)) return value;
@@ -3342,6 +3346,8 @@ ast::Expr* Parser::parse_and() {
 }
 
 ast::Expr* Parser::parse_not() {
+  NestingGuard guard(*this);
+  if (!guard.ok()) return nullptr;
   const Span start = peek().span;
   if (match(TokenKind::KwNot)) {
     ast::Expr* operand = parse_not();
