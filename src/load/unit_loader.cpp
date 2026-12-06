@@ -143,6 +143,9 @@ class Loader {
         value.is_unsigned = true;
       } else if (name == "char") {
         value.bits = 8;
+      } else if (name == "ulong") {
+        value.bits = 64;
+        value.is_unsigned = true;
       } else if (name == "usize") {
         value.bits = 64;
         value.is_unsigned = true;
