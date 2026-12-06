@@ -8,6 +8,7 @@ the runner strips the compiler's own status lines before comparing.
 Expected files support two marker lines (stripped before comparison):
 
     @exit <code>   require the program to exit with <code> (default 0)
+    @exit abort    require the platform's abort status as reported by muc --run
     @ <args>        extra arguments appended to ``muc build`` (for example
                     ``@ --bounds=off``)
 
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -51,7 +53,11 @@ def parse_expected(path: Path) -> tuple[str, int, list[str]]:
     extra: list[str] = []
     for line in text.splitlines():
         if line.startswith("@exit "):
-            exit_code = int(line[len("@exit ") :].strip())
+            status = line[len("@exit ") :].strip()
+            if status == "abort":
+                exit_code = 3 if os.name == "nt" else 128 + signal.SIGABRT
+            else:
+                exit_code = int(status)
         elif line.startswith("@ "):
             extra.extend(line[2:].split())
         else:

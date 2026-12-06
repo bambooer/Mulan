@@ -5,7 +5,7 @@ suite (`draft-validation-b306` tag), rewritten to the current specification.
 
 - `cases/` — `.mu` programs compiled and run by `muc`.
 - `expected/` — expected stdout, plus optional `@exit <code>` and `@ <args>`
-  marker lines.
+  marker lines. Use `@exit abort` for a runtime abort on the host platform.
 - `run.py` — runner; compares program stdout and exit code.
 
 Run all cases directly, through CTest, or filter by name:

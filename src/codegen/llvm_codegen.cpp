@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include <llvm/Config/llvm-config.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -59,14 +60,21 @@ class Generator {
   bool build() {
     initialize_targets();
 
-    llvm::Triple triple(target_.triple);
+#if LLVM_VERSION_MAJOR >= 21
+    const llvm::Triple triple(target_.triple);
+#else
+    const llvm::StringRef triple(target_.triple);
+#endif
     std::string lookup_error;
     const llvm::Target* llvm_target = llvm::TargetRegistry::lookupTarget(triple, lookup_error);
     if (llvm_target == nullptr) {
       return fail("no LLVM target for '" + target_.triple + "': " + lookup_error);
     }
     llvm::TargetOptions options;
-    machine_.reset(llvm_target->createTargetMachine(triple, "", "", options, std::nullopt));
+    // Linux host compilers commonly link executables as PIE by default.
+    std::optional<llvm::Reloc::Model> relocation;
+    if (target_.os == Os::Linux) relocation = llvm::Reloc::PIC_;
+    machine_.reset(llvm_target->createTargetMachine(triple, "", "", options, relocation));
     if (!machine_) return fail("cannot create a target machine for '" + target_.triple + "'");
 
     llvm_layout_ = machine_->createDataLayout().getStringRepresentation();
@@ -112,8 +120,12 @@ class Generator {
     if (ec) return fail("cannot open object file '" + path.string() + "': " + ec.message());
 
     llvm::legacy::PassManager passes;
-    if (machine_->addPassesToEmitFile(passes, output, nullptr,
-                                      llvm::CodeGenFileType::ObjectFile)) {
+#if LLVM_VERSION_MAJOR >= 18
+    constexpr auto object_file = llvm::CodeGenFileType::ObjectFile;
+#else
+    constexpr auto object_file = llvm::CGFT_ObjectFile;
+#endif
+    if (machine_->addPassesToEmitFile(passes, output, nullptr, object_file)) {
       return fail("this target cannot emit object files");
     }
     passes.run(*module_);
@@ -2406,10 +2418,7 @@ class Generator {
                       : (data.op == BinaryOp::Subtract
                              ? llvm::Intrinsic::ssub_with_overflow
                              : llvm::Intrinsic::smul_with_overflow);
-              llvm::Function* intrinsic =
-                  llvm::Intrinsic::getOrInsertDeclaration(module_.get(), intrinsic_id,
-                                                          {ty});
-              llvm::Value* pair = builder.CreateCall(intrinsic, {lhs, rhs});
+              llvm::Value* pair = builder.CreateIntrinsic(intrinsic_id, {ty}, {lhs, rhs});
               add_failure(builder.CreateExtractValue(pair, 1));
             }
             if (failed != nullptr) branch_on_failure(builder, failed, data.fail);
@@ -2431,7 +2440,7 @@ class Generator {
                 invalid, builder.CreateOr(too_low, too_high));
             branch_on_failure(builder, failed, data.fail);
           } else if constexpr (std::is_same_v<T, mir::BorrowAcquireStmt>) {
-            llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
+            llvm::PointerType* ptr_ty = llvm::PointerType::getUnqual(context_);
             llvm::Value* address = operand_address(builder, data.value);
             llvm::Value* handle = builder.CreateLoad(type(data.value.type), address);
             llvm::BasicBlock* acquired =
@@ -2453,7 +2462,7 @@ class Generator {
             builder.SetInsertPoint(done);
             builder.CreateStore(handle, slot(data.destination));
           } else if constexpr (std::is_same_v<T, mir::BorrowReleaseStmt>) {
-            llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
+            llvm::PointerType* ptr_ty = llvm::PointerType::getUnqual(context_);
             llvm::Value* address = operand_address(builder, data.value);
             llvm::Value* handle = builder.CreateLoad(type(data.value.type), address);
             llvm::BasicBlock* release =
@@ -2483,7 +2492,7 @@ class Generator {
                                              data.alternative)),
                 data.fail);
           } else if constexpr (std::is_same_v<T, mir::BorrowCheckStmt>) {
-            llvm::Type* ptr_ty = llvm::PointerType::getUnqual(context_);
+            llvm::PointerType* ptr_ty = llvm::PointerType::getUnqual(context_);
             llvm::Value* address = operand_address(builder, data.value);
             llvm::Value* handle = builder.CreateLoad(type(data.value.type), address);
             llvm::BasicBlock* test =
@@ -2748,6 +2757,11 @@ class Generator {
             builder.CreateCondBr(raised, report, done);
             builder.SetInsertPoint(report);
             builder.CreateCall(printf_, {string_literal("uncaught exception\n")});
+            // abort() need not flush stdio. Preserve the diagnostic when stdout is a pipe.
+            auto* ptr = llvm::PointerType::getUnqual(context_);
+            auto flush = module_->getOrInsertFunction(
+                "fflush", llvm::FunctionType::get(llvm::Type::getInt32Ty(context_), {ptr}, false));
+            builder.CreateCall(flush, {llvm::ConstantPointerNull::get(ptr)});
             builder.CreateCall(abort_);
             builder.CreateUnreachable();
             builder.SetInsertPoint(done);

@@ -1,11 +1,11 @@
-extern int _snprintf(byte* buffer, isize count, byte* format, ...);
+extern int snprintf(byte* buffer, usize count, byte* format, ...);
 
 int main() {
     byte[8] buf = {0, 0, 0, 0, 0, 0, 0, 0};
     byte[3] fmt = {37, 100, 0};
     // SAFETY: buffer is large enough and fmt is a NUL-terminated "%d"
     unsafe {
-        int n = _snprintf(&buf[0], 8, &fmt[0], 42);
+        int n = snprintf(&buf[0], 8, &fmt[0], 42);
         if (n != 2) {
             return 1;
         }

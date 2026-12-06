@@ -61,7 +61,7 @@ int main() {
         if u.i != 41 { return 7; }
         if printf(c"%d\n", 42) <= 0 { return 8; }
         int[4] data = {4, 1, 3, 2};
-        c_sort(data as int*, 4, cmp);
+        c_sort(&data[0], 4, cmp);
         if data[0] != 1 { return 9; }
         if data[3] != 4 { return 10; }
         if c_read_export() != 7 { return 11; }
@@ -75,7 +75,7 @@ int main() {
         if cb(p, 10) != 17 { return 16; }
         auto make = c_get_make();
         Big made2 = make(20);
-        if made2.a != 20 || made2.d != 23 { return 17; }
+        if made2.a != 20 or made2.d != 23 { return 17; }
         P q = P(5, 6);
         if c_vararg_struct_sum(2, p, q) != 18 { return 18; }
     }

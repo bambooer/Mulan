@@ -214,6 +214,15 @@ if(MUC_BUILD_TESTS)
             build "${MUC_PARA}" -o "${MUC_PARA_ST_EXE}" --cc "${CMAKE_C_COMPILER}")
   set_tests_properties(cli_single_thread_rejects_para PROPERTIES WILL_FAIL TRUE)
 
+  add_test(NAME cli_check_release_single_thread
+    COMMAND muc --release --single-thread --check
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/check_profile.mu")
+  add_test(NAME cli_run_local_exit_status
+    COMMAND "${CMAKE_COMMAND}" "-DMUC=$<TARGET_FILE:muc>"
+            "-DENTRY=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/exit_status.mu"
+            "-DCC=${CMAKE_C_COMPILER}" "-DEXT=${CMAKE_EXECUTABLE_SUFFIX}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_local_exit.cmake")
+
   set(MUC_LOOP "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/loop.mu")
   set(MUC_LOOP_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/loop${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_loop
@@ -509,8 +518,13 @@ if(MUC_BUILD_TESTS)
   set(MUC_EXTERN_VAR_EXE
       "${CMAKE_CURRENT_BINARY_DIR}/tests/extern_var${CMAKE_EXECUTABLE_SUFFIX}")
   add_test(NAME cli_build_run_extern_var
-    COMMAND muc build "${MUC_EXTERN_VAR}" -o "${MUC_EXTERN_VAR_EXE}" --run
-            --cc "${CMAKE_C_COMPILER}")
+    COMMAND ${CMAKE_COMMAND}
+            -DMUC=$<TARGET_FILE:muc>
+            -DCC=${CMAKE_C_COMPILER}
+            -DSOURCE=${MUC_EXTERN_VAR}
+            -DHELPER=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi/extern_var.c
+            -DOUTPUT=${MUC_EXTERN_VAR_EXE}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi/run_abi_test.cmake)
 
   set(MUC_EXPORT "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/export.mu")
   set(MUC_EXPORT_EXE "${CMAKE_CURRENT_BINARY_DIR}/tests/export${CMAKE_EXECUTABLE_SUFFIX}")
@@ -985,8 +999,9 @@ if(MUC_BUILD_TESTS)
     COMMAND ${CMAKE_COMMAND}
             -DMUC=$<TARGET_FILE:muc>
             -DCC=${CMAKE_C_COMPILER}
-            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi
-            -DBIN_DIR=${CMAKE_CURRENT_BINARY_DIR}/tests
+            -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi/abi_probe.mu
+            -DHELPER=${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi/helper.c
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/tests/abi_probe${CMAKE_EXECUTABLE_SUFFIX}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/abi/run_abi_test.cmake)
 
   set(MUC_VARIANT_TAGCHECK

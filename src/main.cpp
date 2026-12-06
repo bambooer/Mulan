@@ -16,6 +16,10 @@
 #include <unordered_set>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+
 #include "base/string_interner.hpp"
 #include "codegen/llvm_codegen.hpp"
 #include "config/target_info.hpp"
@@ -155,13 +159,20 @@ bool g_single_thread = false;
 std::uint32_t g_max_nesting = 256;
 constexpr std::uint32_t kMaxNestingLimit = 512;
 
+muc::BuildConfig selected_build_config() {
+  muc::BuildConfig build = g_build_config;
+  build.single_thread = g_single_thread;
+  if (g_debug_info_requested) build.debug_info = true;
+  return build;
+}
+
 struct FrontEnd {
   muc::SourceManager sources;
   muc::DiagnosticSink diag;
   muc::StringInterner interner;
   muc::TargetInfo target;
   muc::TypeTable types;
-  muc::BuildConfig build;
+  muc::BuildConfig build = selected_build_config();
   std::map<std::string, std::string> defines;
   std::uint32_t max_nesting = 256;
   std::vector<muc::UnitSource> units;
@@ -300,10 +311,8 @@ std::string default_output() {
 }
 
 int build_file(const char* path, const std::string& output, const std::string& cc, bool run,
-               const std::map<std::string, std::string>& defines,
-               const muc::BuildConfig& build) {
+               const std::map<std::string, std::string>& defines) {
   FrontEnd front_end;
-  front_end.build = build;
   front_end.defines = defines;
   if (!front_end.run(path)) return kExitFailure;
 
@@ -316,8 +325,9 @@ int build_file(const char* path, const std::string& output, const std::string& c
     return kExitFailure;
   }
 
-  const std::string link_command =
+  std::string link_command =
       shell_quote(cc) + " " + shell_quote(object_path) + " -o " + shell_quote(output);
+  if (front_end.target.os == muc::Os::Linux) link_command += " -lm";
   if (run_command(link_command) != 0) {
     std::cerr << "muc: linking failed: " << link_command << '\n';
     return kExitFailure;
@@ -327,10 +337,18 @@ int build_file(const char* path, const std::string& output, const std::string& c
 
   std::cout << "ok: " << output << '\n';
   if (!run) return kExitOk;
-  const int status = run_command(shell_quote(output));
-  if (status == 0) return kExitOk;
-  // Propagate the program's own exit code so scripts and tests can observe it.
-  return status > 0 && status < 256 ? status : kExitFailure;
+  std::cout.flush();
+  std::filesystem::path executable(output);
+  if (!executable.has_parent_path()) executable = std::filesystem::path(".") / executable;
+  const int status = run_command(shell_quote(executable.string()));
+#ifdef _WIN32
+  return status < 0 ? kExitFailure : status;
+#else
+  if (status == -1) return kExitFailure;
+  if (WIFEXITED(status)) return WEXITSTATUS(status);
+  if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+  return kExitFailure;
+#endif
 }
 
 int run_build(const std::vector<std::string>& args,
@@ -339,9 +357,6 @@ int run_build(const std::vector<std::string>& args,
   std::string output;
   std::string cc;
   bool run = false;
-  muc::BuildConfig build = g_build_config;
-  build.single_thread = g_single_thread;
-  if (g_debug_info_requested) build.debug_info = true;
   for (std::size_t i = 2; i < args.size(); ++i) {
     const std::string_view argument = args[i];
     if (argument == "-o" || argument == "--cc") {
@@ -372,7 +387,7 @@ int run_build(const std::vector<std::string>& args,
   }
   if (output.empty()) output = default_output();
   if (cc.empty()) cc = host_linker();
-  return build_file(path.c_str(), output, cc, run, defines, build);
+  return build_file(path.c_str(), output, cc, run, defines);
 }
 
 bool valid_define_name(std::string_view name) {
@@ -417,8 +432,7 @@ bool reserved_define_name(std::string_view name) {
 
 int dump_config(const std::map<std::string, std::string>& defines) {
   const TargetInfo target = muc::host_target();
-  muc::BuildConfig build = g_build_config;
-  build.single_thread = g_single_thread;
+  const muc::BuildConfig build = selected_build_config();
   std::cout << "target_os = TargetOS." << muc::target_os_member(target.os) << '\n'
             << "target_arch = TargetArch." << muc::target_arch_member(target.arch) << '\n'
             << "target_abi = TargetABI." << muc::target_abi_member(target.abi) << '\n'
