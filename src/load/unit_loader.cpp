@@ -155,9 +155,23 @@ class Loader {
                           const ast::Expr& expr) -> std::optional<UnitConstValue> {
       using namespace ast;
       if (expr.kind == NodeKind::IntLiteral) {
+        const auto& literal = static_cast<const IntLiteral&>(expr);
         UnitConstValue value;
-        value.integer = static_cast<std::int64_t>(
-            static_cast<const IntLiteral&>(expr).value);
+        switch (literal.suffix) {
+          case IntSuffix::U:
+            value.bits = 32;
+            value.is_unsigned = true;
+            break;
+          case IntSuffix::L: value.bits = 64; break;
+          case IntSuffix::UL:
+            value.bits = 64;
+            value.is_unsigned = true;
+            break;
+          case IntSuffix::None:
+            value.bits = literal.value <= 0x7FFFFFFFULL ? 32 : 64;
+            break;
+        }
+        value.integer = static_cast<std::int64_t>(literal.value);
         return value;
       }
       if (expr.kind == NodeKind::BoolLiteral) {
@@ -206,36 +220,65 @@ class Loader {
             value.boolean = lhs->boolean || rhs->boolean;
             break;
           case BinaryOp::Add:
-            if (__builtin_add_overflow(lhs->integer, rhs->integer, &value.integer)) {
-              return std::nullopt;
-            }
-            break;
           case BinaryOp::Subtract:
-            if (__builtin_sub_overflow(lhs->integer, rhs->integer, &value.integer)) {
-              return std::nullopt;
-            }
-            break;
           case BinaryOp::Multiply:
-            if (__builtin_mul_overflow(lhs->integer, rhs->integer, &value.integer)) {
-              return std::nullopt;
-            }
-            break;
           case BinaryOp::Divide:
-            if (rhs->integer == 0) return std::nullopt;
-            if (lhs->integer == std::numeric_limits<std::int64_t>::min() &&
-                rhs->integer == -1) {
+          case BinaryOp::Remainder: {
+            if ((binary.op == BinaryOp::Divide || binary.op == BinaryOp::Remainder) &&
+                rhs->integer == 0) {
               return std::nullopt;
             }
-            value.integer = lhs->integer / rhs->integer;
-            break;
-          case BinaryOp::Remainder:
-            if (rhs->integer == 0) return std::nullopt;
-            if (lhs->integer == std::numeric_limits<std::int64_t>::min() &&
-                rhs->integer == -1) {
-              return std::nullopt;
+            const int bits = std::max(lhs->bits, rhs->bits);
+            const bool is_unsigned = lhs->is_unsigned || rhs->is_unsigned;
+            if (is_unsigned) {
+              const std::uint64_t left = static_cast<std::uint64_t>(lhs->integer);
+              const std::uint64_t right = static_cast<std::uint64_t>(rhs->integer);
+              std::uint64_t raw = 0;
+              switch (binary.op) {
+                case BinaryOp::Add: raw = left + right; break;
+                case BinaryOp::Subtract: raw = left - right; break;
+                case BinaryOp::Multiply: raw = left * right; break;
+                case BinaryOp::Divide: raw = left / right; break;
+                case BinaryOp::Remainder: raw = left % right; break;
+                default: break;
+              }
+              if (bits < 64) raw &= (std::uint64_t{1} << bits) - 1;
+              value.integer = static_cast<std::int64_t>(raw);
+              value.bits = bits;
+              value.is_unsigned = true;
+            } else {
+              switch (binary.op) {
+                case BinaryOp::Add:
+                  if (__builtin_add_overflow(lhs->integer, rhs->integer, &value.integer)) {
+                    return std::nullopt;
+                  }
+                  break;
+                case BinaryOp::Subtract:
+                  if (__builtin_sub_overflow(lhs->integer, rhs->integer, &value.integer)) {
+                    return std::nullopt;
+                  }
+                  break;
+                case BinaryOp::Multiply:
+                  if (__builtin_mul_overflow(lhs->integer, rhs->integer, &value.integer)) {
+                    return std::nullopt;
+                  }
+                  break;
+                case BinaryOp::Divide:
+                case BinaryOp::Remainder:
+                  if (lhs->integer == std::numeric_limits<std::int64_t>::min() &&
+                      rhs->integer == -1) {
+                    return std::nullopt;
+                  }
+                  value.integer = binary.op == BinaryOp::Divide
+                                      ? lhs->integer / rhs->integer
+                                      : lhs->integer % rhs->integer;
+                  break;
+                default: break;
+              }
+              value.bits = bits;
             }
-            value.integer = lhs->integer % rhs->integer;
             break;
+          }
           case BinaryOp::ShiftLeft:
             if (rhs->integer < 0 || rhs->integer >= 64) return std::nullopt;
             value.integer = static_cast<std::int64_t>(
@@ -243,8 +286,17 @@ class Loader {
                 << static_cast<unsigned>(rhs->integer));
             break;
           case BinaryOp::ShiftRight:
-            if (rhs->integer < 0 || rhs->integer >= 64) return std::nullopt;
-            value.integer = lhs->integer >> rhs->integer;
+            if (rhs->integer < 0 || rhs->integer >= lhs->bits) return std::nullopt;
+            if (lhs->is_unsigned) {
+              value.integer = static_cast<std::int64_t>(
+                  static_cast<std::uint64_t>(lhs->integer) >>
+                  static_cast<unsigned>(rhs->integer));
+              value.bits = lhs->bits;
+              value.is_unsigned = true;
+            } else {
+              value.integer = lhs->integer >> rhs->integer;
+              value.bits = lhs->bits;
+            }
             break;
           case BinaryOp::BitAnd: value.integer = lhs->integer & rhs->integer; break;
           case BinaryOp::BitOr: value.integer = lhs->integer | rhs->integer; break;
@@ -260,21 +312,25 @@ class Loader {
                                          : lhs->integer != rhs->integer;
             break;
           case BinaryOp::Less:
-            value.is_bool = true;
-            value.boolean = lhs->integer < rhs->integer;
-            break;
           case BinaryOp::LessEqual:
-            value.is_bool = true;
-            value.boolean = lhs->integer <= rhs->integer;
-            break;
           case BinaryOp::Greater:
+          case BinaryOp::GreaterEqual: {
             value.is_bool = true;
-            value.boolean = lhs->integer > rhs->integer;
+            if (lhs->is_unsigned || rhs->is_unsigned) {
+              const auto left = static_cast<std::uint64_t>(lhs->integer);
+              const auto right = static_cast<std::uint64_t>(rhs->integer);
+              if (binary.op == BinaryOp::Less) value.boolean = left < right;
+              if (binary.op == BinaryOp::LessEqual) value.boolean = left <= right;
+              if (binary.op == BinaryOp::Greater) value.boolean = left > right;
+              if (binary.op == BinaryOp::GreaterEqual) value.boolean = left >= right;
+            } else {
+              if (binary.op == BinaryOp::Less) value.boolean = lhs->integer < rhs->integer;
+              if (binary.op == BinaryOp::LessEqual) value.boolean = lhs->integer <= rhs->integer;
+              if (binary.op == BinaryOp::Greater) value.boolean = lhs->integer > rhs->integer;
+              if (binary.op == BinaryOp::GreaterEqual) value.boolean = lhs->integer >= rhs->integer;
+            }
             break;
-          case BinaryOp::GreaterEqual:
-            value.is_bool = true;
-            value.boolean = lhs->integer >= rhs->integer;
-            break;
+          }
           default: return std::nullopt;
         }
         return value;
