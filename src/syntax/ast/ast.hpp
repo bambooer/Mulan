@@ -757,6 +757,9 @@ struct InterfaceMethodDecl {
   bool returns_const_ref = false;
   bool is_operator = false;
   InternedString operator_symbol;  // e.g. "+", "[]"
+  std::vector<InternedString> type_params;
+  std::vector<ConstraintExpr*> type_constraints;
+  std::vector<bool> value_params;
   BlockStmt* body = nullptr;  // default method body, if any
 };
 

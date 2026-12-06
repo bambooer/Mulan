@@ -1859,6 +1859,47 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
       continue;
     }
     method.name = intern(advance());
+    std::vector<InternedString> method_type_params;
+    std::vector<ast::ConstraintExpr*> method_type_constraints;
+    std::vector<bool> method_value_params;
+    if (at(TokenKind::Less)) {
+      if (!modifier_static) {
+        error(peek(), DiagId::SemaUnsupported,
+              "interface method-level type parameters are only supported on static methods");
+        skip_statement();
+        continue;
+      }
+      advance();  // '<'
+      do {
+        if (!at(TokenKind::Identifier)) {
+          error(peek(), DiagId::ParseExpectedToken,
+                "expected a method type parameter name");
+          break;
+        }
+        method_type_params.push_back(intern(advance()));
+        bool is_value_param = false;
+        if (match(TokenKind::Colon)) {
+          if (at(TokenKind::KwIsize) &&
+              (peek(1).kind == TokenKind::Comma ||
+               peek(1).kind == TokenKind::Greater)) {
+            advance();
+            is_value_param = true;
+            method_type_constraints.push_back(nullptr);
+          } else {
+            method_type_constraints.push_back(parse_constraint());
+          }
+        } else {
+          method_type_constraints.push_back(nullptr);
+        }
+        method_value_params.push_back(is_value_param);
+      } while (match(TokenKind::Comma));
+      if (!consume_greater()) {
+        error_expected("'>'");
+        skip_statement();
+        continue;
+      }
+    }
+    ScopedTypeParams method_type_params_scope(*this, method_type_params, interner_);
     if (!expect(TokenKind::LParen, "'('")) {
       skip_statement();
       continue;
@@ -1887,6 +1928,9 @@ ast::InterfaceDecl* Parser::parse_interface_decl(ast::Visibility visibility,
     } else if (!expect(TokenKind::Semicolon, "';'")) {
       skip_statement();
     }
+    method.type_params = std::move(method_type_params);
+    method.type_constraints = std::move(method_type_constraints);
+    method.value_params = std::move(method_value_params);
     methods.push_back(method);
   }
   if (!expect(TokenKind::RBrace, "'}'")) {

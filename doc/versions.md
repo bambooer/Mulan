@@ -4644,3 +4644,13 @@ Static interface default methods.
 - Different defaults from unrelated interfaces for the same signature make `T.f()` an explicit `E_SEMA_DUPLICATE_NAME` unless T provides its own member; a child interface may redeclare the same static default as an explicit resolution; a derived default wins over its base interface without becoming ambiguous.
 - Static operators remain declaration-only. Generic method-level type parameters on interface static members remain with the static-generics follow-up.
 - Tests: `static_interface_default` (plain, override, generic type, `I.f()`, child redeclare), negatives `static_interface_default_conflict`, `_missing`, `_self`; 694/694 regression, 494/494 unit, 304/304 CTest. Spec 09 S09.3.R02.10, decision 86.
+
+#### build 708 — 2026-12-07
+
+Interface static methods with method-level type parameters and generic defaults.
+
+- `ast::InterfaceMethodDecl` and `InterfaceSig` carry `type_params`/`type_constraints`/`value_params`; the interface parser accepts `<...>` on static interface methods and creates a scoped method type-parameter environment.
+- Static conformance matches generic interface members structurally: method type parameters are compared by position through the AST (including nested generic/pointer/array/function types), so concrete generic static methods satisfy bodyless generic requirements.
+- Generic static interface defaults are instantiated per call. `S.make<U>(...)`, `I.make<U>(...)`, `I<int>.make<U>(...)`, and calls through `T: I` constraints all resolve; unrelated multiple generic defaults report `E_SEMA_DUPLICATE_NAME`, a derived interface default wins, and a concrete matching member overrides.
+- A synthetic stable `ast::FuncDecl` wraps a generic interface default so the normal generic-method inference/instantiation machinery can be reused. Method-level generic defaults whose signature/body mentions `Self` remain unsupported for now.
+- Tests: `interface_static_generic`, `interface_static_generic_default`, negative `interface_static_generic_conflict`; 697/697 regression, 494/494 unit, 304/304 CTest. Spec 09 S09.3.R02.10, decisions 83/86.

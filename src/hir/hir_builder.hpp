@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -409,6 +410,10 @@ class HirBuilder {
   // Synthesizes static defaults for a concrete type (non-generic path).
   void synthesize_static_interface_defaults(TypeId instance,
                                             const std::vector<TypeId>& interfaces);
+  // Stable synthetic FuncDecl for an interface static default, used by generic
+  // static-default instantiation.
+  [[nodiscard]] const ast::FuncDecl* synthetic_interface_func(
+      const ast::InterfaceMethodDecl& method);
   // Synthesizes an interface-scoped static default for `I.f()` (Self-free only).
   [[nodiscard]] std::optional<FuncId> synthesize_static_interface_default(
       TypeId interface_type, const InterfaceSig& signature);
@@ -613,6 +618,9 @@ class HirBuilder {
     bool returns_const_ref = false;
     bool is_operator = false;
     InternedString operator_symbol;
+    std::vector<InternedString> type_params;
+    std::vector<ast::ConstraintExpr*> type_constraints;
+    std::vector<bool> value_params;
     const ast::InterfaceMethodDecl* declaration = nullptr;
   };
   std::unordered_map<std::string, std::pair<const ast::InterfaceDecl*, std::uint32_t>>
@@ -761,6 +769,9 @@ class HirBuilder {
   [[nodiscard]] GenericMethodResolution resolve_generic_method_decl(
       TypeId owner, InternedString name);
   std::unordered_map<std::string, FuncId> generic_method_instances_;
+  std::deque<ast::FuncDecl> synthetic_func_decls_;
+  std::unordered_map<const ast::InterfaceMethodDecl*, const ast::FuncDecl*>
+      synthetic_interface_funcs_;
   std::unordered_map<std::string, TypeId> generic_instances_;
   std::unordered_set<std::string> generic_in_progress_;
   std::unordered_map<InternedString, TypeId> type_bindings_;
