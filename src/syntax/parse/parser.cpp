@@ -3277,7 +3277,8 @@ ast::Stmt* Parser::parse_if_statement() {
   ast::Stmt* else_branch = nullptr;
   if (match(TokenKind::KwElse)) {
     if (at(TokenKind::KwIf)) {
-      else_branch = parse_if_statement();
+      // Re-enter through parse_statement so each else-if contributes to the nesting limit.
+      else_branch = parse_statement();
     } else if (at(TokenKind::LBrace)) {
       else_branch = parse_block();
     } else {
