@@ -348,13 +348,22 @@ MU_TEST(directives, rejects_excessive_parenthesized_condition_nesting) {
   CHECK(spliced.diag.has_errors());
 }
 
+MU_TEST(directives, promotes_small_integer_operands_to_int) {
+  Spliced promoted(
+      "const byte B = 200;\n"
+      "const char C = 100;\n"
+      "#if B + C == 300 and not (B < C) { int selected; }\n");
+  CHECK(!promoted.diag.has_errors());
+  CHECK(promoted.has("selected"));
+}
+
 MU_TEST(directives, applies_width_aware_mixed_integer_promotions) {
   Spliced signed_wider("#if -1L < 1u { int selected; }\n");
   CHECK(!signed_wider.diag.has_errors());
   CHECK(signed_wider.has("selected"));
 
   Spliced unsigned_same_width(
-      "#if -1 < 1u and (-1 / 2u) == 2147483647u { int selected; }\n");
+      "#if -1 > 1u and (-1 / 2u) == 2147483647u { int selected; }\n");
   CHECK(!unsigned_same_width.diag.has_errors());
   CHECK(unsigned_same_width.has("selected"));
 }

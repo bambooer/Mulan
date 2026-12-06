@@ -54,6 +54,14 @@ std::uint64_t as_unsigned_bits(std::int64_t value, int bits) {
   return bits >= 64 ? raw : raw & ((std::uint64_t{1} << bits) - 1);
 }
 
+// C-style integer promotion: byte/char/short/ushort operands become int before use.
+Value promoted(Value value) {
+  if (value.kind != Value::Kind::Int || value.bits >= 32) return value;
+  value.bits = 32;
+  value.is_unsigned = false;
+  return value;
+}
+
 enum class TypeKindish { Other, Int, Bool };
 
 Value unit_const_value(const UnitConstValue& constant) {
@@ -211,6 +219,8 @@ class Evaluator {
         fail(span, "comparison operands have different types");
         return Value{Value::Kind::Bool, 0, false, {}, {}};
       }
+      lhs = promoted(lhs);
+      rhs = promoted(rhs);
       bool result = false;
       if (lhs.kind == Value::Kind::Int) {
         if (common_unsigned(lhs, rhs)) {
@@ -277,6 +287,8 @@ class Evaluator {
         fail(span, "arithmetic requires integer operands");
         return Value{};
       }
+      lhs = promoted(lhs);
+      rhs = promoted(rhs);
       const int bits = std::max(lhs.bits, rhs.bits);
       const bool is_unsigned = common_unsigned(lhs, rhs);
       const std::uint64_t left = as_unsigned_bits(lhs.integer, bits);
@@ -299,6 +311,8 @@ class Evaluator {
         fail(span, "arithmetic requires integer operands");
         return Value{};
       }
+      lhs = promoted(lhs);
+      rhs = promoted(rhs);
       if ((kind == TokenKind::Slash || kind == TokenKind::Percent) && rhs.integer == 0) {
         fail(span, "division by zero in directive condition");
         return Value{};
@@ -341,6 +355,7 @@ class Evaluator {
         fail(op.span, "unary sign requires a number");
         return Value{};
       }
+      if (operand.kind == Value::Kind::Int) operand = promoted(operand);
       if (op.kind == TokenKind::Minus) {
         if (operand.kind == Value::Kind::Float) {
           operand.floating = -operand.floating;
