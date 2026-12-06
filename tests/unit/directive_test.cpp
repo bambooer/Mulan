@@ -322,3 +322,10 @@ MU_TEST(directives, loads_selected_imports_before_evaluating_the_next_condition)
   CHECK_EQ(visited[0], std::string("pkg.first"));
   CHECK_EQ(visited[1], std::string("pkg.second"));
 }
+
+MU_TEST(directives, records_internal_manifest_constants) {
+  Spliced s("internal const int INTERNAL_SIZE = 4;\n"
+            "#if INTERNAL_SIZE == 4 {\nint visible;\n}\n");
+  CHECK(!s.diag.has_errors());
+  CHECK(s.has("visible"));
+}
