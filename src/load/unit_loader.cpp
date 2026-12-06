@@ -8,6 +8,7 @@
 
 #include "load/unit_loader.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <unordered_map>
