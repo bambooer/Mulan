@@ -8,6 +8,7 @@
 
 #include "config/target_info.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -311,7 +312,8 @@ std::string TargetInfo::describe() const {
 
 Result<TargetInfo, TargetErrorInfo> parse_target(std::string_view triple) {
   const auto parts = split_triple(triple);
-  if (parts.size() < 3) {
+  if (parts.size() < 3 || parts.size() > 4 ||
+      std::find(parts.begin(), parts.end(), std::string_view{}) != parts.end()) {
     return Result<TargetInfo, TargetErrorInfo>::err(
         {TargetError::MalformedTriple,
          "malformed target triple '" + std::string(triple) +
@@ -324,15 +326,9 @@ Result<TargetInfo, TargetErrorInfo> parse_target(std::string_view triple) {
         {TargetError::UnknownArch, "unknown target architecture '" + std::string(parts[0]) + "'"});
   }
 
-  std::size_t os_index = 0;
-  std::optional<Os> os;
-  for (std::size_t i = 1; i < parts.size(); ++i) {
-    if (auto candidate = os_from(parts[i])) {
-      os = candidate;
-      os_index = i;
-      break;
-    }
-  }
+  // Accept the vendor-less <arch>-<os>-<abi> spelling as well as a full triple.
+  const std::size_t os_index = parts.size() == 3 && os_from(parts[1]) ? 1 : 2;
+  const auto os = os_from(parts[os_index]);
   if (!os) {
     return Result<TargetInfo, TargetErrorInfo>::err(
         {TargetError::UnknownOs, "unknown target OS in '" + std::string(triple) + "'"});

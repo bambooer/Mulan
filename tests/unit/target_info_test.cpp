@@ -128,3 +128,13 @@ MU_TEST(target, describe_lists_the_important_facts) {
   CHECK(text.find("data-layout e-m:w") != std::string::npos);
   CHECK(text.find("eh msvc-seh") != std::string::npos);
 }
+
+MU_TEST(target, rejects_triples_with_empty_or_unconsumed_components) {
+  for (const auto* triple : {"x86_64--linux-gnu", "x86_64-unknown-linux-extra-gnu",
+                             "x86_64-unknown-linux-"}) {
+    const auto parsed = muc::parse_target(triple);
+    CHECK(!parsed.has_value());
+    CHECK(parsed.error().kind == muc::TargetError::MalformedTriple);
+  }
+  CHECK(muc::parse_target("aarch64-linux-musl").has_value());
+}

@@ -79,24 +79,20 @@ std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
   return std::nullopt;
 }
 
-TypeId TypeTable::composite(std::uint64_t key, TypeInfo info) const {
-  const auto found = composites_.find(key);
-  if (found != composites_.end()) return found->second;
-  const auto id = static_cast<std::uint32_t>(types_.size());
-  types_.push_back(std::move(info));
-  composites_.emplace(key, TypeId{id});
-  return TypeId{id};
-}
-
 TypeId TypeTable::pointer_to(TypeId element) const {
+  if (auto found = pointer_types_.find(element.value()); found != pointer_types_.end()) {
+    return found->second;
+  }
   TypeInfo info;
   info.kind = TypeKind::Pointer;
   info.bits = pointer_bits_;
   info.align = static_cast<std::uint32_t>(pointer_align_);
   info.element = element;
   info.name = std::string(types_[element.value()].name) + "*";
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32);
-  return composite(key, std::move(info));
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  pointer_types_.emplace(element.value(), id);
+  return id;
 }
 
 TypeId TypeTable::weak_to(TypeId element) const {
@@ -115,12 +111,18 @@ TypeId TypeTable::weak_to(TypeId element) const {
 }
 
 TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
+  assert(length <= 0xFFFFFFFFu && "array length is limited to 32 bits");
+  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) | length;
+  if (auto found = array_types_.find(key); found != array_types_.end()) return found->second;
   TypeInfo info;
   info.kind = TypeKind::Array;
   info.element = element;
   info.length = length;
-  info.bits = types_[element.value()].bits * length;
-  info.align = types_[element.value()].align;
+  const TypeInfo& layout = this->info(element);
+  info.bits = layout.bits * length;
+  info.align = layout.align;
+  // A class handle has a known width even while its object fields are being declared.
+  info.is_complete = layout.is_complete || layout.kind == TypeKind::Class;
   // Nested arrays read outermost-first: `T[2][4]` is two `T[4]` rows.
   const std::string suffix = "[" + std::to_string(length) + "]";
   const std::string& base = types_[element.value()].name;
@@ -128,12 +130,16 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   info.name = bracket == std::string::npos
                   ? base + suffix
                   : base.substr(0, bracket) + suffix + base.substr(bracket);
-  assert(length <= 0xFFFFFFFFu && "array length is limited to 32 bits");
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) | (length & 0xFFFFFFFFu);
-  return composite(key, std::move(info));
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  array_types_.emplace(key, id);
+  return id;
 }
 
 TypeId TypeTable::dynamic_array_of(TypeId element) const {
+  if (auto found = dynamic_array_types_.find(element.value()); found != dynamic_array_types_.end()) {
+    return found->second;
+  }
   TypeInfo info;
   info.kind = TypeKind::DynamicArray;
   info.element = element;
@@ -145,9 +151,10 @@ TypeId TypeTable::dynamic_array_of(TypeId element) const {
   info.name = bracket == std::string::npos
                   ? base + suffix
                   : base.substr(0, bracket) + suffix + base.substr(bracket);
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) |
-                            0xFFFFFF00ull;
-  return composite(key, std::move(info));
+  const TypeId id{static_cast<std::uint32_t>(types_.size())};
+  types_.push_back(std::move(info));
+  dynamic_array_types_.emplace(element.value(), id);
+  return id;
 }
 
 TypeId TypeTable::struct_type(std::string name,
@@ -182,7 +189,7 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
   std::uint64_t offset = 0;
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
+    const TypeInfo& field = this->info(spec.type);
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     const std::uint32_t placement = packed ? 1 : field_align;
     offset = (offset + placement - 1) / placement * placement;
@@ -243,7 +250,7 @@ void TypeTable::complete_union(TypeId id, const std::vector<StructFieldSpec>& fi
   std::uint64_t max_size = 0;
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
+    const TypeInfo& field = this->info(spec.type);
     info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
                            spec.is_const});
     max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
@@ -270,7 +277,7 @@ TypeId TypeTable::union_type(std::string key, std::string display_name,
   std::uint64_t max_size = 0;
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
+    const TypeInfo& field = this->info(spec.type);
     info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
                            spec.is_const});
     max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
@@ -326,7 +333,7 @@ TypeId TypeTable::function_pointer_type(const std::vector<TypeId>& params,
   mix(is_unsafe ? 1u : 0u);
   mix(is_noexcept ? 2u : 0u);
   for (TypeId param : params) mix(param.value());
-  if (const auto found = composites_.find(key); found != composites_.end()) {
+  if (const auto found = callable_types_.find(key); found != callable_types_.end()) {
     return found->second;
   }
   TypeInfo info;
@@ -342,7 +349,7 @@ TypeId TypeTable::function_pointer_type(const std::vector<TypeId>& params,
   }
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
-  composites_.emplace(key, id);
+  callable_types_.emplace(key, id);
   return id;
 }
 
@@ -357,7 +364,7 @@ TypeId TypeTable::delegate_type(const std::vector<TypeId>& params, TypeId return
   mix(is_unsafe ? 1u : 0u);
   mix(is_noexcept ? 2u : 0u);
   for (TypeId param : params) mix(param.value());
-  if (const auto found = composites_.find(key); found != composites_.end()) {
+  if (const auto found = callable_types_.find(key); found != callable_types_.end()) {
     return found->second;
   }
   TypeInfo info;
@@ -373,7 +380,7 @@ TypeId TypeTable::delegate_type(const std::vector<TypeId>& params, TypeId return
   }
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
-  composites_.emplace(key, id);
+  callable_types_.emplace(key, id);
   return id;
 }
 
@@ -424,7 +431,7 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
   std::uint64_t offset = 8;
   std::uint32_t object_align = pointer_align_;
   for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
+    const TypeInfo& field = this->info(spec.type);
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     offset = (offset + field_align - 1) / field_align * field_align;
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
@@ -485,7 +492,7 @@ void TypeTable::complete_struct(TypeId id, const std::vector<StructFieldSpec>& f
   std::uint64_t offset = 0;
   std::uint32_t natural_align = 1;
   for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
+    const TypeInfo& field = this->info(spec.type);
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     const std::uint32_t placement = packed ? 1 : field_align;
     offset = (offset + placement - 1) / placement * placement;
@@ -509,7 +516,7 @@ void TypeTable::complete_class(TypeId id, const std::vector<StructFieldSpec>& fi
   std::uint64_t offset = 8;
   std::uint32_t object_align = pointer_align_;
   for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
+    const TypeInfo& field = this->info(spec.type);
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     offset = (offset + field_align - 1) / field_align * field_align;
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
@@ -556,7 +563,7 @@ void TypeTable::complete_variant(TypeId id,
     std::uint32_t align = 1;
     lowered.payload_offsets.clear();
     for (TypeId payload : alt.payload) {
-      const TypeInfo& type = types_[payload.value()];
+      const TypeInfo& type = this->info(payload);
       const std::uint32_t type_align = type.align == 0 ? 1 : type.align;
       offset = (offset + type_align - 1) / type_align * type_align;
       lowered.payload_offsets.push_back(static_cast<std::uint32_t>(offset));
@@ -616,8 +623,6 @@ TypeId TypeTable::const_type(TypeId base) const {
   TypeInfo wrapper;
   wrapper.kind = TypeKind::Const;
   wrapper.element = base;
-  wrapper.bits = info(base).bits;
-  wrapper.align = info(base).align;
   wrapper.name = "const " + std::string(name(base));
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(wrapper));
@@ -627,8 +632,17 @@ TypeId TypeTable::const_type(TypeId base) const {
 
 const TypeInfo& TypeTable::info(TypeId id) const {
   assert(id.valid() && id.value() < types_.size());
-  const TypeInfo& type = types_[id.value()];
-  if (type.kind == TypeKind::Const && type.element.valid()) return info(type.element);
+  TypeInfo& type = types_[id.value()];
+  if (type.kind == TypeKind::Const) return info(type.element);
+  // An array may be interned while its (possibly nested) element is a forward declaration.
+  if (type.kind == TypeKind::Array && !type.is_complete) {
+    const TypeInfo& element = info(type.element);
+    if (element.is_complete) {
+      type.bits = element.bits * type.length;
+      type.align = element.align;
+      type.is_complete = true;
+    }
+  }
   return type;
 }
 
@@ -734,8 +748,9 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
       return true;
     }
   }
-  if ((kind(from) == TypeKind::DynamicArray || kind(from) == TypeKind::Array) &&
-      (kind(to) == TypeKind::DynamicArray || kind(to) == TypeKind::Array)) {
+  if ((is_dynamic_array(from) && is_dynamic_array(to)) ||
+      (kind(from) == TypeKind::Array && kind(to) == TypeKind::Array &&
+       info(from).length == info(to).length)) {
     const TypeId from_element = info(from).element;
     const TypeId to_element = info(to).element;
     if (is_const(to_element) && !is_const(from_element) &&
@@ -749,6 +764,8 @@ bool TypeTable::implicitly_convertible(TypeId from, TypeId to) const {
   }
   if (is_class(from) && is_weak(to)) return info(to).element == from;
 
+  // Numeric widening initializes a fresh value, including a const-qualified target.
+  to = unqualified(to);
   const TypeKind target = kind(to);
   switch (kind(from)) {
     case TypeKind::Float: return target == TypeKind::Double;

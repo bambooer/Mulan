@@ -148,7 +148,7 @@ class TypeTable {
   TypeId pointer_to(TypeId element) const;
   TypeId weak_to(TypeId element) const;
   TypeId array_of(TypeId element, std::uint64_t length) const;
-  // `T[]` (rank 1), `T[,]` (rank 2), `T[,,]` (rank 3); the rank is part of the type.
+  // `T[]` is a one-dimensional reference-counted array; its element may be a static array.
   TypeId dynamic_array_of(TypeId element) const;
 
   // Registers an aggregate placeholder so self-referential pointer/weak/array fields can
@@ -169,7 +169,7 @@ class TypeTable {
   TypeId declare_variant(std::string key, std::string display_name) const;
   void complete_variant(TypeId id, const std::vector<VariantAlt>& alternatives) const;
   [[nodiscard]] bool is_complete(TypeId id) const {
-    return valid(id) && types_[id.value()].is_complete;
+    return valid(id) && info(id).is_complete;
   }
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
@@ -284,11 +284,13 @@ class TypeTable {
   [[nodiscard]] bool integer_fits(TypeId id, std::uint64_t value) const;
 
  private:
-  [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info) const;
   [[nodiscard]] bool needs_lifecycle(TypeId id, std::vector<std::uint32_t>& visiting) const;
 
   mutable std::vector<TypeInfo> types_;
-  mutable std::unordered_map<std::uint64_t, TypeId> composites_;
+  mutable std::unordered_map<std::uint32_t, TypeId> pointer_types_;
+  mutable std::unordered_map<std::uint32_t, TypeId> dynamic_array_types_;
+  mutable std::unordered_map<std::uint64_t, TypeId> array_types_;
+  mutable std::unordered_map<std::uint64_t, TypeId> callable_types_;
   mutable std::unordered_map<std::string, TypeId> named_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> dynamic_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> weak_types_;
