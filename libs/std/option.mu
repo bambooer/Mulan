@@ -21,9 +21,9 @@ extend Option<T> {
     T unwrap_or(T fallback) const {
         match this {
             Some(item): { return item; }
-            None: { return fallback; }
+            None: { }
         }
-        return fallback;
+        return move fallback;
     }
 
     T unwrap() const {
@@ -53,4 +53,23 @@ public bool is_none<T>(Option<T> value) {
 
 public T unwrap_or<T>(Option<T> value, T fallback) {
     return value.unwrap_or(fallback);
+}
+
+// Consume the option and move the payload out. Use this instead of `unwrap()` when T is
+// move-only: `unwrap()` borrows the option and can only copy the payload.
+public T take<T>(Option<T> value) {
+    match move value {
+        Some(item): { return move item; }
+        None: { throw InvalidOperationError(); }
+    }
+    throw InvalidOperationError();
+}
+
+// Consuming variant of `unwrap_or` for move-only payloads/fallbacks.
+public T take_or<T>(Option<T> value, T fallback) {
+    match move value {
+        Some(item): { return move item; }
+        None: { }
+    }
+    return move fallback;
 }

@@ -2615,6 +2615,7 @@ HirBuilder::MethodResolution HirBuilder::resolve_method(TypeId owner, InternedSt
     resolution.found = false;
     resolution.const_violation = true;
   }
+  if (resolution.found) activate_extension_method(resolution.id);
   return resolution;
 }
 
@@ -2622,6 +2623,14 @@ std::optional<FuncId> HirBuilder::find_method(TypeId owner, InternedString name)
   const MethodResolution resolution = resolve_method(owner, name);
   if (resolution.found) return resolution.id;
   return std::nullopt;
+}
+
+void HirBuilder::activate_extension_method(FuncId id) {
+  if (!id.valid()) return;
+  const auto found = lazy_extension_bodies_.find(id.value());
+  if (found == lazy_extension_bodies_.end()) return;
+  bodies_.push_back(std::move(found->second));
+  lazy_extension_bodies_.erase(found);
 }
 
 std::optional<FuncId> HirBuilder::find_static_method(TypeId owner, InternedString name) {
@@ -3408,8 +3417,13 @@ void HirBuilder::declare_builtin_extension_methods(std::string_view base_name,
     for (std::size_t i = 0; i < extension.type_params.size(); ++i) {
       bindings.emplace_back(extension.type_params[i], arguments[i]);
     }
-    bodies_.push_back({id, method, nullptr, instance, this_local, method->is_const_method,
-                       extension.unit, std::move(bindings), {}, false, {}});
+    // Extension methods on a generic type are checked on first call: an unused method must
+    // not reject an instantiation whose type argument cannot support it (`Option<T>` with a
+    // move-only T and an unused copying `unwrap`).
+    lazy_extension_bodies_.emplace(
+        id.value(), BodyEntry{id, method, nullptr, instance, this_local,
+                              method->is_const_method, extension.unit,
+                              std::move(bindings), {}, false, {}});
   }
   type_bindings_ = saved_bindings;
   current_unit_ = saved_unit;

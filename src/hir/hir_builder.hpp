@@ -410,6 +410,8 @@ class HirBuilder {
 
   void error(Span span, DiagId id, std::string message,
              std::vector<std::string> notes = {});
+  // Queues the body of a generic-extension method the first time a call resolves it.
+  void activate_extension_method(FuncId id);
   [[nodiscard]] std::string type_name(TypeId type) const;
 
   std::vector<const ast::Program*> programs_;
@@ -760,6 +762,9 @@ class HirBuilder {
   // A unit is reachable by name only through a direct `use` edge (or from itself).
   [[nodiscard]] bool unit_imported(std::uint32_t unit) const;
   std::vector<BodyEntry> bodies_;
+  // Bodies of methods synthesized from generic extensions (`extend Option<T>`); they are
+  // checked only when the method is actually resolved by a call.
+  std::unordered_map<std::uint32_t, BodyEntry> lazy_extension_bodies_;
   // Set while a generic instance body is built; error() copies these notes (innermost first).
   std::vector<std::string> current_instance_notes_;
   // Nesting depth of generic type instantiations currently being expanded (S10.5.R03.4).

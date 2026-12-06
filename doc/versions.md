@@ -3981,6 +3981,15 @@ Release match bindings on normal arm completion and port weak cases.
 - Port class_weak and class_weak_clear (weak fields auto-clear on destroy/overwrite).
 - Full CTest 294/294; regression 295/295.
 
+#### build 695 — 2026-12-06
+
+Lazy generic-extension method bodies and move-only Option extraction.
+
+- Extension methods synthesized from a generic target (`extend Option<T>`) now get signatures eagerly but bodies are checked on first call. An unused method no longer rejects the instance for a type argument it cannot support: `Option<move-only>` used with `is_some()` no longer instantiates `unwrap`.
+- `std.option` adds `take(Option<T>)` and `take_or(Option<T>, T)` for consuming extraction of move-only payloads; `unwrap_or` moves its fallback internally. `unwrap()` remains a borrowing method for copyable payloads.
+- Spec 12 S12.4.R06.2 documents the per-call body check.
+- Regression: positive `option_take`; 649/649.
+
 #### build 694 — 2026-12-06
 
 Match pattern reachability, or-pattern consistency, and const-ref arguments.
