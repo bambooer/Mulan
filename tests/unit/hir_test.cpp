@@ -22,6 +22,7 @@
 #include "syntax/ast/ast.hpp"
 #include "syntax/lex/lexer.hpp"
 #include "syntax/parse/parser.hpp"
+#include "string_test_prelude.hpp"
 #include "test_framework.hpp"
 #include "types/type_table.hpp"
 
@@ -39,6 +40,9 @@ struct Lowered {
   muc::hir::HirUnit unit;
 
   explicit Lowered(std::string text) : target(muc::host_target()), types(target) {
+    if (muctest::needs_string_prelude(text)) {
+      text = std::string(muctest::kStringPrelude) + text;
+    }
     file = sources.add_file("test.mu", std::move(text));
     tokens = muc::Lexer(sources, file, diag).tokenize();
     muc::Parser parser(tokens, sources, interner, diag);
@@ -243,7 +247,8 @@ MU_TEST(hir, reports_declaration_errors) {
 MU_TEST(hir, reports_call_and_unsupported_errors) {
   CHECK(Lowered("int g(int a) { return a; }\nint f() { return g(); }\n")
             .reports(muc::DiagId::SemaArgumentCount));
-  CHECK(Lowered("int f() { return \"text\"; }\n")
+  CHECK(Lowered(std::string(muctest::kStringPrelude) +
+                "int f() { return \"text\"; }\n")
             .reports(muc::DiagId::SemaTypeMismatch));
   CHECK(Lowered("int f() { return g(); }\n").reports(muc::DiagId::SemaUnknownName));
 }

@@ -1,4 +1,4 @@
-unit string_sso;
+unit string_layout;
 
 use cstd.stdio;
 
@@ -8,7 +8,7 @@ int main() {
     String joined = small + large;
     String empty = {};
 
-    // A String is a 32-byte value; copy/move/drop use the SSO/large/static form.
+    // v0 library layout: {char[] owner; char* data; isize len} — 24 bytes.
     // SAFETY: the test driver only writes to stdout through C stdio.
     unsafe {
         printf(c"%d %d\n", sizeof(String) as int, sizeof(joined) as int);

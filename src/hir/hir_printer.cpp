@@ -297,12 +297,6 @@ class Printer {
               text += expr(data.fields[i]);
             }
             return text + "]" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringConcat>) {
-            return "(concat " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirIntToString>) {
-            return "(int->str " + expr(data.value) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirPadString>) {
-            return "(pad " + expr(data.value) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirDelegateEquals>) {
             return "(delegate-eq " + expr(data.left) + " " + expr(data.right) + ")" +
                    suffix;
@@ -319,20 +313,6 @@ class Printer {
                    std::string(types_.name(data.element)) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirMakeDelegate>) {
             return "(delegate " + expr(data.value) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
-            return "(float->str " + expr(data.value) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {
-            return "(char_at " + expr(data.string) + " " + expr(data.index) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
-            return "(at " + expr(data.string) + " " + expr(data.index) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringLength>) {
-            return "(strlen " + expr(data.string) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringCstr>) {
-            return "(cstr " + expr(data.string) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringEquals>) {
-            return "(string-eq " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
-          } else if constexpr (std::is_same_v<T, hir::HirStringCompare>) {
-            return "(string-cmp " + expr(data.left) + " " + expr(data.right) + ")" + suffix;
           } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
             return "(fn " + std::string(interner_.view(unit_.function(data.function).name)) +
                    ")" + suffix;

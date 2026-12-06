@@ -554,41 +554,6 @@ class Verifier {
                 return;
               }
             }
-          } else if constexpr (std::is_same_v<T, hir::HirStringConcat>) {
-            verify_expr(function, data.left);
-            if (!error_.empty()) return;
-            verify_expr(function, data.right);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.left).type != types_.string_type() ||
-                unit_.expr(data.right).type != types_.string_type()) {
-              fail("string concat: operands are not String");
-            }
-            if (expr.type != types_.string_type()) fail("string concat: result is not String");
-          } else if constexpr (std::is_same_v<T, hir::HirStringLength>) {
-            verify_expr(function, data.string);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.string).type != types_.string_type()) {
-              fail("string length: operand is not String");
-            }
-            if (expr.type != types_.isize_type()) fail("string length: result is not isize");
-          } else if constexpr (std::is_same_v<T, hir::HirIntToString>) {
-            verify_expr(function, data.value);
-            if (!error_.empty()) return;
-            if (!types_.is_integer(unit_.expr(data.value).type)) {
-              fail("int to string: value is not an integer");
-            }
-            if (expr.type != types_.string_type()) fail("int to string: result is not String");
-          } else if constexpr (std::is_same_v<T, hir::HirPadString>) {
-            verify_expr(function, data.value);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.value).type != types_.string_type()) {
-              fail("pad string: value is not String");
-            }
-            if (data.width <= 0) fail("pad string: width must be positive");
-            if (data.align != '<' && data.align != '>' && data.align != '^') {
-              fail("pad string: invalid alignment");
-            }
-            if (expr.type != types_.string_type()) fail("pad string: result is not String");
           } else if constexpr (std::is_same_v<T, hir::HirDelegateEquals>) {
             verify_expr(function, data.left);
             if (!error_.empty()) return;
@@ -666,73 +631,6 @@ class Verifier {
               fail("make-delegate: value is not a function pointer");
             }
             if (!types_.is_delegate(expr.type)) fail("make-delegate: result is not delegate");
-          } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
-            verify_expr(function, data.value);
-            if (!error_.empty()) return;
-            if (!types_.is_float(unit_.expr(data.value).type)) {
-              fail("float to string: value is not floating point");
-            }
-            if (expr.type != types_.string_type()) {
-              fail("float to string: result is not String");
-            }
-          } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {
-            verify_expr(function, data.string);
-            if (!error_.empty()) return;
-            verify_expr(function, data.index);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.string).type != types_.string_type()) {
-              fail("string char_at: receiver is not String");
-            }
-            if (unit_.expr(data.index).type != types_.isize_type()) {
-              fail("string char_at: index is not isize");
-            }
-            if (expr.type != types_.int_type()) fail("string char_at: result is not int");
-          } else if constexpr (std::is_same_v<T, hir::HirStringCompare>) {
-            verify_expr(function, data.left);
-            if (!error_.empty()) return;
-            verify_expr(function, data.right);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.left).type != types_.string_type() ||
-                unit_.expr(data.right).type != types_.string_type()) {
-              fail("string compare: operands are not String");
-            }
-            if (expr.type != types_.bool_type()) {
-              fail("string compare: result is not bool");
-            }
-          } else if constexpr (std::is_same_v<T, hir::HirStringEquals>) {
-            verify_expr(function, data.left);
-            if (!error_.empty()) return;
-            verify_expr(function, data.right);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.left).type != types_.string_type() ||
-                unit_.expr(data.right).type != types_.string_type()) {
-              fail("string equality: operands are not String");
-            }
-            if (expr.type != types_.bool_type()) {
-              fail("string equality: result is not bool");
-            }
-          } else if constexpr (std::is_same_v<T, hir::HirStringCstr>) {
-            verify_expr(function, data.string);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.string).type != types_.string_type()) {
-              fail("string cstr: receiver is not String");
-            }
-            if (!types_.is_pointer(expr.type) ||
-                types_.info(expr.type).element != types_.char_type()) {
-              fail("string cstr: result is not char*");
-            }
-          } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
-            verify_expr(function, data.string);
-            if (!error_.empty()) return;
-            verify_expr(function, data.index);
-            if (!error_.empty()) return;
-            if (unit_.expr(data.string).type != types_.string_type()) {
-              fail("string at: receiver is not String");
-            }
-            if (unit_.expr(data.index).type != types_.isize_type()) {
-              fail("string at: index is not isize");
-            }
-            if (expr.type != types_.byte_type()) fail("string at: result is not byte");
           } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
             if (!data.function.valid() || data.function.value() >= unit_.function_count()) {
               fail("function value: function out of range");
@@ -759,12 +657,13 @@ class Verifier {
           } else if constexpr (std::is_same_v<T, hir::HirExternRead>) {
             if (!types_.valid(expr.type)) fail("extern read: invalid type");
           } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
-            if (expr.type != types_.string_type()) {
-              fail("string literal: type is not String");
+            if (!types_.is_struct(expr.type)) {
+              fail("string literal: type is not a struct");
             }
           } else if constexpr (std::is_same_v<T, hir::HirCStringLiteral>) {
             if (!types_.is_pointer(expr.type) ||
-                types_.info(expr.type).element != types_.char_type()) {
+                types_.unqualified(types_.info(expr.type).element) !=
+                    types_.char_type()) {
               fail("C string literal: type is not char*");
             }
           } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {

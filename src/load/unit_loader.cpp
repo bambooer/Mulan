@@ -497,6 +497,23 @@ class Loader {
     UnitConstMap unit_consts;
     std::vector<std::string> imported_types;
     std::vector<std::size_t> used_units;
+
+    // The `std.string` prelude is an implicit `use` for every unit: it provides the
+    // `String` type, its methods, and the compiler literal/f-string contract. Units the
+    // prelude itself depends on do not get the edge (that would be a load cycle).
+    bool is_prelude = false;
+    const auto prelude_path = resolve_use("std.string", from_dir);
+    if (prelude_path.has_value()) {
+      is_prelude = canonical_key(*prelude_path) == key;
+      const bool prelude_active = active_.contains(canonical_key(*prelude_path));
+      if (!is_prelude && !prelude_active) {
+        if (const auto index = load(*prelude_path, false)) {
+          used_units.push_back(*index);
+          collect_type_names(units_[*index].program, imported_types);
+        }
+      }
+    }
+
     const auto on_use = [&](std::string_view name) {
       if (name == "std.comptime") return;
       const std::string use(name);

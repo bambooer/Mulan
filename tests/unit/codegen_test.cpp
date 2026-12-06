@@ -21,6 +21,7 @@
 #include "syntax/ast/ast.hpp"
 #include "syntax/lex/lexer.hpp"
 #include "syntax/parse/parser.hpp"
+#include "string_test_prelude.hpp"
 #include "test_framework.hpp"
 #include "types/type_table.hpp"
 
@@ -37,6 +38,9 @@ struct Emitted {
   explicit Emitted(std::string text, muc::TargetInfo requested_target = muc::host_target(),
                    std::filesystem::path output_path = {})
       : target(std::move(requested_target)), types(target) {
+    if (muctest::needs_string_prelude(text)) {
+      text = std::string(muctest::kStringPrelude) + text;
+    }
     const muc::FileId file = sources.add_file("test.mu", std::move(text));
     const muc::TokenStream tokens = muc::Lexer(sources, file, diag).tokenize();
     muc::Parser parser(tokens, sources, interner, diag);
@@ -211,8 +215,11 @@ MU_TEST(codegen, lowers_string_literals) {
       "int main() { String a = \"hi\"; String b = a; b = \"bye\"; return 0; }\n");
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
-  CHECK(emitted.result.ir.find(".muc.str") != std::string::npos);
-  CHECK(emitted.result.ir.find("muc_rt_string_retain") != std::string::npos);
+  // Literals are static bytes passed to the prelude factory; the compiler no longer
+  // emits String layout or runtime hooks of its own.
+  CHECK(emitted.result.ir.find(".muc.cstr") != std::string::npos);
+  CHECK(emitted.result.ir.find("String.__from_static") != std::string::npos);
+  CHECK(emitted.result.ir.find("muc_rt_string_retain") == std::string::npos);
 }
 
 MU_TEST(codegen, emits_generic_function_instances) {

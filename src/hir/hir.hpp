@@ -108,25 +108,6 @@ struct HirMakeDynamic {
   std::vector<FuncId> methods;  // one per interface method, in slot order
 };
 
-// Renders an integer value as a decimal String (f-string interpolation).
-struct HirIntToString {
-  HirExprId value;
-  int base = 10;
-  bool uppercase = false;
-  int width = 0;
-  bool zero_pad = false;
-  bool left_align = false;
-};
-
-// Renders a floating-point value as a decimal String (f-string interpolation).
-struct HirFloatToString {
-  HirExprId value;
-  char format = 'f';
-  int width = 0;
-  int precision = -1;
-  bool left_align = false;
-};
-
 // Runtime length of a dynamic array handle.
 // `a.length()` / `a.length(i)` / `a.length(i,j)` on a built-in dynamic array: `axis` is the
 // prefix length and selects the dimension; `prefix` values are bounds-checked first.
@@ -141,56 +122,6 @@ struct HirNewArray {
   TypeId leaf;         // deepest non-array element (constructed per leaf)
   std::uint64_t static_count = 1;  // product of the compile-time inner dimensions
   FuncId leaf_ctor;    // zero-argument constructor run for each leaf, if any
-};
-
-// Pad a formatted String to a minimum width with a fill character.
-struct HirPadString {
-  HirExprId value;
-  int width = 0;
-  char fill = ' ';
-  char align = '>';  // '<' left, '>' right, '^' center
-};
-
-// `left.concat(right)`: allocates a fresh String with both byte ranges.
-struct HirStringConcat {
-  HirExprId left;
-  HirExprId right;
-};
-
-// UTF-8 code point at a code-point index, used by `String.char_at`.
-struct HirStringCharAt {
-  HirExprId string;
-  HirExprId index;
-};
-
-// Byte read from a String: `s[i]` is checked (`checked == true`); `unsafe { s.at(i) }`
-// leaves the check to the caller, except for the debug-build guard.
-struct HirStringAt {
-  HirExprId string;
-  HirExprId index;
-  bool checked = true;
-};
-
-struct HirStringLength {
-  HirExprId string;
-};
-
-// Content equality for two immutable String values.
-struct HirStringEquals {
-  HirExprId left;
-  HirExprId right;
-};
-
-// Lexicographic comparison of two String values; op is a comparison operator.
-struct HirStringCompare {
-  HirExprId left;
-  HirExprId right;
-  BinaryOp op = BinaryOp::Less;
-};
-
-// Allocate a NUL-terminated C copy of a String, used by `String.cstr`.
-struct HirStringCstr {
-  HirExprId string;
 };
 
 // Address of a named function used as a function value.
@@ -239,9 +170,11 @@ struct HirExternStore {
   HirExprId value;
 };
 
-// A decoded string literal; the value is a builtin String object.
+// A decoded string literal; `factory` is the prelude `String.__from_static` contract that
+// turns the static bytes into the library `String` value.
 struct HirStringLiteral {
   InternedString value;
+  FuncId factory;
 };
 
 // A decoded NUL-terminated C string; evaluates to const char*.
@@ -350,7 +283,7 @@ using HirExprData =
                  HirUnionLiteral, HirVariantConstruct, HirConstruct, HirStringLiteral,
                  HirCStringLiteral,
                  HirMakeDynamic,
-                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirPadString, HirDelegateIsNull, HirDelegateEquals, HirIntToString, HirFloatToString, HirStringConcat, HirStringAt, HirStringLength, HirStringCharAt, HirStringCstr, HirStringEquals, HirStringCompare, HirGlobalAddress, HirIndirectCall, HirExternRead, HirQuestion,
+                 HirFunctionValue, HirMakeCapturingDelegate, HirDynamicLength, HirNewArray, HirMakeDelegate, HirDelegateIsNull, HirDelegateEquals, HirGlobalAddress, HirIndirectCall, HirExternRead, HirQuestion,
                  HirDynamicUpcast, HirDynamicIs, HirDynamicCast, HirDynamicCall, HirZero,
                  HirAddressOf,
                  HirDeref, HirUnary,

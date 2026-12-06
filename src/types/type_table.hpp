@@ -103,7 +103,6 @@ struct TypeInfo {
   bool is_unsafe = false;                // FunctionPointer only
   bool is_noexcept = false;              // FunctionPointer only
   bool explicit_align = false;           // struct/union declared with align(N)
-  bool is_string = false;                // builtin 32-byte SSO String value (S13.4.R02)
 };
 
 class TypeTable {
@@ -120,7 +119,6 @@ class TypeTable {
   [[nodiscard]] TypeId arithmetic_error_type() const { return arithmetic_error_; }
   [[nodiscard]] TypeId out_of_memory_error_type() const { return out_of_memory_error_; }
   [[nodiscard]] TypeId thread_start_error_type() const { return thread_start_error_; }
-  [[nodiscard]] TypeId string_type() const { return string_type_; }
   [[nodiscard]] TypeId self_type() const { return self_type_; }
   [[nodiscard]] TypeId error_interface_type() const { return error_interface_; }
   [[nodiscard]] TypeId exception_interface_type() const { return exception_interface_; }
@@ -258,9 +256,6 @@ class TypeTable {
   [[nodiscard]] bool is_dynamic_interface(TypeId id) const {
     return kind(id) == TypeKind::DynamicInterface;
   }
-  [[nodiscard]] bool is_string(TypeId id) const {
-    return valid(id) && info(id).is_string;
-  }
   [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
 
@@ -306,7 +301,6 @@ class TypeTable {
   TypeId arithmetic_error_{};
   TypeId out_of_memory_error_{};
   TypeId thread_start_error_{};
-  TypeId string_type_{};
   TypeId self_type_{};
   TypeId error_interface_{};
   TypeId exception_interface_{};

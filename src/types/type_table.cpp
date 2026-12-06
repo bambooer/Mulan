@@ -57,19 +57,6 @@ TypeTable::TypeTable(const TargetInfo& target)
   arithmetic_error_ = class_type("ArithmeticError", {});
   out_of_memory_error_ = class_type("OutOfMemoryError", {});
   thread_start_error_ = class_type("ThreadStartError", {});
-  // S13.4.R02: 32-byte immutable UTF-8 value with an SSO/large/static tagged union.
-  // The tag and length live in the first 64-bit word; the remaining 24 bytes are the inline
-  // payload (small) or {data, owner} words (large/static). The exact encoding is a library
-  // implementation detail, not a language ABI.
-  string_type_ = TypeId{static_cast<std::uint32_t>(types_.size())};
-  TypeInfo string_info;
-  string_info.kind = TypeKind::Struct;
-  string_info.bits = 256;
-  string_info.align = 8;
-  string_info.name = "String";
-  string_info.is_complete = true;
-  string_info.is_string = true;
-  types_.push_back(std::move(string_info));
 }
 
 std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
@@ -692,7 +679,6 @@ bool TypeTable::needs_lifecycle(TypeId id) const {
 
 bool TypeTable::needs_lifecycle(TypeId id, std::vector<std::uint32_t>& visiting) const {
   if (!valid(id)) return false;
-  if (is_string(id)) return true;
   if (is_class(id) || is_interface_value(id) || is_dynamic_array(id) || is_delegate(id) ||
       is_weak(id)) {
     return true;

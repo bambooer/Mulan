@@ -198,6 +198,11 @@ struct FrontEnd {
     max_nesting = g_max_nesting;
     std::vector<std::filesystem::path> roots = g_include_roots;
     roots.emplace_back("libs");
+#ifdef MUC_SOURCE_LIBS
+    // The prelude (`std.string`) must resolve even when the compiler runs outside the
+    // source tree, for example from the build directory under CTest.
+    roots.emplace_back(MUC_SOURCE_LIBS);
+#endif
     muc::LoadedUnits loaded = muc::load_units(path, sources, interner, target, build, defines,
                                               diag, roots, max_nesting);
     entry_tokens = loaded.entry_token_count;

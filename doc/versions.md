@@ -4654,3 +4654,44 @@ Interface static methods with method-level type parameters and generic defaults.
 - Generic static interface defaults are instantiated per call. `S.make<U>(...)`, `I.make<U>(...)`, `I<int>.make<U>(...)`, and calls through `T: I` constraints all resolve; unrelated multiple generic defaults report `E_SEMA_DUPLICATE_NAME`, a derived interface default wins, and a concrete matching member overrides.
 - A synthetic stable `ast::FuncDecl` wraps a generic interface default so the normal generic-method inference/instantiation machinery can be reused. Method-level generic defaults whose signature/body mentions `Self` remain unsupported for now.
 - Tests: `interface_static_generic`, `interface_static_generic_default`, negative `interface_static_generic_conflict`; 697/697 regression, 494/494 unit, 304/304 CTest. Spec 09 S09.3.R02.10, decisions 83/86.
+
+#### build 709 — 2026-12-07
+
+Move `String` completely into the standard library (`std.string`) and make it the implicit
+prelude type.
+
+- `libs/std/string.mu` declares the private-field v0 value `{char[] owner; char* data;
+  isize len}` with `length`/`is_empty`, checked `[]` (throws `IndexError`), unsafe `at`,
+  UTF-8 `char_at`, `cstr` (caller-owned `std.mem` block), `substr` (O(1) shared-owner view),
+  `trim`, `to_ascii_lower`, `split`, `concat`, `+`, `==`, `<`, and the compiler-facing
+  `__from_static`/`__format_int`/`__format_float`/`__pad` helpers. `StringBuilder` and the
+  byte helpers (`starts_with`/`ends_with`/`index_of`/`contains`/`repeat`) live in the same
+  unit.
+- The unit loader implicitly adds `use std.string` to every unit (except the prelude and its
+  own dependencies); the driver also searches the source `libs` directory so CTest runs from
+  the build directory. `libs/std/string.mu` is the prelude (the design permits renaming
+  `std.core`).
+- Compiler contract: a string literal lowers to static bytes plus `String.__from_static`;
+  f-strings parse the format spec and call `String.__format_int`/`__format_float`/`__pad`;
+  bool interpolation uses `"true"`/`"false"` literals; `String` concatenation uses the
+  library `operator+`. Results are ordinary struct values.
+- Removed from the compiler: `TypeTable::is_string`/`string_type`, the HIR String operation
+  nodes (concat/at/length/char_at/cstr/equals/compare/int-to-string/float-to-string/pad),
+  MIR `MakeString`/`String*`/`PadString`/`IntToString`/`FloatToString` statements, the SSO32
+  codegen representation and all `muc_rt_string_*` hooks. `String` identity is a single
+  `HirBuilder::string_type_` set by the prelude declaration; `HirStringLiteral` remains only
+  as the literal-construction node and carries the factory id.
+- Prelude rules: `String` cannot be redeclared; `{}` zero-initializes a struct with private
+  fields; the prelude layout is completed before variants so a variant payload can contain a
+  `String`; identical `extern` declarations of one C symbol in different units are now one
+  symbol (const-insensitive signature comparison), which keeps `cstd.stdlib`/`std.mem`
+  bindings compatible.
+- Fixed along the way: `*this` is a valid place expression for a value receiver (no double
+  dereference); MIR initialization tracking no longer leaks local ids across functions; the
+  f-string pad alignment mapping matches the library (0 = left, 1 = right, 2 = center).
+- Known limitation: the v0 owner is still a non-atomic `char[]`; the parallel-build ARC owner
+  waits for `std.atomic`. The Send/Shareable predicate keeps the parallel-build promise, but
+  the runtime is sequential today.
+- Tests: `string_layout` replaces `string_sso` (24-byte v0 layout), new `string_api` covers
+  substr/split/trim/to_ascii_lower/StringBuilder and the derived comparisons; 698/698
+  regression, 494/494 unit, 304/304 CTest. Spec 13 S13.4.R02, decision 80.

@@ -612,15 +612,6 @@ class Verifier {
                 fail("float-to-int check: fail block out of range");
               }
 
-            } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size()) {
-                fail("make-string: destination out of range");
-                return;
-              }
-              if (!types_.is_string(function.locals[data.destination.value()].type)) {
-                fail("make-string: destination is not String");
-              }
             } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
               if (!data.receiver.valid() ||
                   data.receiver.value() >= function.locals.size() ||
@@ -886,30 +877,6 @@ class Verifier {
                   fail("catch bind: tag slot is not ulong");
                 }
               }
-            } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
-              if (!check_operand(function, data.value, "int to string")) return;
-              if (!types_.is_integer(data.value.type)) {
-                fail("int to string: value is not an integer");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.string_type()) {
-                fail("int to string: destination is not String");
-              }
-            } else if constexpr (std::is_same_v<T, mir::PadStringStmt>) {
-              if (!check_operand(function, data.value, "pad string")) return;
-              if (data.value.type != types_.string_type()) {
-                fail("pad string: value is not String");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.string_type()) {
-                fail("pad string: destination is not String");
-              }
-              if (data.width <= 0) fail("pad string: width must be positive");
-              if (data.align != '<' && data.align != '>' && data.align != '^') {
-                fail("pad string: invalid alignment");
-              }
             } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
               if (!check_operand(function, data.left, "delegate equals")) return;
               if (!check_operand(function, data.right, "delegate equals")) return;
@@ -934,10 +901,8 @@ class Verifier {
               }
             } else if constexpr (std::is_same_v<T, mir::DynamicLengthStmt>) {
               if (!check_operand(function, data.value, "dynamic length")) return;
-              if (data.is_string ? !types_.is_string(data.value.type)
-                                 : !types_.is_dynamic_array(data.value.type)) {
-                fail(data.is_string ? "dynamic length: value is not String"
-                                    : "dynamic length: value is not a dynamic array");
+              if (!types_.is_dynamic_array(data.value.type)) {
+                fail("dynamic length: value is not a dynamic array");
               }
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
@@ -1026,98 +991,6 @@ class Verifier {
               if (!check_operand(function, data.value, "make-delegate value")) return;
               if (!types_.is_function_pointer(data.value.type)) {
                 fail("make-delegate: value is not a function pointer");
-              }
-            } else if constexpr (std::is_same_v<T, mir::FloatToStringStmt>) {
-              if (!check_operand(function, data.value, "float to string")) return;
-              if (!types_.is_float(data.value.type)) {
-                fail("float to string: value is not floating point");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.string_type()) {
-                fail("float to string: destination is not String");
-              }
-            } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
-              if (!check_operand(function, data.string, "string char_at")) return;
-              if (data.string.type != types_.string_type()) {
-                fail("string char_at: receiver is not String");
-              }
-              if (!check_operand(function, data.index, "string char_at index")) return;
-              if (data.index.type != types_.isize_type()) {
-                fail("string char_at: index is not isize");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.int_type()) {
-                fail("string char_at: destination is not int");
-              }
-              if (!data.fail.valid() || data.fail.value() >= function.blocks.size()) {
-                fail("string char_at: fail block out of range");
-              }
-            } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
-              if (!check_operand(function, data.left, "string concat")) return;
-              if (!check_operand(function, data.right, "string concat")) return;
-              if (data.left.type != types_.string_type() ||
-                  data.right.type != types_.string_type()) {
-                fail("string concat: operands are not String");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.string_type()) {
-                fail("string concat: destination is not String");
-              }
-            } else if constexpr (std::is_same_v<T, mir::StringCompareStmt>) {
-              if (!check_operand(function, data.left, "string compare")) return;
-              if (!check_operand(function, data.right, "string compare")) return;
-              if (data.left.type != types_.string_type() ||
-                  data.right.type != types_.string_type()) {
-                fail("string compare: operands are not String");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.bool_type()) {
-                fail("string compare: destination is not bool");
-              }
-            } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
-              if (!check_operand(function, data.left, "string equality")) return;
-              if (!check_operand(function, data.right, "string equality")) return;
-              if (data.left.type != types_.string_type() ||
-                  data.right.type != types_.string_type()) {
-                fail("string equality: operands are not String");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.bool_type()) {
-                fail("string equality: destination is not bool");
-              }
-            } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
-              if (!check_operand(function, data.string, "string cstr")) return;
-              if (data.string.type != types_.string_type()) {
-                fail("string cstr: receiver is not String");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  !types_.is_pointer(function.locals[data.destination.value()].type) ||
-                  types_.info(function.locals[data.destination.value()].type).element !=
-                      types_.char_type()) {
-                fail("string cstr: destination is not char*");
-              }
-            } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
-              if (!check_operand(function, data.string, "string at")) return;
-              if (data.string.type != types_.string_type()) {
-                fail("string at: receiver is not String");
-              }
-              if (!check_operand(function, data.index, "string at index")) return;
-              if (data.index.type != types_.isize_type()) {
-                fail("string at: index is not isize");
-              }
-              if (!data.destination.valid() ||
-                  data.destination.value() >= function.locals.size() ||
-                  function.locals[data.destination.value()].type != types_.byte_type()) {
-                fail("string at: destination is not byte");
-              }
-              if (data.fail.valid() && data.fail.value() >= function.blocks.size()) {
-                fail("string at: fail block out of range");
               }
             } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
               if (!check_operand(function, data.callee, "indirect call")) return;
@@ -1219,17 +1092,6 @@ class Verifier {
         if (const auto* check = std::get_if<mir::CheckBoundsStmt>(&statement.data)) {
           if (check->fail.valid() && check->fail.value() < blocks) {
             predecessors[check->fail.value()].push_back(
-                BlockId{static_cast<std::uint32_t>(b)});
-          }
-        } else if (const auto* at =
-                       std::get_if<mir::StringCharAtStmt>(&statement.data)) {
-          if (at->fail.valid() && at->fail.value() < blocks) {
-            predecessors[at->fail.value()].push_back(
-                BlockId{static_cast<std::uint32_t>(b)});
-          }
-        } else if (const auto* at = std::get_if<mir::StringAtStmt>(&statement.data)) {
-          if (at->fail.valid() && at->fail.value() < blocks) {
-            predecessors[at->fail.value()].push_back(
                 BlockId{static_cast<std::uint32_t>(b)});
           }
         } else if (const auto* cast =
@@ -1339,10 +1201,6 @@ class Verifier {
                   if (data.has_destination && data.destination.local.valid()) {
                     out[data.destination.local.value()] = true;
                   }
-                } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
-                  if (data.destination.valid()) {
-                    out[data.destination.value()] = true;
-                  }
                 } else if constexpr (std::is_same_v<T, mir::DynamicCallStmt>) {
                   if (data.has_destination && data.destination.valid()) {
                     out[data.destination.value()] = true;
@@ -1438,10 +1296,6 @@ class Verifier {
                 check_operand_initialized(function, function_index, b, data.value,
                                           initialized);
                 if (data.destination.valid()) initialized[data.destination.value()] = true;
-              } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
               } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;
@@ -1519,18 +1373,6 @@ class Verifier {
                     initialized[data.tag_destination.value()] = true;
                   }
                 }
-              } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
-                check_operand_initialized(function, function_index, b, data.value,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::PadStringStmt>) {
-                check_operand_initialized(function, function_index, b, data.value,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
               } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
                 check_operand_initialized(function, function_index, b, data.left,
                                           initialized);
@@ -1575,58 +1417,6 @@ class Verifier {
                 }
               } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
                 check_operand_initialized(function, function_index, b, data.value,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::FloatToStringStmt>) {
-                check_operand_initialized(function, function_index, b, data.value,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
-                check_operand_initialized(function, function_index, b, data.string,
-                                          initialized);
-                check_operand_initialized(function, function_index, b, data.index,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
-                check_operand_initialized(function, function_index, b, data.left,
-                                          initialized);
-                check_operand_initialized(function, function_index, b, data.right,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::StringCompareStmt>) {
-                check_operand_initialized(function, function_index, b, data.left,
-                                          initialized);
-                check_operand_initialized(function, function_index, b, data.right,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
-                check_operand_initialized(function, function_index, b, data.left,
-                                          initialized);
-                check_operand_initialized(function, function_index, b, data.right,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
-                check_operand_initialized(function, function_index, b, data.string,
-                                          initialized);
-                if (data.destination.valid()) {
-                  initialized[data.destination.value()] = true;
-                }
-              } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
-                check_operand_initialized(function, function_index, b, data.string,
-                                          initialized);
-                check_operand_initialized(function, function_index, b, data.index,
                                           initialized);
                 if (data.destination.valid()) {
                   initialized[data.destination.value()] = true;

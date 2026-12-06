@@ -241,6 +241,8 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
   function_ = &lowered;
   block_scopes_.clear();
   statement_temps_.clear();
+  // Local ids are per function; a previous function's initialized set must not leak.
+  initialized_locals_.clear();
   current_block_ = BlockId{};
   function_unwind_ = BlockId{};
   exception_targets_.clear();
@@ -1792,16 +1794,6 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           emit(mir::Stmt{expr.span, std::move(call)});
           clear_move_sources();
           return copy_of(destination, expr.type);
-        } else if constexpr (std::is_same_v<T, hir::HirPadString>) {
-          const MirLocalId destination = new_temp(types_.string_type());
-          mir::PadStringStmt pad;
-          pad.value = lower_expr(data.value);
-          pad.destination = destination;
-          pad.width = data.width;
-          pad.fill = data.fill;
-          pad.align = data.align;
-          emit(mir::Stmt{expr.span, std::move(pad)});
-          return copy_of(destination, types_.string_type());
         } else if constexpr (std::is_same_v<T, hir::HirDelegateEquals>) {
           const MirLocalId destination = new_temp(types_.bool_type());
           mir::DelegateEqualsStmt equals;
@@ -1931,104 +1923,6 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           make.source = data.source;
           emit(mir::Stmt{expr.span, std::move(make)});
           return copy_of(destination, expr.type);
-        } else if constexpr (std::is_same_v<T, hir::HirFloatToString>) {
-          mir::Operand value = lower_expr(data.value);
-          const MirLocalId destination = new_temp(types_.string_type());
-          mir::FloatToStringStmt convert;
-          convert.value = std::move(value);
-          convert.destination = destination;
-          convert.format = data.format;
-          convert.width = data.width;
-          convert.precision = data.precision;
-          convert.left_align = data.left_align;
-          emit(mir::Stmt{expr.span, std::move(convert)});
-          return copy_of(destination, types_.string_type());
-        } else if constexpr (std::is_same_v<T, hir::HirIntToString>) {
-          mir::Operand value = lower_expr(data.value);
-          const MirLocalId destination = new_temp(types_.string_type());
-          mir::IntToStringStmt convert;
-          convert.value = std::move(value);
-          convert.destination = destination;
-          convert.base = data.base;
-          convert.uppercase = data.uppercase;
-          convert.width = data.width;
-          convert.zero_pad = data.zero_pad;
-          convert.left_align = data.left_align;
-          emit(mir::Stmt{expr.span, std::move(convert)});
-          return copy_of(destination, types_.string_type());
-        } else if constexpr (std::is_same_v<T, hir::HirStringLength>) {
-          mir::Operand string_value = lower_expr(data.string);
-          const MirLocalId destination = new_temp(types_.isize_type());
-          mir::DynamicLengthStmt length;
-          length.value = std::move(string_value);
-          length.destination = destination;
-          length.is_string = true;
-          emit(mir::Stmt{expr.span, std::move(length)});
-          return copy_of(destination, types_.isize_type());
-        } else if constexpr (std::is_same_v<T, hir::HirStringCharAt>) {
-          mir::Operand string_value = lower_expr(data.string);
-          mir::Operand index = lower_expr(data.index);
-          const MirLocalId destination = new_temp(types_.int_type());
-          mir::StringCharAtStmt at;
-          at.string = std::move(string_value);
-          at.index = std::move(index);
-          at.destination = destination;
-          at.fail = emit_raise(types_.index_error_type(), expr.span);
-          emit(mir::Stmt{expr.span, std::move(at)});
-          return copy_of(destination, types_.int_type());
-        } else if constexpr (std::is_same_v<T, hir::HirStringConcat>) {
-          mir::Operand left = lower_expr(data.left);
-          mir::Operand right = lower_expr(data.right);
-          const MirLocalId destination = new_temp(expr.type);
-          mir::StringConcatStmt concat;
-          concat.left = std::move(left);
-          concat.right = std::move(right);
-          concat.destination = destination;
-          emit(mir::Stmt{expr.span, std::move(concat)});
-          return copy_of(destination, expr.type);
-        } else if constexpr (std::is_same_v<T, hir::HirStringAt>) {
-          mir::Operand string_value = lower_expr(data.string);
-          mir::Operand index = lower_expr(data.index);
-          const MirLocalId destination = new_temp(types_.byte_type());
-          mir::StringAtStmt at;
-          at.string = std::move(string_value);
-          at.index = std::move(index);
-          at.destination = destination;
-          // `[]` always checks; `unsafe at` keeps only the debug-build guard (SS.1.R03).
-          if (data.checked || debug_assertions_) {
-            at.fail = emit_raise(types_.index_error_type(), expr.span);
-          }
-          emit(mir::Stmt{expr.span, std::move(at)});
-          return copy_of(destination, types_.byte_type());
-        } else if constexpr (std::is_same_v<T, hir::HirStringCompare>) {
-          mir::Operand left = lower_expr(data.left);
-          mir::Operand right = lower_expr(data.right);
-          const MirLocalId destination = new_temp(types_.bool_type());
-          mir::StringCompareStmt compare;
-          compare.left = std::move(left);
-          compare.right = std::move(right);
-          compare.op = data.op;
-          compare.destination = destination;
-          emit(mir::Stmt{expr.span, std::move(compare)});
-          return copy_of(destination, types_.bool_type());
-        } else if constexpr (std::is_same_v<T, hir::HirStringEquals>) {
-          mir::Operand left = lower_expr(data.left);
-          mir::Operand right = lower_expr(data.right);
-          const MirLocalId destination = new_temp(types_.bool_type());
-          mir::StringEqualsStmt equals;
-          equals.left = std::move(left);
-          equals.right = std::move(right);
-          equals.destination = destination;
-          emit(mir::Stmt{expr.span, std::move(equals)});
-          return copy_of(destination, types_.bool_type());
-        } else if constexpr (std::is_same_v<T, hir::HirStringCstr>) {
-          mir::Operand string_value = lower_expr(data.string);
-          const MirLocalId destination = new_temp(expr.type);
-          mir::StringCstrStmt cstr;
-          cstr.string = std::move(string_value);
-          cstr.destination = destination;
-          emit(mir::Stmt{expr.span, std::move(cstr)});
-          return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirFunctionValue>) {
           const MirLocalId destination = new_temp(expr.type);
           mir::AssignStmt assign;
@@ -2113,11 +2007,20 @@ mir::Operand MirLowering::lower_expr(HirExprId id) {
           emit(mir::Stmt{expr.span, std::move(assign)});
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirStringLiteral>) {
+          // Literal construction goes through the prelude factory, so the compiler never
+          // depends on the library layout (S13.4.R02.8).
+          const std::string_view text = interner_.view(data.value);
           const MirLocalId destination = new_temp(expr.type);
-          mir::MakeStringStmt make;
-          make.destination = destination;
-          make.value = data.value;
-          emit(mir::Stmt{expr.span, std::move(make)});
+          mir::CallStmt call;
+          call.callee = data.factory;
+          call.args.push_back(mir::Operand{
+              types_.pointer_to(types_.char_type()),
+              mir::CStringConstant{data.value}});
+          call.args.push_back(mir::Operand{types_.isize_type(),
+                                           mir::IntConstant{text.size()}});
+          call.has_destination = true;
+          call.destination = mir::Place{destination, {}};
+          emit(mir::Stmt{expr.span, std::move(call)});
           return copy_of(destination, expr.type);
         } else if constexpr (std::is_same_v<T, hir::HirQuestion>) {
           mir::Operand value = lower_expr(data.value);

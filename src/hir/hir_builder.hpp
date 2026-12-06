@@ -99,6 +99,15 @@ class HirBuilder {
   void declare_global_vars();
   void declare_global_consts();
   void declare_struct_bodies();
+  // An `extern` declaration matches an already-declared extern with the same C signature;
+  // duplicate bindings across units share one symbol instead of conflicting.
+  [[nodiscard]] bool extern_signature_matches(const ast::FuncDecl& declaration,
+                                              const hir::HirFunction& existing);
+  [[nodiscard]] bool same_extern_signature(const hir::HirFunction& left,
+                                           const hir::HirFunction& right) const;
+  // Completes the prelude `String` layout before variants: variant payloads need its size,
+  // and the library declaration only uses scalar/dynamic-array fields.
+  void complete_prelude_string_body();
   void declare_extensions();
   void validate_manual_lifecycle();
   void validate_manual_lifecycle_for(TypeId type, const ast::StructDecl* declaration);
@@ -351,6 +360,23 @@ class HirBuilder {
   [[nodiscard]] std::optional<TypeId> find_type(std::string_view name, Span span);
   [[nodiscard]] std::optional<TypeId> peek_type(std::string_view name);
   [[nodiscard]] std::optional<TypeId> named_builtin_type(std::string_view name);
+  // The prelude `String` declaration, once `declare_struct_names` has seen it. This is type
+  // identity only: layout and behavior belong to the library (S13.4.R02.1/2).
+  TypeId string_type_{};
+  Span string_decl_span_{};
+  [[nodiscard]] bool is_string_type(TypeId type) const {
+    return types_.valid(type) && types_.unqualified(type) == string_type_;
+  }
+  // Resolves the prelude literal factory / f-string helpers once; diagnoses a malformed
+  // prelude contract on first use.
+  void resolve_string_contract();
+  bool string_contract_resolved_ = false;
+  FuncId string_factory_{};
+  FuncId string_format_int_{};
+  FuncId string_format_float_{};
+  FuncId string_pad_{};
+  [[nodiscard]] HirExprId build_string_literal(std::string_view bytes, Span span);
+  [[nodiscard]] std::optional<FuncId> string_static_method(std::string_view name);
   // Type of a `sizeof`/`alignof` expression operand, resolved as a type name or as a value.
   [[nodiscard]] std::optional<TypeId> sizeof_operand_type(const ast::Expr& expr);
   // Language-provided error classes (`IndexError`, `InvalidOperationError`, ...).

@@ -121,56 +121,6 @@ struct FunctionAddressRvalue {
   FuncId function;
   TypeId type;
 };
-struct IntToStringStmt {
-  Operand value;
-  MirLocalId destination;
-  int base = 10;
-  bool uppercase = false;
-  int width = 0;
-  bool zero_pad = false;
-  bool left_align = false;
-};
-struct FloatToStringStmt {
-  Operand value;
-  MirLocalId destination;
-  char format = 'f';
-  int width = 0;
-  int precision = -1;
-  bool left_align = false;
-};
-struct StringConcatStmt {
-  Operand left;
-  Operand right;
-  MirLocalId destination;
-};
-struct StringCharAtStmt {
-  Operand string;
-  Operand index;
-  MirLocalId destination;
-  BlockId fail;
-};
-struct StringAtStmt {
-  Operand string;
-  Operand index;
-  MirLocalId destination;
-  BlockId fail;
-};
-
-struct StringEqualsStmt {
-  Operand left;
-  Operand right;
-  MirLocalId destination;
-};
-struct StringCompareStmt {
-  Operand left;
-  Operand right;
-  BinaryOp op = BinaryOp::Less;
-  MirLocalId destination;
-};
-struct StringCstrStmt {
-  Operand string;
-  MirLocalId destination;
-};
 struct DelegateEqualsStmt {
   Operand left;
   Operand right;
@@ -180,19 +130,11 @@ struct DelegateIsNullStmt {
   Operand value;
   MirLocalId destination;
 };
-struct PadStringStmt {
-  Operand value;
-  MirLocalId destination;
-  int width = 0;
-  char fill = ' ';
-  char align = '>';
-};
+
 // Reads dimension `axis` (0-based) of a rectangular dynamic array header.
 struct DynamicLengthStmt {
   Operand value;
   MirLocalId destination;
-  // `value` is a String value rather than a dynamic-array handle (S13.4.R02).
-  bool is_string = false;
 };
 struct NewArrayStmt {
   TypeId element;
@@ -350,12 +292,6 @@ struct MakeDynamicStmt {
   std::vector<FuncId> methods;
 };
 
-// Allocates a builtin String object holding a decoded literal.
-struct MakeStringStmt {
-  MirLocalId destination;
-  InternedString value;
-};
-
 // dynamic J -> dynamic I: rebuild the itable for the target interface.
 struct DynamicUpcastStmt {
   MirLocalId receiver;
@@ -446,10 +382,10 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               CheckFloatToIntStmt,
                               WeakUpgradeStmt, BorrowAcquireStmt, BorrowReleaseStmt,
                               BorrowCheckStmt, TagCheckStmt,
-                              AllocateStmt, FreeObjectStmt, MakeDynamicStmt, MakeStringStmt,
+                              AllocateStmt, FreeObjectStmt, MakeDynamicStmt,
                               DynamicUpcastStmt, DynamicIsStmt,
                               DynamicCastStmt,
-                              DynamicCallStmt, ExternStoreStmt, PadStringStmt, StringCstrStmt, StringEqualsStmt, StringCompareStmt,
+                              DynamicCallStmt, ExternStoreStmt,
                               DelegateIsNullStmt,
                               DelegateEqualsStmt,
                               DynamicLengthStmt,
@@ -457,10 +393,6 @@ using StmtData = std::variant<AssignStmt, ClearStmt, CallStmt, CheckBoundsStmt, 
                               ArrayElementAddressStmt,
                               MakeCapturingDelegateStmt,
                               MakeDelegateStmt,
-                              IntToStringStmt,
-                              FloatToStringStmt,
-                              StringConcatStmt,
-                              StringAtStmt, StringCharAtStmt,
                               IndirectCallStmt,
                               RetainStmt,
                               ReleaseStmt, ExceptionPendingStmt, SetExceptionPendingStmt,

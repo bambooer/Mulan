@@ -246,9 +246,6 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::MakeDynamicStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = dynamic " +
                         operand(function, data.value));
-          } else if constexpr (std::is_same_v<T, mir::MakeStringStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = string \"" +
-                        std::string(interner_.view(data.value)) + "\"");
           } else if constexpr (std::is_same_v<T, mir::DynamicUpcastStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = upcast " +
                         type(data.target_interface));
@@ -293,12 +290,6 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::CatchBindStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = exception " +
                         type(data.type));
-          } else if constexpr (std::is_same_v<T, mir::IntToStringStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = str " +
-                        operand(function, data.value));
-          } else if constexpr (std::is_same_v<T, mir::PadStringStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = pad " +
-                        operand(function, data.value));
           } else if constexpr (std::is_same_v<T, mir::DelegateEqualsStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = delegateeq " +
                         operand(function, data.left) + " " +
@@ -323,37 +314,6 @@ class Printer {
           } else if constexpr (std::is_same_v<T, mir::MakeDelegateStmt>) {
             line(3, place(function, mir::Place{data.destination, {}}) + " = delegate " +
                         operand(function, data.value));
-          } else if constexpr (std::is_same_v<T, mir::FloatToStringStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = fstr " +
-                        operand(function, data.value));
-          } else if constexpr (std::is_same_v<T, mir::StringCharAtStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = char_at " +
-                        operand(function, data.string) + "[" +
-                        operand(function, data.index) + "] else bb" +
-                        std::to_string(data.fail.value()));
-          } else if constexpr (std::is_same_v<T, mir::StringConcatStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = concat " +
-                        operand(function, data.left) + " " +
-                        operand(function, data.right));
-          } else if constexpr (std::is_same_v<T, mir::StringCompareStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = string-cmp " +
-                        operand(function, data.left) + " " +
-                        operand(function, data.right));
-          } else if constexpr (std::is_same_v<T, mir::StringEqualsStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = string-eq " +
-                        operand(function, data.left) + " " +
-                        operand(function, data.right));
-          } else if constexpr (std::is_same_v<T, mir::StringCstrStmt>) {
-            line(3, place(function, mir::Place{data.destination, {}}) + " = cstr " +
-                        operand(function, data.string));
-          } else if constexpr (std::is_same_v<T, mir::StringAtStmt>) {
-            std::string text = place(function, mir::Place{data.destination, {}}) +
-                               " = at " + operand(function, data.string) + "[" +
-                               operand(function, data.index) + "]";
-            if (data.fail.valid()) {
-              text += " else bb" + std::to_string(data.fail.value());
-            }
-            line(3, text);
           } else if constexpr (std::is_same_v<T, mir::IndirectCallStmt>) {
             std::string text = data.has_destination
                                    ? place(function, mir::Place{data.destination, {}}) +

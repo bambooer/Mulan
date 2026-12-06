@@ -574,6 +574,7 @@ hir::HirUnit HirBuilder::build() {
   declare_enums();
   declare_union_names();
   declare_struct_names();
+  complete_prelude_string_body();
   declare_variants();
   declare_interfaces();
   check_type_name_conflicts();
@@ -890,9 +891,14 @@ std::optional<HirExprId> HirBuilder::build_user_binary(
   if (types_.is_class(left) && (op == BinaryOp::Equal || op == BinaryOp::NotEqual)) {
     return std::nullopt;  // class handles keep their built-in identity comparison
   }
-  error(span, DiagId::SemaTypeMismatch,
-        "no matching operator '" + std::string(symbol) + "' for '" +
-            std::string(types_.name(left)) + "'");
+  if (is_string_type(left) && is_string_type(right)) {
+    error(span, DiagId::SemaInvalidOperand,
+          "operator '" + std::string(symbol) + "' is not defined for 'String'");
+  } else {
+    error(span, DiagId::SemaTypeMismatch,
+          "no matching operator '" + std::string(symbol) + "' for '" +
+              std::string(types_.name(left)) + "'");
+  }
   return std::nullopt;
 }
 
@@ -902,10 +908,15 @@ std::optional<HirExprId> HirBuilder::build_static_binary(
     Span span) {
   const char* symbol = binary_symbol(op);
   if (symbol == nullptr) return std::nullopt;
+  if ((!lhs_place.has_value() && !lhs_value.valid()) ||
+      (!rhs_place.has_value() && !rhs_value.valid())) {
+    return std::nullopt;
+  }
   const TypeId left = lhs_place.has_value() ? place_type(*lhs_place)
                                             : unit_.expr(lhs_value).type;
   const TypeId right = rhs_place.has_value() ? place_type(*rhs_place)
                                              : unit_.expr(rhs_value).type;
+  if (!types_.valid(left) || !types_.valid(right)) return std::nullopt;
   const InternedString sym = interner_.intern(symbol);
   std::vector<FuncId> matches;
   const auto collect = [&](TypeId owner) {
@@ -1403,8 +1414,7 @@ std::optional<HirExprId> HirBuilder::build_define_call(const ast::CallExpr& call
     return unit_.add_expr(types_.bool_type(), call.span, hir::HirBoolLiteral{defined});
   }
   if (name == "get_define_string") {
-    return unit_.add_expr(types_.string_type(), call.span,
-                          hir::HirStringLiteral{interner_.intern(value)});
+    return build_string_literal(value, call.span);
   }
   std::int64_t number = 0;
   if (defined) {
@@ -1459,7 +1469,7 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_define_call(
     return constant;
   }
   if (name == "get_define_string") {
-    constant.type = types_.string_type();
+    constant.type = string_type_;
     constant.kind = ManifestConstant::Kind::String;
     constant.literal = &call;
     return constant;
@@ -1510,12 +1520,13 @@ std::optional<TypeId> HirBuilder::named_builtin_type(std::string_view name) {
   if (name == "ThreadStartError") return types_.thread_start_error_type();
   if (name == "Error") return types_.error_interface_type();
   if (name == "Exception") return types_.exception_interface_type();
-  if (name == "String") return types_.string_type();
   return types_.builtin_from(name);
 }
 
 std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
   if (const auto type = comptime_enum_type(name); type.has_value()) return type;
+  // `String` is the prelude type; a user declaration may not shadow it.
+  if (name == "String" && string_type_.valid()) return string_type_;
   if (const auto builtin = named_builtin_type(name); builtin.has_value()) return builtin;
   const auto found = type_symbols_.find(interner_.intern(name));
   if (found == type_symbols_.end()) return std::nullopt;
@@ -1531,6 +1542,7 @@ std::optional<TypeId> HirBuilder::peek_type(std::string_view name) {
 
 std::optional<TypeId> HirBuilder::find_type(std::string_view name, Span span) {
   if (const auto type = comptime_enum_type(name); type.has_value()) return type;
+  if (name == "String" && string_type_.valid()) return string_type_;
   const auto found = type_symbols_.find(interner_.intern(name));
   if (found != type_symbols_.end()) {
     std::optional<TypeId> result;
@@ -1547,6 +1559,70 @@ std::optional<TypeId> HirBuilder::find_type(std::string_view name, Span span) {
   }
   error(span, DiagId::SemaUnknownType, "unknown type '" + std::string(name) + "'");
   return std::nullopt;
+}
+
+std::optional<FuncId> HirBuilder::string_static_method(std::string_view name) {
+  if (!string_type_.valid()) return std::nullopt;
+  const auto found =
+      static_method_ids_.find(method_key(string_type_, interner_.intern(name)));
+  if (found == static_method_ids_.end()) return std::nullopt;
+  return found->second;
+}
+
+void HirBuilder::resolve_string_contract() {
+  if (string_contract_resolved_) return;
+  string_contract_resolved_ = true;
+  if (!string_type_.valid()) return;
+  string_factory_ = string_static_method("__from_static").value_or(FuncId{});
+  string_format_int_ = string_static_method("__format_int").value_or(FuncId{});
+  string_format_float_ = string_static_method("__format_float").value_or(FuncId{});
+  string_pad_ = string_static_method("__pad").value_or(FuncId{});
+  const auto check = [&](FuncId id, std::string_view name,
+                         const std::vector<TypeId>& expected) {
+    if (!id.valid()) {
+      error(string_decl_span_, DiagId::SemaUnknownName,
+            "the prelude 'String' must declare '" + std::string(name) + "'");
+      return;
+    }
+    const hir::HirFunction& function = unit_.function(id);
+    bool matches = function.params.size() == expected.size() &&
+                   types_.unqualified(function.return_type) == string_type_;
+    for (std::size_t i = 0; matches && i < expected.size(); ++i) {
+      matches = types_.const_compatible(
+          function.locals[function.params[i].value()].type, expected[i]);
+    }
+    if (!matches) {
+      error(string_decl_span_, DiagId::SemaTypeMismatch,
+            "the prelude 'String." + std::string(name) +
+                "' has an incompatible signature");
+    }
+  };
+  const TypeId character = types_.char_type();
+  const TypeId byte_pointer = types_.pointer_to(character);
+  const TypeId isize = types_.isize_type();
+  const TypeId integer = types_.int_type();
+  const TypeId boolean = types_.bool_type();
+  check(string_factory_, "__from_static", {byte_pointer, isize});
+  check(string_format_int_, "__format_int",
+        {types_.long_type(), integer, boolean, isize, boolean, boolean});
+  check(string_format_float_, "__format_float",
+        {types_.double_type(), character, integer, isize, boolean});
+  check(string_pad_, "__pad", {string_type_, isize, character, integer});
+}
+
+HirExprId HirBuilder::build_string_literal(std::string_view bytes, Span span) {
+  if (!string_type_.valid()) {
+    error(span, DiagId::SemaUnknownType,
+          "a string literal requires the prelude type 'String'");
+    return make_error(span);
+  }
+  resolve_string_contract();
+  if (!string_factory_.valid() || string_factory_.value() >= unit_.function_count()) {
+    return make_error(span);
+  }
+  return unit_.add_expr(
+      string_type_, span,
+      hir::HirStringLiteral{interner_.intern(bytes), string_factory_});
 }
 
 void HirBuilder::declare_enums() {
@@ -3197,6 +3273,15 @@ void HirBuilder::declare_struct_names() {
       }
       const TypeId type = types_.declare_aggregate_type(
           type_key(current_unit_, name, visibility), name, declaration->is_class);
+      if (name == "String") {
+        if (string_type_.valid()) {
+          error(declaration->span, DiagId::SemaDuplicateName,
+                "'String' is provided by the prelude and cannot be redeclared");
+          continue;
+        }
+        string_type_ = type;
+        string_decl_span_ = declaration->span;
+      }
       type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
       pending_aggregates_.push_back({declaration, current_unit_, type});
     }
@@ -3261,6 +3346,7 @@ void HirBuilder::declare_struct_bodies() {
   std::vector<Work> work;
   work.reserve(pending_aggregates_.size() + pending_unions_.size());
   for (std::size_t i = 0; i < pending_aggregates_.size(); ++i) {
+    if (pending_aggregates_[i].declaration == nullptr) continue;
     work.push_back({pending_aggregates_[i].unit,
                     pending_aggregates_[i].declaration->span.begin, false, i});
   }
@@ -3275,12 +3361,22 @@ void HirBuilder::declare_struct_bodies() {
   for (const Work& item : work) {
     if (item.is_union) {
       complete_union_body(pending_unions_[item.index]);
-    } else {
+    } else if (pending_aggregates_[item.index].declaration != nullptr) {
       complete_struct_body(pending_aggregates_[item.index]);
     }
   }
   pending_aggregates_.clear();
   pending_unions_.clear();
+}
+
+void HirBuilder::complete_prelude_string_body() {
+  if (!string_type_.valid()) return;
+  for (PendingAggregate& entry : pending_aggregates_) {
+    if (entry.type != string_type_ || entry.declaration == nullptr) continue;
+    complete_struct_body(entry);
+    entry.declaration = nullptr;
+    return;
+  }
 }
 
 void HirBuilder::record_builtin_extensions() {
@@ -4389,7 +4485,7 @@ void HirBuilder::declare_global_consts() {
       const bool integer = types_.is_integer(type);
       const bool floating = types_.is_float(type);
       const bool boolean = types_.is_bool(type);
-      const bool string = types_.is_string(type);
+      const bool string = is_string_type(type);
       const bool pointer = types_.is_pointer(type) ||
                            types_.is_function_pointer(type) ||
                            types_.is_delegate(type);
@@ -4572,6 +4668,47 @@ void HirBuilder::fill_default_arguments(FuncId function, std::vector<HirExprId>&
   }
 }
 
+bool HirBuilder::extern_signature_matches(const ast::FuncDecl& declaration,
+                                          const hir::HirFunction& existing) {
+  if (!existing.is_extern || existing.is_variadic != declaration.is_variadic) {
+    return false;
+  }
+  const TypeId return_type = declaration.return_type != nullptr
+                                 ? lower_type(*declaration.return_type)
+                                 : types_.void_type();
+  if (!types_.const_compatible(existing.return_type, return_type) ||
+      existing.params.size() != declaration.params.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < declaration.params.size(); ++i) {
+    const ast::Param& param = declaration.params[i];
+    const TypeId type = param.type != nullptr ? lower_type(*param.type)
+                                              : types_.error_type();
+    if (!types_.const_compatible(existing.locals[existing.params[i].value()].type,
+                                 type)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool HirBuilder::same_extern_signature(const hir::HirFunction& left,
+                                       const hir::HirFunction& right) const {
+  if (!left.is_extern || !right.is_extern ||
+      left.is_variadic != right.is_variadic ||
+      !types_.const_compatible(left.return_type, right.return_type) ||
+      left.params.size() != right.params.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < left.params.size(); ++i) {
+    if (!types_.const_compatible(left.locals[left.params[i].value()].type,
+                                 right.locals[right.params[i].value()].type)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void HirBuilder::declare_functions() {
   for (std::size_t unit = 0; unit < programs_.size(); ++unit) {
     current_unit_ = static_cast<std::uint32_t>(unit);
@@ -4603,10 +4740,22 @@ void HirBuilder::declare_functions() {
     if (const auto found = function_symbols_.find(function->name);
         found != function_symbols_.end()) {
       for (const FunctionSymbol& symbol : found->second) {
-        if (symbol.unit == current_unit_ ||
-            (symbol.visibility != ast::Visibility::Private &&
-             visibility != ast::Visibility::Private)) {
+        const bool same_unit = symbol.unit == current_unit_;
+        const bool visible = symbol.visibility != ast::Visibility::Private &&
+                             visibility != ast::Visibility::Private;
+        if (!same_unit && !visible) continue;
+        if (same_unit) {
           duplicate = true;
+          break;
+        }
+        // C headers are commonly bound by several units; identical `extern`
+        // declarations of the same symbol are one declaration, not a conflict.
+        if (!function->is_extern || !symbol.id.valid() ||
+            symbol.id.value() >= unit_.functions.size() ||
+            !unit_.function(symbol.id).is_extern ||
+            !extern_signature_matches(*function, unit_.function(symbol.id))) {
+          duplicate = true;
+          break;
         }
       }
     }
@@ -5882,6 +6031,10 @@ std::optional<FuncId> HirBuilder::find_function(InternedString name, Span span) 
   for (const FunctionSymbol& symbol : found->second) {
     if (!can_see(symbol.unit, symbol.visibility)) continue;
     if (result.has_value()) {
+      if (same_extern_signature(unit_.function(*result),
+                                unit_.function(symbol.id))) {
+        continue;
+      }
       error(span, DiagId::SemaDuplicateName,
             "ambiguous function name '" + std::string(interner_.view(name)) + "'");
       return std::nullopt;
@@ -7122,7 +7275,7 @@ bool HirBuilder::type_is_pod(TypeId type,
                              std::unordered_set<std::uint32_t>& seen) const {
   if (!types_.valid(type) || types_.is_error(type)) return true;
   if (types_.is_void(type)) return false;
-  if (types_.is_string(type)) return false;
+  if (is_string_type(type)) return false;
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct: {
@@ -7337,7 +7490,7 @@ void HirBuilder::check_para_captures(Span span) {
 }
 
 bool HirBuilder::c_abi_compatible(TypeId type) const {
-  if (types_.is_string(type)) return false;  // S13.4.R02.7 / S17
+  if (is_string_type(type)) return false;  // S13.4.R02.7 / S17
   switch (types_.kind(type)) {
     case TypeKind::Bool:
     case TypeKind::Byte:
@@ -7387,7 +7540,9 @@ bool HirBuilder::type_sendable(TypeId type,
                                std::unordered_set<std::uint32_t>& seen) const {
   if (!types_.valid(type) || types_.is_error(type)) return true;
   if (types_.is_void(type)) return false;
-  if (types_.is_string(type)) return true;  // S13.4.R02.5 (parallel build)
+  // S13.4.R02.5: the parallel-build owner is an atomic ARC; the single-thread build may
+  // use a non-atomic owner, so String is not Send there.
+  if (is_string_type(type)) return !single_threaded_;
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct:
@@ -7418,7 +7573,9 @@ bool HirBuilder::type_shareable(TypeId type,
                                 std::unordered_set<std::uint32_t>& seen) const {
   if (!types_.valid(type) || types_.is_error(type)) return true;
   if (types_.is_void(type)) return false;
-  if (types_.is_string(type)) return true;  // S13.4.R02.5 (parallel build)
+  // S13.4.R02.5: the parallel-build owner is an atomic ARC; the single-thread build may
+  // use a non-atomic owner, so String is not Send there.
+  if (is_string_type(type)) return !single_threaded_;
   if (!seen.insert(type.value()).second) return true;
   switch (types_.kind(type)) {
     case TypeKind::Struct:
@@ -8927,10 +9084,6 @@ HirExprId HirBuilder::default_field_value(TypeId type, Span span) {
 }
 
 HirExprId HirBuilder::zero_expr(TypeId type, Span span) {
-  if (type == types_.string_type()) {
-    // The zero value of String is the empty string, never a null handle.
-    return unit_.add_expr(type, span, hir::HirStringLiteral{interner_.intern("")});
-  }
   if (types_.valid(type) && types_.kind(type) == TypeKind::Struct) {
     if (dtor_ids_.contains(type.value())) {
       // A manually managed struct's fields are the destructor's responsibility; zeroing the
@@ -8953,7 +9106,7 @@ bool HirBuilder::convert_to(HirExprId& value, TypeId expected) {
   const TypeId actual = unit_.expr(value).type;
   if (actual == expected || types_.is_error(actual) || types_.is_error(expected)) return true;
   // A string literal initializes a `char[N]`: copy the bytes, append NUL, zero the rest.
-  if (actual == types_.string_type() && types_.kind(expected) == TypeKind::Array &&
+  if (actual == string_type_ && types_.kind(expected) == TypeKind::Array &&
       types_.info(expected).element == types_.char_type()) {
     if (std::get_if<hir::HirStringLiteral>(&unit_.expr(value).data) == nullptr) return false;
     std::string bytes(interner_.view(
@@ -9459,8 +9612,9 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
       receiver = resolve_place(*index_target.base);
     }
     if (!receiver.has_value()) base_value = build_expr(*index_target.base, TypeId{});
-    const TypeId owner = receiver.has_value() ? place_type(*receiver)
-                                              : unit_.expr(base_value).type;
+    const TypeId owner =
+        types_.unqualified(receiver.has_value() ? place_type(*receiver)
+                                                : unit_.expr(base_value).type);
     std::vector<HirExprId> index_values{build_index(*index_target.index, span)};
     for (const ast::Expr* extra : index_target.extra_indices) {
       index_values.push_back(build_index(*extra, span));
@@ -9476,8 +9630,13 @@ std::optional<hir::HirPlace> HirBuilder::resolve_ref_assignment_place(
     }
     const hir::HirFunction& function = unit_.function(found.front());
     if (!function.returns_ref) {
-      error(span, DiagId::SemaTypeMismatch,
-            "operator[] must return ref to support assignment");
+      if (is_string_type(owner)) {
+        error(span, DiagId::SemaConstAssignment,
+              "String is immutable; its bytes cannot be assigned");
+      } else {
+        error(span, DiagId::SemaTypeMismatch,
+              "operator[] must return ref to support assignment");
+      }
       return std::nullopt;
     }
     if (for_write && function.returns_const_ref) {
@@ -10691,6 +10850,15 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
       error(target.span, DiagId::SemaUnsafeRequired,
             "dereferencing a pointer requires an 'unsafe' block");
     }
+    // `*this` is the receiver value: `this.field`/`this[i]` already dereference the
+    // receiver pointer, so an explicit deref adds no projection.
+    if (unary.operand->kind == ast::NodeKind::This && current_this_.valid() &&
+        current_this_.value() < current_->locals.size() &&
+        types_.is_pointer(current_->locals[current_this_.value()].type)) {
+      return hir::HirPlace{current_this_,
+                           {hir::HirProjection{hir::HirProjection::Kind::Deref,
+                                               HirExprId{}, 0}}};
+    }
     std::optional<hir::HirPlace> pointer;
     if (place_capable_expr(*unary.operand)) {
       pointer = resolve_place(*unary.operand);
@@ -10757,7 +10925,7 @@ std::optional<hir::HirPlace> HirBuilder::resolve_place(const ast::Expr& target) 
     const auto append_index = [&](const ast::Expr& subscript,
                                   std::optional<hir::HirPlace>& place) -> bool {
       const TypeId current = place_type(*place);
-      if (types_.is_string(current)) {
+      if (is_string_type(current)) {
         error(target.span, DiagId::SemaConstAssignment,
               "String is immutable; its bytes cannot be assigned");
         return false;
@@ -11016,21 +11184,6 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
               std::string(interner_.view(local_info.name)) + "'");
   }
 
-  if (assign.op == ast::AssignOp::Add && target_type == types_.string_type()) {
-    hir::HirPlace write_place = compound_write_place(&*place, assign.span);
-    const HirExprId lhs = unit_.add_expr(
-        target_type, assign.target->span, hir::HirPlaceRead{*place});
-    HirExprId rhs = build_expr(*assign.value, types_.string_type());
-    if (unit_.expr(rhs).type != types_.string_type()) {
-      error(assign.span, DiagId::SemaTypeMismatch,
-            "String += requires another String operand");
-      return {};
-    }
-    const HirExprId combined =
-        unit_.add_expr(types_.string_type(), assign.span,
-                       hir::HirStringConcat{lhs, rhs});
-    return unit_.add_stmt(assign.span, hir::HirAssign{write_place, combined});
-  }
   if (assign.op != ast::AssignOp::Assign &&
       (types_.is_struct(target_type) || types_.is_class(target_type))) {
     const char* symbol = assign_symbol(assign.op);
@@ -11201,13 +11354,6 @@ HirStmtId HirBuilder::build_assignment(const ast::AssignStmt& assign) {
     }
   }
 
-  if (target_type == types_.string_type() && op == BinaryOp::Add &&
-      rhs_type == types_.string_type()) {
-    const HirExprId combined =
-        unit_.add_expr(types_.string_type(), assign.span,
-                       hir::HirStringConcat{lhs, rhs});
-    return unit_.add_stmt(assign.span, hir::HirAssign{write_place, combined});
-  }
   const bool allowed = pointer_arithmetic ||
                        (is_arithmetic(op) ? types_.is_numeric(lhs_type)
                                           : types_.is_integer(lhs_type)) ||
@@ -12459,7 +12605,7 @@ HirStmtId HirBuilder::build_match(const ast::Expr* scrutinee_expr,
     scrutinee = build_expr(*scrutinee_expr, TypeId{});
   }
   const TypeId type = unit_.expr(scrutinee).type;
-  if (type == types_.string_type() && !types_.is_error(type)) {
+  if (type == string_type_ && !types_.is_error(type)) {
     // `String` is a value type, not a sum or handle: matching over it is meaningless
     // (05 S05.3).
     error(span, DiagId::SemaTypeMismatch,
@@ -13421,14 +13567,20 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
                  : types_.double_type();
     case ast::NodeKind::BoolLiteral: return types_.bool_type();
     case ast::NodeKind::CharLiteral: return types_.char_type();
-    case ast::NodeKind::StringLiteral: return types_.string_type();
+    case ast::NodeKind::StringLiteral: return string_type_;
     case ast::NodeKind::NullLiteral: return types_.null_type();
     case ast::NodeKind::Paren:
       return guess_expr_type(*static_cast<const ast::ParenExpr&>(expr).inner);
     case ast::NodeKind::Identifier: {
       const auto& identifier = static_cast<const ast::IdentifierExpr&>(expr);
       if (const auto local = find_local(identifier.name); local.has_value()) {
-        return current_->locals[local->value()].type;
+        const hir::HirLocal& info = current_->locals[local->value()];
+        // A `ref`/`const ref` parameter is a pointer internally, but an expression that
+        // names it reads the referent (S06.4). `this` stays the receiver pointer.
+        if (local != current_this_ && info.is_ref && types_.is_pointer(info.type)) {
+          return types_.unqualified(types_.info(info.type).element);
+        }
+        return info.type;
       }
       if (const auto external = find_extern_var(identifier.name, expr.span);
           external.has_value()) {
@@ -13604,10 +13756,6 @@ std::optional<TypeId> HirBuilder::guess_expr_type(const ast::Expr& expr) {
       const auto& index = static_cast<const ast::IndexExpr&>(expr);
       auto base = guess_expr_type(*index.base);
       if (!base.has_value()) return std::nullopt;
-      if (types_.is_string(*base)) {
-        return index.extra_indices.empty() ? std::optional<TypeId>(types_.byte_type())
-                                           : std::nullopt;
-      }
       const std::size_t count = 1 + index.extra_indices.size();
       for (std::size_t i = 0; i < count; ++i) {
         if (!types_.is_pointer(*base) && !types_.is_dynamic_array(*base) &&
@@ -14323,7 +14471,7 @@ HirExprId HirBuilder::build_binary_expression(const ast::BinaryExpr& binary, Typ
       return finish(result);
     }
     const TypeId other_type = unit_.expr(other).type;
-    if (other_type == types_.string_type()) {
+    if (other_type == string_type_) {
       // `String` is a value type: null is not a member of its value set (02 S02.2.R07).
       error(binary.span, DiagId::SemaTypeMismatch,
             "'String' is a value type and cannot be compared with 'null'");
@@ -14349,15 +14497,8 @@ HirExprId HirBuilder::build_binary_expression(const ast::BinaryExpr& binary, Typ
   }
   const TypeId raw_lhs = unit_.expr(lhs).type;
   const TypeId raw_rhs = unit_.expr(rhs).type;
-  const TypeId string_type = types_.string_type();
-  const bool lhs_is_string = types_.unqualified(raw_lhs) == string_type;
-  const bool rhs_is_string = types_.unqualified(raw_rhs) == string_type;
-  // A const String view is the same immutable value; the no-copy conversion only
-  // unqualifies the view for the HIR nodes.
-  const auto as_string = [&](HirExprId id) -> HirExprId {
-    if (unit_.expr(id).type == string_type) return id;
-    return unit_.add_expr(string_type, unit_.expr(id).span, hir::HirConvert{id});
-  };
+  const bool lhs_is_string = is_string_type(raw_lhs);
+  const bool rhs_is_string = is_string_type(raw_rhs);
   if (is_comparison(binary.op) &&
       ((lhs_is_string && types_.is_null(raw_rhs)) ||
        (rhs_is_string && types_.is_null(raw_lhs)))) {
@@ -14410,28 +14551,6 @@ HirExprId HirBuilder::build_binary_expression(const ast::BinaryExpr& binary, Typ
           types_.bool_type(), binary.span, hir::HirBoolLiteral{true});
       result = unit_.add_expr(types_.bool_type(), binary.span,
                               hir::HirBinary{BinaryOp::NotEqual, result, truth});
-    }
-    return finish(result);
-  }
-  if (binary.op == BinaryOp::Add && lhs_is_string && rhs_is_string) {
-    return finish(
-        add(string_type, hir::HirStringConcat{as_string(lhs), as_string(rhs)}));
-  }
-  if ((binary.op == BinaryOp::Less || binary.op == BinaryOp::LessEqual ||
-       binary.op == BinaryOp::Greater || binary.op == BinaryOp::GreaterEqual) &&
-      lhs_is_string && rhs_is_string) {
-    return finish(add(types_.bool_type(),
-                      hir::HirStringCompare{as_string(lhs), as_string(rhs), binary.op}));
-  }
-  if ((binary.op == BinaryOp::Equal || binary.op == BinaryOp::NotEqual) &&
-      lhs_is_string && rhs_is_string) {
-    HirExprId result = add(types_.bool_type(),
-                           hir::HirStringEquals{as_string(lhs), as_string(rhs)});
-    if (binary.op == BinaryOp::NotEqual) {
-      const HirExprId truth =
-          add(types_.bool_type(), hir::HirBoolLiteral{true});
-      result = add(types_.bool_type(),
-                   hir::HirBinary{BinaryOp::NotEqual, result, truth});
     }
     return finish(result);
   }
@@ -14597,21 +14716,40 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
     }
     case ast::NodeKind::FString: {
       const auto& fstring = static_cast<const ast::FString&>(expr);
+      resolve_string_contract();
+      // Builds a call to a prelude formatting helper; arguments are converted to the
+      // declared parameter types (integer widening, const unqualification).
+      const auto call_string_helper = [&](FuncId callee, Span span,
+                                          std::vector<HirExprId> args) -> HirExprId {
+        if (!callee.valid() || callee.value() >= unit_.function_count()) {
+          return make_error(span);
+        }
+        const hir::HirFunction& function = unit_.function(callee);
+        for (std::size_t i = 0; i < args.size() && i < function.params.size(); ++i) {
+          const TypeId target = function.locals[function.params[i].value()].type;
+          if (unit_.expr(args[i]).type == target) continue;
+          if (!convert_to(args[i], target)) {
+            args[i] = unit_.add_expr(target, span, hir::HirCast{args[i]});
+          }
+        }
+        note_call_arguments(callee, 0, args, span);
+        return unit_.add_expr(function.return_type, span,
+                              hir::HirCall{callee, std::move(args)});
+      };
       HirExprId result{};
       bool first = true;
       for (const ast::FStringPart& part : fstring.parts) {
         HirExprId piece{};
         if (!part.is_expression) {
-          piece = unit_.add_expr(
-              types_.string_type(), expr.span,
-              hir::HirStringLiteral{interner_.intern(part.text)});
+          piece = build_string_literal(part.text, expr.span);
         } else if (part.expression == nullptr) {
           piece = make_error(expr.span);
         } else {
           piece = build_expr(*part.expression, TypeId{});
-          const TypeId type = unit_.expr(piece).type;
-          if (type == types_.string_type()) {
-            // Already formatted.
+          const TypeId raw_type = unit_.expr(piece).type;
+          const TypeId type = types_.unqualified(raw_type);
+          if (is_string_type(type)) {
+            if (raw_type != string_type_) convert_to(piece, string_type_);
           } else if (types_.is_integer(type)) {
             int base = 10;
             bool uppercase = false;
@@ -14664,16 +14802,31 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
                 }
               }
             }
-            piece = unit_.add_expr(
-                types_.string_type(), part.expression->span,
-                hir::HirIntToString{piece, base, uppercase,
-                                    (center || custom_pad) ? 0 : width,
-                                    zero_pad, left_align});
-            if (center || custom_pad) {
-              piece = unit_.add_expr(
-                  types_.string_type(), part.expression->span,
-                  hir::HirPadString{piece, width, fill,
-                                    center ? '^' : (left_align ? '<' : '>')});
+            const bool padded = center || custom_pad;
+            piece = call_string_helper(
+                string_format_int_, part.expression->span,
+                {piece,
+                 unit_.add_expr(types_.int_type(), part.expression->span,
+                                hir::HirIntLiteral{static_cast<std::uint64_t>(base)}),
+                 unit_.add_expr(types_.bool_type(), part.expression->span,
+                                hir::HirBoolLiteral{uppercase}),
+                 unit_.add_expr(types_.isize_type(), part.expression->span,
+                                hir::HirIntLiteral{static_cast<std::uint64_t>(
+                                    padded ? 0 : width)}),
+                 unit_.add_expr(types_.bool_type(), part.expression->span,
+                                hir::HirBoolLiteral{zero_pad}),
+                 unit_.add_expr(types_.bool_type(), part.expression->span,
+                                hir::HirBoolLiteral{left_align})});
+            if (padded) {
+              piece = call_string_helper(
+                  string_pad_, part.expression->span,
+                  {piece,
+                   unit_.add_expr(types_.isize_type(), part.expression->span,
+                                  hir::HirIntLiteral{static_cast<std::uint64_t>(width)}),
+                   unit_.add_expr(types_.char_type(), part.expression->span,
+                                  hir::HirCharLiteral{static_cast<std::uint8_t>(fill)}),
+                   unit_.add_expr(types_.int_type(), part.expression->span,
+                                  hir::HirIntLiteral{center ? 2u : (left_align ? 0u : 1u)})});
             }
           } else if (types_.is_float(type)) {
             char format = 'f';
@@ -14730,25 +14883,34 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
                       "unsupported f-string format specifier '" + spec + "'");
               }
             }
-            piece = unit_.add_expr(
-                types_.string_type(), part.expression->span,
-                hir::HirFloatToString{piece, format,
-                                      (center || custom_pad) ? 0 : width,
-                                      precision, left_align});
-            if (center || custom_pad) {
-              piece = unit_.add_expr(
-                  types_.string_type(), part.expression->span,
-                  hir::HirPadString{piece, width, fill,
-                                    center ? '^' : (left_align ? '<' : '>')});
+            const bool padded = center || custom_pad;
+            piece = call_string_helper(
+                string_format_float_, part.expression->span,
+                {piece,
+                 unit_.add_expr(types_.char_type(), part.expression->span,
+                                hir::HirCharLiteral{static_cast<std::uint8_t>(format)}),
+                 unit_.add_expr(types_.int_type(), part.expression->span,
+                                hir::HirIntLiteral{static_cast<std::uint64_t>(precision)}),
+                 unit_.add_expr(types_.isize_type(), part.expression->span,
+                                hir::HirIntLiteral{static_cast<std::uint64_t>(
+                                    padded ? 0 : width)}),
+                 unit_.add_expr(types_.bool_type(), part.expression->span,
+                                hir::HirBoolLiteral{left_align})});
+            if (padded) {
+              piece = call_string_helper(
+                  string_pad_, part.expression->span,
+                  {piece,
+                   unit_.add_expr(types_.isize_type(), part.expression->span,
+                                  hir::HirIntLiteral{static_cast<std::uint64_t>(width)}),
+                   unit_.add_expr(types_.char_type(), part.expression->span,
+                                  hir::HirCharLiteral{static_cast<std::uint8_t>(fill)}),
+                   unit_.add_expr(types_.int_type(), part.expression->span,
+                                  hir::HirIntLiteral{center ? 2u : (left_align ? 0u : 1u)})});
             }
           } else if (types_.is_bool(type)) {
-            const HirExprId yes = unit_.add_expr(
-                types_.string_type(), part.expression->span,
-                hir::HirStringLiteral{interner_.intern("true")});
-            const HirExprId no = unit_.add_expr(
-                types_.string_type(), part.expression->span,
-                hir::HirStringLiteral{interner_.intern("false")});
-            piece = unit_.add_expr(types_.string_type(), part.expression->span,
+            const HirExprId yes = build_string_literal("true", part.expression->span);
+            const HirExprId no = build_string_literal("false", part.expression->span);
+            piece = unit_.add_expr(string_type_, part.expression->span,
                                    hir::HirConditional{piece, yes, no});
           } else {
             error(part.expression->span, DiagId::SemaUnsupported,
@@ -14760,13 +14922,19 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
           result = piece;
           first = false;
         } else {
-          result = unit_.add_expr(types_.string_type(), expr.span,
-                                  hir::HirStringConcat{result, piece});
+          const auto combined = build_static_binary(std::nullopt, result, std::nullopt,
+                                                    piece, BinaryOp::Add, expr.span);
+          if (combined.has_value()) {
+            result = *combined;
+          } else {
+            error(expr.span, DiagId::SemaTypeMismatch,
+                  "f-string parts cannot be concatenated");
+            result = make_error(expr.span);
+          }
         }
       }
       if (first) {
-        result = unit_.add_expr(types_.string_type(), expr.span,
-                                hir::HirStringLiteral{interner_.intern("")});
+        result = build_string_literal("", expr.span);
       }
       return finish(result);
     }
@@ -15100,8 +15268,7 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
         return finish(add(byte_array,
                           hir::HirPlaceRead{hir::HirPlace{temp, {}}}));
       }
-      return finish(add(types_.string_type(),
-                        hir::HirStringLiteral{interner_.intern(decoded)}));
+      return finish(build_string_literal(decoded, expr.span));
     }
     case ast::NodeKind::This:
       if (!current_this_.valid()) {
@@ -16225,88 +16392,6 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
           return finish(
               add(types_.isize_type(), hir::HirDynamicLength{value}));
         }
-        if (types_.is_string(receiver_type)) {
-          // A String value is immutable, so a const view reads the same value; the HIR
-          // nodes take the unqualified String type through a no-copy view conversion.
-          const TypeId string_type = types_.string_type();
-          const auto string_receiver = [&]() -> HirExprId {
-            const HirExprId value = unit_.add_expr(
-                receiver_type, member.base->span, hir::HirPlaceRead{*receiver});
-            if (receiver_type == string_type) return value;
-            // A const view of an immutable String has the same representation; the
-            // implicit conversion only unqualifies the view (no copy).
-            return unit_.add_expr(string_type, member.base->span,
-                                  hir::HirConvert{value});
-          };
-          const std::string_view method = interner_.view(member.field);
-          if (method == "cstr") {
-            if (!call.args.empty()) {
-              error(expr.span, DiagId::SemaArgumentCount,
-                    "String 'cstr' expects no arguments");
-            }
-            return finish(add(types_.pointer_to(types_.char_type()),
-                              hir::HirStringCstr{string_receiver()}));
-          }
-          if (method == "char_at") {
-            if (call.args.size() != 1) {
-              error(expr.span, DiagId::SemaArgumentCount,
-                    "String 'char_at' expects one index");
-            }
-            const HirExprId string_value = string_receiver();
-            const HirExprId index = call.args.empty()
-                                        ? make_error(expr.span)
-                                        : build_expr(*call.args[0], types_.isize_type());
-            return finish(add(types_.int_type(),
-                              hir::HirStringCharAt{string_value, index}));
-          }
-          if (method == "concat") {
-            if (call.args.size() != 1) {
-              error(expr.span, DiagId::SemaArgumentCount,
-                    "String 'concat' expects one String");
-            }
-            const HirExprId left = string_receiver();
-            const HirExprId right =
-                call.args.empty()
-                    ? make_error(expr.span)
-                    : build_expr(*call.args[0], string_type);
-            return finish(add(string_type, hir::HirStringConcat{left, right}));
-          }
-          if (method == "at") {
-            if (call.args.size() != 1) {
-              error(expr.span, DiagId::SemaArgumentCount,
-                    "String 'at' expects one index");
-            }
-            if (unsafe_depth_ == 0) {
-              error(expr.span, DiagId::SemaUnsafeRequired,
-                    "String 'at' is unchecked; use 's[i]' or an 'unsafe' block");
-            }
-            const HirExprId string_value = string_receiver();
-            const HirExprId index = call.args.empty()
-                                        ? make_error(expr.span)
-                                        : build_expr(*call.args[0], types_.isize_type());
-            return finish(add(types_.byte_type(),
-                              hir::HirStringAt{string_value, index, false}));
-          }
-          if (method == "length" || method == "is_empty") {
-            if (!call.args.empty()) {
-              error(expr.span, DiagId::SemaArgumentCount,
-                    "String '" + std::string(method) + "' takes no arguments");
-            }
-            const HirExprId string_value = string_receiver();
-            const HirExprId length = unit_.add_expr(
-                types_.isize_type(), expr.span, hir::HirStringLength{string_value});
-            if (method == "length") {
-              return finish(length);
-            }
-            const HirExprId zero = unit_.add_expr(
-                types_.isize_type(), expr.span, hir::HirIntLiteral{0});
-            return finish(add(types_.bool_type(),
-                              hir::HirBinary{BinaryOp::Equal, length, zero}));
-          }
-          error(expr.span, DiagId::SemaUnknownName,
-                "String has no method '" + std::string(method) + "'");
-          return make_error(expr.span);
-        }
         if (!types_.is_struct(receiver_type) && !types_.is_class(receiver_type) &&
             !types_.is_variant(receiver_type)) {
           error(expr.span, DiagId::SemaTypeMismatch,
@@ -17152,21 +17237,47 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
         }
         return finish(call);
       }
-      if (base_guess.has_value() && types_.is_string(*base_guess)) {
+      const TypeId base_hint =
+          base_guess.has_value() ? types_.unqualified(*base_guess) : TypeId{};
+      if (is_string_type(base_hint)) {
+        // `String[i]` is the library operator[]; string bytes are immutable, so the
+        // expression is always a value read (S13.4.R02.11).
         if (!index_expr.extra_indices.empty()) {
           error(expr.span, DiagId::SemaUnsupported,
                 "String indexing takes one subscript per bracket");
           return make_error(expr.span);
         }
-        const HirExprId string_value =
-            build_expr(*index_expr.base, types_.string_type());
-        const HirExprId index = build_index(*index_expr.index, expr.span);
-        return finish(add(types_.byte_type(),
-                          hir::HirStringAt{string_value, index, true}));
+        std::optional<hir::HirPlace> base_place;
+        HirExprId base_value;
+        if (place_capable_expr(*index_expr.base)) {
+          base_place = resolve_place(*index_expr.base);
+        }
+        if (!base_place.has_value()) {
+          base_value = build_expr(*index_expr.base, TypeId{});
+          convert_to(base_value, string_type_);
+        }
+        const std::vector<HirExprId> index_values{
+            build_index(*index_expr.index, expr.span)};
+        const std::vector<FuncId> found = matching_operators_multi(
+            string_type_, interner_.intern("[]"),
+            std::vector<TypeId>(1, types_.isize_type()));
+        if (found.size() == 1) {
+          return finish(build_operator_call_multi(found.front(), base_place,
+                                                  base_value, index_values,
+                                                  expr.span));
+        }
+        if (found.size() > 1) {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "call to operator '[]' is ambiguous");
+        } else {
+          error(expr.span, DiagId::SemaTypeMismatch,
+                "no matching operator '[]' for 'String'");
+        }
+        return make_error(expr.span);
       }
       if (base_guess.has_value() &&
-          (types_.is_struct(*base_guess) || types_.is_class(*base_guess)) &&
-          operator_types_.contains(base_guess->value())) {
+          (types_.is_struct(base_hint) || types_.is_class(base_hint)) &&
+          operator_types_.contains(base_hint.value())) {
         std::optional<hir::HirPlace> place;
         HirExprId base_value;
         if (place_capable_expr(*index_expr.base)) {
@@ -17174,8 +17285,9 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
         }
         if (!place.has_value()) base_value = build_expr(*index_expr.base, TypeId{});
         if (place.has_value()) check_moved_place(*place, expr.span);
-        const TypeId owner = place.has_value() ? place_type(*place)
-                                               : unit_.expr(base_value).type;
+        const TypeId owner =
+            types_.unqualified(place.has_value() ? place_type(*place)
+                                                 : unit_.expr(base_value).type);
         std::vector<HirExprId> index_values{
             build_index(*index_expr.index, expr.span)};
         for (const ast::Expr* extra : index_expr.extra_indices) {
@@ -17220,10 +17332,6 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
         error(expr.span, DiagId::SemaTypeMismatch,
               "named initializers are only allowed for union members");
         return make_error(expr.span);
-      }
-      if (literal.elements.empty() && types_.valid(expected) &&
-          expected == types_.string_type()) {
-        return zero_expr(expected, expr.span);
       }
       if (types_.valid(expected) && types_.is_dynamic_array(expected)) {
         for (const ast::Expr* element_expr : literal.elements) {
@@ -17329,8 +17437,11 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
             declaration = found->second;
           }
         }
+        const bool zero_literal = literal.elements.empty();
         for (std::size_t i = 0; i < info.fields.size(); ++i) {
-          if (info.fields[i].is_private && current_method_owner_ != expected) {
+          // `{}` zero-initializes the value and names no field, so private fields are fine.
+          if (!zero_literal && info.fields[i].is_private &&
+              current_method_owner_ != expected) {
             error(expr.span, DiagId::SemaPrivateAccess,
                   "field '" + info.fields[i].name + "' of '" + info.name + "' is private");
           }
@@ -17560,8 +17671,3 @@ HirExprId HirBuilder::build_nonbinary_expression(const ast::Expr& expr, TypeId e
 }
 
 }  // namespace muc
-
-
-
-
-
