@@ -10,6 +10,8 @@ int main() {
 
     String escaped = "\x41";
     if escaped != "A" { return 7; }
+    String apostrophe = "\'";
+    if apostrophe != "'" { return 9; }
     String unicode = "\u{1F600}";
     if unicode.length() as int != 4 { return 8; }
 
