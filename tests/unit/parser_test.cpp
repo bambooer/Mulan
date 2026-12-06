@@ -912,3 +912,13 @@ MU_TEST(parser, rejects_excessive_else_if_statement_nesting) {
   Parsed parsed(std::move(text));
   CHECK(parsed.reports(muc::DiagId::ParseNestingTooDeep));
 }
+
+MU_TEST(parser, fstring_backslash_escaped_braces_remain_literal) {
+  Parsed parsed(R"(String f() { return f"\{value\}"; })");
+  CHECK(!parsed.diag.has_errors());
+  const auto* ret = static_cast<const muc::ast::ReturnStmt*>(
+      statement_at(parsed.program.functions[0]->body, 0));
+  const auto* value = static_cast<const muc::ast::FString*>(ret->value);
+  CHECK_EQ(value->parts.size(), 1u);
+  CHECK_EQ(value->parts[0].text, std::string("{value}"));
+}
