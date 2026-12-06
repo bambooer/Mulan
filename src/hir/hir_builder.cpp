@@ -8421,6 +8421,13 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
               "array length must be a positive constant that fits in 32 bits");
         return types_.error_type();
       }
+      const std::uint64_t element_bits = types_.info(element).bits;
+      if (element_bits != 0 &&
+          length_value > std::numeric_limits<std::uint64_t>::max() / element_bits) {
+        error(type.span, DiagId::SemaLiteralRange,
+              "array type size exceeds the maximum representable layout");
+        return types_.error_type();
+      }
       return types_.array_of(element, length_value);
     }
     default:
