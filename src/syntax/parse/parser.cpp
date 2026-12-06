@@ -2796,14 +2796,42 @@ Parser::SafetyComment Parser::safety_comment_before(const Token& token) const {
 
 bool Parser::has_safety_doc_before(const Token& token) const {
   const muc::LineColumn target = sources_.line_column(token.span);
+  bool in_doc_block = false;
+  bool saw_safety_heading = false;
+  bool has_rationale = false;
+  std::size_t last_doc_line = 0;
   for (const Trivia& trivia : tokens_.trivia) {
-    if (!trivia.safety || !trivia.documentation) continue;
-    if (trivia.span.end > token.span.begin) continue;
+    if (trivia.span.end > token.span.begin) break;
+    if (!trivia.documentation) {
+      in_doc_block = false;
+      saw_safety_heading = false;
+      has_rationale = false;
+      last_doc_line = 0;
+      continue;
+    }
     const muc::LineColumn comment = sources_.line_column(trivia.span.file, trivia.span.end);
-    if (comment.line != target.line && comment.line + 1 != target.line) continue;
-    if (!trivia.safety_empty) return true;
+    if (!in_doc_block || comment.line != last_doc_line + 1) {
+      saw_safety_heading = false;
+      has_rationale = false;
+    }
+    in_doc_block = true;
+    last_doc_line = comment.line;
+    if (trivia.safety) {
+      saw_safety_heading = true;
+      has_rationale = !trivia.safety_empty;
+      continue;
+    }
+    if (saw_safety_heading && !has_rationale) {
+      std::string_view text = sources_.text(trivia.span);
+      if (text.size() >= 3) text.remove_prefix(3);
+      while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+        text.remove_prefix(1);
+      }
+      if (!text.empty()) has_rationale = true;
+    }
   }
-  return false;
+  return in_doc_block && saw_safety_heading && has_rationale &&
+         last_doc_line + 1 == target.line;
 }
 
 void Parser::check_unsafe_fn_safety_doc(const Token& unsafe_token) {
