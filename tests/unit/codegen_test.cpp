@@ -6,6 +6,7 @@
 // pass:      tests
 // concept:   LLVM codegen
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,7 +34,8 @@ struct Emitted {
   muc::TypeTable types;
   muc::CodegenResult result;
 
-  explicit Emitted(std::string text, muc::TargetInfo requested_target = muc::host_target())
+  explicit Emitted(std::string text, muc::TargetInfo requested_target = muc::host_target(),
+                   std::filesystem::path output_path = {})
       : target(std::move(requested_target)), types(target) {
     const muc::FileId file = sources.add_file("test.mu", std::move(text));
     const muc::TokenStream tokens = muc::Lexer(sources, file, diag).tokenize();
@@ -42,7 +44,7 @@ struct Emitted {
     muc::HirBuilder hir_builder(program, sources, interner, types, diag);
     muc::hir::HirUnit hir = hir_builder.build();
     muc::mir::MirUnit mir = muc::MirLowering(hir, types, interner).lower();
-    result = muc::codegen_llvm(mir, types, target, interner, sources, {});
+    result = muc::codegen_llvm(mir, types, target, interner, sources, output_path);
   }
 };
 
@@ -488,5 +490,13 @@ MU_TEST(codegen, emits_for_non_host_aarch64_target) {
     CHECK(emitted.result.ir.find("target triple = \"aarch64-unknown-linux-gnu\"") !=
           std::string::npos);
   }
+}
+#endif
+
+#ifdef __linux__
+MU_TEST(codegen, reports_object_output_write_errors) {
+  Emitted emitted("int main() { return 0; }\n", muc::host_target(), "/dev/full");
+  CHECK(!emitted.result.ok);
+  CHECK(!emitted.result.error.empty());
 }
 #endif
