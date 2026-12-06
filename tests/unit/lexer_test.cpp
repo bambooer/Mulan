@@ -218,9 +218,9 @@ MU_TEST(lexer, block_comments_preserve_directive_line_start) {
   CHECK_EQ(multiline.tokens.tokens[0].kind, muc::TokenKind::Hash);
   CHECK_EQ(multiline.tokens.tokens[1].kind, muc::TokenKind::KwIf);
 
-  Lexed inline("/* comment */ #if true {\n}\n");
-  CHECK(!inline.diag.has_errors());
-  CHECK_EQ(inline.tokens.tokens[0].kind, muc::TokenKind::Hash);
+  Lexed single_line("/* comment */ #if true {\n}\n");
+  CHECK(!single_line.diag.has_errors());
+  CHECK_EQ(single_line.tokens.tokens[0].kind, muc::TokenKind::Hash);
 
   Lexed after_code("int x; /* comment\n*/ #if true {\n}\n");
   CHECK(!after_code.diag.has_errors());
