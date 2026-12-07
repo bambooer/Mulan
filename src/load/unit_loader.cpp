@@ -215,14 +215,19 @@ class Loader {
         const auto operand = self(self, *unary.operand);
         if (!operand.has_value()) return std::nullopt;
         UnitConstValue value = *operand;
-        if (unary.op == UnaryOp::Negate) {
+        if (unary.op == UnaryOp::LogicalNot) {
+          if (!value.is_bool) return std::nullopt;
+          value.boolean = !value.boolean;
+        } else if (value.is_bool) {
+          return std::nullopt;
+        } else if (unary.op == UnaryOp::Negate) {
           if (value.integer == std::numeric_limits<std::int64_t>::min()) {
             return std::nullopt;
           }
           value.integer = -value.integer;
+        } else if (unary.op == UnaryOp::BitNot) {
+          value.integer = ~value.integer;
         }
-        if (unary.op == UnaryOp::BitNot) value.integer = ~value.integer;
-        if (unary.op == UnaryOp::LogicalNot) value.boolean = !value.boolean;
         return value;
       }
       if (expr.kind == NodeKind::Binary) {
@@ -233,13 +238,28 @@ class Loader {
         UnitConstValue value;
         switch (binary.op) {
           case BinaryOp::LogicalAnd:
-            value.is_bool = true;
-            value.boolean = lhs->boolean && rhs->boolean;
-            break;
           case BinaryOp::LogicalOr:
+            if (!lhs->is_bool || !rhs->is_bool) return std::nullopt;
             value.is_bool = true;
-            value.boolean = lhs->boolean || rhs->boolean;
+            value.boolean = binary.op == BinaryOp::LogicalAnd
+                                ? lhs->boolean && rhs->boolean
+                                : lhs->boolean || rhs->boolean;
             break;
+          case BinaryOp::Add:
+          case BinaryOp::Subtract:
+          case BinaryOp::Multiply:
+          case BinaryOp::Divide:
+          case BinaryOp::Remainder:
+          case BinaryOp::ShiftLeft:
+          case BinaryOp::ShiftRight:
+          case BinaryOp::BitAnd:
+          case BinaryOp::BitOr:
+          case BinaryOp::BitXor:
+            if (lhs->is_bool || rhs->is_bool) return std::nullopt;
+            break;
+          default: break;
+        }
+        switch (binary.op) {
           case BinaryOp::Add:
             if (__builtin_add_overflow(lhs->integer, rhs->integer, &value.integer)) {
               return std::nullopt;
@@ -285,30 +305,27 @@ class Loader {
           case BinaryOp::BitOr: value.integer = lhs->integer | rhs->integer; break;
           case BinaryOp::BitXor: value.integer = lhs->integer ^ rhs->integer; break;
           case BinaryOp::Equal:
-            value.is_bool = true;
-            value.boolean = lhs->is_bool ? lhs->boolean == rhs->boolean
-                                         : lhs->integer == rhs->integer;
-            break;
           case BinaryOp::NotEqual:
+            if (lhs->is_bool != rhs->is_bool) return std::nullopt;
             value.is_bool = true;
-            value.boolean = lhs->is_bool ? lhs->boolean != rhs->boolean
-                                         : lhs->integer != rhs->integer;
+            value.boolean = lhs->is_bool
+                                ? (binary.op == BinaryOp::Equal
+                                       ? lhs->boolean == rhs->boolean
+                                       : lhs->boolean != rhs->boolean)
+                                : (binary.op == BinaryOp::Equal
+                                       ? lhs->integer == rhs->integer
+                                       : lhs->integer != rhs->integer);
             break;
           case BinaryOp::Less:
-            value.is_bool = true;
-            value.boolean = lhs->integer < rhs->integer;
-            break;
           case BinaryOp::LessEqual:
-            value.is_bool = true;
-            value.boolean = lhs->integer <= rhs->integer;
-            break;
           case BinaryOp::Greater:
-            value.is_bool = true;
-            value.boolean = lhs->integer > rhs->integer;
-            break;
           case BinaryOp::GreaterEqual:
+            if (lhs->is_bool || rhs->is_bool) return std::nullopt;
             value.is_bool = true;
-            value.boolean = lhs->integer >= rhs->integer;
+            if (binary.op == BinaryOp::Less) value.boolean = lhs->integer < rhs->integer;
+            if (binary.op == BinaryOp::LessEqual) value.boolean = lhs->integer <= rhs->integer;
+            if (binary.op == BinaryOp::Greater) value.boolean = lhs->integer > rhs->integer;
+            if (binary.op == BinaryOp::GreaterEqual) value.boolean = lhs->integer >= rhs->integer;
             break;
           default: return std::nullopt;
         }
