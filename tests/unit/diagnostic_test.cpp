@@ -7,6 +7,7 @@
 // concept:   diagnostic output
 
 #include <string>
+#include <utility>
 
 #include "diag/diagnostic.hpp"
 #include "diag/diagnostic_sink.hpp"
