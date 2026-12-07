@@ -498,3 +498,19 @@ MU_TEST(codegen, formatted_numbers_copy_the_full_snprintf_result) {
     CHECK(floating.result.ir.find("format.write.large") != std::string::npos);
   }
 }
+
+MU_TEST(codegen, guards_dynamic_array_and_string_size_overflow) {
+  Emitted array("int[] make(isize count) { return new int[count]; }\n");
+  CHECK(array.result.ok);
+  if (array.result.ok) {
+    CHECK(array.result.ir.find("array.negative.length") != std::string::npos);
+    CHECK(array.result.ir.find("array.size.overflow") != std::string::npos);
+  }
+
+  Emitted strings("String join(String left, String right) { return left + right; }\n");
+  CHECK(strings.result.ok);
+  if (strings.result.ok) {
+    CHECK(strings.result.ir.find("string.length.overflow") != std::string::npos);
+    CHECK(strings.result.ir.find("size.overflow") != std::string::npos);
+  }
+}
