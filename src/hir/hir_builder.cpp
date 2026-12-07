@@ -1781,6 +1781,10 @@ void HirBuilder::declare_variants() {
     }
     const TypeId type =
         types_.variant_type(type_key(current_unit_, name, visibility), name, alternatives);
+    if (!types_.layout_valid(type)) {
+      error(declaration->span, DiagId::SemaTypeMismatch,
+            "variant payload layout exceeds the supported offset or size representation");
+    }
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -7689,6 +7693,10 @@ TypeId HirBuilder::instantiate_generic_class(
     types_.complete_struct(instance, fields, declaration->layout.packed,
                            declaration->layout.align, declaration->is_nocopy,
                            declaration->is_nomove);
+  }
+  if (!types_.layout_valid(instance)) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "generic class or struct layout exceeds the supported offset or size representation");
   }
   for (const ast::FuncDecl* method : declaration->methods) {
     const bool is_static = method->is_static_method;
