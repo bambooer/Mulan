@@ -1070,10 +1070,12 @@ class Generator {
           llvm::BasicBlock::Create(context_, "entry", weak_release_hook_);
       llvm::BasicBlock* body =
           llvm::BasicBlock::Create(context_, "body", weak_release_hook_);
+      llvm::BasicBlock* decrement =
+          llvm::BasicBlock::Create(context_, "decrement", weak_release_hook_);
       llvm::BasicBlock* underflow =
           llvm::BasicBlock::Create(context_, "underflow", weak_release_hook_);
-      llvm::BasicBlock* last =
-          llvm::BasicBlock::Create(context_, "last", weak_release_hook_);
+      llvm::BasicBlock* check_strong =
+          llvm::BasicBlock::Create(context_, "check.strong", weak_release_hook_);
       llvm::BasicBlock* free_block =
           llvm::BasicBlock::Create(context_, "free", weak_release_hook_);
       llvm::BasicBlock* done =
@@ -1089,18 +1091,20 @@ class Generator {
       const auto [strong, weak] = load_rc_counts(builder, pointer);
       builder.CreateCondBr(
           builder.CreateICmpEQ(weak, llvm::ConstantInt::get(i32, 0)),
-          underflow, last);
-      builder.SetInsertPoint(last);
+          underflow, decrement);
+      builder.SetInsertPoint(decrement);
       llvm::Value* next = builder.CreateSub(weak, llvm::ConstantInt::get(i32, 1));
       builder.CreateStore(pack_rc_counts(builder, strong, next), pointer);
       builder.CreateCondBr(
-          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i32, 0)), free_block, done);
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i32, 0)),
+          check_strong, done);
+      builder.SetInsertPoint(check_strong);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0)),
+          free_block, done);
       builder.SetInsertPoint(underflow);
       builder.CreateCall(abort_);
       builder.CreateUnreachable();
-      builder.SetInsertPoint(free_block);
-      builder.CreateCondBr(
-          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0)), last, done);
       builder.SetInsertPoint(free_block);
       builder.CreateCall(free_, {pointer});
       builder.CreateBr(done);
