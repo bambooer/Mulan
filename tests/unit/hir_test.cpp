@@ -2979,3 +2979,9 @@ MU_TEST(hir, rejects_nested_static_array_size_overflow) {
   Lowered lowered("int f() { int[4294967295][4294967295] values; return 0; }\n");
   CHECK(lowered.reports(muc::DiagId::SemaLiteralRange));
 }
+
+MU_TEST(hir, enum_value_at_int64_max_is_diagnosed_without_compiler_overflow) {
+  Lowered lowered("enum Huge { Max = 9223372036854775807 }\n"
+                  "int main() { return 0; }\n");
+  CHECK(lowered.reports(muc::DiagId::SemaLiteralRange));
+}
