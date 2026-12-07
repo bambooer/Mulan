@@ -566,3 +566,47 @@ MU_TEST(mir, verifier_rejects_a_missing_terminator) {
   lowered.unit.functions[0].blocks[0].terminator.reset();
   CHECK(lowered.verify().has_value());
 }
+
+MU_TEST(mir, verifier_rejects_out_of_range_callee_parameter_before_indexing) {
+  LoweredMir lowered("int main() { return target(1); }\n"
+                     "int target(int value) { return value; }\n");
+  CHECK_EQ(lowered.unit.functions.size(), 2u);
+  if (lowered.unit.functions.size() != 2u) return;
+  lowered.unit.functions[1].params[0] = muc::MirLocalId{0xFFFFFFFFu};
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("callee parameter id out of range") != std::string::npos);
+}
+
+MU_TEST(mir, verifier_rejects_invalid_capturing_delegate_environment_type) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.functions[0];
+  const muc::TypeId delegate =
+      lowered.types.delegate_type({}, lowered.types.int_type(), false, false);
+  const muc::MirLocalId destination{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::mir::MirLocal{.type = delegate});
+  function.blocks[function.entry.value()].stmts.push_back(
+      muc::mir::Stmt{function.blocks[function.entry.value()].span,
+                     muc::mir::MakeCapturingDelegateStmt{
+                         muc::FuncId{0}, muc::TypeId{0xFFFFFFFFu}, {}, destination}});
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("env is not a valid struct") != std::string::npos);
+}
+
+MU_TEST(mir, verifier_rejects_capturing_delegate_field_count_mismatch_safely) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.functions[0];
+  const muc::TypeId delegate =
+      lowered.types.delegate_type({}, lowered.types.int_type(), false, false);
+  const muc::TypeId environment = lowered.types.struct_type("EmptyEnv", {});
+  const muc::MirLocalId destination{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::mir::MirLocal{.type = delegate});
+  function.blocks[function.entry.value()].stmts.push_back(
+      muc::mir::Stmt{function.blocks[function.entry.value()].span,
+                     muc::mir::MakeCapturingDelegateStmt{
+                         muc::FuncId{0}, environment, {}, destination}});
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("capture count mismatch") != std::string::npos);
+}
