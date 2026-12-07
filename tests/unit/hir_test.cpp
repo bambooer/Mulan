@@ -2975,3 +2975,7 @@ MU_TEST(hir, verifier_rejects_a_mutated_type) {
   CHECK(lowered.verify().has_value());
 }
 
+MU_TEST(hir, rejects_nested_static_array_size_overflow) {
+  Lowered lowered("int f() { int[4294967295][4294967295] values; return 0; }\n");
+  CHECK(lowered.reports(muc::DiagId::SemaLiteralRange));
+}
