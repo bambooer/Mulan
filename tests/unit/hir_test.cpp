@@ -2995,3 +2995,8 @@ MU_TEST(hir, rejects_range_step_outside_unsigned_bound_type) {
   Lowered lowered("uint f() { for i in 0u..10u step 4294967296u { } return 0u; }\n");
   CHECK(lowered.reports(muc::DiagId::SemaLiteralRange));
 }
+
+MU_TEST(hir, rejects_float_cast_at_exclusive_int64_upper_bound) {
+  Lowered lowered("long f() { return 9.223372036854776e18 as long; }\n");
+  CHECK(lowered.reports(muc::DiagId::SemaLiteralRange));
+}
