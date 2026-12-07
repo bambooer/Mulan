@@ -475,3 +475,12 @@ MU_TEST(codegen, lowers_calls_and_widening) {
   CHECK(emitted.result.ir.find("sext i32") != std::string::npos);
   CHECK(emitted.result.ir.find("call i32 @g(i32 3)") != std::string::npos);
 }
+
+MU_TEST(codegen, unsigned_decimal_formatting_uses_unsigned_runtime_helper) {
+  Emitted emitted("String format_value() { ulong value = 18446744073709551615UL; "
+                  "return f\"{value}\"; }\n");
+  CHECK(emitted.result.ok);
+  if (emitted.result.ok) {
+    CHECK(emitted.result.ir.find("@muc_rt_u64_to_string") != std::string::npos);
+  }
+}
