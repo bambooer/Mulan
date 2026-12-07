@@ -1716,6 +1716,10 @@ void HirBuilder::complete_union_body(const PendingUnion& entry) {
                          declaration->span);
   types_.complete_union(entry.type, fields, declaration->layout.packed,
                         declaration->layout.align);
+  if (!types_.layout_valid(entry.type)) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "union layout exceeds the supported size representation");
+  }
 }
 
 void HirBuilder::declare_variants() {
@@ -2983,6 +2987,10 @@ void HirBuilder::complete_struct_body(const PendingAggregate& entry) {
     types_.complete_struct(entry.type, fields, declaration->layout.packed,
                            declaration->layout.align, declaration->is_nocopy,
                            declaration->is_nomove);
+  }
+  if (!types_.layout_valid(entry.type)) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "class or struct layout exceeds the supported offset or size representation");
   }
   declared_structs_.emplace_back(entry.type, declaration);
 }
@@ -7946,6 +7954,10 @@ TypeId HirBuilder::instantiate_generic_variant(
           "a variant needs at least two alternatives");
   }
   types_.complete_variant(instance, alternatives);
+  if (!types_.layout_valid(instance)) {
+    error(span, DiagId::SemaTypeMismatch,
+          "variant payload layout exceeds the supported offset or size representation");
+  }
   generic_in_progress_.erase(instance_key);
   type_bindings_ = saved_bindings;
   return instance;
