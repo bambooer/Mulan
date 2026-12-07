@@ -11067,10 +11067,34 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
       return {};
     }
   }
-  if (step_value < 0 && !types_.is_signed_integer(value_type)) {
+  const bool signed_range = types_.is_signed_integer(value_type);
+  if (step_value < 0 && !signed_range) {
     error(for_in.step != nullptr ? for_in.step->span : span, DiagId::SemaTypeMismatch,
           "an unsigned range cannot use a negative step");
     return {};
+  }
+  const int step_bits = static_cast<int>(types_.info(value_type).bits);
+  if (signed_range) {
+    const std::int64_t minimum =
+        step_bits >= 64 ? std::numeric_limits<std::int64_t>::min()
+                        : -(std::int64_t{1} << (step_bits - 1));
+    const std::int64_t maximum =
+        step_bits >= 64 ? std::numeric_limits<std::int64_t>::max()
+                        : (std::int64_t{1} << (step_bits - 1)) - 1;
+    if (step_value < minimum || step_value > maximum) {
+      error(for_in.step != nullptr ? for_in.step->span : span, DiagId::SemaLiteralRange,
+            "range step is outside the range type's representable limits");
+      return {};
+    }
+  } else {
+    const std::uint64_t maximum =
+        step_bits >= 64 ? std::numeric_limits<std::uint64_t>::max()
+                        : (std::uint64_t{1} << step_bits) - 1;
+    if (static_cast<std::uint64_t>(step_value) > maximum) {
+      error(for_in.step != nullptr ? for_in.step->span : span, DiagId::SemaLiteralRange,
+            "range step is outside the range type's representable limits");
+      return {};
+    }
   }
   const bool reverse = step_value < 0;
   const auto read = [&](LocalId local) {
