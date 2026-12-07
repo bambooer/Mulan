@@ -789,7 +789,9 @@ class Generator {
     for (std::size_t alt = 0; alt < info.alternatives.size(); ++alt) {
       bool any = false;
       for (TypeId payload : info.alternatives[alt].payload) {
-        if (types_.needs_lifecycle(payload)) any = true;
+        if (types_.needs_lifecycle(payload) || (!retain && value_has_dtor(payload))) {
+          any = true;
+        }
       }
       if (!any) continue;
       auto* body = llvm::BasicBlock::Create(
@@ -802,7 +804,9 @@ class Generator {
       builder.SetInsertPoint(body);
       for (std::size_t slot = 0; slot < info.alternatives[alt].payload.size(); ++slot) {
         const TypeId payload = info.alternatives[alt].payload[slot];
-        if (!types_.needs_lifecycle(payload)) continue;
+        if (!types_.needs_lifecycle(payload) && (retain || !value_has_dtor(payload))) {
+          continue;
+        }
         const std::uint64_t offset =
             info.payload_offset + info.alternatives[alt].payload_offsets[slot];
         step(builder, payload,
