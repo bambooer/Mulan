@@ -149,3 +149,36 @@ MU_TEST(loader, does_not_evaluate_logical_not_on_integer_unit_constant) {
   CHECK(!loaded.units.ok);
   CHECK(loaded.diag.has_errors());
 }
+
+MU_TEST(loader, does_not_evaluate_relational_comparison_on_boolean_constants) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const bool INVALID = true < false;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
+
+MU_TEST(loader, does_not_evaluate_bitwise_operations_on_boolean_constants) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const int INVALID = true & 1;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID == 0 { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
+
+MU_TEST(loader, does_not_negate_boolean_unit_constants_as_integers) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const int INVALID = -true;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID == 0 { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
