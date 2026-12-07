@@ -273,8 +273,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
       // unwind drops only the fields whose constructor returned (S07.2.R04.3/R04.4).
       bool needs_cleanup = false;
       for (const StructField& field : types_.info(function.constructor_owner).fields) {
-        if (types_.is_struct(field.type) ? contains_user_destructor(field.type)
-                                         : managed_value(field.type)) {
+        if (contains_user_destructor(field.type) || managed_value(field.type)) {
           needs_cleanup = true;
           break;
         }
@@ -285,10 +284,7 @@ mir::MirFunction MirLowering::lower_function(const hir::HirFunction& function, s
         if (!function.params.empty()) ctor_this_ = function.params.front();
         const auto& fields = types_.info(function.constructor_owner).fields;
         for (std::size_t i = 0; i < fields.size(); ++i) {
-          if (!types_.is_struct(fields[i].type) ||
-              !contains_user_destructor(fields[i].type)) {
-            continue;
-          }
+          if (!contains_user_destructor(fields[i].type)) continue;
           const MirLocalId flag = new_temp(types_.bool_type());
           field_flags_[static_cast<std::uint32_t>(i)] = flag;
           mir::AssignStmt zero;
@@ -591,7 +587,7 @@ void MirLowering::fill_ctor_cleanup(const hir::HirFunction& function) {
         self, {mir::Projection{mir::Projection::Kind::Deref, MirLocalId{}, 0},
                mir::Projection{mir::Projection::Kind::Field, MirLocalId{},
                                static_cast<std::uint32_t>(i)}}};
-    if (types_.is_struct(field_type) && contains_user_destructor(field_type)) {
+    if (contains_user_destructor(field_type)) {
       const auto found = field_flags_.find(static_cast<std::uint32_t>(i));
       if (found == field_flags_.end()) continue;
       const BlockId drop_block = new_block();
