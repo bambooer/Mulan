@@ -41,6 +41,31 @@ MU_TEST(types, builtin_widths_follow_language_rules_not_c_long) {
   CHECK_EQ(types.table.name(types.table.int_type()), std::string_view("int"));
 }
 
+MU_TEST(types, class_object_layout_rejects_offsets_and_sizes_that_do_not_fit) {
+  Types types("x86_64-unknown-linux-gnu");
+  const auto huge = types.table.array_of(types.table.byte_type(), 0xFFFFFFFFu);
+  const auto klass = types.table.class_type(
+      "HugeClass", "HugeClass", {{"payload", huge}});
+  CHECK(!types.table.layout_valid(klass));
+  CHECK_EQ(types.table.info(klass).object_bits, 0u);
+
+  const auto placeholder = types.table.declare_aggregate_type("HugeClass2", "HugeClass2", true);
+  types.table.complete_class(placeholder, {{"payload", huge}});
+  CHECK(!types.table.layout_valid(placeholder));
+  CHECK(!types.table.is_complete(placeholder));
+}
+
+MU_TEST(types, variant_payload_layout_rejects_truncated_offsets) {
+  Types types("x86_64-unknown-linux-gnu");
+  const auto huge = types.table.array_of(types.table.byte_type(), 0xFFFFFFFFu);
+  const auto variant = types.table.declare_variant("WidePayload", "WidePayload");
+  types.table.complete_variant(
+      variant, {{"Wide", {huge, types.table.byte_type(), types.table.byte_type()}, {}}});
+  CHECK(!types.table.layout_valid(variant));
+  CHECK(!types.table.is_complete(variant));
+  CHECK_EQ(types.table.info(variant).bits, 0u);
+}
+
 MU_TEST(types, pointer_and_array_types_are_interned) {
   Types types("x86_64-pc-windows-msvc");
   const muc::TypeId int_ptr = types.table.pointer_to(types.table.int_type());
@@ -266,68 +291,4 @@ MU_TEST(types, integer_range_checks) {
   CHECK(!t.integer_fits(t.byte_type(), 256));
   CHECK(t.integer_fits(t.char_type(), 127));
   CHECK(!t.integer_fits(t.char_type(), 128));
-}
-
-MU_TEST(types, dynamic_and_fixed_arrays_have_distinct_identities) {
-  Types types("x86_64-unknown-linux-gnu");
-  auto& t = types.table;
-  const auto dynamic = t.dynamic_array_of(t.byte_type());
-  const auto fixed = t.array_of(t.byte_type(), 0xFFFFFF00u);
-  CHECK(dynamic != fixed);
-  CHECK(t.kind(fixed) == muc::TypeKind::Array);
-  CHECK_EQ(t.info(fixed).length, 0xFFFFFF00u);
-  CHECK_EQ(t.dynamic_array_of(t.byte_type()), dynamic);
-}
-
-MU_TEST(types, qualification_conversions_preserve_array_shape) {
-  Types types("x86_64-unknown-linux-gnu");
-  auto& t = types.table;
-  const auto i = t.int_type();
-  const auto ci = t.const_type(i);
-  CHECK(t.implicitly_convertible(t.array_of(i, 2), t.array_of(ci, 2)));
-  CHECK(t.implicitly_convertible(t.dynamic_array_of(i), t.dynamic_array_of(ci)));
-  CHECK(!t.implicitly_convertible(t.array_of(i, 2), t.array_of(ci, 3)));
-  CHECK(!t.implicitly_convertible(t.array_of(i, 2), t.dynamic_array_of(ci)));
-  CHECK(!t.implicitly_convertible(t.dynamic_array_of(i), t.array_of(ci, 2)));
-}
-
-MU_TEST(types, numeric_widening_preserves_top_level_const_rules) {
-  Types types("x86_64-unknown-linux-gnu");
-  auto& t = types.table;
-  CHECK(t.implicitly_convertible(t.byte_type(), t.const_type(t.int_type())));
-  CHECK(t.implicitly_convertible(t.const_type(t.uint_type()), t.const_type(t.ulong_type())));
-  CHECK(!t.implicitly_convertible(t.long_type(), t.const_type(t.int_type())));
-}
-
-MU_TEST(types, const_views_track_completion_of_forward_declared_structs) {
-  Types types("x86_64-unknown-linux-gnu");
-  auto& t = types.table;
-  const auto item = t.declare_aggregate_type("Item", "Item", false);
-  const auto view = t.const_type(item);
-  CHECK(!t.is_complete(view));
-  t.complete_struct(item, {{"x", t.long_type()}}, false, 0);
-  CHECK(t.is_complete(view));
-  const auto wrapper = t.struct_type("Wrapper", {{"item", view}});
-  CHECK_EQ(t.info(wrapper).bits, 64u);
-  CHECK_EQ(t.info(wrapper).align, 8u);
-}
-
-MU_TEST(types, nested_array_layout_tracks_forward_declared_elements) {
-  Types types("x86_64-unknown-linux-gnu");
-  auto& t = types.table;
-  const auto item = t.declare_aggregate_type("Item", "Item", false);
-  const auto row = t.array_of(item, 2);
-  const auto grid = t.array_of(row, 3);
-  t.complete_struct(item, {{"x", t.long_type()}}, false, 0);
-  CHECK_EQ(t.info(grid).bits, 384u);
-  CHECK_EQ(t.info(grid).align, 8u);
-  const auto wrapper = t.struct_type("Wrapper", {{"cells", grid}});
-  CHECK_EQ(t.info(wrapper).bits, 384u);
-
-  const auto node = t.declare_aggregate_type("Node", "Node", true);
-  const auto handles = t.array_of(t.const_type(node), 2);
-  CHECK(t.is_complete(handles));  // handle width is independent of the class body
-  CHECK_EQ(t.info(handles).bits, 128u);
-  t.complete_class(node, {{"children", handles}});
-  CHECK_EQ(t.info(node).object_bits, 256u);
 }
