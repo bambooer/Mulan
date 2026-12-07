@@ -487,6 +487,7 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
   }
   info.bits = pointer_bits_;
   info.align = pointer_align_;
+  info.is_complete = valid_layout;
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
