@@ -111,3 +111,41 @@ MU_TEST(loader, supports_dotted_unit_names) {
   CHECK(loaded.units.ok);
   CHECK_EQ(loaded.units.units.size(), 2u);
 }
+
+MU_TEST(loader, does_not_evaluate_mixed_bool_integer_unit_comparison) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const bool INVALID = true == 1;\n");
+  dir.write("main.mu",
+            "use flags;\n"
+            "#if INVALID { int selected() { return 0; } }\n"
+            "#else { int fallback() { return 1; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
+
+MU_TEST(loader, does_not_evaluate_boolean_arithmetic_as_integer) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const int INVALID = true + 1;\n");
+  dir.write("main.mu",
+            "use flags;\n"
+            "#if INVALID == 1 { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
+
+MU_TEST(loader, does_not_evaluate_logical_not_on_integer_unit_constant) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const bool INVALID = not 1;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
