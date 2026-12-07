@@ -10776,6 +10776,45 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
       if (id.valid()) body_block.stmts.push_back(id);
     }
   }
+  // Stop before the induction-variable update would wrap. Otherwise an inclusive
+  // range ending at the type maximum (or a large step that crosses it) loops forever.
+  const int integer_bits = static_cast<int>(types_.info(value_type).bits);
+  if (step_value > 0) {
+    std::uint64_t threshold = 0;
+    if (types_.is_signed_integer(value_type)) {
+      const std::int64_t maximum =
+          integer_bits >= 64
+              ? std::numeric_limits<std::int64_t>::max()
+              : (std::int64_t{1} << (integer_bits - 1)) - 1;
+      threshold = static_cast<std::uint64_t>(maximum - step_value);
+    } else {
+      const std::uint64_t maximum =
+          integer_bits >= 64 ? std::numeric_limits<std::uint64_t>::max()
+                             : (std::uint64_t{1} << integer_bits) - 1;
+      threshold = maximum - static_cast<std::uint64_t>(step_value);
+    }
+    const HirExprId would_overflow = unit_.add_expr(
+        types_.bool_type(), span,
+        hir::HirBinary{BinaryOp::Greater, read(hidden),
+                       unit_.add_expr(value_type, span, hir::HirIntLiteral{threshold})});
+    const HirStmtId stop = unit_.add_stmt(span, hir::HirBreak{});
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirIf{would_overflow, stop, HirStmtId{}}));
+  } else {
+    const std::int64_t minimum =
+        integer_bits >= 64
+            ? std::numeric_limits<std::int64_t>::min()
+            : -(std::int64_t{1} << (integer_bits - 1));
+    const std::int64_t threshold = minimum - step_value;
+    const HirExprId would_overflow = unit_.add_expr(
+        types_.bool_type(), span,
+        hir::HirBinary{BinaryOp::Less, read(hidden),
+                       unit_.add_expr(value_type, span,
+                                      hir::HirIntLiteral{static_cast<std::uint64_t>(threshold)})});
+    const HirStmtId stop = unit_.add_stmt(span, hir::HirBreak{});
+    body_block.stmts.push_back(unit_.add_stmt(
+        span, hir::HirIf{would_overflow, stop, HirStmtId{}}));
+  }
   --move_barrier_depth_;
   --control_depth_;
   --loop_depth_;
