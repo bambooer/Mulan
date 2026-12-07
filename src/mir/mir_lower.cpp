@@ -102,10 +102,14 @@ TypeId mirror_place_type(const TypeTable& types, const mir::MirFunction& functio
 }  // namespace
 
 bool MirLowering::managed_value(TypeId type) const {
-  // A struct with a user destructor owns its fields: the destructor (emit_struct_drop) is the
-  // single release path, so the whole-value machinery must not release through it as well.
+  // A struct with its own destructor is dropped by emit_struct_drop, not by the generic
+  // whole-value machinery. Other aggregates that contain user destructors still need a
+  // lifecycle path even when they contain no reference-counted handles.
   if (types_.is_struct(type) && hir_.destructors.contains(type.value())) return false;
-  return types_.needs_lifecycle(type);
+  if (types_.needs_lifecycle(type)) return true;
+  const TypeKind kind = types_.kind(type);
+  return (kind == TypeKind::Struct || kind == TypeKind::Array ||
+          kind == TypeKind::Variant) && contains_user_destructor(type);
 }
 
 void MirLowering::insert_class_rc(mir::MirUnit& unit) {
@@ -1207,6 +1211,10 @@ void MirLowering::emit_temp_releases_from(std::size_t mark, Span span) {
     }
     if (constructing) continue;  // partially constructed: the destructor must not run
     const TypeId type = function_->locals[id.value()].type;
+    if (types_.is_struct(type) && contains_user_destructor(type)) {
+      emit_struct_drop(LocalId{id.value()}, span);
+      continue;
+    }
     if (!managed_value(type)) continue;
     mir::Place place{id, {}};
     emit(mir::Stmt{span, mir::ReleaseStmt{mir::Operand{type, place}}});
