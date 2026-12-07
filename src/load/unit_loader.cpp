@@ -227,6 +227,9 @@ class Loader {
           value.integer = -value.integer;
         } else if (unary.op == UnaryOp::BitNot) {
           value.integer = ~value.integer;
+        } else if (unary.op == UnaryOp::Positive) {
+          // Unary plus is numeric-only; bool constants are not integer literals.
+          return std::nullopt;
         }
         return value;
       }
