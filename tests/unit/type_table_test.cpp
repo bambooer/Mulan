@@ -267,3 +267,12 @@ MU_TEST(types, integer_range_checks) {
   CHECK(t.integer_fits(t.char_type(), 127));
   CHECK(!t.integer_fits(t.char_type(), 128));
 }
+
+MU_TEST(type_table, rejects_static_array_bit_size_overflow) {
+  muc::TypeTable types(muc::host_target());
+  const muc::TypeId huge_row = types.array_of(types.long_type(), 0xFFFFFFFFull);
+  CHECK(types.valid(huge_row));
+  CHECK(!types.is_error(huge_row));
+  const muc::TypeId overflow = types.array_of(huge_row, 0xFFFFFFFFull);
+  CHECK_EQ(overflow, types.error_type());
+}
