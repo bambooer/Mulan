@@ -1206,7 +1206,6 @@ class Generator {
       result->addIncoming(heap_ptr, heap_block);
       builder.CreateRet(result);
     }
-
     string_retain_hook_ = llvm::Function::Create(
         llvm::FunctionType::get(void_type, {ptr}, false), llvm::GlobalValue::ExternalLinkage,
         "muc_rt_string_retain", *module_);
