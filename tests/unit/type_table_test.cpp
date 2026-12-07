@@ -41,6 +41,46 @@ MU_TEST(types, builtin_widths_follow_language_rules_not_c_long) {
   CHECK_EQ(types.table.name(types.table.int_type()), std::string_view("int"));
 }
 
+MU_TEST(types, nested_static_array_layout_overflow_is_rejected) {
+  Types types("x86_64-unknown-linux-gnu");
+  const auto row = types.table.array_of(types.table.long_type(), 0xFFFFFFFFu);
+  CHECK(types.table.layout_valid(row));
+  const auto grid = types.table.array_of(row, 0xFFFFFFFFu);
+  CHECK(!types.table.layout_valid(grid));
+  CHECK_EQ(types.table.info(grid).bits, 0u);
+}
+
+MU_TEST(types, struct_layout_rejects_unrepresentable_field_offsets) {
+  Types types("x86_64-unknown-linux-gnu");
+  const auto huge = types.table.array_of(types.table.byte_type(), 0xFFFFFFFFu);
+  const std::vector<muc::StructFieldSpec> fields{
+      {"a", huge}, {"b", types.table.byte_type()}, {"c", types.table.byte_type()}};
+  const auto immediate = types.table.struct_type("HugeStruct", "HugeStruct", fields);
+  CHECK(!types.table.layout_valid(immediate));
+  CHECK_EQ(types.table.info(immediate).bits, 0u);
+
+  const auto placeholder =
+      types.table.declare_aggregate_type("HugeStruct2", "HugeStruct2", false);
+  types.table.complete_struct(placeholder, fields, false, 0);
+  CHECK(!types.table.layout_valid(placeholder));
+  CHECK(!types.table.is_complete(placeholder));
+}
+
+MU_TEST(types, union_layout_rejects_invalid_nested_member_types) {
+  Types types("x86_64-unknown-linux-gnu");
+  const auto row = types.table.array_of(types.table.long_type(), 0xFFFFFFFFu);
+  const auto invalid = types.table.array_of(row, 0xFFFFFFFFu);
+  const auto immediate = types.table.union_type(
+      "InvalidUnion", "InvalidUnion", {{"bad", invalid}});
+  CHECK(!types.table.layout_valid(immediate));
+  CHECK_EQ(types.table.info(immediate).bits, 0u);
+
+  const auto placeholder = types.table.declare_union("InvalidUnion2", "InvalidUnion2");
+  types.table.complete_union(placeholder, {{"bad", invalid}}, false, 0);
+  CHECK(!types.table.layout_valid(placeholder));
+  CHECK(!types.table.is_complete(placeholder));
+}
+
 MU_TEST(types, pointer_and_array_types_are_interned) {
   Types types("x86_64-pc-windows-msvc");
   const muc::TypeId int_ptr = types.table.pointer_to(types.table.int_type());
