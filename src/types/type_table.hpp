@@ -295,6 +295,7 @@ class TypeTable {
   mutable std::unordered_map<std::uint32_t, TypeId> const_types_;
   std::uint32_t pointer_bits_ = 64;
   std::uint32_t pointer_align_ = 8;
+  bool char_signed_ = true;
   TypeId index_error_{};
   TypeId null_error_{};
   TypeId type_cast_error_{};
