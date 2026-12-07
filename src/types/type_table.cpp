@@ -25,6 +25,25 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 }  // namespace
 
+bool checked_add_layout(std::uint64_t a, std::uint64_t b, std::uint64_t& out) {
+  if (b > std::numeric_limits<std::uint64_t>::max() - a) return false;
+  out = a + b;
+  return true;
+}
+
+bool checked_align_layout(std::uint64_t value, std::uint32_t alignment,
+                          std::uint64_t& out) {
+  if (alignment == 0) return false;
+  const std::uint64_t remainder = value % alignment;
+  return remainder == 0
+             ? (out = value, true)
+             : checked_add_layout(value, alignment - remainder, out);
+}
+
+std::uint64_t layout_bytes_for_bits(std::uint64_t bits) {
+  return bits / 8 + (bits % 8 != 0 ? 1 : 0);
+}
+
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
   types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
@@ -423,23 +442,49 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
   // pointer handle.
   std::uint64_t offset = 8;
   std::uint32_t object_align = pointer_align_;
+  bool valid_layout = true;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
-    offset = (offset + field_align - 1) / field_align * field_align;
+    if (!checked_align_layout(offset, field_align, offset) ||
+        offset > std::numeric_limits<std::uint32_t>::max()) {
+      valid_layout = false;
+      break;
+    }
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
                            spec.is_private, spec.is_weak, spec.is_const});
-    offset += (field.bits + 7) / 8;
+    if (!checked_add_layout(offset, layout_bytes_for_bits(field.bits), offset)) {
+      valid_layout = false;
+      break;
+    }
     object_align = std::max(object_align, field_align);
   }
-  offset = (offset + object_align - 1) / object_align * object_align;
-  // The active-borrow word sits at the end of the object so field indices (and the
-  // String len/data pairs in codegen) keep their layout; the struct is padded after it.
-  info.borrow_offset = static_cast<std::uint32_t>(offset);
-  offset += 8;
-  offset = (offset + object_align - 1) / object_align * object_align;
-  info.object_bits = static_cast<std::uint32_t>(offset * 8);
-  info.object_align = object_align;
+  std::uint64_t final_bits = 0;
+  if (valid_layout &&
+      (!checked_align_layout(offset, object_align, offset) ||
+       offset > std::numeric_limits<std::uint32_t>::max())) {
+    valid_layout = false;
+  }
+  if (valid_layout) {
+    info.borrow_offset = static_cast<std::uint32_t>(offset);
+    if (!checked_add_layout(offset, 8, offset) ||
+        !checked_align_layout(offset, object_align, offset) ||
+        offset > std::numeric_limits<std::uint32_t>::max() ||
+        offset > std::numeric_limits<std::uint32_t>::max() / 8u) {
+      valid_layout = false;
+    } else {
+      final_bits = offset * 8;
+    }
+  }
+  info.layout_valid = valid_layout;
+  if (valid_layout) {
+    info.object_bits = static_cast<std::uint32_t>(final_bits);
+    info.object_align = object_align;
+  } else {
+    info.fields.clear();
+    info.object_bits = 0;
+    info.borrow_offset = 0;
+  }
   info.bits = pointer_bits_;
   info.align = pointer_align_;
 
@@ -508,24 +553,52 @@ void TypeTable::complete_class(TypeId id, const std::vector<StructFieldSpec>& fi
   info.fields.clear();
   std::uint64_t offset = 8;
   std::uint32_t object_align = pointer_align_;
+  bool valid_layout = true;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
-    offset = (offset + field_align - 1) / field_align * field_align;
+    if (!checked_align_layout(offset, field_align, offset) ||
+        offset > std::numeric_limits<std::uint32_t>::max()) {
+      valid_layout = false;
+      break;
+    }
     info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
                            spec.is_private, spec.is_weak, spec.is_const});
-    offset += (field.bits + 7) / 8;
+    if (!checked_add_layout(offset, layout_bytes_for_bits(field.bits), offset)) {
+      valid_layout = false;
+      break;
+    }
     object_align = std::max(object_align, field_align);
   }
-  offset = (offset + object_align - 1) / object_align * object_align;
-  info.borrow_offset = static_cast<std::uint32_t>(offset);
-  offset += 8;
-  offset = (offset + object_align - 1) / object_align * object_align;
-  info.object_bits = static_cast<std::uint32_t>(offset * 8);
-  info.object_align = object_align;
+  std::uint64_t final_bits = 0;
+  if (valid_layout &&
+      (!checked_align_layout(offset, object_align, offset) ||
+       offset > std::numeric_limits<std::uint32_t>::max())) {
+    valid_layout = false;
+  }
+  if (valid_layout) {
+    info.borrow_offset = static_cast<std::uint32_t>(offset);
+    if (!checked_add_layout(offset, 8, offset) ||
+        !checked_align_layout(offset, object_align, offset) ||
+        offset > std::numeric_limits<std::uint32_t>::max() ||
+        offset > std::numeric_limits<std::uint32_t>::max() / 8u) {
+      valid_layout = false;
+    } else {
+      final_bits = offset * 8;
+    }
+  }
+  info.layout_valid = valid_layout;
+  if (valid_layout) {
+    info.object_bits = static_cast<std::uint32_t>(final_bits);
+    info.object_align = object_align;
+  } else {
+    info.fields.clear();
+    info.object_bits = 0;
+    info.borrow_offset = 0;
+  }
   info.bits = pointer_bits_;
   info.align = pointer_align_;
-  info.is_complete = true;
+  info.is_complete = valid_layout;
 }
 
 TypeId TypeTable::declare_variant(std::string key, std::string display_name) const {
@@ -550,6 +623,7 @@ void TypeTable::complete_variant(TypeId id,
   info.alternatives.clear();
   std::uint64_t max_payload_size = 0;
   std::uint32_t max_payload_align = 1;
+  bool valid_layout = true;
   for (const VariantAlt& alt : alternatives) {
     VariantAlt lowered = alt;
     std::uint64_t offset = 0;
@@ -558,22 +632,45 @@ void TypeTable::complete_variant(TypeId id,
     for (TypeId payload : alt.payload) {
       const TypeInfo& type = types_[payload.value()];
       const std::uint32_t type_align = type.align == 0 ? 1 : type.align;
-      offset = (offset + type_align - 1) / type_align * type_align;
+      if (!checked_align_layout(offset, type_align, offset) ||
+          offset > std::numeric_limits<std::uint32_t>::max()) {
+        valid_layout = false;
+        break;
+      }
       lowered.payload_offsets.push_back(static_cast<std::uint32_t>(offset));
-      offset += (type.bits + 7) / 8;
+      if (!checked_add_layout(offset, layout_bytes_for_bits(type.bits), offset)) {
+        valid_layout = false;
+        break;
+      }
       align = std::max(align, type_align);
     }
+    if (!valid_layout) break;
     max_payload_size = std::max(max_payload_size, offset);
     max_payload_align = std::max(max_payload_align, align);
     info.alternatives.push_back(std::move(lowered));
   }
-  info.payload_offset = (4 + max_payload_align - 1) / max_payload_align * max_payload_align;
+  std::uint64_t payload_offset = 0;
+  std::uint64_t size = 0;
   const std::uint32_t align = std::max(4u, max_payload_align);
-  const std::uint64_t size =
-      (info.payload_offset + max_payload_size + align - 1) / align * align;
-  info.bits = size * 8;
-  info.align = align;
-  info.is_complete = true;
+  if (valid_layout &&
+      (!checked_align_layout(4, max_payload_align, payload_offset) ||
+       payload_offset > std::numeric_limits<std::uint32_t>::max() ||
+       !checked_add_layout(payload_offset, max_payload_size, size) ||
+       !checked_align_layout(size, align, size) ||
+       size > std::numeric_limits<std::uint64_t>::max() / 8)) {
+    valid_layout = false;
+  }
+  info.layout_valid = valid_layout;
+  if (valid_layout) {
+    info.payload_offset = static_cast<std::uint32_t>(payload_offset);
+    info.bits = size * 8;
+    info.align = align;
+  } else {
+    info.alternatives.clear();
+    info.payload_offset = 0;
+    info.bits = 0;
+  }
+  info.is_complete = valid_layout;
 }
 
 TypeId TypeTable::variant_type(std::string key, std::string display_name,
