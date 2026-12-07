@@ -2997,3 +2997,44 @@ MU_TEST(hir, verifier_rejects_a_mutated_type) {
   CHECK(lowered.verify().has_value());
 }
 
+MU_TEST(hir, verifier_rejects_invalid_catch_type_before_type_queries) {
+  Lowered lowered("int f() { try { return 0; } catch (IndexError e) { return 1; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  bool changed = false;
+  for (std::size_t i = 0; i < lowered.unit.stmt_count(); ++i) {
+    auto& statement = lowered.unit.stmt(muc::HirStmtId{static_cast<std::uint32_t>(i)});
+    if (auto* attempt = std::get_if<muc::hir::HirTry>(&statement.data)) {
+      attempt->catches[0].type = muc::TypeId{0xFFFFFFFFu};
+      changed = true;
+      break;
+    }
+  }
+  CHECK(changed);
+  if (changed) {
+    const auto error = lowered.verify();
+    CHECK(error.has_value());
+    if (error.has_value()) CHECK(error->find("catch type is not a valid class or interface") != std::string::npos);
+  }
+}
+
+MU_TEST(hir, verifier_rejects_unpaired_rethrow_bindings) {
+  Lowered lowered("class E : Error {}\n"
+                  "int f() { try { throw new E(); } catch (E e) { throw; } }\n");
+  CHECK(!lowered.diag.has_errors());
+  bool changed = false;
+  for (std::size_t i = 0; i < lowered.unit.stmt_count(); ++i) {
+    auto& statement = lowered.unit.stmt(muc::HirStmtId{static_cast<std::uint32_t>(i)});
+    if (auto* thrown = std::get_if<muc::hir::HirThrow>(&statement.data);
+        thrown != nullptr && thrown->rethrow) {
+      thrown->tag_binding = muc::LocalId{};
+      changed = true;
+      break;
+    }
+  }
+  CHECK(changed);
+  if (changed) {
+    const auto error = lowered.verify();
+    CHECK(error.has_value());
+    if (error.has_value()) CHECK(error->find("value and tag bindings") != std::string::npos);
+  }
+}

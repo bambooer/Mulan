@@ -141,6 +141,10 @@ class Verifier {
         fail("tag check: scrutinee is not a variant");
         return;
       }
+      if (check->alternative >= types_.info(*type).alternatives.size()) {
+        fail("tag check: alternative index out of range");
+        return;
+      }
       return;
     }
     if (const auto* acquire = std::get_if<hir::HirBorrowAcquire>(&statement.data)) {
@@ -149,7 +153,14 @@ class Verifier {
         fail("borrow acquire: destination local out of range");
         return;
       }
-      if (!verify_place(function, acquire->source, "borrow acquire").has_value()) return;
+      const auto source_type = verify_place(function, acquire->source, "borrow acquire");
+      if (!source_type.has_value()) return;
+      const TypeId destination_type = function.locals[acquire->destination.value()].type;
+      if (destination_type != *source_type ||
+          (!types_.is_class(*source_type) && !types_.is_dynamic_array(*source_type))) {
+        fail("borrow acquire: destination must preserve a class or dynamic-array handle type");
+        return;
+      }
       return;
     }
     if (const auto* ret = std::get_if<hir::HirReturn>(&statement.data)) {
@@ -290,6 +301,7 @@ class Verifier {
     }
     if (std::holds_alternative<hir::HirUnreachable>(statement.data)) return;
     if (const auto* store = std::get_if<hir::HirExternStore>(&statement.data)) {
+      if (!check_type(store->type, "extern store type")) return;
       verify_expr(function, store->value);
       if (!error_.empty()) return;
       if (!types_.implicitly_convertible(unit_.expr(store->value).type, store->type)) {
@@ -299,8 +311,22 @@ class Verifier {
     }
     if (const auto* thrown = std::get_if<hir::HirThrow>(&statement.data)) {
       if (thrown->rethrow) {
-        if (thrown->value_binding.valid() && !thrown->tag_binding.valid()) {
-          fail("rethrow: missing tag binding");
+        if (thrown->value_binding.valid() != thrown->tag_binding.valid()) {
+          fail("rethrow: value and tag bindings must be supplied together");
+          return;
+        }
+        if (thrown->value_binding.valid()) {
+          if (thrown->value_binding.value() >= function.locals.size() ||
+              thrown->tag_binding.value() >= function.locals.size()) {
+            fail("rethrow: binding local out of range");
+            return;
+          }
+          const TypeId value_type = function.locals[thrown->value_binding.value()].type;
+          const TypeId tag_type = function.locals[thrown->tag_binding.value()].type;
+          if (!types_.is_pointer(value_type) || tag_type != types_.ulong_type()) {
+            fail("rethrow: expected raw pointer and ulong tag bindings");
+            return;
+          }
         }
         return;
       }
@@ -323,8 +349,10 @@ class Verifier {
       verify_stmt(function, try_stmt->body);
       if (!error_.empty()) return;
       for (const hir::HirCatch& clause : try_stmt->catches) {
-        if (!types_.is_class(clause.type) && !types_.is_interface(clause.type)) {
-          fail("try: catch type is not a class or interface");
+        if (!types_.valid(clause.type) ||
+            (!types_.is_class(clause.type) && !types_.is_interface(clause.type))) {
+          fail("try: catch type is not a valid class or interface");
+          return;
         }
         if (!clause.binding.valid() ||
             clause.binding.value() >= function.locals.size()) {

@@ -9,6 +9,7 @@
 #include "mir/mir_verify.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -477,7 +478,16 @@ class Verifier {
               for (std::size_t i = 0; i < data.args.size(); ++i) {
                 if (!check_operand(function, data.args[i], "call argument")) return;
                 if (i >= callee.params.size()) continue;  // varargs are unchecked
-                const TypeId param = callee.locals[callee.params[i].value()].type;
+                const MirLocalId param_id = callee.params[i];
+                if (!param_id.valid() || param_id.value() >= callee.locals.size()) {
+                  fail("call: callee parameter id out of range");
+                  return;
+                }
+                const TypeId param = callee.locals[param_id.value()].type;
+                if (!types_.valid(param)) {
+                  fail("call: callee parameter has invalid type");
+                  return;
+                }
                 if (!types_.implicitly_convertible(data.args[i].type, param)) {
                   fail("call: argument type mismatch");
                   return;
@@ -626,8 +636,9 @@ class Verifier {
                       function.locals[data.destination.value()].type)) {
                 fail("dynamic upcast: invalid destination");
               }
-              if (!types_.is_interface(data.target_interface)) {
-                fail("dynamic upcast: target is not an interface");
+              if (!types_.valid(data.target_interface) ||
+                  !types_.is_interface(data.target_interface)) {
+                fail("dynamic upcast: target is not a valid interface");
               }
             } else if constexpr (std::is_same_v<T, mir::DynamicIsStmt>) {
               if (!data.receiver.valid() ||
@@ -915,13 +926,16 @@ class Verifier {
                   !types_.is_delegate(
                       function.locals[data.destination.value()].type)) {
                 fail("capturing delegate: destination is not delegate");
+                return;
               }
-              if (!types_.is_struct(data.env_type)) {
-                fail("capturing delegate: env is not a struct");
+              if (!types_.valid(data.env_type) || !types_.is_struct(data.env_type)) {
+                fail("capturing delegate: env is not a valid struct");
+                return;
               }
               const TypeInfo& env = types_.info(data.env_type);
               if (env.fields.size() != data.captures.size() + 2) {
                 fail("capturing delegate: capture count mismatch");
+                return;
               }
               for (std::size_t i = 0; i < data.captures.size(); ++i) {
                 if (!check_operand(function, data.captures[i],
@@ -938,6 +952,11 @@ class Verifier {
                   !types_.is_dynamic_array(
                       function.locals[data.destination.value()].type)) {
                 fail("new array: destination is not a dynamic array");
+                return;
+              }
+              if (!types_.valid(data.element) || !types_.valid(data.leaf)) {
+                fail("new array: invalid element or leaf type");
+                return;
               }
               if (!check_operand(function, data.length, "new array length")) return;
               if (data.length.type != types_.isize_type()) {
@@ -951,7 +970,13 @@ class Verifier {
               std::uint64_t static_count = 1;
               TypeId walk = data.element;
               while (types_.kind(walk) == TypeKind::Array) {
-                static_count *= types_.info(walk).length;
+                const std::uint64_t length = types_.info(walk).length;
+                if (length != 0 &&
+                    static_count > std::numeric_limits<std::uint64_t>::max() / length) {
+                  fail("new array: static element count overflows uint64");
+                  return;
+                }
+                static_count *= length;
                 walk = types_.info(walk).element;
               }
               if (walk != data.leaf || static_count != data.static_count) {
@@ -975,6 +1000,7 @@ class Verifier {
               }
               if (!types_.valid(data.element)) {
                 fail("array element address: invalid element type");
+                return;
               }
               if (!data.destination.valid() ||
                   data.destination.value() >= function.locals.size() ||
