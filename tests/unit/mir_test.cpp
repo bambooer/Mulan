@@ -658,3 +658,21 @@ MU_TEST(mir, verifier_rejects_invalid_array_element_address_type) {
   CHECK(error.has_value());
   if (error.has_value()) CHECK(error->find("invalid element type") != std::string::npos);
 }
+
+MU_TEST(mir, verifier_rejects_overflowing_static_array_element_count) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.functions[0];
+  muc::TypeId element = lowered.types.int_type();
+  for (int i = 0; i < 4; ++i) element = lowered.types.array_of(element, 65536);
+  const muc::TypeId dynamic_element = lowered.types.dynamic_array_of(element);
+  const muc::MirLocalId destination{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::mir::MirLocal{.type = dynamic_element});
+  const muc::mir::NewArrayStmt allocation{
+      element, muc::mir::Operand{lowered.types.isize_type(), muc::mir::IntConstant{1}},
+      lowered.types.int_type(), 0, destination};
+  function.blocks[function.entry.value()].stmts.push_back(
+      muc::mir::Stmt{function.blocks[function.entry.value()].span, allocation});
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("static element count overflows") != std::string::npos);
+}
