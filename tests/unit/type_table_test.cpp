@@ -267,3 +267,21 @@ MU_TEST(types, integer_range_checks) {
   CHECK(t.integer_fits(t.char_type(), 127));
   CHECK(!t.integer_fits(t.char_type(), 128));
 }
+
+MU_TEST(types, composite_type_categories_do_not_share_integer_key_space) {
+  Types types("x86_64-unknown-linux-gnu");
+  auto& table = types.table;
+  const muc::TypeId int_type = table.int_type();
+  const muc::TypeId pointer = table.pointer_to(int_type);
+  const muc::TypeId zero_array = table.array_of(int_type, 0);
+  CHECK(table.is_pointer(pointer));
+  CHECK_EQ(table.kind(zero_array), muc::TypeKind::Array);
+  CHECK(pointer != zero_array);
+
+  const muc::TypeId dynamic = table.dynamic_array_of(int_type);
+  const muc::TypeId colliding_static_length =
+      table.array_of(int_type, 0xFFFFFF00ULL);
+  CHECK_EQ(table.kind(dynamic), muc::TypeKind::DynamicArray);
+  CHECK_EQ(table.kind(colliding_static_length), muc::TypeKind::Array);
+  CHECK(dynamic != colliding_static_length);
+}
