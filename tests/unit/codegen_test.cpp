@@ -475,3 +475,12 @@ MU_TEST(codegen, lowers_calls_and_widening) {
   CHECK(emitted.result.ir.find("sext i32") != std::string::npos);
   CHECK(emitted.result.ir.find("call i32 @g(i32 3)") != std::string::npos);
 }
+
+MU_TEST(codegen, reference_count_release_hooks_guard_underflow) {
+  Emitted emitted("int main() { return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("define void @muc_rt_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("define void @muc_rt_weak_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("underflow") != std::string::npos);
+}
