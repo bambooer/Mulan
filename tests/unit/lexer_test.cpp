@@ -198,3 +198,11 @@ MU_TEST(lexer, skips_a_leading_bom_and_normalizes_crlf) {
 MU_TEST(lexer, reports_invalid_utf8) {
   CHECK(Lexed("int \xFF;").reports(muc::DiagId::LexInvalidEncoding));
 }
+
+MU_TEST(lexer, fstring_expression_can_contain_a_string_literal_with_braces) {
+  Lexed lexed(R"(f"{ "}" }")");
+  CHECK(!lexed.diag.has_errors());
+  CHECK_EQ(lexed.tokens.tokens.size(), 2u);
+  CHECK_EQ(lexed.tokens.tokens[0].kind, muc::TokenKind::StringLiteral);
+  CHECK_EQ(lexed.text_of(0), std::string_view(R"(f"{ "}" }")"));
+}
