@@ -484,3 +484,17 @@ MU_TEST(codegen, reference_count_release_hooks_guard_underflow) {
   CHECK(emitted.result.ir.find("define void @muc_rt_weak_release") != std::string::npos);
   CHECK(emitted.result.ir.find("underflow") != std::string::npos);
 }
+
+MU_TEST(codegen, formatted_numbers_copy_the_full_snprintf_result) {
+  Emitted integer("String f() { int value = 7; return f\"{value:100}\"; }\n");
+  CHECK(integer.result.ok);
+  if (integer.result.ok) {
+    CHECK(integer.result.ir.find("format.write.large") != std::string::npos);
+  }
+
+  Emitted floating("String f() { double value = 1.0; return f\"{value:.100f}\"; }\n");
+  CHECK(floating.result.ok);
+  if (floating.result.ok) {
+    CHECK(floating.result.ir.find("format.write.large") != std::string::npos);
+  }
+}
