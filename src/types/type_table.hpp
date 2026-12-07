@@ -104,6 +104,7 @@ struct TypeInfo {
   bool is_noexcept = false;              // FunctionPointer only
   bool explicit_align = false;           // struct/union declared with align(N)
   bool is_string = false;                // builtin 32-byte SSO String value (S13.4.R02)
+  bool layout_valid = true;              // false when aggregate layout exceeds stored offset/size limits
 };
 
 class TypeTable {
@@ -170,6 +171,9 @@ class TypeTable {
   void complete_variant(TypeId id, const std::vector<VariantAlt>& alternatives) const;
   [[nodiscard]] bool is_complete(TypeId id) const {
     return valid(id) && types_[id.value()].is_complete;
+  }
+  [[nodiscard]] bool layout_valid(TypeId id) const {
+    return valid(id) && types_[id.value()].layout_valid;
   }
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
