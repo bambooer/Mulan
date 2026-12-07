@@ -276,3 +276,14 @@ MU_TEST(type_table, rejects_static_array_bit_size_overflow) {
   const muc::TypeId overflow = types.array_of(huge_row, 0xFFFFFFFFull);
   CHECK_EQ(overflow, types.error_type());
 }
+
+MU_TEST(type_table, static_array_length_cannot_alias_dynamic_array_type) {
+  muc::TypeTable types(muc::host_target());
+  const muc::TypeId large_static = types.array_of(types.int_type(), 0xFFFFFF00ull);
+  const muc::TypeId dynamic = types.dynamic_array_of(types.int_type());
+  CHECK(!types.is_error(large_static));
+  CHECK(!types.is_error(dynamic));
+  CHECK(large_static != dynamic);
+  CHECK(types.kind(large_static) == muc::TypeKind::Array);
+  CHECK(types.kind(dynamic) == muc::TypeKind::DynamicArray);
+}
