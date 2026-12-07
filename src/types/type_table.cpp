@@ -115,11 +115,17 @@ TypeId TypeTable::weak_to(TypeId element) const {
 }
 
 TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
+  if (!valid(element) || length == 0 || length > 0xFFFFFFFFu) return error_type();
+  const std::uint64_t element_bits = types_[element.value()].bits;
+  if (element_bits != 0 &&
+      length > std::numeric_limits<std::uint64_t>::max() / element_bits) {
+    return error_type();
+  }
   TypeInfo info;
   info.kind = TypeKind::Array;
   info.element = element;
   info.length = length;
-  info.bits = types_[element.value()].bits * length;
+  info.bits = element_bits * length;
   info.align = types_[element.value()].align;
   // Nested arrays read outermost-first: `T[2][4]` is two `T[4]` rows.
   const std::string suffix = "[" + std::to_string(length) + "]";
@@ -128,7 +134,6 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   info.name = bracket == std::string::npos
                   ? base + suffix
                   : base.substr(0, bracket) + suffix + base.substr(bracket);
-  assert(length <= 0xFFFFFFFFu && "array length is limited to 32 bits");
   const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) | (length & 0xFFFFFFFFu);
   return composite(key, std::move(info));
 }
