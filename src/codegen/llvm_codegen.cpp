@@ -1298,6 +1298,7 @@ class Generator {
       llvm::Value* bytes = builder.CreateAdd(
           length, llvm::ConstantInt::get(i64_ty, 9));
       llvm::Value* block = builder.CreateCall(malloc_, {bytes});
+      guard_allocation(builder, block);
       builder.CreateStore(llvm::ConstantInt::get(i64_ty, 1), block);
       llvm::Value* heap_data = builder.CreateGEP(
           i8_ty, block, llvm::ConstantInt::get(i64_ty, 8));
@@ -1361,6 +1362,7 @@ class Generator {
       llvm::Value* bytes = builder.CreateAdd(
           total, llvm::ConstantInt::get(i64_ty, 9));
       llvm::Value* block = builder.CreateCall(malloc_, {bytes});
+      guard_allocation(builder, block);
       builder.CreateStore(llvm::ConstantInt::get(i64_ty, 1), block);
       llvm::Value* heap_data = builder.CreateGEP(
           i8_ty, block, llvm::ConstantInt::get(i64_ty, 8));
@@ -1400,6 +1402,7 @@ class Generator {
       llvm::Value* buffer = builder.CreateCall(
           calloc_, {llvm::ConstantInt::get(i64_ty, 1),
                     builder.CreateAdd(length, llvm::ConstantInt::get(i64_ty, 1))});
+      guard_allocation(builder, buffer);
       builder.CreateCall(memcpy_fn, {buffer, data, length});
       builder.CreateRet(buffer);
     }
@@ -2910,6 +2913,7 @@ class Generator {
                                   llvm::ConstantInt::get(i64, element_bytes)));
             llvm::Value* block = builder.CreateCall(
                 calloc_, {llvm::ConstantInt::get(i64, 1), bytes});
+            guard_allocation(builder, block);
             builder.CreateStore(llvm::ConstantInt::get(i64, 1), block);
             builder.CreateStore(
                 length, builder.CreateGEP(i8, block, llvm::ConstantInt::get(i64, 8)));
@@ -2937,6 +2941,7 @@ class Generator {
                 {llvm::ConstantInt::get(i64, 1),
                  llvm::ConstantInt::get(
                      i64, (types_.info(data.env_type).bits + 7) / 8)});
+            guard_allocation(builder, env);
             builder.CreateStore(llvm::ConstantInt::get(i64, 1), env);
             builder.CreateStore(
                 env_drop(data.env_type),
@@ -3331,6 +3336,7 @@ class Generator {
                 calloc_, {llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
                           llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_),
                                                  data.bytes)});
+            guard_allocation(builder, raw);
             // The object header stores the packed [strong:u32|weak:u32] reference counts.
             builder.CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context_), 1),
                                 raw);
@@ -3520,6 +3526,22 @@ class Generator {
     builder.CreateCall(free_, {buffer});
     builder.CreateBr(done);
     builder.SetInsertPoint(done);
+  }
+
+  void guard_allocation(llvm::IRBuilder<>& builder, llvm::Value* pointer) {
+    llvm::Function* function = builder.GetInsertBlock()->getParent();
+    llvm::BasicBlock* failed =
+        llvm::BasicBlock::Create(context_, "allocation.failed", function);
+    llvm::BasicBlock* success =
+        llvm::BasicBlock::Create(context_, "allocation.ok", function);
+    builder.CreateCondBr(
+        builder.CreateICmpEQ(pointer, llvm::ConstantPointerNull::get(
+                                          llvm::PointerType::getUnqual(context_))),
+        failed, success);
+    builder.SetInsertPoint(failed);
+    builder.CreateCall(abort_);
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(success);
   }
 
   llvm::AllocaInst* entry_alloca(llvm::IRBuilder<>& builder, llvm::Type* ty) {
