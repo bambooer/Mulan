@@ -561,6 +561,10 @@ void TypeTable::complete_class(TypeId id, const std::vector<StructFieldSpec>& fi
   bool valid_layout = true;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
+    if (!field.layout_valid || !field.is_complete) {
+      valid_layout = false;
+      break;
+    }
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     if (!checked_align_layout(offset, field_align, offset) ||
         offset > std::numeric_limits<std::uint32_t>::max()) {
