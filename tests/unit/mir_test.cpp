@@ -360,6 +360,45 @@ MU_TEST(mir, releases_variant_payloads_with_user_destructors) {
   CHECK(released_variant);
 }
 
+MU_TEST(mir, constructor_cleanup_guards_destructor_bearing_variant_fields) {
+  LoweredMir lowered(
+      "nocopy nomove struct Guard { int value; ~Guard() {} }\n"
+      "variant MaybeGuard { Has Guard; Empty; }\n"
+      "class E : Error { E() {} }\n"
+      "class Owner { MaybeGuard value; Owner() { throw new E(); } }\n"
+      "int main() { try { Owner owner = new Owner(); } "
+      "catch (E e) { return 0; } return 1; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  bool found_guarded_release = false;
+  for (const muc::mir::MirFunction& function : lowered.unit.functions) {
+    if (lowered.interner.view(function.name) != "Owner.__ctor") continue;
+    for (std::size_t i = 0; i < function.blocks.size(); ++i) {
+      const auto& block = function.blocks[i];
+      bool releases_variant = false;
+      for (const muc::mir::Stmt& statement : block.stmts) {
+        if (const auto* release = std::get_if<muc::mir::ReleaseStmt>(&statement.data);
+            release != nullptr && lowered.types.is_variant(release->value.type)) {
+          releases_variant = true;
+        }
+      }
+      if (!releases_variant) continue;
+      const muc::BlockId release_block{static_cast<std::uint32_t>(i)};
+      for (const auto& predecessor : function.blocks) {
+        if (!predecessor.terminator) continue;
+        const auto* branch =
+            std::get_if<muc::mir::BranchTerminator>(&*predecessor.terminator);
+        if (branch != nullptr &&
+            (branch->then_block == release_block || branch->else_block == release_block)) {
+          found_guarded_release = true;
+        }
+      }
+    }
+  }
+  CHECK(found_guarded_release);
+}
+
 MU_TEST(mir, lowers_variant_match_to_tag_branches) {
   LoweredMir lowered(
       "variant V { A; B int; }\n"
