@@ -103,6 +103,8 @@ struct TypeInfo {
   bool is_unsafe = false;                // FunctionPointer only
   bool is_noexcept = false;              // FunctionPointer only
   bool explicit_align = false;           // struct/union declared with align(N)
+  bool is_string = false;                // builtin 32-byte SSO String value (S13.4.R02)
+  bool layout_valid = true;              // false when aggregate layout exceeds stored offset/size limits
 };
 
 class TypeTable {
@@ -119,6 +121,7 @@ class TypeTable {
   [[nodiscard]] TypeId arithmetic_error_type() const { return arithmetic_error_; }
   [[nodiscard]] TypeId out_of_memory_error_type() const { return out_of_memory_error_; }
   [[nodiscard]] TypeId thread_start_error_type() const { return thread_start_error_; }
+  [[nodiscard]] TypeId string_type() const { return string_type_; }
   [[nodiscard]] TypeId self_type() const { return self_type_; }
   [[nodiscard]] TypeId error_interface_type() const { return error_interface_; }
   [[nodiscard]] TypeId exception_interface_type() const { return exception_interface_; }
@@ -146,7 +149,7 @@ class TypeTable {
   TypeId pointer_to(TypeId element) const;
   TypeId weak_to(TypeId element) const;
   TypeId array_of(TypeId element, std::uint64_t length) const;
-  // `T[]` is a one-dimensional reference-counted array; its element may be a static array.
+  // `T[]` (rank 1), `T[,]` (rank 2), `T[,,]` (rank 3); the rank is part of the type.
   TypeId dynamic_array_of(TypeId element) const;
 
   // Registers an aggregate placeholder so self-referential pointer/weak/array fields can
@@ -167,7 +170,10 @@ class TypeTable {
   TypeId declare_variant(std::string key, std::string display_name) const;
   void complete_variant(TypeId id, const std::vector<VariantAlt>& alternatives) const;
   [[nodiscard]] bool is_complete(TypeId id) const {
-    return valid(id) && info(id).is_complete;
+    return valid(id) && types_[id.value()].is_complete;
+  }
+  [[nodiscard]] bool layout_valid(TypeId id) const {
+    return valid(id) && types_[id.value()].layout_valid;
   }
 
   // Registers a named struct type with C-style layout (natural alignment, padded size).
@@ -256,6 +262,9 @@ class TypeTable {
   [[nodiscard]] bool is_dynamic_interface(TypeId id) const {
     return kind(id) == TypeKind::DynamicInterface;
   }
+  [[nodiscard]] bool is_string(TypeId id) const {
+    return valid(id) && info(id).is_string;
+  }
   [[nodiscard]] bool is_enum(TypeId id) const { return kind(id) == TypeKind::Enum; }
   [[nodiscard]] bool is_null(TypeId id) const { return kind(id) == TypeKind::Null; }
 
@@ -279,13 +288,11 @@ class TypeTable {
   [[nodiscard]] bool integer_fits(TypeId id, std::uint64_t value) const;
 
  private:
+  [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info) const;
   [[nodiscard]] bool needs_lifecycle(TypeId id, std::vector<std::uint32_t>& visiting) const;
 
   mutable std::vector<TypeInfo> types_;
-  mutable std::unordered_map<std::uint32_t, TypeId> pointer_types_;
-  mutable std::unordered_map<std::uint32_t, TypeId> dynamic_array_types_;
-  mutable std::unordered_map<std::uint64_t, TypeId> array_types_;
-  mutable std::unordered_map<std::uint64_t, TypeId> callable_types_;
+  mutable std::unordered_map<std::uint64_t, TypeId> composites_;
   mutable std::unordered_map<std::string, TypeId> named_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> dynamic_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> weak_types_;
@@ -301,6 +308,7 @@ class TypeTable {
   TypeId arithmetic_error_{};
   TypeId out_of_memory_error_{};
   TypeId thread_start_error_{};
+  TypeId string_type_{};
   TypeId self_type_{};
   TypeId error_interface_{};
   TypeId exception_interface_{};
