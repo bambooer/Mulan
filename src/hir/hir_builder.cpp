@@ -16489,11 +16489,35 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                     "a range fill requires integer constants");
               continue;
             }
-            const std::int64_t last = end->integer + (range.inclusive ? 1 : 0);
-            for (std::int64_t value = begin->integer; value < last; ++value) {
-              elements.push_back(unit_.add_expr(
-                  array.element, element->span,
-                  hir::HirIntLiteral{static_cast<std::uint64_t>(value)}));
+            if (begin->integer <= end->integer) {
+              const std::uint64_t distance =
+                  static_cast<std::uint64_t>(end->integer) -
+                  static_cast<std::uint64_t>(begin->integer);
+              const std::uint64_t remaining =
+                  elements.size() >= array.length ? 0 : array.length - elements.size();
+              const bool exceeds_array =
+                  range.inclusive ? distance >= remaining : distance > remaining;
+              if (exceeds_array) {
+                error(element->span, DiagId::SemaTypeMismatch,
+                      "range fill exceeds the remaining array elements");
+                continue;
+              }
+              if (range.inclusive) {
+                std::int64_t value = begin->integer;
+                while (true) {
+                  elements.push_back(unit_.add_expr(
+                      array.element, element->span,
+                      hir::HirIntLiteral{static_cast<std::uint64_t>(value)}));
+                  if (value == end->integer) break;
+                  ++value;  // safe: the end bound is strictly greater than value
+                }
+              } else {
+                for (std::int64_t value = begin->integer; value < end->integer; ++value) {
+                  elements.push_back(unit_.add_expr(
+                      array.element, element->span,
+                      hir::HirIntLiteral{static_cast<std::uint64_t>(value)}));
+                }
+              }
             }
             continue;
           }
