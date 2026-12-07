@@ -1479,7 +1479,9 @@ void HirBuilder::declare_enums() {
               "enum value is outside the 'int' range");
       }
       variants.emplace_back(variant_name, value);
-      next = value + 1;
+      // Keep invalid out-of-range enumerators diagnosable without overflowing the
+      // compiler's signed counter when an explicit value is INT64_MAX.
+      next = value == std::numeric_limits<std::int64_t>::max() ? value : value + 1;
     }
     const TypeId type = types_.enum_type(type_key(current_unit_, name, visibility), name,
                                          variants);
