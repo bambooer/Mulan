@@ -18,7 +18,7 @@ This round targets aggregate object and tagged-variant layout. It is isolated fr
 
 - `tests/unit/type_table_test.cpp`: large class object rejected through both immediate and placeholder completion paths.
 - `tests/unit/type_table_test.cpp`: variant with a payload offset beyond `uint32_t` rejected.
-- HIR aggregate declaration and generic-instantiation paths now report a semantic diagnostic when class, struct, union, or variant layout is invalid.
+- HIR aggregate declaration and generic-instantiation paths now report a semantic diagnostic when class or variant layout is invalid.
 
 ## Verification status
 
