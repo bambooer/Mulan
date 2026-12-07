@@ -37,7 +37,9 @@ std::string normalize_newlines(std::string text) {
 std::vector<std::uint32_t> build_line_starts(std::string_view contents) {
   std::vector<std::uint32_t> starts{0};
   for (std::size_t i = 0; i < contents.size(); ++i) {
-    if (contents[i] == '\n' && i + 1 < contents.size()) {
+    if (contents[i] == '\n') {
+      // Keep the empty final line after a trailing newline so EOF locations map to
+      // the next line at column one rather than past the previous line's end.
       starts.push_back(static_cast<std::uint32_t>(i + 1));
     }
   }
