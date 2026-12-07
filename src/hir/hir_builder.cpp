@@ -1716,6 +1716,10 @@ void HirBuilder::complete_union_body(const PendingUnion& entry) {
                          declaration->span);
   types_.complete_union(entry.type, fields, declaration->layout.packed,
                         declaration->layout.align);
+  if (!types_.layout_valid(entry.type)) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "union layout exceeds the supported size representation");
+  }
 }
 
 void HirBuilder::declare_variants() {
@@ -1777,6 +1781,10 @@ void HirBuilder::declare_variants() {
     }
     const TypeId type =
         types_.variant_type(type_key(current_unit_, name, visibility), name, alternatives);
+    if (!types_.layout_valid(type)) {
+      error(declaration->span, DiagId::SemaTypeMismatch,
+            "variant payload layout exceeds the supported offset or size representation");
+    }
     type_symbols_[declaration->name].push_back({type, current_unit_, visibility});
     }
   }
@@ -2983,6 +2991,10 @@ void HirBuilder::complete_struct_body(const PendingAggregate& entry) {
     types_.complete_struct(entry.type, fields, declaration->layout.packed,
                            declaration->layout.align, declaration->is_nocopy,
                            declaration->is_nomove);
+  }
+  if (!types_.layout_valid(entry.type)) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "class or struct layout exceeds the supported offset or size representation");
   }
   declared_structs_.emplace_back(entry.type, declaration);
 }
@@ -7682,6 +7694,10 @@ TypeId HirBuilder::instantiate_generic_class(
                            declaration->layout.align, declaration->is_nocopy,
                            declaration->is_nomove);
   }
+  if (!types_.layout_valid(instance)) {
+    error(declaration->span, DiagId::SemaTypeMismatch,
+          "generic class or struct layout exceeds the supported offset or size representation");
+  }
   for (const ast::FuncDecl* method : declaration->methods) {
     const bool is_static = method->is_static_method;
     if (method->is_move_method &&
@@ -8347,7 +8363,13 @@ TypeId HirBuilder::lower_type_impl(const ast::TypeExpr& type) {
               "array length must be a positive constant that fits in 32 bits");
         return types_.error_type();
       }
-      return types_.array_of(element, length_value);
+      const TypeId array_type = types_.array_of(element, length_value);
+      if (!types_.layout_valid(array_type)) {
+        error(type.span, DiagId::SemaTypeMismatch,
+              "static array layout exceeds the supported size representation");
+        return types_.error_type();
+      }
+      return array_type;
     }
     default:
       error(type.span, DiagId::SemaUnsupported, "this kind of type is not implemented yet");
@@ -13923,8 +13945,19 @@ HirExprId HirBuilder::build_expr(const ast::Expr& expr, TypeId expected,
                   "static array element is too large");
             return make_error(expr.span);
           }
+          if (length != 0 &&
+              static_count > std::numeric_limits<std::uint64_t>::max() / length) {
+            error(length_expr->span, DiagId::SemaTypeMismatch,
+                  "nested static array element count exceeds the supported size representation");
+            return make_error(expr.span);
+          }
           static_count *= length;
           element = types_.array_of(element, length);
+          if (!types_.layout_valid(element)) {
+            error(length_expr->span, DiagId::SemaTypeMismatch,
+                  "nested static array layout exceeds the supported size representation");
+            return make_error(expr.span);
+          }
         }
         const HirExprId outer_length =
             build_expr(*new_expr.array_lengths.front(), types_.isize_type());
