@@ -1493,16 +1493,10 @@ class Generator {
           llvm::GlobalValue::ExternalLinkage, name, *module_);
       llvm::IRBuilder<> builder(
           llvm::BasicBlock::Create(context_, "entry", function));
-      llvm::Value* buffer = builder.CreateAlloca(
-          llvm::ArrayType::get(i8_ty, 64), nullptr, "str.buf");
       llvm::Value* format =
           builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
-      llvm::Value* written = builder.CreateCall(
-          make_snprintf(),
-          {buffer, llvm::ConstantInt::get(i64_ty, 64), format, function->getArg(1)});
-      builder.CreateCall(string_from_bytes_hook_,
-                         {function->getArg(0), buffer,
-                          builder.CreateSExt(written, i64_ty)});
+      emit_snprintf_string(builder, function->getArg(0), format, function->getArg(1),
+                           make_snprintf());
       builder.CreateRetVoid();
       return function;
     };
@@ -1522,16 +1516,10 @@ class Generator {
           llvm::GlobalValue::ExternalLinkage, name, *module_);
       llvm::IRBuilder<> builder(
           llvm::BasicBlock::Create(context_, "entry", function));
-      llvm::Value* buffer = builder.CreateAlloca(
-          llvm::ArrayType::get(i8_ty, 64), nullptr, "str.buf");
       llvm::Value* format =
           builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
-      llvm::Value* written = builder.CreateCall(
-          make_snprintf(),
-          {buffer, llvm::ConstantInt::get(i64_ty, 64), format, function->getArg(1)});
-      builder.CreateCall(string_from_bytes_hook_,
-                         {function->getArg(0), buffer,
-                          builder.CreateSExt(written, i64_ty)});
+      emit_snprintf_string(builder, function->getArg(0), format, function->getArg(1),
+                           make_snprintf());
       builder.CreateRetVoid();
       return function;
     };
@@ -3015,15 +3003,10 @@ class Generator {
                                             true),
                     llvm::GlobalValue::ExternalLinkage, "snprintf", *module_);
               }
-              llvm::Value* buffer = entry_alloca(
-                  builder, llvm::ArrayType::get(llvm::Type::getInt8Ty(context_), 64));
               llvm::Value* format =
                   builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
-              llvm::Value* written = builder.CreateCall(
-                  snprintf_fn, {buffer, llvm::ConstantInt::get(i64, 64), format, value});
-              builder.CreateCall(string_from_bytes_hook_,
-                                 {slot(data.destination), buffer,
-                                  builder.CreateSExt(written, i64)});
+              emit_snprintf_string(builder, slot(data.destination), format, value,
+                                   snprintf_fn);
             } else {
               llvm::Function* hook = int_to_string_hook_;
               if (data.base == 16) {
@@ -3058,15 +3041,10 @@ class Generator {
                                             true),
                     llvm::GlobalValue::ExternalLinkage, "snprintf", *module_);
               }
-              llvm::Value* buffer = entry_alloca(
-                  builder, llvm::ArrayType::get(llvm::Type::getInt8Ty(context_), 64));
               llvm::Value* format =
                   builder.CreateGlobalString(format_text, ".muc.fmt", 0, module_.get());
-              llvm::Value* written = builder.CreateCall(
-                  snprintf_fn, {buffer, llvm::ConstantInt::get(i64, 64), format, value});
-              builder.CreateCall(string_from_bytes_hook_,
-                                 {slot(data.destination), buffer,
-                                  builder.CreateSExt(written, i64)});
+              emit_snprintf_string(builder, slot(data.destination), format, value,
+                                   snprintf_fn);
             } else {
               llvm::Function* hook = float_to_string_f_hook_;
               if (data.format == 'e') {
@@ -3483,6 +3461,65 @@ class Generator {
   [[nodiscard]] llvm::Type* coerce_int_type(TypeId type_id) {
     return llvm::Type::getIntNTy(
         context_, static_cast<unsigned>(((types_.info(type_id).bits + 7) / 8) * 8));
+  }
+
+  void emit_snprintf_string(llvm::IRBuilder<>& builder, llvm::Value* destination,
+                             llvm::Value* format, llvm::Value* value,
+                             llvm::Function* snprintf_fn) {
+    llvm::Type* i8 = llvm::Type::getInt8Ty(context_);
+    llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Value* small_buffer =
+        entry_alloca(builder, llvm::ArrayType::get(i8, 64));
+    llvm::Value* written = builder.CreateCall(
+        snprintf_fn, {small_buffer, llvm::ConstantInt::get(i64, 64), format, value});
+    llvm::Function* function = builder.GetInsertBlock()->getParent();
+    llvm::BasicBlock* error = llvm::BasicBlock::Create(context_, "format.error", function);
+    llvm::BasicBlock* size_check = llvm::BasicBlock::Create(context_, "format.size", function);
+    llvm::BasicBlock* small = llvm::BasicBlock::Create(context_, "format.small", function);
+    llvm::BasicBlock* large = llvm::BasicBlock::Create(context_, "format.large", function);
+    llvm::BasicBlock* allocation_error =
+        llvm::BasicBlock::Create(context_, "format.alloc.error", function);
+    llvm::BasicBlock* write_large =
+        llvm::BasicBlock::Create(context_, "format.write.large", function);
+    llvm::BasicBlock* copy_large =
+        llvm::BasicBlock::Create(context_, "format.copy.large", function);
+    llvm::BasicBlock* done = llvm::BasicBlock::Create(context_, "format.done", function);
+    builder.CreateCondBr(builder.CreateICmpSLT(written, llvm::ConstantInt::get(i32, 0)),
+                         error, size_check);
+    builder.SetInsertPoint(error);
+    builder.CreateCall(abort_);
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(size_check);
+    builder.CreateCondBr(builder.CreateICmpULT(written, llvm::ConstantInt::get(i32, 64)),
+                         small, large);
+    builder.SetInsertPoint(small);
+    builder.CreateCall(string_from_bytes_hook_,
+                       {destination, small_buffer, builder.CreateZExt(written, i64)});
+    builder.CreateBr(done);
+    builder.SetInsertPoint(large);
+    llvm::Value* length = builder.CreateZExt(written, i64);
+    llvm::Value* bytes = builder.CreateAdd(length, llvm::ConstantInt::get(i64, 1));
+    llvm::Value* buffer = builder.CreateCall(malloc_, {bytes});
+    builder.CreateCondBr(
+        builder.CreateICmpEQ(buffer, llvm::ConstantPointerNull::get(
+                                         llvm::PointerType::getUnqual(context_))),
+        allocation_error, write_large);
+    builder.SetInsertPoint(allocation_error);
+    builder.CreateCall(abort_);
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(write_large);
+    llvm::Value* second_written = builder.CreateCall(
+        snprintf_fn, {buffer, bytes, format, value});
+    builder.CreateCondBr(
+        builder.CreateICmpSLT(second_written, llvm::ConstantInt::get(i32, 0)),
+        error, copy_large);
+    builder.SetInsertPoint(copy_large);
+    builder.CreateCall(string_from_bytes_hook_,
+                       {destination, buffer, builder.CreateZExt(second_written, i64)});
+    builder.CreateCall(free_, {buffer});
+    builder.CreateBr(done);
+    builder.SetInsertPoint(done);
   }
 
   llvm::AllocaInst* entry_alloca(llvm::IRBuilder<>& builder, llvm::Type* ty) {
