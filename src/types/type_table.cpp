@@ -26,7 +26,9 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 }  // namespace
 
 TypeTable::TypeTable(const TargetInfo& target)
-    : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
+    : pointer_bits_(target.pointer_bits),
+      pointer_align_(target.pointer_align),
+      char_signed_(target.char_signed) {
   types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
   types_.push_back({TypeKind::Void, 0, 1, {}, 0, "void", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
   types_.push_back({TypeKind::Bool, 8, 1, {}, 0, "bool", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
@@ -648,7 +650,7 @@ bool TypeTable::is_integer(TypeId id) const {
 
 bool TypeTable::is_signed_integer(TypeId id) const {
   switch (kind(id)) {
-    case TypeKind::Char:
+    case TypeKind::Char: return char_signed_;
     case TypeKind::Short:
     case TypeKind::Int:
     case TypeKind::Long:
