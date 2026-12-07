@@ -3948,8 +3948,8 @@ std::optional<HirBuilder::ManifestConstant> HirBuilder::eval_manifest(
               return fail("constant conversion requires a finite value");
             }
             const double truncated = std::trunc(input.floating);
-            if (truncated < -9.2233720368547758e18 ||
-                truncated > 9.2233720368547758e18) {
+            constexpr double kInt64Limit = 0x1p63;
+            if (truncated < -kInt64Limit || truncated >= kInt64Limit) {
               return fail("constant does not fit the target type");
             }
             result = static_cast<std::int64_t>(truncated);
