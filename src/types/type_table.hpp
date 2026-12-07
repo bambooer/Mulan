@@ -284,11 +284,11 @@ class TypeTable {
   [[nodiscard]] bool integer_fits(TypeId id, std::uint64_t value) const;
 
  private:
-  [[nodiscard]] TypeId composite(std::uint64_t key, TypeInfo info) const;
+  [[nodiscard]] TypeId composite(std::string key, TypeInfo info) const;
   [[nodiscard]] bool needs_lifecycle(TypeId id, std::vector<std::uint32_t>& visiting) const;
 
   mutable std::vector<TypeInfo> types_;
-  mutable std::unordered_map<std::uint64_t, TypeId> composites_;
+  mutable std::unordered_map<std::string, TypeId> composites_;
   mutable std::unordered_map<std::string, TypeId> named_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> dynamic_types_;
   mutable std::unordered_map<std::uint32_t, TypeId> weak_types_;
