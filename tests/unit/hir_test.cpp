@@ -3016,3 +3016,51 @@ MU_TEST(hir, verifier_rejects_unpaired_rethrow_bindings) {
     if (error.has_value()) CHECK(error->find("value and tag bindings") != std::string::npos);
   }
 }
+
+MU_TEST(hir, verifier_rejects_variant_tag_out_of_range) {
+  Lowered lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.function(muc::FuncId{0});
+  const muc::TypeId variant =
+      lowered.types.variant_type("VerifierVariant", {muc::VariantAlt{"Only", {}, {}}});
+  const muc::LocalId local{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::hir::HirLocal{.type = variant});
+  const muc::Span span = lowered.unit.stmt(function.body).span;
+  const muc::HirStmtId check =
+      lowered.unit.add_stmt(span, muc::hir::HirTagCheck{muc::hir::HirPlace{local, {}}, 4});
+  std::get<muc::hir::HirBlock>(lowered.unit.stmt(function.body).data).stmts.push_back(check);
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("alternative index out of range") != std::string::npos);
+}
+
+MU_TEST(hir, verifier_rejects_borrow_guard_with_wrong_destination_type) {
+  Lowered lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.function(muc::FuncId{0});
+  const muc::TypeId owner = lowered.types.class_type("BorrowOwner", {});
+  const muc::LocalId source{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::hir::HirLocal{.type = owner});
+  const muc::LocalId destination{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::hir::HirLocal{.type = lowered.types.int_type()});
+  const muc::Span span = lowered.unit.stmt(function.body).span;
+  const muc::HirStmtId acquire =
+      lowered.unit.add_stmt(span, muc::hir::HirBorrowAcquire{destination,
+                                                            muc::hir::HirPlace{source, {}}});
+  std::get<muc::hir::HirBlock>(lowered.unit.stmt(function.body).data).stmts.push_back(acquire);
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("destination must preserve") != std::string::npos);
+}
+
+MU_TEST(hir, verifier_rejects_invalid_extern_store_type) {
+  Lowered lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.function(muc::FuncId{0});
+  const muc::Span span = lowered.unit.stmt(function.body).span;
+  const muc::HirExprId value =
+      lowered.unit.add_expr(lowered.types.int_type(), span, muc::hir::HirIntLiteral{1});
+  const muc::HirStmtId store = lowered.unit.add_stmt(
+      span, muc::hir::HirExternStore{muc::InternedString{}, muc::TypeId{0xFFFFFFFFu}, value});
+  std::get<muc::hir::HirBlock>(lowered.unit.stmt(function.body).data).stmts.push_back(store);
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("extern store type: invalid TypeId") != std::string::npos);
+}
