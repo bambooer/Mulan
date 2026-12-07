@@ -2985,3 +2985,8 @@ MU_TEST(hir, enum_value_at_int64_max_is_diagnosed_without_compiler_overflow) {
                   "int main() { return 0; }\n");
   CHECK(lowered.reports(muc::DiagId::SemaLiteralRange));
 }
+
+MU_TEST(hir, rejects_inclusive_array_range_ending_at_int64_max) {
+  Lowered lowered("int f() { int[3] values = {1..=9223372036854775807}; return 0; }\n");
+  CHECK(lowered.reports(muc::DiagId::SemaTypeMismatch));
+}
