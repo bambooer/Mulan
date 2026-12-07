@@ -9,6 +9,7 @@
 #include "mir/mir_verify.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <type_traits>
