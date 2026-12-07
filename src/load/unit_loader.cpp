@@ -260,6 +260,9 @@ class Loader {
           default: break;
         }
         switch (binary.op) {
+          case BinaryOp::LogicalAnd:
+          case BinaryOp::LogicalOr:
+            break;
           case BinaryOp::Add:
             if (__builtin_add_overflow(lhs->integer, rhs->integer, &value.integer)) {
               return std::nullopt;
