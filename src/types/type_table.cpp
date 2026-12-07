@@ -445,6 +445,10 @@ TypeId TypeTable::class_type(std::string key, std::string display_name,
   bool valid_layout = true;
   for (const StructFieldSpec& spec : fields) {
     const TypeInfo& field = types_[spec.type.value()];
+    if (!field.layout_valid || !field.is_complete) {
+      valid_layout = false;
+      break;
+    }
     const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
     if (!checked_align_layout(offset, field_align, offset) ||
         offset > std::numeric_limits<std::uint32_t>::max()) {
@@ -632,6 +636,10 @@ void TypeTable::complete_variant(TypeId id,
     lowered.payload_offsets.clear();
     for (TypeId payload : alt.payload) {
       const TypeInfo& type = types_[payload.value()];
+      if (!type.layout_valid || !type.is_complete) {
+        valid_layout = false;
+        break;
+      }
       const std::uint32_t type_align = type.align == 0 ? 1 : type.align;
       if (!checked_align_layout(offset, type_align, offset) ||
           offset > std::numeric_limits<std::uint32_t>::max()) {
