@@ -20,3 +20,18 @@ int main() {
     if stepped != 6 { return 3; }
     return 0;
 }
+
+    int edge = 0;
+    for x in 2147483646..=2147483647 { edge = edge + 1; }
+    if edge != 2 { return 6; }
+
+    int stepped_edge = 0;
+    for x in 2147483645..=2147483647 step 2 { stepped_edge = stepped_edge + 1; }
+    if stepped_edge != 2 { return 7; }
+
+    int continued_edge = 0;
+    for x in 2147483646..=2147483647 {
+        continued_edge = continued_edge + 1;
+        continue;
+    }
+    if continued_edge != 2 { return 8; }
