@@ -1482,6 +1482,7 @@ class Generator {
       return function;
     };
     int_to_string_hook_ = make_int_string_helper("muc_rt_i64_to_string", "%lld");
+    uint_to_string_hook_ = make_int_string_helper("muc_rt_u64_to_string", "%llu");
     int_to_string_hex_hook_ =
         make_int_string_helper("muc_rt_i64_to_string_hex", "%llx");
     int_to_string_hex_upper_hook_ =
@@ -2979,7 +2980,7 @@ class Generator {
               } else if (data.base == 8) {
                 format_text += "llo";
               } else {
-                format_text += "lld";
+                format_text += types_.is_signed_integer(data.value.type) ? "lld" : "llu";
               }
               llvm::Type* i32 = llvm::Type::getInt32Ty(context_);
               llvm::Function* snprintf_fn = module_->getFunction("snprintf");
@@ -3000,7 +3001,10 @@ class Generator {
                                  {slot(data.destination), buffer,
                                   builder.CreateSExt(written, i64)});
             } else {
-              llvm::Function* hook = int_to_string_hook_;
+              llvm::Function* hook =
+                  data.base == 10 && !types_.is_signed_integer(data.value.type)
+                      ? uint_to_string_hook_
+                      : int_to_string_hook_;
               if (data.base == 16) {
                 hook = data.uppercase ? int_to_string_hex_upper_hook_
                                       : int_to_string_hex_hook_;
@@ -3539,6 +3543,7 @@ class Generator {
   std::unordered_map<std::uint32_t, llvm::Function*> iface_lookup_;
   std::unordered_map<std::string, llvm::GlobalVariable*> extern_globals_;
   llvm::Function* int_to_string_hook_ = nullptr;
+  llvm::Function* uint_to_string_hook_ = nullptr;
   llvm::Function* string_retain_hook_ = nullptr;
   llvm::Function* string_release_hook_ = nullptr;
   llvm::Function* string_len_hook_ = nullptr;
