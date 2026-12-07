@@ -500,3 +500,12 @@ MU_TEST(codegen, reports_object_output_write_errors) {
   CHECK(!emitted.result.error.empty());
 }
 #endif
+
+MU_TEST(codegen, reference_count_release_hooks_guard_underflow) {
+  Emitted emitted("int main() { return 0; }\n");
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("define void @muc_rt_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("define void @muc_rt_weak_release") != std::string::npos);
+  CHECK(emitted.result.ir.find("underflow") != std::string::npos);
+}
