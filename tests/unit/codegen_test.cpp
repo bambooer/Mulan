@@ -47,6 +47,17 @@ struct Emitted {
 
 }  // namespace
 
+MU_TEST(codegen, releases_destructor_bearing_variant_payloads) {
+  Emitted emitted(
+      "nocopy nomove struct Guard { int value; ~Guard() {} }\\n"
+      "variant MaybeGuard { None; Some Guard; }\\n"
+      "int main() { MaybeGuard value = MaybeGuard.Some(Guard()); return 0; }\\n");
+  CHECK(!emitted.diag.has_errors());
+  CHECK(emitted.result.ok);
+  if (!emitted.result.ok) return;
+  CHECK(emitted.result.ir.find("call void @Guard.__dtor") != std::string::npos);
+}
+
 MU_TEST(codegen, emits_minimal_main) {
   Emitted emitted("int main() { return 0; }\n");
   CHECK(!emitted.diag.has_errors());
