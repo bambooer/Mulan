@@ -49,9 +49,9 @@ struct Emitted {
 
 MU_TEST(codegen, releases_destructor_bearing_variant_payloads) {
   Emitted emitted(
-      "nocopy nomove struct Guard { int value; ~Guard() {} }\\n"
-      "variant MaybeGuard { None; Some Guard; }\\n"
-      "int main() { MaybeGuard value = MaybeGuard.Some(Guard()); return 0; }\\n");
+      "nocopy nomove struct Guard { int value; ~Guard() {} }\n"
+      "variant MaybeGuard { None; Some Guard; }\n"
+      "int main() { MaybeGuard value = MaybeGuard.Some(Guard()); return 0; }\n");
   CHECK(!emitted.diag.has_errors());
   CHECK(emitted.result.ok);
   if (!emitted.result.ok) return;
