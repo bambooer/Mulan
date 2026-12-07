@@ -25,6 +25,70 @@ bool one_of(TypeId id, std::initializer_list<TypeId> options) {
 
 }  // namespace
 
+bool checked_add_layout(std::uint64_t a, std::uint64_t b, std::uint64_t& out) {
+  if (b > std::numeric_limits<std::uint64_t>::max() - a) return false;
+  out = a + b;
+  return true;
+}
+
+bool checked_align_layout(std::uint64_t value, std::uint32_t alignment,
+                          std::uint64_t& out) {
+  if (alignment == 0) return false;
+  const std::uint64_t remainder = value % alignment;
+  return remainder == 0
+             ? (out = value, true)
+             : checked_add_layout(value, alignment - remainder, out);
+}
+
+std::uint64_t layout_bytes_for_bits(std::uint64_t bits) {
+  return bits / 8 + (bits % 8 != 0 ? 1 : 0);
+}
+
+bool compute_struct_layout(const std::vector<StructFieldSpec>& fields,
+                           const std::vector<TypeInfo>& types, bool packed,
+                           std::uint32_t explicit_align,
+                           std::vector<std::uint32_t>& offsets,
+                           std::uint64_t& size_bits, std::uint32_t& size_align) {
+  std::uint64_t offset = 0;
+  std::uint32_t natural_align = 1;
+  offsets.clear();
+  offsets.reserve(fields.size());
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types[spec.type.value()];
+    if (!field.layout_valid || !field.is_complete) return false;
+    const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
+    if (!checked_align_layout(offset, packed ? 1u : field_align, offset) ||
+        offset > std::numeric_limits<std::uint32_t>::max()) return false;
+    offsets.push_back(static_cast<std::uint32_t>(offset));
+    if (!checked_add_layout(offset, layout_bytes_for_bits(field.bits), offset)) return false;
+    natural_align = std::max(natural_align, field_align);
+  }
+  size_align = explicit_align != 0 ? explicit_align : (packed ? 1u : natural_align);
+  if (!checked_align_layout(offset, size_align, offset) ||
+      offset > std::numeric_limits<std::uint64_t>::max() / 8) return false;
+  size_bits = offset * 8;
+  return true;
+}
+
+bool compute_union_layout(const std::vector<StructFieldSpec>& fields,
+                          const std::vector<TypeInfo>& types, bool packed,
+                          std::uint32_t explicit_align, std::uint64_t& size_bits,
+                          std::uint32_t& size_align) {
+  std::uint64_t max_size = 0;
+  std::uint32_t natural_align = 1;
+  for (const StructFieldSpec& spec : fields) {
+    const TypeInfo& field = types[spec.type.value()];
+    if (!field.layout_valid || !field.is_complete) return false;
+    max_size = std::max(max_size, layout_bytes_for_bits(field.bits));
+    natural_align = std::max(natural_align, field.align == 0 ? 1u : field.align);
+  }
+  size_align = explicit_align != 0 ? explicit_align : (packed ? 1u : natural_align);
+  std::uint64_t padded = 0;
+  return checked_align_layout(max_size, size_align, padded) &&
+         padded <= std::numeric_limits<std::uint64_t>::max() / 8 &&
+         (size_bits = padded * 8, true);
+}
+
 TypeTable::TypeTable(const TargetInfo& target)
     : pointer_bits_(target.pointer_bits), pointer_align_(target.pointer_align) {
   types_.push_back({TypeKind::Error, 0, 1, {}, 0, "<error>", {}, {}, false, false, false, {}, 0, 0, 1, false, false});
@@ -119,7 +183,12 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   info.kind = TypeKind::Array;
   info.element = element;
   info.length = length;
-  info.bits = types_[element.value()].bits * length;
+  const std::uint64_t element_bits = types_[element.value()].bits;
+  info.layout_valid = types_[element.value()].layout_valid &&
+                      (length == 0 || element_bits <=
+                                          std::numeric_limits<std::uint64_t>::max() / length);
+  info.is_complete = info.layout_valid;
+  info.bits = info.layout_valid ? element_bits * length : 0;
   info.align = types_[element.value()].align;
   // Nested arrays read outermost-first: `T[2][4]` is two `T[4]` rows.
   const std::string suffix = "[" + std::to_string(length) + "]";
@@ -179,23 +248,19 @@ TypeId TypeTable::struct_type(std::string key, std::string display_name,
   info.explicit_align = explicit_align != 0;
   info.is_nocopy = is_nocopy;
   info.is_nomove = is_nomove;
-  std::uint64_t offset = 0;
-  std::uint32_t natural_align = 1;
-  for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
-    const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
-    const std::uint32_t placement = packed ? 1 : field_align;
-    offset = (offset + placement - 1) / placement * placement;
-    info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
-                           spec.is_private, spec.is_weak, spec.is_const});
-    offset += (field.bits + 7) / 8;
-    if (field_align > natural_align) natural_align = field_align;
+  std::vector<std::uint32_t> offsets;
+  info.layout_valid = compute_struct_layout(fields, types_, packed, explicit_align,
+                                            offsets, info.bits, info.align);
+  if (info.layout_valid) {
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+      const StructFieldSpec& spec = fields[i];
+      info.fields.push_back({spec.name, spec.type, offsets[i], spec.is_private,
+                             spec.is_weak, spec.is_const});
+    }
+  } else {
+    info.bits = 0;
+    info.is_complete = false;
   }
-  const std::uint32_t align =
-      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
-  offset = (offset + align - 1) / align * align;
-  info.bits = offset * 8;
-  info.align = align;
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
@@ -240,20 +305,17 @@ void TypeTable::complete_union(TypeId id, const std::vector<StructFieldSpec>& fi
   info.packed = packed;
   info.explicit_align = explicit_align != 0;
   info.fields.clear();
-  std::uint64_t max_size = 0;
-  std::uint32_t natural_align = 1;
-  for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
-    info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
-                           spec.is_const});
-    max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
-    natural_align = std::max(natural_align, field.align == 0 ? 1u : field.align);
+  info.layout_valid = compute_union_layout(fields, types_, packed, explicit_align,
+                                                  info.bits, info.align);
+  if (info.layout_valid) {
+    for (const StructFieldSpec& spec : fields) {
+      info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
+                             spec.is_const});
+    }
+  } else {
+    info.bits = 0;
   }
-  const std::uint32_t align =
-      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
-  info.bits = (max_size + align - 1) / align * align * 8;
-  info.align = align;
-  info.is_complete = true;
+  info.is_complete = info.layout_valid;
 }
 
 TypeId TypeTable::union_type(std::string key, std::string display_name,
@@ -267,20 +329,17 @@ TypeId TypeTable::union_type(std::string key, std::string display_name,
   info.name = display_name;
   info.packed = packed;
   info.explicit_align = explicit_align != 0;
-  std::uint64_t max_size = 0;
-  std::uint32_t natural_align = 1;
-  for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
-    info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
-                           spec.is_const});
-    max_size = std::max<std::uint64_t>(max_size, (field.bits + 7) / 8);
-    natural_align = std::max(natural_align, field.align == 0 ? 1u : field.align);
+  info.layout_valid = compute_union_layout(fields, types_, packed, explicit_align,
+                                                  info.bits, info.align);
+  if (info.layout_valid) {
+    for (const StructFieldSpec& spec : fields) {
+      info.fields.push_back({spec.name, spec.type, 0, spec.is_private, spec.is_weak,
+                             spec.is_const});
+    }
+  } else {
+    info.bits = 0;
+    info.is_complete = false;
   }
-  const std::uint32_t align =
-      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
-  const std::uint64_t padded = (max_size + align - 1) / align * align;
-  info.bits = padded * 8;
-  info.align = align;
 
   const TypeId id{static_cast<std::uint32_t>(types_.size())};
   types_.push_back(std::move(info));
@@ -482,24 +541,19 @@ void TypeTable::complete_struct(TypeId id, const std::vector<StructFieldSpec>& f
   info.is_nocopy = is_nocopy;
   info.is_nomove = is_nomove;
   info.fields.clear();
-  std::uint64_t offset = 0;
-  std::uint32_t natural_align = 1;
-  for (const StructFieldSpec& spec : fields) {
-    const TypeInfo& field = types_[spec.type.value()];
-    const std::uint32_t field_align = field.align == 0 ? 1 : field.align;
-    const std::uint32_t placement = packed ? 1 : field_align;
-    offset = (offset + placement - 1) / placement * placement;
-    info.fields.push_back({spec.name, spec.type, static_cast<std::uint32_t>(offset),
-                           spec.is_private, spec.is_weak, spec.is_const});
-    offset += (field.bits + 7) / 8;
-    if (field_align > natural_align) natural_align = field_align;
+  std::vector<std::uint32_t> offsets;
+  info.layout_valid = compute_struct_layout(fields, types_, packed, explicit_align,
+                                            offsets, info.bits, info.align);
+  if (info.layout_valid) {
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+      const StructFieldSpec& spec = fields[i];
+      info.fields.push_back({spec.name, spec.type, offsets[i], spec.is_private,
+                             spec.is_weak, spec.is_const});
+    }
+  } else {
+    info.bits = 0;
   }
-  const std::uint32_t align =
-      explicit_align != 0 ? explicit_align : (packed ? 1 : natural_align);
-  offset = (offset + align - 1) / align * align;
-  info.bits = offset * 8;
-  info.align = align;
-  info.is_complete = true;
+  info.is_complete = info.layout_valid;
 }
 
 void TypeTable::complete_class(TypeId id, const std::vector<StructFieldSpec>& fields) const {
