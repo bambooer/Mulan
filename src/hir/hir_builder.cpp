@@ -7962,6 +7962,10 @@ TypeId HirBuilder::instantiate_generic_variant(
           "a variant needs at least two alternatives");
   }
   types_.complete_variant(instance, alternatives);
+  if (!types_.layout_valid(instance)) {
+    error(span, DiagId::SemaTypeMismatch,
+          "generic variant payload layout exceeds the supported offset or size representation");
+  }
   generic_in_progress_.erase(instance_key);
   type_bindings_ = saved_bindings;
   return instance;
