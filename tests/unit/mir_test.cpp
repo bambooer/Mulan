@@ -610,3 +610,51 @@ MU_TEST(mir, verifier_rejects_capturing_delegate_field_count_mismatch_safely) {
   CHECK(error.has_value());
   if (error.has_value()) CHECK(error->find("capture count mismatch") != std::string::npos);
 }
+
+MU_TEST(mir, verifier_rejects_invalid_new_array_destination_without_indexing) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.functions[0];
+  const muc::mir::NewArrayStmt allocation{
+      lowered.types.int_type(),
+      muc::mir::Operand{lowered.types.isize_type(), muc::mir::IntConstant{1}},
+      lowered.types.int_type(), 1, muc::MirLocalId{0xFFFFFFFFu}};
+  function.blocks[function.entry.value()].stmts.push_back(
+      muc::mir::Stmt{function.blocks[function.entry.value()].span, allocation});
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("new array: destination") != std::string::npos);
+}
+
+MU_TEST(mir, verifier_rejects_invalid_new_array_element_type) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.functions[0];
+  const muc::TypeId dynamic_int = lowered.types.dynamic_array_of(lowered.types.int_type());
+  const muc::MirLocalId destination{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::mir::MirLocal{.type = dynamic_int});
+  const muc::mir::NewArrayStmt allocation{
+      muc::TypeId{0xFFFFFFFFu},
+      muc::mir::Operand{lowered.types.isize_type(), muc::mir::IntConstant{1}},
+      lowered.types.int_type(), 1, destination};
+  function.blocks[function.entry.value()].stmts.push_back(
+      muc::mir::Stmt{function.blocks[function.entry.value()].span, allocation});
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("invalid element or leaf type") != std::string::npos);
+}
+
+MU_TEST(mir, verifier_rejects_invalid_array_element_address_type) {
+  LoweredMir lowered("int main() { return 0; }\n");
+  auto& function = lowered.unit.functions[0];
+  const muc::TypeId dynamic_int = lowered.types.dynamic_array_of(lowered.types.int_type());
+  const muc::MirLocalId array_local{static_cast<std::uint32_t>(function.locals.size())};
+  function.locals.push_back(muc::mir::MirLocal{.type = dynamic_int});
+  const muc::mir::ArrayElementAddressStmt address{
+      muc::mir::Operand{dynamic_int, muc::mir::Place{array_local, {}}},
+      muc::mir::Operand{lowered.types.isize_type(), muc::mir::IntConstant{0}},
+      muc::TypeId{0xFFFFFFFFu}, muc::MirLocalId{0xFFFFFFFFu}};
+  function.blocks[function.entry.value()].stmts.push_back(
+      muc::mir::Stmt{function.blocks[function.entry.value()].span, address});
+  const auto error = lowered.verify();
+  CHECK(error.has_value());
+  if (error.has_value()) CHECK(error->find("invalid element type") != std::string::npos);
+}
