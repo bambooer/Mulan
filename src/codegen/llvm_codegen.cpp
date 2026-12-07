@@ -1276,6 +1276,7 @@ class Generator {
       llvm::Value* destination = string_from_bytes_hook_->getArg(0);
       llvm::Value* data = string_from_bytes_hook_->getArg(1);
       llvm::Value* length = string_from_bytes_hook_->getArg(2);
+      guard_string_length(builder, length);
       llvm::Value* small = builder.CreateICmpULE(
           length, llvm::ConstantInt::get(i64_ty, 24));
       llvm::BasicBlock* inline_block =
@@ -1295,6 +1296,7 @@ class Generator {
       builder.CreateCall(memcpy_fn, {payload, data, length});
       builder.CreateBr(done);
       builder.SetInsertPoint(heap_block);
+      guard_unsigned_add(builder, length, llvm::ConstantInt::get(i64_ty, 9));
       llvm::Value* bytes = builder.CreateAdd(
           length, llvm::ConstantInt::get(i64_ty, 9));
       llvm::Value* block = builder.CreateCall(malloc_, {bytes});
@@ -1336,7 +1338,9 @@ class Generator {
       llvm::Value* right_len = builder.CreateCall(string_len_hook_, {right});
       llvm::Value* left_data = builder.CreateCall(string_data_hook_, {left});
       llvm::Value* right_data = builder.CreateCall(string_data_hook_, {right});
+      guard_unsigned_add(builder, left_len, right_len);
       llvm::Value* total = builder.CreateAdd(left_len, right_len);
+      guard_string_length(builder, total);
       llvm::Value* small = builder.CreateICmpULE(
           total, llvm::ConstantInt::get(i64_ty, 24));
       llvm::BasicBlock* inline_block =
@@ -1359,6 +1363,8 @@ class Generator {
                           right_len});
       builder.CreateBr(done);
       builder.SetInsertPoint(heap_block);
+      guard_unsigned_add(builder, total, llvm::ConstantInt::get(i64_ty, 9));
+      guard_unsigned_add(builder, total, llvm::ConstantInt::get(i64_ty, 9));
       llvm::Value* bytes = builder.CreateAdd(
           total, llvm::ConstantInt::get(i64_ty, 9));
       llvm::Value* block = builder.CreateCall(malloc_, {bytes});
@@ -1549,6 +1555,7 @@ class Generator {
       llvm::Value* data = builder.CreateCall(string_data_hook_, {source});
       llvm::Value* wider = builder.CreateICmpSGT(width, length);
       llvm::Value* total = builder.CreateSelect(wider, width, length);
+      guard_string_length(builder, total);
       llvm::Value* left = builder.CreateSub(total, length);
       llvm::Value* offset = builder.CreateSelect(
           builder.CreateICmpEQ(align, llvm::ConstantInt::get(i64_ty, 1)), left,
@@ -2907,6 +2914,33 @@ class Generator {
             llvm::Value* length = operand(builder, data.length);
             const std::uint64_t element_bytes =
                 (types_.info(data.element).bits + 7) / 8;
+            llvm::Function* function = builder.GetInsertBlock()->getParent();
+            llvm::BasicBlock* negative_length =
+                llvm::BasicBlock::Create(context_, "array.negative.length", function);
+            llvm::BasicBlock* size_check =
+                llvm::BasicBlock::Create(context_, "array.size.check", function);
+            builder.CreateCondBr(
+                builder.CreateICmpSLT(length, llvm::ConstantInt::get(i64, 0)),
+                negative_length, size_check);
+            builder.SetInsertPoint(negative_length);
+            builder.CreateCall(abort_);
+            builder.CreateUnreachable();
+            builder.SetInsertPoint(size_check);
+            if (element_bytes != 0) {
+              const std::uint64_t max_length =
+                  (std::numeric_limits<std::uint64_t>::max() - data_offset) / element_bytes;
+              llvm::BasicBlock* overflow =
+                  llvm::BasicBlock::Create(context_, "array.size.overflow", function);
+              llvm::BasicBlock* allocation =
+                  llvm::BasicBlock::Create(context_, "array.size.ok", function);
+              builder.CreateCondBr(
+                  builder.CreateICmpUGT(length, llvm::ConstantInt::get(i64, max_length)),
+                  overflow, allocation);
+              builder.SetInsertPoint(overflow);
+              builder.CreateCall(abort_);
+              builder.CreateUnreachable();
+              builder.SetInsertPoint(allocation);
+            }
             llvm::Value* bytes = builder.CreateAdd(
                 llvm::ConstantInt::get(i64, data_offset),
                 builder.CreateMul(length,
@@ -3526,6 +3560,39 @@ class Generator {
     builder.CreateCall(free_, {buffer});
     builder.CreateBr(done);
     builder.SetInsertPoint(done);
+  }
+
+  void guard_unsigned_add(llvm::IRBuilder<>& builder, llvm::Value* lhs,
+                          llvm::Value* rhs) {
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Function* function = builder.GetInsertBlock()->getParent();
+    llvm::BasicBlock* failed =
+        llvm::BasicBlock::Create(context_, "size.overflow", function);
+    llvm::BasicBlock* success =
+        llvm::BasicBlock::Create(context_, "size.ok", function);
+    llvm::Value* limit = builder.CreateSub(
+        llvm::ConstantInt::get(i64, std::numeric_limits<std::uint64_t>::max()), rhs);
+    builder.CreateCondBr(builder.CreateICmpUGT(lhs, limit), failed, success);
+    builder.SetInsertPoint(failed);
+    builder.CreateCall(abort_);
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(success);
+  }
+
+  void guard_string_length(llvm::IRBuilder<>& builder, llvm::Value* length) {
+    llvm::Type* i64 = llvm::Type::getInt64Ty(context_);
+    llvm::Function* function = builder.GetInsertBlock()->getParent();
+    llvm::BasicBlock* failed =
+        llvm::BasicBlock::Create(context_, "string.length.overflow", function);
+    llvm::BasicBlock* success =
+        llvm::BasicBlock::Create(context_, "string.length.ok", function);
+    builder.CreateCondBr(
+        builder.CreateICmpUGT(length, llvm::ConstantInt::get(i64, 0x3FFFFFFFFFFFFFFFULL)),
+        failed, success);
+    builder.SetInsertPoint(failed);
+    builder.CreateCall(abort_);
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(success);
   }
 
   void guard_allocation(llvm::IRBuilder<>& builder, llvm::Value* pointer) {
