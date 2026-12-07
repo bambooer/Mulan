@@ -505,6 +505,7 @@ MU_TEST(codegen, guards_dynamic_array_and_string_size_overflow) {
   if (array.result.ok) {
     CHECK(array.result.ir.find("array.negative.length") != std::string::npos);
     CHECK(array.result.ir.find("array.size.overflow") != std::string::npos);
+    CHECK(array.result.ir.find("allocation.failed") != std::string::npos);
   }
 
   Emitted strings("String join(String left, String right) { return left + right; }\n");
@@ -512,5 +513,6 @@ MU_TEST(codegen, guards_dynamic_array_and_string_size_overflow) {
   if (strings.result.ok) {
     CHECK(strings.result.ir.find("string.length.overflow") != std::string::npos);
     CHECK(strings.result.ir.find("size.overflow") != std::string::npos);
+    CHECK(strings.result.ir.find("allocation.failed") != std::string::npos);
   }
 }
