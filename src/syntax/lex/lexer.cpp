@@ -558,6 +558,13 @@ void Lexer::lex_string(StringPrefix prefix) {
   const bool block = peek() == '"' && peek(1) == '"' && peek(2) == '"';
   pos_ += block ? 3 : 1;
   const bool raw = prefix == StringPrefix::Raw;
+  const bool formatted = prefix == StringPrefix::F;
+  std::size_t interpolation_depth = 0;
+  char expression_quote = 0;
+  bool expression_triple = false;
+  bool expression_raw = false;
+  bool expression_line_comment = false;
+  int expression_block_comment = 0;
 
   const EscapeContext context = [&] {
     switch (prefix) {
@@ -569,6 +576,76 @@ void Lexer::lex_string(StringPrefix prefix) {
 
   bool closed = false;
   while (!at_end()) {
+    if (formatted && interpolation_depth > 0) {
+      if (expression_line_comment) {
+        if (peek() == '\n') expression_line_comment = false;
+        ++pos_;
+        continue;
+      }
+      if (expression_block_comment > 0) {
+        if (peek() == '/' && peek(1) == '*') {
+          pos_ += 2;
+          ++expression_block_comment;
+        } else if (peek() == '*' && peek(1) == '/') {
+          pos_ += 2;
+          --expression_block_comment;
+        } else {
+          ++pos_;
+        }
+        continue;
+      }
+      if (expression_quote != 0) {
+        if (!expression_raw && peek() == '\\') {
+          pos_ += std::min<std::size_t>(2, text_.size() - pos_);
+          continue;
+        }
+        if (expression_triple && peek() == expression_quote &&
+            peek(1) == expression_quote && peek(2) == expression_quote) {
+          pos_ += 3;
+          expression_quote = 0;
+          expression_triple = false;
+          continue;
+        }
+        if (!expression_triple && peek() == expression_quote) {
+          ++pos_;
+          expression_quote = 0;
+          continue;
+        }
+        pos_ += utf8_length(byte());
+        continue;
+      }
+      if (peek() == '/' && peek(1) == '*') {
+        pos_ += 2;
+        expression_block_comment = 1;
+        continue;
+      }
+      if (peek() == '/' && peek(1) == '/') {
+        pos_ += 2;
+        expression_line_comment = true;
+        continue;
+      }
+      if (peek() == '"' || peek() == '\'') {
+        expression_quote = peek();
+        expression_raw = expression_quote == '"' && pos_ > begin &&
+                         (text_[pos_ - 1] == 'r' || text_[pos_ - 1] == 'R');
+        expression_triple = expression_quote == '"' && peek(1) == '"' && peek(2) == '"';
+        pos_ += expression_triple ? 3 : 1;
+        continue;
+      }
+      if (peek() == '{') {
+        ++interpolation_depth;
+        ++pos_;
+        continue;
+      }
+      if (peek() == '}') {
+        --interpolation_depth;
+        ++pos_;
+        continue;
+      }
+      pos_ += utf8_length(byte());
+      continue;
+    }
+
     if (block) {
       if (peek() == '"' && peek(1) == '"' && peek(2) == '"') {
         pos_ += 3;
@@ -585,8 +662,30 @@ void Lexer::lex_string(StringPrefix prefix) {
              "unterminated string literal; a short string may not contain a newline");
       break;
     }
+    if (formatted && peek() == '{') {
+      if (peek(1) == '{') {
+        pos_ += 2;
+      } else {
+        interpolation_depth = 1;
+        ++pos_;
+      }
+      continue;
+    }
+    if (formatted && peek() == '}' && peek(1) == '}') {
+      pos_ += 2;
+      continue;
+    }
+    if (context == EscapeContext::CString && peek() == '\0') {
+      report(DiagId::LexInvalidLiteral, pos_, pos_ + 1,
+             "NUL is not allowed in a c string literal");
+    }
     if (!raw && peek() == '\\') {
-      read_escape(context);
+      if (formatted && (peek(1) == '{' || peek(1) == '}')) {
+        // Formatted strings also allow backslash-escaped interpolation braces.
+        pos_ += 2;
+      } else {
+        read_escape(context);
+      }
       continue;
     }
     pos_ += utf8_length(byte());
