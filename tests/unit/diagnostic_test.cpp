@@ -114,3 +114,15 @@ MU_TEST(diagnostic_sink, json_render_without_span_uses_null) {
   CHECK(json.find("\"secondary\": []") != std::string::npos);
   CHECK(json.find("\"notes\": []") != std::string::npos);
 }
+
+MU_TEST(diagnostics, caret_alignment_uses_one_cell_for_latin_accented_characters) {
+  muc::SourceManager sources;
+  const muc::FileId file = sources.add_file("unicode.mu", "é@");
+  muc::DiagnosticSink diag;
+  muc::Diagnostic diagnostic =
+      muc::make_diagnostic(muc::DiagId::LexInvalidCharacter, "invalid character");
+  diagnostic.primary = muc::Span{file, 2, 3};
+  diag.report(std::move(diagnostic));
+  const std::string rendered = diag.render_text(sources);
+  CHECK(rendered.find("  |  ^") != std::string::npos);
+}
