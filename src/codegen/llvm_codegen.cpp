@@ -983,6 +983,8 @@ class Generator {
     {
       llvm::BasicBlock* entry = llvm::BasicBlock::Create(context_, "entry", release_hook_);
       llvm::BasicBlock* body = llvm::BasicBlock::Create(context_, "body", release_hook_);
+      llvm::BasicBlock* underflow =
+          llvm::BasicBlock::Create(context_, "underflow", release_hook_);
       llvm::BasicBlock* last = llvm::BasicBlock::Create(context_, "last", release_hook_);
       llvm::BasicBlock* free_block =
           llvm::BasicBlock::Create(context_, "free", release_hook_);
@@ -995,18 +997,26 @@ class Generator {
       builder.CreateCondBr(null, done, body);
       builder.SetInsertPoint(body);
       const auto [strong, weak] = load_rc_counts(builder, pointer);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(
+                                           llvm::Type::getInt32Ty(context_), 0)),
+          underflow, last);
+      builder.SetInsertPoint(last);
       llvm::Value* next = builder.CreateSub(
           strong, llvm::ConstantInt::get(llvm::Type::getInt32Ty(context_), 1));
       builder.CreateStore(pack_rc_counts(builder, next, weak), pointer);
       builder.CreateCondBr(
           builder.CreateICmpEQ(next, llvm::ConstantInt::get(
                                          llvm::Type::getInt32Ty(context_), 0)),
-          last, done);
-      builder.SetInsertPoint(last);
+          free_block, done);
+      builder.SetInsertPoint(underflow);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
+      builder.SetInsertPoint(free_block);
       builder.CreateCondBr(
           builder.CreateICmpEQ(weak, llvm::ConstantInt::get(
                                          llvm::Type::getInt32Ty(context_), 0)),
-          free_block, done);
+          last, done);
       builder.SetInsertPoint(free_block);
       builder.CreateCall(free_, {pointer});
       builder.CreateBr(done);
@@ -1058,6 +1068,8 @@ class Generator {
           llvm::BasicBlock::Create(context_, "entry", weak_release_hook_);
       llvm::BasicBlock* body =
           llvm::BasicBlock::Create(context_, "body", weak_release_hook_);
+      llvm::BasicBlock* underflow =
+          llvm::BasicBlock::Create(context_, "underflow", weak_release_hook_);
       llvm::BasicBlock* last =
           llvm::BasicBlock::Create(context_, "last", weak_release_hook_);
       llvm::BasicBlock* free_block =
@@ -1073,13 +1085,20 @@ class Generator {
           done, body);
       builder.SetInsertPoint(body);
       const auto [strong, weak] = load_rc_counts(builder, pointer);
+      builder.CreateCondBr(
+          builder.CreateICmpEQ(weak, llvm::ConstantInt::get(i32, 0)),
+          underflow, last);
+      builder.SetInsertPoint(last);
       llvm::Value* next = builder.CreateSub(weak, llvm::ConstantInt::get(i32, 1));
       builder.CreateStore(pack_rc_counts(builder, strong, next), pointer);
       builder.CreateCondBr(
-          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i32, 0)), last, done);
-      builder.SetInsertPoint(last);
+          builder.CreateICmpEQ(next, llvm::ConstantInt::get(i32, 0)), free_block, done);
+      builder.SetInsertPoint(underflow);
+      builder.CreateCall(abort_);
+      builder.CreateUnreachable();
+      builder.SetInsertPoint(free_block);
       builder.CreateCondBr(
-          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0)), free_block, done);
+          builder.CreateICmpEQ(strong, llvm::ConstantInt::get(i32, 0)), last, done);
       builder.SetInsertPoint(free_block);
       builder.CreateCall(free_, {pointer});
       builder.CreateBr(done);
