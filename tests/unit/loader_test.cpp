@@ -182,3 +182,14 @@ MU_TEST(loader, does_not_negate_boolean_unit_constants_as_integers) {
   CHECK(!loaded.units.ok);
   CHECK(loaded.diag.has_errors());
 }
+
+MU_TEST(loader, does_not_evaluate_logical_operators_with_integer_operands) {
+  TempDir dir;
+  dir.write("flags.mu",
+            "public unit flags;\n"
+            "public const bool INVALID = true and 1;\n");
+  dir.write("main.mu", "use flags;\n#if INVALID { int selected() { return 0; } }\n");
+  Loaded loaded(dir.path / "main.mu");
+  CHECK(!loaded.units.ok);
+  CHECK(loaded.diag.has_errors());
+}
