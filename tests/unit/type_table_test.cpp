@@ -285,3 +285,12 @@ MU_TEST(types, composite_type_categories_do_not_share_integer_key_space) {
   CHECK_EQ(table.kind(colliding_static_length), muc::TypeKind::Array);
   CHECK(dynamic != colliding_static_length);
 }
+
+MU_TEST(types, plain_char_signedness_follows_the_target_abi) {
+  Types x86("x86_64-unknown-linux-gnu");
+  Types arm("aarch64-unknown-linux-gnu");
+  CHECK(x86.table.is_signed_integer(x86.table.char_type()));
+  CHECK(!arm.table.is_signed_integer(arm.table.char_type()));
+  CHECK(!x86.table.integer_fits(x86.table.char_type(), 255));
+  CHECK(arm.table.integer_fits(arm.table.char_type(), 255));
+}
