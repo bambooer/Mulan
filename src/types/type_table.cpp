@@ -79,7 +79,7 @@ std::optional<TypeId> TypeTable::builtin_from(std::string_view name) const {
   return std::nullopt;
 }
 
-TypeId TypeTable::composite(std::uint64_t key, TypeInfo info) const {
+TypeId TypeTable::composite(std::string key, TypeInfo info) const {
   const auto found = composites_.find(key);
   if (found != composites_.end()) return found->second;
   const auto id = static_cast<std::uint32_t>(types_.size());
@@ -95,7 +95,7 @@ TypeId TypeTable::pointer_to(TypeId element) const {
   info.align = static_cast<std::uint32_t>(pointer_align_);
   info.element = element;
   info.name = std::string(types_[element.value()].name) + "*";
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32);
+  const std::string key = "pointer:" + std::to_string(element.value());
   return composite(key, std::move(info));
 }
 
@@ -134,7 +134,9 @@ TypeId TypeTable::array_of(TypeId element, std::uint64_t length) const {
   info.name = bracket == std::string::npos
                   ? base + suffix
                   : base.substr(0, bracket) + suffix + base.substr(bracket);
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) | (length & 0xFFFFFFFFu);
+  assert(length <= 0xFFFFFFFFu && "array length is limited to 32 bits");
+  const std::string key = "array:" + std::to_string(element.value()) + ":" +
+                          std::to_string(length);
   return composite(key, std::move(info));
 }
 
@@ -150,8 +152,7 @@ TypeId TypeTable::dynamic_array_of(TypeId element) const {
   info.name = bracket == std::string::npos
                   ? base + suffix
                   : base.substr(0, bracket) + suffix + base.substr(bracket);
-  const std::uint64_t key = (static_cast<std::uint64_t>(element.value()) << 32) |
-                            0xFFFFFF00ull;
+  const std::string key = "dynamic-array:" + std::to_string(element.value());
   return composite(key, std::move(info));
 }
 
@@ -323,14 +324,10 @@ TypeId TypeTable::enum_type(
 TypeId TypeTable::function_pointer_type(const std::vector<TypeId>& params,
                                            TypeId return_type, bool is_unsafe,
                                            bool is_noexcept) const {
-  std::uint64_t key = 1469598103934665603ull;
-  auto mix = [&](std::uint32_t value) {
-    key = (key ^ value) * 1099511628211ull;
-  };
-  mix(return_type.value());
-  mix(is_unsafe ? 1u : 0u);
-  mix(is_noexcept ? 2u : 0u);
-  for (TypeId param : params) mix(param.value());
+  std::string key = "function-pointer:" + std::to_string(return_type.value()) + ":" +
+                    (is_unsafe ? "1" : "0") + ":" + (is_noexcept ? "1" : "0") +
+                    ":" + std::to_string(params.size());
+  for (TypeId param : params) key += ":" + std::to_string(param.value());
   if (const auto found = composites_.find(key); found != composites_.end()) {
     return found->second;
   }
@@ -353,15 +350,10 @@ TypeId TypeTable::function_pointer_type(const std::vector<TypeId>& params,
 
 TypeId TypeTable::delegate_type(const std::vector<TypeId>& params, TypeId return_type,
                                 bool is_unsafe, bool is_noexcept) const {
-  std::uint64_t key = 1469598103934665603ull;
-  auto mix = [&](std::uint32_t value) {
-    key = (key ^ value) * 1099511628211ull;
-  };
-  mix(return_type.value());
-  mix(3u);
-  mix(is_unsafe ? 1u : 0u);
-  mix(is_noexcept ? 2u : 0u);
-  for (TypeId param : params) mix(param.value());
+  std::string key = "delegate:" + std::to_string(return_type.value()) + ":" +
+                    (is_unsafe ? "1" : "0") + ":" + (is_noexcept ? "1" : "0") +
+                    ":" + std::to_string(params.size());
+  for (TypeId param : params) key += ":" + std::to_string(param.value());
   if (const auto found = composites_.find(key); found != composites_.end()) {
     return found->second;
   }
