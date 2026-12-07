@@ -10786,7 +10786,15 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
           integer_bits >= 64
               ? std::numeric_limits<std::int64_t>::max()
               : (std::int64_t{1} << (integer_bits - 1)) - 1;
-      threshold = static_cast<std::uint64_t>(maximum - step_value);
+      const std::int64_t minimum =
+          integer_bits >= 64
+              ? std::numeric_limits<std::int64_t>::min()
+              : -(std::int64_t{1} << (integer_bits - 1));
+      const std::uint64_t span =
+          static_cast<std::uint64_t>(maximum) - static_cast<std::uint64_t>(minimum);
+      threshold = static_cast<std::uint64_t>(step_value) > span
+                      ? static_cast<std::uint64_t>(minimum - 1)
+                      : static_cast<std::uint64_t>(maximum - step_value);
     } else {
       const std::uint64_t maximum =
           integer_bits >= 64 ? std::numeric_limits<std::uint64_t>::max()
@@ -11105,6 +11113,11 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
             "range step must be non-zero");
       return {};
     }
+  }
+  if (step_value < 0 && !types_.is_signed_integer(value_type)) {
+    error(for_in.step != nullptr ? for_in.step->span : span, DiagId::SemaTypeMismatch,
+          "an unsigned range cannot use a negative step");
+    return {};
   }
   const bool reverse = step_value < 0;
   const auto read = [&](LocalId local) {
