@@ -1694,6 +1694,14 @@ if(MUC_BUILD_TESTS)
     COMMAND muc build "${MUC_FSTRING}" -o "${MUC_FSTRING_EXE}" --run
             --cc "${CMAKE_C_COMPILER}")
 
+  set(MUC_ULONG_STRING_FORMAT
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/ulong_string_format.mu")
+  set(MUC_ULONG_STRING_FORMAT_EXE
+      "${CMAKE_CURRENT_BINARY_DIR}/tests/ulong_string_format${CMAKE_EXECUTABLE_SUFFIX}")
+  add_test(NAME cli_build_run_ulong_string_format
+    COMMAND muc build "${MUC_ULONG_STRING_FORMAT}" -o "${MUC_ULONG_STRING_FORMAT_EXE}" --run
+            --cc "${CMAKE_C_COMPILER}")
+
   set(MUC_GENERIC_STRUCT_METHOD
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/fixtures/generic_struct_method.mu")
   set(MUC_GENERIC_STRUCT_METHOD_EXE
