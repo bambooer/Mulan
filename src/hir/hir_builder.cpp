@@ -10776,53 +10776,6 @@ HirStmtId HirBuilder::build_for_in_cursor(const ast::ForInStmt& for_in,
       if (id.valid()) body_block.stmts.push_back(id);
     }
   }
-  // Stop before the induction-variable update would wrap. Otherwise an inclusive
-  // range ending at the type maximum (or a large step that crosses it) loops forever.
-  const int integer_bits = static_cast<int>(types_.info(value_type).bits);
-  if (step_value > 0) {
-    std::uint64_t threshold = 0;
-    if (types_.is_signed_integer(value_type)) {
-      const std::int64_t maximum =
-          integer_bits >= 64
-              ? std::numeric_limits<std::int64_t>::max()
-              : (std::int64_t{1} << (integer_bits - 1)) - 1;
-      const std::int64_t minimum =
-          integer_bits >= 64
-              ? std::numeric_limits<std::int64_t>::min()
-              : -(std::int64_t{1} << (integer_bits - 1));
-      const std::uint64_t span =
-          static_cast<std::uint64_t>(maximum) - static_cast<std::uint64_t>(minimum);
-      threshold = static_cast<std::uint64_t>(step_value) > span
-                      ? static_cast<std::uint64_t>(minimum - 1)
-                      : static_cast<std::uint64_t>(maximum - step_value);
-    } else {
-      const std::uint64_t maximum =
-          integer_bits >= 64 ? std::numeric_limits<std::uint64_t>::max()
-                             : (std::uint64_t{1} << integer_bits) - 1;
-      threshold = maximum - static_cast<std::uint64_t>(step_value);
-    }
-    const HirExprId would_overflow = unit_.add_expr(
-        types_.bool_type(), span,
-        hir::HirBinary{BinaryOp::Greater, read(hidden),
-                       unit_.add_expr(value_type, span, hir::HirIntLiteral{threshold})});
-    const HirStmtId stop = unit_.add_stmt(span, hir::HirBreak{});
-    body_block.stmts.push_back(unit_.add_stmt(
-        span, hir::HirIf{would_overflow, stop, HirStmtId{}}));
-  } else {
-    const std::int64_t minimum =
-        integer_bits >= 64
-            ? std::numeric_limits<std::int64_t>::min()
-            : -(std::int64_t{1} << (integer_bits - 1));
-    const std::int64_t threshold = minimum - step_value;
-    const HirExprId would_overflow = unit_.add_expr(
-        types_.bool_type(), span,
-        hir::HirBinary{BinaryOp::Less, read(hidden),
-                       unit_.add_expr(value_type, span,
-                                      hir::HirIntLiteral{static_cast<std::uint64_t>(threshold)})});
-    const HirStmtId stop = unit_.add_stmt(span, hir::HirBreak{});
-    body_block.stmts.push_back(unit_.add_stmt(
-        span, hir::HirIf{would_overflow, stop, HirStmtId{}}));
-  }
   --move_barrier_depth_;
   --control_depth_;
   --loop_depth_;
@@ -11160,6 +11113,64 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
       if (id.valid()) body_block.stmts.push_back(id);
     }
   }
+  // The induction variable is updated by the loop's step block, which also runs
+  // after a continue. Stop there before a signed/unsigned addition can wrap.
+  const int integer_bits = static_cast<int>(types_.info(value_type).bits);
+  HirExprId would_overflow;
+  if (step_value > 0) {
+    std::uint64_t threshold = 0;
+    if (types_.is_signed_integer(value_type)) {
+      const std::int64_t maximum =
+          integer_bits >= 64
+              ? std::numeric_limits<std::int64_t>::max()
+              : (std::int64_t{1} << (integer_bits - 1)) - 1;
+      const std::int64_t minimum =
+          integer_bits >= 64
+              ? std::numeric_limits<std::int64_t>::min()
+              : -(std::int64_t{1} << (integer_bits - 1));
+      const std::uint64_t span =
+          static_cast<std::uint64_t>(maximum) - static_cast<std::uint64_t>(minimum);
+      threshold = static_cast<std::uint64_t>(step_value) > span
+                      ? static_cast<std::uint64_t>(minimum - 1)
+                      : static_cast<std::uint64_t>(maximum - step_value);
+    } else {
+      const std::uint64_t maximum =
+          integer_bits >= 64 ? std::numeric_limits<std::uint64_t>::max()
+                             : (std::uint64_t{1} << integer_bits) - 1;
+      threshold = maximum - static_cast<std::uint64_t>(step_value);
+    }
+    would_overflow = unit_.add_expr(
+        types_.bool_type(), span,
+        hir::HirBinary{BinaryOp::Greater, read(hidden),
+                       unit_.add_expr(value_type, span, hir::HirIntLiteral{threshold})});
+  } else {
+    const std::int64_t minimum =
+        integer_bits >= 64
+            ? std::numeric_limits<std::int64_t>::min()
+            : -(std::int64_t{1} << (integer_bits - 1));
+    const std::int64_t threshold = minimum - step_value;
+    would_overflow = unit_.add_expr(
+        types_.bool_type(), span,
+        hir::HirBinary{BinaryOp::Less, read(hidden),
+                       unit_.add_expr(value_type, span,
+                                      hir::HirIntLiteral{static_cast<std::uint64_t>(threshold)})});
+  }
+  if (index_local.valid()) {
+    const HirExprId counter = unit_.add_expr(
+        types_.isize_type(), span,
+        hir::HirPlaceRead{hir::HirPlace{counter_local, {}}});
+    const HirExprId counter_at_max = unit_.add_expr(
+        types_.bool_type(), span,
+        hir::HirBinary{
+            BinaryOp::Equal, counter,
+            unit_.add_expr(types_.isize_type(), span,
+                           hir::HirIntLiteral{
+                               static_cast<std::uint64_t>(
+                                   std::numeric_limits<std::int64_t>::max())})});
+    would_overflow = unit_.add_expr(
+        types_.bool_type(), span,
+        hir::HirBinary{BinaryOp::LogicalOr, would_overflow, counter_at_max});
+  }
   --move_barrier_depth_;
   --control_depth_;
   --loop_depth_;
@@ -11209,6 +11220,8 @@ HirStmtId HirBuilder::build_for_in_range(const ast::ForInStmt& for_in) {
         span, hir::HirAssign{hir::HirPlace{counter_local, {}}, counter_next});
     step = unit_.add_stmt(span, hir::HirStmtGroup{{step, counter_step}});
   }
+  const HirStmtId stop = unit_.add_stmt(span, hir::HirBreak{});
+  step = unit_.add_stmt(span, hir::HirIf{would_overflow, stop, step});
   hir::HirBlock outer;
   outer.stmts.push_back(unit_.add_stmt(
       span, hir::HirFor{init, condition, step, body}));
