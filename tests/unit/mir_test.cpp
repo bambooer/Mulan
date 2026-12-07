@@ -330,6 +330,36 @@ MU_TEST(mir, lowers_match_to_a_cfg) {
   CHECK(branches >= 3u);
 }
 
+MU_TEST(mir, releases_variant_payloads_with_user_destructors) {
+  LoweredMir lowered(
+      "nocopy nomove struct Guard { int value; ~Guard() {} }\n"
+      "variant MaybeGuard { None; Some Guard; }\n"
+      "int main() { MaybeGuard value = MaybeGuard.Some(Guard()); return 0; }\n");
+  CHECK(!lowered.diag.has_errors());
+  CHECK(!lowered.verify().has_value());
+
+  muc::TypeId variant_type{};
+  for (const muc::mir::MirLocal& local : lowered.function().locals) {
+    if (lowered.types.is_variant(local.type)) {
+      variant_type = local.type;
+      break;
+    }
+  }
+  CHECK(variant_type.valid());
+  bool released_variant = false;
+  for (const muc::mir::MirFunction& function : lowered.unit.functions) {
+    for (const muc::mir::BasicBlock& block : function.blocks) {
+      for (const muc::mir::Stmt& statement : block.stmts) {
+        if (const auto* release = std::get_if<muc::mir::ReleaseStmt>(&statement.data);
+            release != nullptr && release->value.type == variant_type) {
+          released_variant = true;
+        }
+      }
+    }
+  }
+  CHECK(released_variant);
+}
+
 MU_TEST(mir, lowers_variant_match_to_tag_branches) {
   LoweredMir lowered(
       "variant V { A; B int; }\n"
